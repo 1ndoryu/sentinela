@@ -1,0 +1,26 @@
+[package]
+name = "sentinela-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# [por que] El paquete se llama `sentinela-cli` pero el ejecutable es `sentinela`: sin este bloque
+# el binario hereda el nombre del paquete y las pruebas no reciben `CARGO_BIN_EXE_sentinela`.
+[[bin]]
+name = "sentinela"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+sentinela-core = { path = "../sentinela-core" }
+sentinela-alcance = { path = "../sentinela-alcance" }
+sentinela-infra = { path = "../sentinela-infra" }
+sentinela-taller = { path = "../sentinela-taller" }
+serde_json.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true
