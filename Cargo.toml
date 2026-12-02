@@ -1,0 +1,54 @@
+[workspace]
+members = [
+  "crates/sentinela-core",
+  "crates/sentinela-alcance",
+  "crates/sentinela-infra",
+  "crates/sentinela-taller",
+  "crates/sentinela-cli",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+blake3 = "1"
+ignore = "0.4"
+rayon = "1"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+clap = { version = "4", features = ["derive"] }
+
+# [por que] Mismo criterio que los VST: el build de desarrollo no necesita símbolos completos y
+# las dependencias compilan mejor con un nivel mínimo de optimización.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+
+# [por que] Estricto desde el primer commit: un `unwrap` en producción es un panic esperando a
+# que el taller se caiga a medianoche. Los tests quedan fuera con `allow` local, no global.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+panic = "deny"

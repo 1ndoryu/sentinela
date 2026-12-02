@@ -1,0 +1,30 @@
+# Configuración global de sentinela. Vive en `~/.config/sentinela/config.toml` (0600), nunca en el
+# repo. Esta copia es el ejemplo versionado; `sentinela config migrar` la genera desde el taller.
+
+[analisis]
+# Dónde corre el análisis de calidad: `taller` (VPS 89) o `local`. En el taller el portátil solo
+# calcula el alcance con `git diff`.
+lugar = "taller"
+
+[taller]
+host = "dev89"
+dir_remoto = "~/taller"
+
+[disco]
+# Techo y suelo de `/var/tmp/glory-target` en la 89 (GB). El build se rechaza por debajo del suelo.
+techo_gb = 16
+suelo_gb = 15
+tenedor_min_mb = 4096
+
+# Proyectos que nunca se analizan ni se gestionan.
+proyectos_ignorados = ["Agente", "data", "respaldos", "TRABAJOS CLIENTES", "opencode-propio*", ".archivado"]
+
+# Cada proyecto puede declararse activo, ignorado o legacy. Sin entrada = activo.
+[proyectos.ejemplo]
+estado = "activo"
+motivo = ""
+puertos = []
+tunel = false
+app_escritorio = false
+consume_artefacto = []
+permanente = false
