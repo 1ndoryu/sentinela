@@ -197,7 +197,7 @@ mod pruebas {
         assert_eq!(planificar_dns(&[reg("CNAME", "t.cfargotunnel.com", true)], "a-dev.z.dev", "t.cfargotunnel.com"), PlanDns::Ya);
         assert_eq!(planificar_dns(&[reg("CNAME", "t.cfargotunnel.com", true)], "a-dev.z.dev", "otro.cfargotunnel.com"), PlanDns::Conflicto);
         assert_eq!(planificar_dns(&[reg("CNAME", "t.cfargotunnel.com", false)], "a-dev.z.dev", "t.cfargotunnel.com"), PlanDns::Conflicto);
-        assert_eq!(planificar_dns(&[reg("A", "203.0.113.10", true)], "a-dev.z.dev", "t.cfargotunnel.com"), PlanDns::Conflicto);
+        assert_eq!(planificar_dns(&[reg("A", "203.0.113.10", true)], "a-dev.z.dev", "t.cfargotunnel.com"), PlanDns::Conflicto); // privacidad:ignorar — IP de ejemplo
     }
 
     #[test]

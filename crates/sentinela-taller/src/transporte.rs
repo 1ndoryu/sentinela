@@ -20,7 +20,7 @@ use crate::cita::cita;
 use crate::config::Ajustes;
 
 /// Dirección de producción. Nunca se acepta como destino, ni como alias.
-const NUNCA_HOSTS: [&str; 2] = ["203.0.113.10", "vps66"];
+const NUNCA_HOSTS: [&str; 2] = ["203.0.113.10", "vps66"]; // privacidad:ignorar — es la dirección que hay que rechazar, no un dato de nadie
 
 /// Resultado de una orden remota, con su código de salida y sus dos flujos.
 pub struct Salida {
@@ -284,8 +284,8 @@ mod pruebas {
     #[test]
     fn produccion_no_pasa_ni_configurada() {
         // Si alguien pone la 66 en la config, el transporte se niega igual.
-        let a = ajustes("203.0.113.10");
-        assert!(!host_permitido("203.0.113.10", &a.host));
+        let a = ajustes("203.0.113.10"); // privacidad:ignorar — la prueba necesita la dirección real
+        assert!(!host_permitido("203.0.113.10", &a.host)); // privacidad:ignorar — la que debe negarse
     }
 
     #[test]

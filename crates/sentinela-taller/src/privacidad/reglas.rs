@@ -61,11 +61,16 @@ pub fn ocultar(fragmento: &str) -> String {
     format!("{inicio}…[{n} car.]")
 }
 
-/// ¿Es un nombre de usuario de ejemplo? Un fixture con «usuario» no es una cuenta real.
+/// ¿El nombre no identifica a una persona?
+///
+/// [por que las cuentas de servicio cuentan como no personales] `/home/dev` es la cuenta del taller
+/// en la 89 y `ubuntu` la del sistema: no son datos de una persona. Lo que se busca es una cuenta
+/// propia, y `root` o `dev` aparecen en cualquier documentación de servidor.
 fn usuario_ejemplo(nombre: &str) -> bool {
     matches!(
         nombre.to_ascii_lowercase().as_str(),
-        "usuario" | "user" | "usuarioejemplo" | "ejemplo" | "example",
+        "usuario" | "user" | "usuarioejemplo" | "ejemplo" | "example"
+            | "dev" | "ubuntu" | "root" | "runner" | "nobody",
     ) || (nombre.starts_with('<') && nombre.ends_with('>'))
 }
 
@@ -226,6 +231,9 @@ mod pruebas {
         assert_eq!(h[0].fragmento, "C:…[14 car.]", "el informe no repite la cuenta");
         let nada = hallazgos_en_texto("/home/usuario/proyecto", "a.md", &todas());
         assert!(nada.is_empty(), "{nada:?}");
+        // La cuenta del taller en la 89 no es una persona; una cuenta propia sí.
+        assert!(hallazgos_en_texto("/home/dev/taller/x", "a.md", &todas()).is_empty());
+        assert_eq!(hallazgos_en_texto("/home/persona/x", "a.md", &todas()).len(), 1); // privacidad:ignorar
     }
 
     #[test]
