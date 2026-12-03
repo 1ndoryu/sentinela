@@ -87,6 +87,22 @@ pub fn permanente(id: &str, valor: Option<bool>, area: &Option<String>) -> i32 {
     }
 }
 
+/// `app <id>`: el `.exe` de Windows de una app de escritorio.
+pub fn app(id: &str, area: &Option<String>) -> i32 {
+    match contexto(area) {
+        Ok(ctx) => imprimir(sentinela_taller::escritorio::ejecutar(&ctx, id)),
+        Err(c) => c,
+    }
+}
+
+/// `artefactos [--json]`: quién consume el artefacto de otro y si está al día.
+pub fn artefactos(json: bool, area: &Option<String>) -> i32 {
+    let ctx = match contexto(area) { Ok(c) => c, Err(c) => return c };
+    let (codigo, texto) = sentinela_taller::artefactos::ejecutar(&ctx, json);
+    if codigo == 0 { println!("{texto}"); } else { eprintln!("{texto}"); }
+    codigo
+}
+
 /// Opciones de `publicar-host`.
 #[derive(Debug, Clone, Default)]
 pub struct PublicarArgs {

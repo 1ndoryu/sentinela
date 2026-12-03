@@ -1,0 +1,263 @@
+/*! `sentinela app <id>`: el `.exe` de Windows de una app de escritorio, compilado en la 89.
+
+[por que el front se compila primero, en la 89] Tauri empotra el front compilado dentro del `.exe`,
+y `dist/` no viaja por Mutagen (está en `sync.ignorar`): en la 89 solo existe si se construye allí.
+Un `.exe` armado con un `dist` viejo se ve igual de bien y sirve la versión anterior.
+
+[por que el paquete se saca de `src-tauri/Cargo.toml`] En un workspace, `cargo build` sin `-p`
+compila el paquete raíz, que puede ser una lib vacía: sale código 0 y ningún `.exe`. El de la
+ventana es siempre el de `src-tauri/`, y si el escritorio vive en un subdirectorio hay que decirle a
+`cargo` dónde está su manifiesto (`--manifest-path`) porque la raíz del proyecto no es el paquete.
+
+[por que el temporal vive en `~/.local/share`] `cm-sweep` barre `/var/tmp` y `~/.cache` sin umbral:
+un artefacto que hay que recuperar después no puede vivir donde lo borra el barrido. El target de
+compilación se queda en `/var/tmp` a propósito: es caché podable y si se lo lleva, solo toca
+recompilar.
+
+[por que se compara el hash al instalar] Un `.exe` de Tauri no contesta `--version` (abre la
+ventana); la prueba de que lo instalado es lo compilado es el sha256 del archivo, no lanzar en el
+portátil una app que se quedaría esperando a que la cierren. */
+
+use std::path::{Path, PathBuf};
+
+use crate::cita::{cita, unir};
+use crate::contexto::Contexto;
+use crate::ficha::AppEscritorio;
+use crate::rutas::Rutas;
+use crate::{instalacion, transporte};
+
+use crate::ciclo::{preparar, validar, Informe};
+
+/// Triple del build cruzado: sin `--target` `cargo xwin` compila para Linux en silencio.
+const TARGET_WINDOWS: &str = "x86_64-pc-windows-msvc";
+
+/// Caché del SDK de cargo-xwin, fuera de `~/.cache` (que `cm-sweep` barre a los 7 días).
+///
+/// [por que `~` y no `$HOME`] La orden interna viaja entre comillas simples: un `$HOME` llegaría
+/// literal a la 89. En una asignación bash la tilde sí expande.
+const XWIN_CACHE: &str = "XWIN_CACHE_DIR=~/.local/share/cargo-xwin";
+
+/// `sentinela app <id>`.
+pub fn ejecutar(ctx: &Contexto, id: &str) -> Informe {
+    match intentar(ctx, id) {
+        Ok(resumen) => Informe::ok(resumen),
+        Err(e) => Informe::mal(format!("app {id}: {e}")),
+    }
+}
+
+fn intentar(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
+    let ficha = ctx.ficha(id)?;
+    validar(ctx, ficha)?;
+    let app = ficha.app_escritorio.as_ref()
+        .ok_or_else(|| anyhow::anyhow!("la ficha no declara appEscritorio: no es una app de escritorio"))?;
+    let instalado = instalado_de(app)?;
+    let raiz = ctx.raiz(ficha);
+    let src_tauri = raiz.join(relativa(app.src_tauri.as_deref(), "src-tauri"));
+    if !src_tauri.is_dir() {
+        anyhow::bail!("no existe {} (no es una app de escritorio)", src_tauri.display());
+    }
+    let front_rel = relativa(app.front.as_deref(), ".");
+    let front = raiz.join(front_rel);
+    let rutas = ctx.rutas(ficha, &ctx.rama(ficha));
+
+    let mutagen = ctx.taller.mutagen.clone()
+        .ok_or_else(|| anyhow::anyhow!("taller.json no declara sync.binario (Mutagen)"))?;
+    // Sin la réplica al día, el front y el `.exe` se construyen sobre un árbol viejo.
+    crate::mutagen::asegurar(&mutagen, &ficha.id, &raiz, &ctx.taller.ignores(&ficha.id), &ctx.ajustes)?;
+
+    let mut notas = vec![format!("rama {}", ctx.rama(ficha))];
+    if front.join("package.json").is_file() {
+        construir_front(ctx, &src_tauri, front_rel, &rutas, &raiz, id)?;
+        notas.push("front compilado en la 89".to_owned());
+    } else {
+        // Una app que empotra el `dist` de otro proyecto no construye front propio.
+        notas.push("sin front propio: empotra el artefacto de su proyecto consumido".to_owned());
+    }
+
+    let exe = compilar_exe(ctx, &raiz, &src_tauri, &rutas, id)?;
+    let copia = traer(ctx, id, &exe)?;
+    instalar(&copia, &instalado, &exe, ctx)?;
+    notas.push(format!("instalado en {}", instalado.display()));
+    Ok(format!("app {id}: listo ({})", notas.join("; ")))
+}
+
+/// Campo de la ficha con su valor por defecto; vacío o solo espacios cuenta como ausente.
+fn relativa<'a>(valor: Option<&'a str>, por_defecto: &'a str) -> &'a str {
+    valor.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(por_defecto)
+}
+
+/// Ruta donde la ficha espera el `.exe` en el portátil.
+fn instalado_de(app: &AppEscritorio) -> anyhow::Result<PathBuf> {
+    let ruta = relativa(app.instalado.as_deref(), "");
+    if ruta.is_empty() { anyhow::bail!("appEscritorio.instalado vacío: no sé dónde instalarlo"); }
+    Ok(PathBuf::from(ruta))
+}
+
+/// Construye el front en la 89 y comprueba que dejó lo que `tauri.conf.json` empotra.
+fn construir_front(
+    ctx: &Contexto, src_tauri: &Path, front_rel: &str, rutas: &Rutas, raiz: &Path, id: &str,
+) -> anyhow::Result<()> {
+    let dir_front = en_remoto(&rutas.dir_remoto, front_rel);
+    let paso = vec!["npm".to_owned(), "run".to_owned(), "build".to_owned()];
+    let orden = crate::comandos::orden_construir_front(&dir_front, &rutas.dir_logs, id, &paso, "front");
+    preparar::correr_largo(ctx, &orden, "el front")?;
+
+    // [por que se lee `frontendDist` y no `dist`] Es la fuente de lo que se empotra: hay apps que
+    // apuntan a un `ui/` estático y otras al `dist` de OTRO proyecto. Exigir `dist/index.html`
+    // daba por roto un front que estaba bien; y si apunta fuera del proyecto, ese artefacto lo
+    // construye su dueño (lo vigila `sentinela artefactos`).
+    let conf = std::fs::read_to_string(src_tauri.join("tauri.conf.json")).unwrap_or_default();
+    let Some(empotrado) = frontend_dist(&conf, src_tauri, raiz, &rutas.dir_remoto) else {
+        return Ok(());
+    };
+    if !transporte::existe(&ctx.ajustes, &format!("{empotrado}/index.html"))? {
+        anyhow::bail!("el front no dejó {empotrado}/index.html en {}", ctx.ajustes.host);
+    }
+    Ok(())
+}
+
+/// Ruta remota de lo que empotra `tauri.conf.json`; `None` si apunta fuera del proyecto.
+pub fn frontend_dist(conf: &str, src_tauri: &Path, raiz: &Path, dir_remoto: &str) -> Option<String> {
+    let valor: serde_json::Value = serde_json::from_str(conf).ok()?;
+    let rel = valor.get("build")?.get("frontendDist")?.as_str()?;
+    let destino = normalizar(&src_tauri.join(rel));
+    let dentro = destino.strip_prefix(raiz).ok()?;
+    Some(en_remoto(dir_remoto, &en_slash(dentro)))
+}
+
+/// Compila el `.exe` con `cargo xwin` bajo el candado de carga pesada. Devuelve su ruta en la 89.
+fn compilar_exe(ctx: &Contexto, raiz: &Path, src_tauri: &Path, rutas: &Rutas, id: &str) -> anyhow::Result<String> {
+    let manifiesto = src_tauri.join("Cargo.toml");
+    let toml = std::fs::read_to_string(&manifiesto)
+        .map_err(|e| anyhow::anyhow!("no se pudo leer {}: {e}", manifiesto.display()))?;
+    let paquete = crate::binario::parsear_cargo_toml(&toml).0
+        .ok_or_else(|| anyhow::anyhow!("{} no tiene [package].name: no sé qué paquete compilar", manifiesto.display()))?;
+
+    let mut argv = vec![
+        "cargo".to_owned(), "xwin".to_owned(), "build".to_owned(), "--release".to_owned(),
+        "--target".to_owned(), TARGET_WINDOWS.to_owned(), "-p".to_owned(), paquete.clone(),
+    ];
+    let estandar = normalizar(src_tauri) == normalizar(&raiz.join("src-tauri"));
+    if !estandar {
+        // Un `src-tauri/` en subdirectorio no es el paquete de la raíz: sin su manifiesto, cargo
+        // compila el workspace y no hay `.exe`.
+        let rel = src_tauri.strip_prefix(raiz).map_err(|_| anyhow::anyhow!(
+            "{} queda fuera de {}", src_tauri.display(), raiz.display()))?;
+        argv.push("--manifest-path".to_owned());
+        argv.push(format!("{}/Cargo.toml", en_slash(rel)));
+    }
+
+    // Cargo corre en el árbol de la 89; `--manifest-path` va relativo por eso mismo.
+    let interno = format!(
+        "cd {} && {}{} CARGO_TARGET_DIR={} {} {}",
+        cita(&rutas.dir_remoto), crate::comandos::SIN_RUSTC_WRAPPER, XWIN_CACHE,
+        cita(&rutas.target), ctx.ajustes.lock, unir(&argv),
+    );
+    let log = format!("{}/exe-{}.log", rutas.dir_logs, crate::mutagen::slug(id));
+    let orden = format!(
+        "mkdir -p {} && bash -lc {} >> {} 2>&1",
+        cita(&rutas.dir_logs), cita(&interno), cita(&log),
+    );
+    preparar::correr_largo(ctx, &orden, &format!("el .exe (log {log})"))?;
+
+    let exe = format!("{}/{TARGET_WINDOWS}/release/{paquete}.exe", rutas.target.trim_end_matches('/'));
+    if !transporte::existe(&ctx.ajustes, &exe)? {
+        anyhow::bail!("el build terminó pero no dejó {exe}");
+    }
+    Ok(exe)
+}
+
+/// Baja el `.exe` a `~/.local/share/<id>/` del portátil, fuera de la réplica y de `cm-sweep`.
+fn traer(ctx: &Contexto, id: &str, exe: &str) -> anyhow::Result<PathBuf> {
+    let dir = crate::estado::dir_estado().join("artefactos");
+    std::fs::create_dir_all(&dir).map_err(|e| anyhow::anyhow!("no se pudo crear {}: {e}", dir.display()))?;
+    let nombre = Path::new(exe).file_name().map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| format!("{id}.exe"));
+    let destino = dir.join(&nombre);
+    transporte::traer(&ctx.ajustes, exe, &destino)?;
+    Ok(destino)
+}
+
+/// Pone la copia en su sitio y comprueba que es exactamente la compilada.
+fn instalar(copia: &Path, instalado: &Path, exe: &str, ctx: &Contexto) -> anyhow::Result<()> {
+    // Un `.exe` de Tauri no contesta `--version`: abre la ventana y en el portátil se quedaría
+    // esperando a que la cierren. La prueba de identidad es el sha256 del archivo compilado.
+    let esperado = transporte::sha256_remoto(&ctx.ajustes, exe)?;
+    let hash = transporte::sha256_local(copia)?;
+    if hash != esperado {
+        anyhow::bail!("la copia bajada no coincide con el .exe de la 89 ({hash} != {esperado})");
+    }
+    instalacion::instalar(copia, instalado, |p| transporte::sha256_local(p).ok().is_some_and(|h| h == hash))?;
+    Ok(())
+}
+
+/// Une una raíz remota con una ruta relativa de Windows, siempre con `/`.
+fn en_remoto(dir_remoto: &str, rel: &str) -> String {
+    let rel = rel.trim();
+    if rel.is_empty() || rel == "." { dir_remoto.trim_end_matches('/').to_owned() }
+    else { format!("{}/{}", dir_remoto.trim_end_matches('/'), en_slash(Path::new(rel))) }
+}
+
+/// Ruta relativa con `/` (la 89 no conoce `\`).
+fn en_slash(ruta: &Path) -> String {
+    ruta.components().map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>().join("/")
+}
+
+/// Normaliza `.`/`..` sin tocar el disco (el proyecto puede no existir en la 89 al calcular).
+fn normalizar(ruta: &Path) -> PathBuf {
+    let mut salida = PathBuf::new();
+    for c in ruta.components() {
+        match c {
+            std::path::Component::ParentDir => { salida.pop(); }
+            std::path::Component::CurDir => {}
+            otro => salida.push(otro.as_os_str()),
+        }
+    }
+    salida
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn el_front_empotrado_se_resuelve_contra_src_tauri() {
+        let raiz = Path::new("/area/app");
+        let src = raiz.join("src-tauri");
+        let conf = r#"{"build":{"frontendDist":"../frontend/dist"}}"#;
+        assert_eq!(frontend_dist(conf, &src, raiz, "~/taller/app").as_deref(), Some("~/taller/app/frontend/dist"));
+        let dentro = r#"{"build":{"frontendDist":"ui"}}"#;
+        assert_eq!(frontend_dist(dentro, &src, raiz, "~/taller/app").as_deref(), Some("~/taller/app/src-tauri/ui"));
+        let raiz_misma = r#"{"build":{"frontendDist":".."}}"#;
+        assert_eq!(frontend_dist(raiz_misma, &src, raiz, "~/taller/app").as_deref(), Some("~/taller/app"));
+    }
+
+    #[test]
+    fn un_front_de_otro_proyecto_no_se_exige() {
+        let raiz = Path::new("/area/app");
+        let conf = r#"{"build":{"frontendDist":"/area/web/dist"}}"#;
+        assert_eq!(frontend_dist(conf, &raiz.join("src-tauri"), raiz, "~/taller/app"), None);
+        assert_eq!(frontend_dist("{ no json", &raiz.join("src-tauri"), raiz, "~/taller/app"), None);
+    }
+
+    #[test]
+    fn la_ruta_remota_usa_barras_y_no_duplica_la_raiz() {
+        assert_eq!(en_remoto("~/taller/x/", "."), "~/taller/x");
+        assert_eq!(en_remoto("~/taller/x", "clients/desktop"), "~/taller/x/clients/desktop");
+        assert_eq!(en_slash(Path::new("clients/desktop/src-tauri")), "clients/desktop/src-tauri");
+    }
+
+    #[test]
+    fn normalizar_resuelve_puntos_sin_tocar_el_disco() {
+        assert_eq!(normalizar(Path::new("/a/b/../c/./d")), PathBuf::from("/a/c/d"));
+    }
+
+    #[test]
+    fn un_instalado_vacio_no_se_adivina() {
+        let app = AppEscritorio { src_tauri: None, front: None, instalado: Some("  ".into()) };
+        assert!(instalado_de(&app).is_err());
+        let app = AppEscritorio { src_tauri: None, front: None, instalado: Some("C:/x/y.exe".into()) };
+        assert_eq!(instalado_de(&app).ok(), Some(PathBuf::from("C:/x/y.exe")));
+    }
+}

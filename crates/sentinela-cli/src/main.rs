@@ -170,6 +170,21 @@ enum Comando {
         #[arg(long)]
         area: Option<String>,
     },
+    /// Compila el `.exe` de Windows de una app de escritorio y lo instala en el portátil.
+    App {
+        /// Id del proyecto en el registro.
+        id: String,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Artefactos que un proyecto consume de otro y si están al día.
+    Artefactos {
+        /// Salida JSON completa.
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        area: Option<String>,
+    },
     /// Publica un dev de la 89 en `<nombre>-dev.<zona>` por el túnel de Cloudflare.
     PublicarHost {
         /// Host completo, por ejemplo `mn-dev.wandori.us`.
@@ -273,6 +288,8 @@ fn main() {
         Comando::Permanente { id, si, no, area } => {
             mando::permanente(&id, if si { Some(true) } else if no { Some(false) } else { None }, &area)
         }
+        Comando::App { id, area } => mando::app(&id, &area),
+        Comando::Artefactos { json, area } => mando::artefactos(json, &area),
         Comando::PublicarHost { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area } => {
             mando::publicar_host(&mando::PublicarArgs { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area })
         }
