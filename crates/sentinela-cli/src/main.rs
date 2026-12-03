@@ -218,6 +218,24 @@ enum Comando {
         #[arg(long)]
         area: Option<String>,
     },
+    /// Busca datos personales en lo que se va a comitear, en el árbol o en el historial.
+    Privacidad {
+        /// Lo que entraría en el próximo commit (por defecto).
+        #[arg(long)]
+        staged: bool,
+        /// Todo lo rastreado por git.
+        #[arg(long)]
+        todo: bool,
+        /// Las líneas añadidas de todos los commits.
+        #[arg(long)]
+        historial: bool,
+        /// Repo a escanear; por defecto, el directorio actual.
+        #[arg(long)]
+        raiz: Option<String>,
+        /// Términos privados; por defecto, `~/.config/sentinela/privacidad.local.toml`.
+        #[arg(long)]
+        config: Option<String>,
+    },
     /// Publica un dev de la 89 en `<nombre>-dev.<zona>` por el túnel de Cloudflare.
     PublicarHost {
         /// Host completo, por ejemplo `mn-dev.wandori.us`.
@@ -326,6 +344,9 @@ fn main() {
         Comando::Puertos { json, area } => mando::puertos(json, &area),
         Comando::Cargo { args, proyecto, area } => mando::cargo(&args, &proyecto, &area),
         Comando::Audit { proyecto, json, fresco, area } => mando::audit(&proyecto, json, fresco, &area),
+        Comando::Privacidad { staged, todo, historial, raiz, config } => {
+            mando::privacidad(staged, todo, historial, &raiz, &config)
+        }
         Comando::PublicarHost { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area } => {
             mando::publicar_host(&mando::PublicarArgs { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area })
         }

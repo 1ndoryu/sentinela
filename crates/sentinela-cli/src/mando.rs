@@ -129,6 +129,18 @@ pub fn audit(proyecto: &Option<String>, json: bool, fresco: bool, area: &Option<
     })
 }
 
+/// `privacidad [--staged|--todo|--historial]`: datos personales antes de publicar.
+pub fn privacidad(staged: bool, todo: bool, historial: bool, raiz: &Option<String>, config: &Option<String>) -> i32 {
+    use sentinela_taller::privacidad::{Modo, Opciones};
+    let modo = if historial { Modo::Historial } else if todo { Modo::Todo } else { Modo::Staged };
+    let _ = staged; // es el modo por defecto; la bandera existe para que la orden sea explícita
+    sentinela_taller::privacidad::ejecutar(&Opciones {
+        modo,
+        raiz: raiz.as_ref().map(PathBuf::from),
+        config: config.as_ref().map(PathBuf::from),
+    })
+}
+
 /// Opciones de `publicar-host`.
 #[derive(Debug, Clone, Default)]
 pub struct PublicarArgs {

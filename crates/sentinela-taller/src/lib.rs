@@ -17,6 +17,7 @@ pub mod estado;
 pub mod ficha;
 pub mod instalacion;
 pub mod mutagen;
+pub mod privacidad;
 pub mod procesos;
 pub mod puertos;
 pub mod rutas;
