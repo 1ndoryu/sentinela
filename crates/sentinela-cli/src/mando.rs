@@ -111,6 +111,16 @@ pub fn puertos(json: bool, area: &Option<String>) -> i32 {
     codigo
 }
 
+/// `cargo <args…>`: compila en la 89 con el entorno del taller y devuelve su código tal cual.
+pub fn cargo(args: &[String], proyecto: &Option<String>, area: &Option<String>) -> i32 {
+    let ctx = match contexto(area) { Ok(c) => c, Err(c) => return c };
+    if let Err(e) = ctx.exigir_taller() {
+        eprintln!("sentinela: {e}");
+        return 2;
+    }
+    sentinela_taller::cargo::ejecutar(&ctx, &sentinela_taller::cargo::Opciones { proyecto: proyecto.clone() }, args)
+}
+
 /// Opciones de `publicar-host`.
 #[derive(Debug, Clone, Default)]
 pub struct PublicarArgs {

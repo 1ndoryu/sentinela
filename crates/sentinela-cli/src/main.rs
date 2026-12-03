@@ -193,6 +193,17 @@ enum Comando {
         #[arg(long)]
         area: Option<String>,
     },
+    /// Corre cargo en la 89 con el entorno, el target y la base de datos de la rama.
+    Cargo {
+        /// Subcomando y argumentos de cargo; todo lo que va detrás.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+        /// Id del proyecto; por defecto, el del repositorio actual.
+        #[arg(long)]
+        proyecto: Option<String>,
+        #[arg(long)]
+        area: Option<String>,
+    },
     /// Publica un dev de la 89 en `<nombre>-dev.<zona>` por el túnel de Cloudflare.
     PublicarHost {
         /// Host completo, por ejemplo `mn-dev.wandori.us`.
@@ -299,6 +310,7 @@ fn main() {
         Comando::App { id, area } => mando::app(&id, &area),
         Comando::Artefactos { json, area } => mando::artefactos(json, &area),
         Comando::Puertos { json, area } => mando::puertos(json, &area),
+        Comando::Cargo { args, proyecto, area } => mando::cargo(&args, &proyecto, &area),
         Comando::PublicarHost { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area } => {
             mando::publicar_host(&mando::PublicarArgs { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area })
         }

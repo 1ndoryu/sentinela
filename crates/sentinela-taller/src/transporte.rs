@@ -40,12 +40,15 @@ pub fn cliente() -> PathBuf {
     PathBuf::from("ssh")
 }
 
+/// ¿Es la dirección de producción, o su alias? Ni en una comparación ni por accidente.
+pub fn es_produccion(host: &str) -> bool {
+    NUNCA_HOSTS.iter().any(|n| host.trim().eq_ignore_ascii_case(n))
+}
+
 /// ¿Se puede usar este host? Solo el de la config, y nunca uno de producción.
 pub fn host_permitido(host: &str, configurado: &str) -> bool {
     let host = host.trim();
-    !host.is_empty()
-        && host == configurado.trim()
-        && !NUNCA_HOSTS.iter().any(|n| host.eq_ignore_ascii_case(n))
+    !host.is_empty() && host == configurado.trim() && !es_produccion(host)
 }
 
 /// Ejecuta `orden` en `host`. `entrada` va por stdin; el manifiesto y la orden son un solo paso.
@@ -71,6 +74,24 @@ pub fn correr(host: &str, orden: &str, entrada: &[u8], ajustes: &Ajustes) -> any
         stdout: String::from_utf8_lossy(&salida.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&salida.stderr).into_owned(),
     })
+}
+
+/// Igual que [`correr`], pero la salida del remoto va a la terminal tal cual.
+///
+/// [por que heredar y no capturar] Un `cargo build` en frío tarda minutos y escribe progreso: capturado
+/// no se vería nada hasta el final y una compilación colgada parecería un `ssh` muerto. El código de
+/// salida se devuelve igual; lo que se pierde es poder leer el texto, y aquí no hace falta.
+pub fn correr_heredando(ajustes: &Ajustes, orden: &str) -> anyhow::Result<i32> {
+    // Aquí el destino es el de la config (no hay otro parámetro): lo que queda es la lista negra.
+    if ajustes.host.trim().is_empty() || es_produccion(&ajustes.host) {
+        anyhow::bail!("host '{}' fuera de la lista blanca; la VPS 66 es producción", ajustes.host);
+    }
+    let estado = Command::new(cliente())
+        .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", &ajustes.host, orden])
+        .stdin(Stdio::null())
+        .status()
+        .map_err(|e| anyhow::anyhow!("no se pudo abrir {}: {e}", cliente().display()))?;
+    Ok(estado.code().unwrap_or(1))
 }
 
 /// Hash del contenido de la config, para no subirla cuando no ha cambiado.

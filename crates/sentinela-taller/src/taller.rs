@@ -25,6 +25,16 @@ pub struct BaseDatos {
     pub pg_dump_local: Option<String>,
 }
 
+/// Lo que un proyecto declara de sí mismo en `taller.json`.
+#[derive(Debug, Clone, Default)]
+pub struct ProyectoTaller {
+    /// Nombre de la base de trabajo cuando no se puede sacar del `[package].name` del manifiesto
+    /// (dos proyectos del mismo template comparten nombre y, sin esto, colisionan en la 89).
+    pub basedatos: Option<String>,
+    /// Semilla que se aplica a la base de rama recién clonada.
+    pub semilla: Option<String>,
+}
+
 /// Lo que `sentinela` toma de `taller.json`.
 #[derive(Debug, Clone, Default)]
 pub struct Taller {
@@ -35,6 +45,9 @@ pub struct Taller {
     pub ignorar: Vec<String>,
     pub ignorar_por_proyecto: BTreeMap<String, Vec<String>>,
     pub bd: BaseDatos,
+    /// Subcomandos de cargo que tocan base de datos (`test`, `bench`, `nextest`, `run`).
+    pub bd_subcomandos: Vec<String>,
+    pub proyectos: BTreeMap<String, ProyectoTaller>,
 }
 
 #[derive(Deserialize)]
@@ -49,6 +62,8 @@ struct Crudo {
     sync: Option<CrudoSync>,
     #[serde(default)]
     bd: Option<CrudoBd>,
+    #[serde(default)]
+    proyectos: BTreeMap<String, CrudoProyecto>,
 }
 
 #[derive(Deserialize)]
@@ -69,6 +84,23 @@ struct CrudoBd {
     socket: Option<String>,
     #[serde(default, rename = "pgDumpLocal")]
     pg_dump_local: Option<String>,
+    #[serde(default)]
+    subcomandos: Vec<String>,
+}
+
+/// `proyectos.<id>` del `taller.json`: solo lo que `sentinela cargo` necesita.
+#[derive(Deserialize, Default)]
+struct CrudoProyecto {
+    #[serde(default)]
+    basedatos: Option<String>,
+    #[serde(default, rename = "bdRama")]
+    bd_rama: Option<CrudoBdRama>,
+}
+
+#[derive(Deserialize, Default)]
+struct CrudoBdRama {
+    #[serde(default)]
+    semilla: Option<String>,
 }
 
 /// Ruta de `workspace-manager/config/taller.json` en el área.
@@ -99,6 +131,11 @@ pub fn leer(area: &Path, ajustes: &Ajustes) -> anyhow::Result<Taller> {
             socket: bd.socket.unwrap_or_else(|| "/var/run/postgresql".to_owned()),
             pg_dump_local: bd.pg_dump_local.or(None),
         },
+        bd_subcomandos: bd.subcomandos,
+        proyectos: crudo.proyectos.into_iter().map(|(id, p)| (id, ProyectoTaller {
+            basedatos: p.basedatos,
+            semilla: p.bd_rama.and_then(|b| b.semilla),
+        })).collect(),
     })
 }
 

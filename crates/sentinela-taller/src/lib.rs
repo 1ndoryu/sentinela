@@ -3,6 +3,7 @@ pub mod artefactos;
 pub mod base;
 pub mod bd;
 pub mod binario;
+pub mod cargo;
 pub mod cita;
 pub mod ciclo;
 pub mod comandos;
