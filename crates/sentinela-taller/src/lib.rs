@@ -16,6 +16,7 @@ pub mod ficha;
 pub mod instalacion;
 pub mod mutagen;
 pub mod procesos;
+pub mod puertos;
 pub mod rutas;
 pub mod sondas;
 pub mod taller;

@@ -103,6 +103,14 @@ pub fn artefactos(json: bool, area: &Option<String>) -> i32 {
     codigo
 }
 
+/// `puertos [--json]`: mapa del área, colisiones, deriva de `.env` y quién ocupa cada puerto.
+pub fn puertos(json: bool, area: &Option<String>) -> i32 {
+    let ctx = match contexto(area) { Ok(c) => c, Err(c) => return c };
+    let (codigo, texto) = sentinela_taller::puertos::ejecutar(&ctx, json);
+    if codigo == 0 { println!("{texto}"); } else { eprintln!("{texto}"); }
+    codigo
+}
+
 /// Opciones de `publicar-host`.
 #[derive(Debug, Clone, Default)]
 pub struct PublicarArgs {

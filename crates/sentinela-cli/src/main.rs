@@ -185,6 +185,14 @@ enum Comando {
         #[arg(long)]
         area: Option<String>,
     },
+    /// Mapa de puertos del área: colisiones, deriva de `.env` y quién ocupa cada uno.
+    Puertos {
+        /// Salida JSON completa.
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        area: Option<String>,
+    },
     /// Publica un dev de la 89 en `<nombre>-dev.<zona>` por el túnel de Cloudflare.
     PublicarHost {
         /// Host completo, por ejemplo `mn-dev.wandori.us`.
@@ -290,6 +298,7 @@ fn main() {
         }
         Comando::App { id, area } => mando::app(&id, &area),
         Comando::Artefactos { json, area } => mando::artefactos(json, &area),
+        Comando::Puertos { json, area } => mando::puertos(json, &area),
         Comando::PublicarHost { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area } => {
             mando::publicar_host(&mando::PublicarArgs { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area })
         }
