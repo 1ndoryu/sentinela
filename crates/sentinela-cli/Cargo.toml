@@ -19,6 +19,7 @@ sentinela-core = { path = "../sentinela-core" }
 sentinela-alcance = { path = "../sentinela-alcance" }
 sentinela-infra = { path = "../sentinela-infra" }
 sentinela-taller = { path = "../sentinela-taller" }
+serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 
