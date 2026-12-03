@@ -9,6 +9,7 @@ use clap::{Parser, Subcommand};
 
 mod alcance;
 mod check;
+mod mando;
 mod prueba;
 mod remoto;
 
@@ -99,6 +100,98 @@ enum Comando {
     },
     /// Recrea las sesiones `tmux` caídas de los proyectos supervisados.
     Vigilar,
+    /// Arranca (o repara) un proyecto en la 89 y lo deja visible desde el portátil.
+    Up {
+        /// Id del proyecto en el registro.
+        id: String,
+        /// Restaura la base de la 89 desde el portátil aunque ya esté arriba.
+        #[arg(long)]
+        bd: bool,
+        /// No toca la base (arranque rápido tras cambiar código).
+        #[arg(long = "sin-bd")]
+        sin_bd: bool,
+        /// Fuerza el modo dev.
+        #[arg(long)]
+        dev: bool,
+        /// Fuerza el modo build (el front compilado lo sirve el backend).
+        #[arg(long)]
+        build: bool,
+        /// Deja el proyecto bajo el vigilante (reinicio automático).
+        #[arg(long)]
+        permanente: bool,
+        /// Lo saca del vigilante.
+        #[arg(long = "no-permanente", conflicts_with = "permanente")]
+        no_permanente: bool,
+        /// Solo reabre el túnel del portátil, sin sesiones ni preparación.
+        #[arg(long = "solo-tunel")]
+        solo_tunel: bool,
+        /// Carpeta del área de trabajo; por defecto se busca hacia arriba.
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Para las sesiones del proyecto y cierra sus túneles.
+    Stop {
+        id: String,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Estado real (sesiones, dueños, sondas y túnel) de uno o todos los proyectos.
+    Status {
+        id: Option<String>,
+        /// Incluye los proyectos sin servicio.
+        #[arg(long = "con-ignorados")]
+        con_ignorados: bool,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Últimas líneas de los logs de cada puerto del proyecto.
+    Logs {
+        id: String,
+        /// Líneas por puerto.
+        #[arg(long, default_value_t = 40)]
+        lineas: usize,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// URLs que el navegador del portátil alcanza.
+    Open {
+        id: String,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Lee o fija la bandera `permanente` del proyecto en el registro.
+    Permanente {
+        id: String,
+        /// Sin bandera, solo dice cómo está.
+        #[arg(long = "si", conflicts_with = "no")]
+        si: bool,
+        #[arg(long = "no", conflicts_with = "si")]
+        no: bool,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Publica un dev de la 89 en `<nombre>-dev.<zona>` por el túnel de Cloudflare.
+    PublicarHost {
+        /// Host completo, por ejemplo `mn-dev.wandori.us`.
+        host: String,
+        /// Puerto de la 89 que se publica.
+        #[arg(long)]
+        puerto: Option<u16>,
+        /// Proyecto del registro cuyo `hostsPublicos` se actualiza.
+        #[arg(long)]
+        proyecto: Option<String>,
+        /// Host del que copiar la política de Access al crear la app.
+        #[arg(long = "copiar-acceso")]
+        copiar_acceso: Option<String>,
+        /// Cambia el destino de un host ya publicado.
+        #[arg(long)]
+        repuntar: bool,
+        /// Escribe en Cloudflare y en `registro.json` (por defecto solo enseña el plan).
+        #[arg(long)]
+        aplicar: bool,
+        #[arg(long)]
+        area: Option<String>,
+    },
     /// Gestiona la configuración global de sentinela.
     #[command(subcommand)]
     Config(ConfigComando),
@@ -166,6 +259,23 @@ fn main() {
         }
         Comando::Sonda { registrar } => sentinela_infra::sonda::ejecutar(registrar),
         Comando::Vigilar => sentinela_infra::vigilante::ejecutar(),
+        Comando::Up { id, bd, sin_bd, dev, build, permanente, no_permanente, solo_tunel, area } => {
+            mando::up(&mando::UpArgs {
+                id, bd, sin_bd, dev, build,
+                permanente: if permanente { Some(true) } else if no_permanente { Some(false) } else { None },
+                solo_tunel, area,
+            })
+        }
+        Comando::Stop { id, area } => mando::stop(&id, &area),
+        Comando::Status { id, con_ignorados, area } => mando::status(id.as_deref(), con_ignorados, &area),
+        Comando::Logs { id, lineas, area } => mando::logs(&id, lineas, &area),
+        Comando::Open { id, area } => mando::open(&id, &area),
+        Comando::Permanente { id, si, no, area } => {
+            mando::permanente(&id, if si { Some(true) } else if no { Some(false) } else { None }, &area)
+        }
+        Comando::PublicarHost { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area } => {
+            mando::publicar_host(&mando::PublicarArgs { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area })
+        }
         Comando::Config(ConfigComando::Doctor) => resultado(sentinela_taller::config::doctor()),
         Comando::Config(ConfigComando::Migrar { area }) => {
             resultado(sentinela_taller::config::migrar(area.as_deref()))

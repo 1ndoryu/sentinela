@@ -1,0 +1,180 @@
+/*! ¿Está el proyecto arriba en la 89, a medias, o parado?
+
+[por que no basta mirar `tmux`] Una sesión viva con el proceso muerto pasa el `has-session`; un
+puerto que responde 200 puede serlo de otro proceso; y un túnel cerrado deja un servicio sano que el
+navegador del portátil no alcanza. El estado se arma con las cuatro piezas: sesiones, dueños, sondas
+y túnel, y cualquier pieza que no se pueda comprobar lo deja en `Deriva` —nunca en «arriba».
+
+[por que `Deriva` y no un error] `up` necesita distinguir «no hay nada» (arranca) de «hay algo y no
+se puede demostrar que esté bien» (se arranca encima, parando lo nuestro antes). Un `Err` obligaría
+a adivinar cuál de los dos era. */
+
+use std::time::Duration;
+
+use crate::comandos;
+use crate::contexto::Contexto;
+use crate::duenos::{self, Quien};
+use crate::estado;
+use crate::ficha::{Ficha, Modo};
+use crate::procesos;
+use crate::rutas::Rutas;
+use crate::sondas;
+use crate::transporte;
+
+/// Foto del proyecto en la 89, con lo que la sostiene.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Situacion {
+    Arriba { sesiones: usize, tunel: Option<u32> },
+    Parado,
+    Deriva(String),
+}
+
+/// Sonda corta de `status`: tres segundos por puerto, como el tablero.
+const SONDA_CORTA: Duration = Duration::from_secs(3);
+
+/// Estado real del proyecto en su modo efectivo.
+pub fn situacion(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas) -> Situacion {
+    let remotos = ficha.puertos_remotos(modo);
+    let locales = ficha.puertos_locales(modo);
+    // Sin puertos, «arriba» es que la réplica exista: `[].every` daría verde con la réplica ausente.
+    if remotos.is_empty() {
+        return match transporte::existe(&ctx.ajustes, &rutas.dir_remoto) {
+            Ok(true) => Situacion::Arriba { sesiones: 0, tunel: None },
+            Ok(false) => Situacion::Parado,
+            Err(e) => Situacion::Deriva(format!("no se pudo comprobar {}: {e}", rutas.dir_remoto)),
+        };
+    }
+    let sesiones: Vec<String> = remotos.iter().map(|p| comandos::sesion_tmux(&ficha.id, *p)).collect();
+    let vivas = match transporte::correr(&ctx.ajustes.host, &comandos::orden_sesiones_vivas(&sesiones), &[], &ctx.ajustes) {
+        Ok(s) if s.codigo == 0 => s.stdout.lines().map(str::trim).filter(|l| !l.is_empty()).count(),
+        Ok(s) => return Situacion::Deriva(format!("`tmux` falló en {}: {}", ctx.ajustes.host, s.stderr.trim())),
+        Err(e) => return Situacion::Deriva(format!("sin ssh a {}: {e}", ctx.ajustes.host)),
+    };
+    let tunel = tunel_vivo(ctx, ficha, modo);
+    let consulta = duenos::duenos(&ctx.ajustes, &ficha.id, &remotos, &rutas.dir_remoto);
+    if consulta.as_ref().is_ok_and(|d| !duenos::ajenos(d).is_empty()) {
+        return Situacion::Deriva(consulta.as_ref().ok().map_or_else(String::new, |d| duenos::resumen_ajenos(&duenos::ajenos(d))));
+    }
+    // Con sesiones vivas hay algo que sondear; sin ellas, el puerto que responda es de otro.
+    let responden = if vivas > 0 {
+        // Con túnel se sondea el extremo del portátil (es lo que verá el navegador); sin él, la 89.
+        remotos.iter().zip(locales.iter()).all(|(p, l)| {
+            let (ruta, marcador) = ficha.ruta_sonda(modo, *p);
+            if ficha.usa_tunel() && tunel.is_some() {
+                sondas::acepta_local(*l, &ruta, marcador.as_deref())
+            } else {
+                sondas::esperar_sonda_remota(&ctx.ajustes, *p, &ruta, SONDA_CORTA, marcador.as_deref())
+            }
+        })
+    } else {
+        false
+    };
+    if vivas == remotos.len() && responden && (tunel.is_some() || !ficha.usa_tunel()) {
+        if let Err(e) = &consulta {
+            return Situacion::Deriva(format!("no se pudo comprobar el dueño de los puertos ({e})"));
+        }
+        return Situacion::Arriba { sesiones: vivas, tunel };
+    }
+    if vivas == 0 && tunel.is_none() { return Situacion::Parado; }
+    Situacion::Deriva(format!(
+        "{}: tmux {vivas}/{}, tunel {}, probe {}",
+        ctx.ajustes.host, remotos.len(),
+        tunel.map_or_else(|| "caído".to_owned(), |p| format!("pid {p}")),
+        if responden { "verde" } else { "sin respuesta" },
+    ))
+}
+
+/// PID del túnel del portátil para este modo, si sigue siendo el nuestro y está vivo.
+///
+/// [por que se comprueba la forma] Un PID guardado puede haberse reutilizado por otro proceso. Solo
+/// cuenta si la línea de órdenes sigue siendo exactamente la de estos reenvíos.
+pub fn tunel_vivo(ctx: &Contexto, ficha: &Ficha, modo: Modo) -> Option<u32> {
+    let pares = ficha.pares_tunel(modo);
+    if pares.is_empty() { return None; }
+    let guardado = estado::leer(&ficha.id).and_then(|e| e.tunel_pid);
+    let vivos = procesos::ssh_vivos();
+    let coincide = |pid: u32| vivos.iter().any(|p| p.pid == pid && procesos::es_tunel(p, &ctx.ajustes.host, &pares));
+    if guardado.is_some_and(coincide) { return guardado; }
+    // Sin registro (o con él viejo), vale cualquier ssh nuestro con la forma exacta: adoptarlo evita
+    // abrir un segundo túnel que chocaría en el mismo puerto local.
+    vivos.iter().find(|p| procesos::es_tunel(p, &ctx.ajustes.host, &pares)).map(|p| p.pid)
+}
+
+/// Cierra los túneles nuestros que ocupan puertos locales del proyecto con otra forma (otro modo).
+///
+/// [por que] `ExitOnForwardFailure` hace fallar el túnel nuevo si el puerto local está tomado, y el
+/// viejo no lo reconoce el matcher exacto: se quedaría huérfano ocupando el puerto para siempre.
+pub fn cerrar_tuneles_huerfanos(ctx: &Contexto, ficha: &Ficha, modo: Modo) -> usize {
+    let esperados = ficha.pares_tunel(modo);
+    let locales = ficha.locales_todos();
+    let mut cerrados = 0;
+    for p in procesos::ssh_vivos() {
+        if procesos::es_tunel(&p, &ctx.ajustes.host, &esperados) { continue; }
+        if procesos::ocupa_puertos(&p, &ctx.ajustes.host, &locales) && crate::tunel::matar(p.pid) {
+            cerrados += 1;
+        }
+    }
+    cerrados
+}
+
+/// ¿Los puertos los ocupa alguien que no es el proyecto?
+pub fn ajenos(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas) -> anyhow::Result<String> {
+    let remotos = ficha.puertos_remotos(modo);
+    let d = duenos::duenos(&ctx.ajustes, &ficha.id, &remotos, &rutas.dir_remoto)?;
+    let a = duenos::ajenos(&d);
+    Ok(if a.is_empty() { String::new() } else { duenos::resumen_ajenos(&a) })
+}
+
+/// Puertos cuyo proceso vivo corre sin el entorno que pide la ficha (otra rama, otro `.env`).
+///
+/// [por que importa] Un `up` tras cambiar de rama dejaría el servidor con la `DATABASE_URL` vieja y
+/// el health verde: responde, pero contra otra base.
+pub fn puertos_con_otro_entorno(ctx: &Contexto, ficha: &Ficha, modo: Modo, esperado: &std::collections::BTreeMap<String, String>) -> Vec<u16> {
+    if esperado.is_empty() { return Vec::new(); }
+    let remotos = ficha.puertos_remotos(modo);
+    let Some(pid_por_puerto) = pids_de_escucha(ctx, &remotos) else { return remotos };
+    let mut salida = Vec::new();
+    for (p, pid) in pid_por_puerto {
+        let Some(pid) = pid else { salida.push(p); continue; };
+        let Ok(env) = transporte::correr(&ctx.ajustes.host, &format!("tr '\\0' '\\n' < /proc/{pid}/environ"), &[], &ctx.ajustes) else {
+            salida.push(p);
+            continue;
+        };
+        // La última aparición manda: si el proceso tiene `K=` dos veces, vale la de atrás.
+        let distintas = esperado.iter().any(|(k, v)| {
+            let clave = format!("{k}=");
+            let valor = format!("{k}={v}");
+            env.stdout.lines().rev().find(|l| l.starts_with(&clave)) != Some(valor.as_str())
+        });
+        if distintas { salida.push(p); }
+    }
+    salida
+}
+
+/// PID que escucha en cada puerto según `ss -ltnpH`; `None` si no se pudo leer.
+fn pids_de_escucha(ctx: &Contexto, puertos: &[u16]) -> Option<Vec<(u16, Option<u32>)>> {
+    let s = transporte::correr(&ctx.ajustes.host, "ss -ltnpH", &[], &ctx.ajustes).ok()?;
+    if s.codigo != 0 { return None; }
+    Some(puertos.iter().map(|p| {
+        let pid = s.stdout.lines()
+            .find(|l| sondas::direccion_de_ss(l).is_some_and(|d| d.ends_with(&format!(":{p}"))))
+            .and_then(|l| l.split("pid=").nth(1))
+            .and_then(|r| r.split(',').next())
+            .and_then(|n| n.parse().ok());
+        (*p, pid)
+    }).collect())
+}
+
+/// ¿Escuchan todos los puertos en loopback y ninguno fuera?
+pub fn esperar_escucha(ctx: &Contexto, puertos: &[u16], limite: Duration) -> Result<(), String> {
+    sondas::esperar_escucha(&ctx.ajustes, puertos, limite)
+}
+
+/// Dueños que siguen siendo ajenos, para fallar después de arrancar.
+pub fn ajenos_tras_arrancar(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas) -> Result<Vec<u16>, String> {
+    let remotos = ficha.puertos_remotos(modo);
+    let d = duenos::duenos(&ctx.ajustes, &ficha.id, &remotos, &rutas.dir_remoto)
+        .map_err(|e| format!("no se pudo comprobar el dueño de los puertos ({e})"))?;
+    let a: Vec<u16> = d.iter().filter(|x| x.quien == Quien::Ajeno).map(|x| x.puerto).collect();
+    Ok(a)
+}

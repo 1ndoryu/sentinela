@@ -1,2 +1,21 @@
 /*! Mando del taller: transporte a la 89, arranques, artefactos y cierre. */
+pub mod base;
+pub mod bd;
+pub mod binario;
+pub mod cita;
+pub mod ciclo;
+pub mod comandos;
 pub mod config;
+pub mod contexto;
+pub mod duenos;
+pub mod entorno;
+pub mod estado;
+pub mod ficha;
+pub mod instalacion;
+pub mod mutagen;
+pub mod procesos;
+pub mod rutas;
+pub mod sondas;
+pub mod taller;
+pub mod transporte;
+pub mod tunel;

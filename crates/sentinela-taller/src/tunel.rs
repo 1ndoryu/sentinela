@@ -1,0 +1,198 @@
+/*! Túneles `ssh -L`/`-R` del portátil, sin `ControlMaster` ni `pwsh` de por medio.
+
+[por que un ssh por conjunto de reenvíos] `ExitOnForwardFailure=yes` hace que el proceso muera si
+cualquier puerto no se puede abrir. Ese es el comportamiento que se quiere: un túnel a medias
+aceptaría conexiones que no llegan y parecería vivo. Lo que no se quiere es que un `-R` que choca
+en la 89 tumbe los `-L` que sí funcionan: por eso el inverso va en su propio ssh.
+
+[por que keepalive más corto en el permanente] Es el túnel que la red del portátil tumba varias
+veces al día. Con 15 s × 3 el proceso muere en ~45 s y el supervisor lo rearma, en vez de quedarse
+~90 s aceptando conexiones muertas.
+
+[por que no se reutiliza `ControlMaster`] El OpenSSH de Windows falla al usar un socket de control
+compartido con procesos de otro padre; el túnel se caería por una razón ajena a la red. */
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use crate::config::Ajustes;
+
+/// Opciones comunes a todos los túneles (sin keepalive: cada uno pone el suyo).
+const BASE: &[&str] = &[
+    "-N", "-o", "ExitOnForwardFailure=yes", "-o", "ControlMaster=no", "-o", "ControlPath=none",
+    "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+];
+
+/// Un túnel que ya está vivo, con su PID.
+#[derive(Debug, Clone, Copy)]
+pub struct Tunel {
+    pub pid: u32,
+}
+
+/// Fragmento de reenvío que aparece en la línea de órdenes del ssh.
+pub fn fragmento(local: u16, remoto: u16) -> String {
+    format!("127.0.0.1:{local}:127.0.0.1:{remoto}")
+}
+
+/// Argumentos de un túnel directo hacia los pares `[local, remoto]`.
+///
+/// `permanente` usa el keepalive corto: es el que rearma el supervisor.
+pub fn args_directo(ajustes: &Ajustes, pares: &[(u16, u16)], permanente: bool) -> Vec<String> {
+    let mut args: Vec<String> = BASE.iter().map(|a| (*a).to_owned()).collect();
+    let (intervalo, extra) = if permanente { ("15", true) } else { ("30", false) };
+    args.push("-o".into());
+    args.push(format!("ServerAliveInterval={intervalo}"));
+    args.push("-o".into());
+    args.push("ServerAliveCountMax=3".into());
+    if extra {
+        args.push("-o".into());
+        args.push("TCPKeepAlive=yes".into());
+    }
+    for (local, remoto) in pares {
+        args.push("-L".into());
+        args.push(fragmento(*local, *remoto));
+    }
+    args.push(ajustes.host.clone());
+    args
+}
+
+/// Argumentos del túnel inverso: la 89 alcanza por su loopback un servicio del portátil.
+pub fn args_inverso(ajustes: &Ajustes, pares: &[(u16, u16)]) -> Vec<String> {
+    let mut args = args_directo(ajustes, &[], true);
+    args.pop(); // el host, que se vuelve a poner al final
+    for (en_89, en_portatil) in pares {
+        args.push("-R".into());
+        args.push(fragmento(*en_89, *en_portatil));
+    }
+    args.push(ajustes.host.clone());
+    args
+}
+
+/// Cuenta los `-L <fragmento>` de una línea de órdenes.
+///
+/// [por que el número exacto] Un túnel de una versión anterior con reenvíos de más contiene todos
+/// los marcadores esperados; se rechaza por exceso, porque si no queda huérfano ocupando el puerto
+/// local que el `up` siguiente necesita.
+pub fn cuenta_reenvios(orden: &str, bandera: &str) -> usize {
+    let mut total = 0;
+    let mut resto = orden;
+    while let Some(i) = resto.find(bandera) {
+        resto = &resto[i + bandera.len()..];
+        total += 1;
+    }
+    total
+}
+
+/// Abre un túnel y espera a que exista como proceso. `None` si no llegó a nacer o murió en el acto.
+///
+/// [por que se espera con sondeo y no con un `sleep`] Con `ExitOnForwardFailure` un reenvío
+/// imposible mata el ssh en menos de un segundo; una espera fija dejaría vivo un túnel que nunca
+/// existió y un `up` fallido tardaría lo mismo que uno bueno.
+pub fn abrir(ajustes: &Ajustes, args: &[String], log: &Path, espera: Duration) -> anyhow::Result<Option<Tunel>> {
+    // El host lo puso quien armó los args; aquí se comprueba otra vez que sea el del taller.
+    if !crate::transporte::host_permitido(&ajustes.host, &ajustes.host) {
+        anyhow::bail!("el host '{}' no puede recibir un túnel", ajustes.host);
+    }
+    if let Some(padre) = log.parent() { std::fs::create_dir_all(padre)?; }
+    let archivo = std::fs::OpenOptions::new().create(true).append(true).open(log)
+        .map_err(|e| anyhow::anyhow!("no se pudo abrir {}: {e}", log.display()))?;
+    let err = archivo.try_clone()?;
+    let hijo = Command::new(crate::transporte::cliente())
+        .args(args)
+        .stdin(Stdio::null()).stdout(Stdio::from(archivo)).stderr(Stdio::from(err))
+        .spawn()
+        .map_err(|e| anyhow::anyhow!("no se pudo abrir el túnel: {e}"))?;
+    let pid = hijo.id();
+    // El hijo queda desligado: vive lo que viva la sesión de la usuaria. `wait` no se llama nunca.
+    std::mem::forget(hijo);
+    let limite = Instant::now() + espera;
+    let mut ausencias = 0;
+    while Instant::now() < limite {
+        std::thread::sleep(Duration::from_millis(600));
+        if vivo(pid) { return Ok(Some(Tunel { pid })); }
+        ausencias += 1;
+        // Dos ausencias seguidas: el proceso no llegó a existir o ya murió.
+        if ausencias >= 2 { return Ok(None); }
+    }
+    Ok(None)
+}
+
+/// ¿Sigue vivo este PID? En Windows se pregunta a `tasklist`, en Linux a `/proc`.
+pub fn vivo(pid: u32) -> bool {
+    #[cfg(windows)]
+    {
+        let salida = Command::new("tasklist.exe").args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .output();
+        salida.is_ok_and(|s| String::from_utf8_lossy(&s.stdout).contains(&pid.to_string()))
+    }
+    #[cfg(not(windows))]
+    {
+        PathBuf::from(format!("/proc/{pid}")).is_dir()
+    }
+}
+
+/// Mata un túnel por PID (y su árbol en Windows, donde ssh.exe lanza hijos).
+///
+/// Nunca `pkill`: mataría también los procesos de otros agentes del taller.
+pub fn matar(pid: u32) -> bool {
+    #[cfg(windows)]
+    {
+        Command::new("taskkill.exe").args(["/F", "/T", "/PID", &pid.to_string()])
+            .stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    }
+    #[cfg(not(windows))]
+    {
+        Command::new("kill").args(["-TERM", &pid.to_string()])
+            .stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn ajustes() -> Ajustes {
+        Ajustes {
+            lugar: "taller".into(), host: "dev89".into(), dir_remoto: "~/taller".into(),
+            target_base: "/var/tmp/glory-target".into(), lock: "cm-heavy".into(),
+        }
+    }
+
+    #[test]
+    fn el_directo_lleva_un_l_por_par_y_termina_en_el_host() {
+        let a = args_directo(&ajustes(), &[(3100, 3100), (3101, 3102)], false);
+        assert_eq!(a.iter().filter(|x| *x == "-L").count(), 2);
+        assert_eq!(a.last().map(String::as_str), Some("dev89"));
+        assert!(a.contains(&"127.0.0.1:3101:127.0.0.1:3102".to_owned()));
+        assert!(a.contains(&"ServerAliveInterval=30".to_owned()));
+    }
+
+    #[test]
+    fn el_permanente_cae_antes() {
+        let a = args_directo(&ajustes(), &[(3100, 3100)], true);
+        assert!(a.contains(&"ServerAliveInterval=15".to_owned()));
+        assert!(a.contains(&"TCPKeepAlive=yes".to_owned()));
+        assert!(!a.contains(&"ServerAliveInterval=30".to_owned()));
+    }
+
+    #[test]
+    fn el_inverso_usa_r_y_no_l() {
+        let a = args_inverso(&ajustes(), &[(8071, 8070)]);
+        assert_eq!(a.iter().filter(|x| *x == "-R").count(), 1);
+        assert_eq!(a.iter().filter(|x| *x == "-L").count(), 0);
+        assert_eq!(a.last().map(String::as_str), Some("dev89"));
+    }
+
+    #[test]
+    fn contar_reenvios_no_confunde_un_control_path() {
+        let orden = "ssh -L 3100:127.0.0.1:3100 -o ControlPath=none -L 3101:127.0.0.1:3101 dev89";
+        assert_eq!(cuenta_reenvios(orden, "-L"), 2);
+        assert_eq!(cuenta_reenvios(orden, "-R"), 0);
+    }
+
+    #[test]
+    fn un_pid_inexistente_no_esta_vivo() {
+        assert!(!vivo(4_000_000_000));
+    }
+}

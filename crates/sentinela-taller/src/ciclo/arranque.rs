@@ -1,0 +1,159 @@
+/*! `up`: deja el proyecto sirviendo en la 89 y visible desde el portátil.
+
+[por que el orden importa y está escrito aquí] Sincronizar antes de tocar nada; comprobar dueños
+antes de arrancar (un puerto ajeno no es «ya arriba»); parar el otro modo antes de mirar el estado;
+preparar antes de crear las sesiones; escuchar antes de sondear; y sondear antes de dar verde. Cada
+uno de esos pasos tiene un caso real detrás y moverlo rompe algo que ya se arregló una vez.
+
+[por que el túnel va al final] Abrir el túnel antes de que el servicio escuche solo consigue un
+puerto local que acepta conexiones y no lleva a ninguna parte. Con `ExitOnForwardFailure` un reenvío
+rechazado mataría el ssh, pero un puerto local libre y un remoto cerrado no lo están. */
+
+use std::time::Duration;
+
+use crate::contexto::Contexto;
+use crate::estado::{self, Estado};
+use crate::ficha::{Ficha, Modo};
+use crate::{mutagen, sondas, transporte, tunel};
+
+use super::estado_arranque::{self, Situacion};
+use super::preparar;
+use super::{validar, Informe};
+
+/// Tope de espera de los puertos tras lanzar los botones.
+const ESPERA_ESCUCHA: Duration = Duration::from_secs(15);
+
+/// Opciones de `sentinela up`.
+#[derive(Debug, Clone, Default)]
+pub struct Opciones {
+    pub bd: bool,
+    pub sin_bd: bool,
+    pub dev: bool,
+    pub build: bool,
+    pub permanente: Option<bool>,
+    pub solo_tunel: bool,
+}
+
+/// Arranca (o repara) el proyecto.
+pub fn ejecutar(ctx: &Contexto, id: &str, op: &Opciones) -> Informe {
+    match intentar(ctx, id, op) {
+        Ok(r) => r,
+        Err(e) => Informe::mal(format!("up {id}: {e}: NO verde")),
+    }
+}
+
+fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> {
+    let ficha = ctx.ficha(id)?;
+    validar(ctx, ficha)?;
+    let modo = ficha.modo_efectivo(super::modo_pedido(op.dev, op.build));
+    let rama = ctx.rama(ficha);
+    let rutas = ctx.rutas(ficha, &rama);
+    if op.solo_tunel { return super::mando::solo_tunel(ctx, ficha, modo); }
+    // El túnel necesita la réplica igual que el arranque: se sincroniza antes de decidir nada.
+    let raiz = ctx.raiz(ficha);
+    mutagen::asegurar(&ajustes_mutagen(ctx)?, &ficha.id, &raiz, &ctx.taller.ignores(&ficha.id), &ctx.ajustes)?;
+    let ajenos_antes = estado_arranque::ajenos(ctx, ficha, modo, &rutas)?;
+    if !ajenos_antes.is_empty() {
+        return Ok(Informe::mal(format!("up {id}: {ajenos_antes}: NO verde")));
+    }
+    // Las sesiones del otro modo no las ve el estado: se paran antes de mirar nada.
+    let otros: Vec<u16> = ficha.puertos_todos().into_iter().filter(|p| !ficha.puertos_remotos(modo).contains(p)).collect();
+    if !otros.is_empty() { super::parar_sesiones(ctx, &ficha.id, &otros)?; }
+    estado_arranque::cerrar_tuneles_huerfanos(ctx, ficha, modo);
+    let previo = estado_arranque::situacion(ctx, ficha, modo, &rutas);
+    let permanente = op.permanente.unwrap_or_else(|| ficha.es_permanente());
+    let sincronizar = ficha.bd_desde_local.is_some() && !op.sin_bd
+        && (!matches!(previo, Situacion::Arriba { .. }) || op.bd);
+    if let Situacion::Arriba { sesiones, tunel } = previo {
+        if !sincronizar && op.permanente.is_none() {
+            // Ya está arriba: en build se rehace el front (el backend lo sirve del disco) y se sale.
+            if modo == Modo::Build { preparar::construir_front_publico(ctx, ficha, &rutas)?; }
+            return Ok(Informe::ok(format!("up {id}: ya-arriba (modo {}, tmux {sesiones}, tunel {}); front reconstruido",
+                modo.como_texto(), tunel.map_or_else(|| "caído".to_owned(), |p| format!("pid {p}")))));
+        }
+    }
+    if sincronizar {
+        // La base solo se restaura con el backend parado.
+        super::parar_sesiones(ctx, &ficha.id, &ficha.puertos_todos())?;
+        sondas::esperar_libre(&ctx.ajustes, &ficha.puertos_remotos(modo), ESPERA_ESCUCHA)
+            .map_err(|m| anyhow::anyhow!("{m}"))?;
+    }
+    let prep = preparar::preparar(ctx, ficha, &rutas, &rama, modo)?;
+    if sincronizar {
+        let tablas = ficha.bd_desde_local.as_ref().map(|b| b.verificar.clone()).unwrap_or_default();
+        let nombre = prep.nombre_bd.clone().ok_or_else(|| anyhow::anyhow!("bdDesdeLocal sin base: la ficha no declara Cargo.toml con [package]"))?;
+        crate::bd::sincronizar(&ctx.ajustes, &ctx.taller, &nombre, &raiz, &tablas, op.bd)?;
+    }
+    let remotos = ficha.puertos_remotos(modo);
+    for (i, p) in remotos.iter().enumerate() {
+        let Some(boton) = prep.botones.get(i).or_else(|| prep.botones.first()) else {
+            anyhow::bail!("la ficha no declara botón para el puerto {p}");
+        };
+        let orden = crate::comandos::orden_up(&rutas.dir_remoto, &rutas.dir_logs, &rutas.target, &ficha.id, *p, boton, &prep.env, permanente)?;
+        super::remoto(&ctx.ajustes, &orden)?;
+    }
+    if let Err(m) = estado_arranque::esperar_escucha(ctx, &remotos, Duration::from_millis(ficha.arranque_ms())) {
+        // Un puerto público en la 89 queda expuesto sin firewall: se paran las sesiones propias.
+        super::parar_sesiones(ctx, &ficha.id, &remotos)?;
+        anyhow::bail!("{m}");
+    }
+    if let Ok(ajenos) = estado_arranque::ajenos_tras_arrancar(ctx, ficha, modo, &rutas) {
+        if !ajenos.is_empty() {
+            super::parar_sesiones(ctx, &ficha.id, &ajenos)?;
+            anyhow::bail!("los puertos {ajenos:?} los ocupa un proceso ajeno en {}", ctx.ajustes.host);
+        }
+    }
+    let pid = abrir_tunel(ctx, ficha, modo)?;
+    for (i, p) in remotos.iter().enumerate() {
+        let (ruta, marcador) = ficha.ruta_sonda(modo, *p);
+        let locales = ficha.puertos_locales(modo);
+        let ok = if ficha.usa_tunel() {
+            let l = locales.get(i).copied().unwrap_or(*p);
+            sondas::esperar_sonda(l, &ruta, Duration::from_millis(ficha.arranque_ms()), marcador.as_deref())
+        } else {
+            sondas::esperar_sonda_remota(&ctx.ajustes, *p, &ruta, Duration::from_millis(ficha.arranque_ms()), marcador.as_deref())
+        };
+        if !ok {
+            anyhow::bail!("probe sin respuesta {} (puerto {p})",
+                if ficha.usa_tunel() { "por el túnel" } else { "en la 89" });
+        }
+    }
+    estado::escribir(&ficha.id, &Estado {
+        host: ctx.ajustes.host.clone(), tunel_pid: pid, puertos: remotos.clone(), creado_en: crate::bd::marca_tiempo(),
+    })?;
+    Ok(Informe::ok(format!("up {id}: arrancado en {} (modo {}, puertos {}, {}) + probe verde",
+        ctx.ajustes.host, modo.como_texto(), remotos.iter().map(u16::to_string).collect::<Vec<_>>().join(", "),
+        pid.map_or_else(|| "sin túnel".to_owned(), |p| format!("túnel pid {p}")))))
+}
+
+/// Abre el túnel del modo, o adopta uno vivo con la misma forma.
+///
+/// [por que adoptar] El túnel permanente (`--solo-tunel`) puede estar ya cubriendo estos reenvíos;
+/// abrir otro choca en el puerto local y `ExitOnForwardFailure` mataría el nuevo.
+fn abrir_tunel(ctx: &Contexto, ficha: &Ficha, modo: Modo) -> anyhow::Result<Option<u32>> {
+    if !ficha.usa_tunel() { return Ok(None); }
+    let pares = ficha.pares_tunel(modo);
+    if pares.is_empty() { return Ok(None); }
+    if let Some(pid) = estado_arranque::tunel_vivo(ctx, ficha, modo) { return Ok(Some(pid)); }
+    let args = tunel::args_directo(&ctx.ajustes, &pares, ficha.es_permanente());
+    let log = crate::rutas::log_local(&ficha.id, "tunel");
+    let Some(t) = tunel::abrir(&ctx.ajustes, &args, &log, Duration::from_secs(8))? else {
+        anyhow::bail!("el túnel ssh no levantó (log {}); revisa el acceso a {}", log.display(), ctx.ajustes.host);
+    };
+    Ok(Some(t.pid))
+}
+
+/// El binario de Mutagen que declara `taller.json`.
+fn ajustes_mutagen(ctx: &Contexto) -> anyhow::Result<String> {
+    ctx.taller.mutagen.clone().ok_or_else(|| anyhow::anyhow!("taller.json no declara sync.binario (Mutagen)"))
+}
+
+/// Orden manual del túnel (expuesta para `up --solo-tunel`).
+pub fn args_tunel(ctx: &Contexto, ficha: &Ficha, pares: &[(u16, u16)]) -> Vec<String> {
+    tunel::args_directo(&ctx.ajustes, pares, ficha.es_permanente())
+}
+
+/// Comprueba que el host declarado admite el túnel (misma regla que cualquier orden remota).
+pub fn host_valido(ctx: &Contexto) -> bool {
+    transporte::host_permitido(&ctx.ajustes.host, &ctx.ajustes.host)
+}
