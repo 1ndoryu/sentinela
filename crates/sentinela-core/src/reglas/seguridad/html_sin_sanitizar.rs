@@ -37,17 +37,21 @@ impl Regla for HtmlSinSanitizar {
                 if apoyo::es_definicion_de_patron(l) { return false; }
                 if e.en_test(ln) || apoyo::suprimida(ruta, vista, self.nombre(), ln) { return false; }
                 if !(asignacion.is_match(l) || peligroso.is_match(l)) { return false; }
-                // Sin inyección dinámica: un literal a la derecha del `=` es seguro.
-                match l.split_once('=') {
-                    Some((_, derecha)) => {
-                        let d = derecha.trim_start();
-                        !(d.starts_with('"') || d.starts_with('\'') || d.starts_with('`'))
-                    }
-                    None => peligroso.is_match(l),
-                }
+                es_dinamica(l, peligroso)
             })
             .map(|(i, _)| Hallazgo::nuevo(self.nombre(), ruta, i + 1,
                 "HTML con datos sin sanitizar; escapa o usa un constructor seguro"))
             .collect()
+    }
+}
+
+/// ¿El valor inyectado es dinámico? Un literal de cadena a la derecha del `=` es estático y seguro.
+fn es_dinamica(linea: &str, peligroso: &Regex) -> bool {
+    match linea.split_once('=') {
+        Some((_, derecha)) => {
+            let d = derecha.trim_start();
+            !(d.starts_with('"') || d.starts_with('\'') || d.starts_with('`'))
+        }
+        None => peligroso.is_match(linea),
     }
 }

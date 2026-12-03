@@ -49,11 +49,10 @@ impl Regla for CloneBajoLock {
             if let Some(nombre) = guard.captures(linea).and_then(|c| c.get(1)) {
                 vivos.push((nombre.as_str().to_owned(), nivel));
             }
-            if !e.en_test(ln) && !apoyo::suprimida(ruta, vista, self.nombre(), ln) {
-                if let Some(nombre) = clon_bajo_lock(&vivos, linea) {
-                    salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln,
-                        format!("`{nombre}.clone()` bajo lock; clona después de soltarlo")));
-                }
+            let reportable = !e.en_test(ln) && !apoyo::suprimida(ruta, vista, self.nombre(), ln);
+            if let (true, Some(nombre)) = (reportable, clon_bajo_lock(&vivos, linea)) {
+                salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln,
+                    format!("`{nombre}.clone()` bajo lock; clona después de soltarlo")));
             }
             // Sigue vivo mientras su bloque siga abierto.
             vivos.retain(|(_, n)| nivel >= *n);

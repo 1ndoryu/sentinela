@@ -11,6 +11,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::estructura::Estructura;
 use crate::hallazgo::Hallazgo;
 use crate::lenguaje::Lenguaje;
 use crate::regla::{Familia, Regla};
@@ -40,17 +41,21 @@ impl Regla for CodigoIncompleto {
             }
         }
         if vista.lenguaje == Lenguaje::Rust {
-            if let Some(macros) = MACRO.as_ref() {
-                for (i, linea) in vista.codigo.split('\n').enumerate() {
-                    let ln = i + 1;
-                    if e.en_test(ln) || !macros.is_match(linea) { continue; }
-                    if apoyo::suprimida(ruta, vista, self.nombre(), ln) { continue; }
-                    salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln, "macro de código incompleto en producción"));
-                }
-            }
+            salida.extend(marcas_de_macro(ruta, vista, e));
         }
         salida
     }
+}
+
+/// Macros `todo!()`/`unimplemented!()` que quedaron en producción (no en pruebas).
+fn marcas_de_macro(ruta: &str, vista: &Vista, e: &Estructura) -> Vec<Hallazgo> {
+    let Some(macros) = MACRO.as_ref() else { return Vec::new() };
+    vista.codigo.split('\n').enumerate()
+        .map(|(i, linea)| (i + 1, linea))
+        .filter(|(ln, linea)| !e.en_test(*ln) && macros.is_match(linea))
+        .filter(|(ln, _)| !apoyo::suprimida(ruta, vista, "codigo-incompleto", *ln))
+        .map(|(ln, _)| Hallazgo::nuevo("codigo-incompleto", ruta, ln, "macro de código incompleto en producción"))
+        .collect()
 }
 
 /// Heurística: la línea trae la marca de un comentario en cualquiera de los lenguajes del motor.

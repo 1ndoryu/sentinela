@@ -40,16 +40,16 @@ impl Regla for AxumRutaSintaxis {
             // `{*rest}` sin llave también. `{id}` bien escrito no es un hallazgo.
             let comodin_suelto = camino.contains("*rest") && !camino.contains("{*rest}");
             if vieja || comodin_suelto {
-                let motivo = if vieja && nueva {
-                    "mezcla `:id` y `{id}`; usa una sola sintaxis"
-                } else if vieja {
-                    "`:id` es la sintaxis de axum 0.7; en 0.8 es `{id}` y esto paniquea al montar"
-                } else {
-                    "`*rest` sin llave; en axum 0.8 es `{*rest}`"
-                };
-                salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln, format!("`{camino}` {motivo}")));
+                salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln, format!("`{camino}` {}", motivo(vieja, nueva))));
             }
         }
         salida
     }
+}
+
+/// Motivo del hallazgo según qué sintaxis se mezcló.
+fn motivo(vieja: bool, nueva: bool) -> &'static str {
+    if vieja && nueva { return "mezcla `:id` y `{id}`; usa una sola sintaxis"; }
+    if vieja { return "`:id` es la sintaxis de axum 0.7; en 0.8 es `{id}` y esto paniquea al montar"; }
+    "`*rest` sin llave; en axum 0.8 es `{*rest}`"
 }

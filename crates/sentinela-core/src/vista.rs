@@ -100,6 +100,21 @@ fn enmascarar(lenguaje: Lenguaje, texto: &str) -> (String, String) {
             i = fin;
             continue;
         }
+        // Cadena cruda de Rust (`r"…"`, `r#"…"#`, `br##"…"##`): sus comillas internas no cierran.
+        // Se mira antes que la comilla normal porque `r#"` contiene una `"` que no abre nada.
+        if lenguaje == Lenguaje::Rust {
+            if let Some(fin) = fin_de_cruda(b, i) {
+                blanquear(&mut cod, i + 1, fin);
+                i = fin;
+                continue;
+            }
+        }
+        // Un tiempo de vida de Rust (`&'a str`) no abre cadena: la `'` de `'a` cierra en la
+        // siguiente `'`, que es código de verdad. Se distingue por la forma del literal de carácter.
+        if lenguaje == Lenguaje::Rust && c == b'\'' && !es_caracter_rust(b, i) {
+            i += 1;
+            continue;
+        }
         // Cadena: se conserva en `con` y se vacía en `cod`.
         if c == b'"' || c == b'\'' || (c == b'`' && matches!(lenguaje, Lenguaje::Ts | Lenguaje::Js)) {
             let fin = fin_de_cadena(b, i, c, lenguaje);
@@ -119,12 +134,54 @@ fn fin_de_cadena(b: &[u8], ini: usize, comilla: u8, lenguaje: Lenguaje) -> usize
         match b[i] {
             b'\\' => i += 2,
             c if c == comilla => return i + 1,
-            // Una cadena sin cerrar muere en el salto de línea salvo en la plantilla de TS.
-            b'\n' if comilla != b'`' || !matches!(lenguaje, Lenguaje::Ts | Lenguaje::Js) => return i,
+            // Una cadena sin cerrar muere en el salto de línea, salvo donde puede cruzar líneas:
+            // la plantilla de TS/JS y la cadena normal de Rust (`"…\n…"` es legal).
+            b'\n' if cierra_en_salto(comilla, lenguaje) => return i,
             _ => i += 1,
         }
     }
     b.len()
+}
+
+fn cierra_en_salto(comilla: u8, lenguaje: Lenguaje) -> bool {
+    if comilla == b'`' && matches!(lenguaje, Lenguaje::Ts | Lenguaje::Js) { return false; }
+    !(lenguaje == Lenguaje::Rust && comilla == b'"')
+}
+
+/// Fin de una cadena cruda de Rust (`r"…"`, `r#"…"#`, `br##"…"##`), si `i` la empieza.
+///
+/// [por que hace falta] Sus comillas internas no cierran: sin esto, la primera `"` de dentro
+/// terminaba la cadena y el resto se leía como código, con llaves y todo.
+fn fin_de_cruda(b: &[u8], ini: usize) -> Option<usize> {
+    // Un identificador que acabe en `r` (`bar"`) no abre una cruda.
+    if ini > 0 && matches!(b[ini - 1], b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'_') { return None; }
+    let mut j = ini;
+    if matches!(b[j], b'b' | b'c') { j += 1; }
+    if b.get(j) != Some(&b'r') { return None; }
+    j += 1;
+    let mut almohadillas = 0;
+    while b.get(j) == Some(&b'#') { almohadillas += 1; j += 1; }
+    if b.get(j) != Some(&b'"') { return None; }
+    let mut k = j + 1;
+    while k < b.len() {
+        if b[k] == b'"'
+            && b.get(k + 1..k + 1 + almohadillas).is_some_and(|h| h.iter().all(|x| *x == b'#'))
+        {
+            return Some(k + 1 + almohadillas);
+        }
+        k += 1;
+    }
+    Some(b.len())
+}
+
+/// ¿Rust: esto es un literal de carácter y no el `'` de un tiempo de vida (`&'a str`)?
+fn es_caracter_rust(b: &[u8], i: usize) -> bool {
+    match b.get(i + 1) {
+        // `'\n'`, `'\''`, `'\u{1F600}'`: el escape cierra en la comilla que lo sigue.
+        Some(b'\\') => true,
+        Some(_) => b.get(i + 2) == Some(&b'\''),
+        None => false,
+    }
 }
 
 fn a_texto(v: Vec<u8>) -> String { String::from_utf8_lossy(&v).into_owned() }
@@ -138,6 +195,28 @@ mod pruebas {
         let v = Vista::nueva(Lenguaje::Ts, "const a = \"// no es comentario\"; // sí\n".into());
         assert!(v.codigo.contains("const a"));
         assert_eq!(v.linea_de(10), 1);
+    }
+
+    #[test]
+    fn la_cadena_de_rust_cruza_lineas() {
+        // Un literal multi-línea es lo normal en una prueba: su contenido no es código.
+        let v = Vista::nueva(Lenguaje::Rust, "let a = \"x\n{\n\"; fn b() {}\n".into());
+        assert_eq!(v.codigo.lines().nth(1).map(str::trim), Some(""), "la llave de la cadena no es código");
+        assert!(v.codigo.contains("fn b()"));
+    }
+
+    #[test]
+    fn la_cadena_cruda_de_rust_conserva_sus_comillas() {
+        let v = Vista::nueva(Lenguaje::Rust, "let p = r#\"a{b\"#;\nfn f() {}\n".into());
+        assert!(!v.codigo.contains("{b"), "la comilla interna de la cruda no cierra la cadena");
+        assert!(v.codigo.contains("fn f()"));
+    }
+
+    #[test]
+    fn el_tiempo_de_vida_de_rust_no_abre_cadena() {
+        let v = Vista::nueva(Lenguaje::Rust, "fn f<'a>(x: &'a str) -> char { let c = 'x'; c }\n".into());
+        assert!(v.codigo.contains("str"), "la cadena no debe tragarse el resto de la firma");
+        assert!(v.codigo.contains('{') && v.codigo.contains('}'));
     }
 
     #[test]
