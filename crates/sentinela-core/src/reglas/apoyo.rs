@@ -1,0 +1,168 @@
+/*! Piezas compartidas por las reglas: regla de una regex, y utilidades de línea.
+
+[por que una regex por regla y no un motor genérico] Casi todas las reglas son «una regex por
+línea sobre la vista sin comentarios»; tenerlo en un tipo evita repetir el mismo `impl Regla`
+treinta veces y deja cada archivo de regla en unas pocas líneas de intención.
+
+`fancy-regex` está prohibido (invariante §3.4): solo `regex` y `LazyLock`. */
+
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use crate::hallazgo::Hallazgo;
+use crate::regla::{Familia, Regla};
+use crate::vista::Vista;
+
+/// Regla que busca un patrón en cada línea de `vista.codigo` (sin comentarios ni cadenas).
+pub struct ReglaRegex {
+    pub nombre: &'static str,
+    pub familia: Familia,
+    pub descripcion: &'static str,
+    pub patron: LazyLock<Regex>,
+    /// Si es `true`, no cuenta dentro de tests ni de `#[cfg(test)]`.
+    pub solo_produccion: bool,
+    pub mensaje: &'static str,
+}
+
+impl Regla for ReglaRegex {
+    fn nombre(&self) -> &'static str { self.nombre }
+    fn familia(&self) -> Familia { self.familia }
+    fn descripcion(&self) -> &'static str { self.descripcion }
+
+    fn analizar(&self, ruta: &str, vista: &Vista) -> Vec<Hallazgo> {
+        let estructura = vista.estructura(ruta);
+        let mut salida = Vec::new();
+        for (i, linea) in vista.codigo.split('\n').enumerate() {
+            if self.solo_produccion && estructura.en_test(i + 1) { continue; }
+            if self.patron.is_match(linea) {
+                salida.push(Hallazgo::nuevo(self.nombre, ruta, i + 1, self.mensaje));
+            }
+        }
+        salida
+    }
+}
+
+/// Un patrón de regla, compilado una sola vez.
+pub type Patron = LazyLock<Option<Regex>>;
+
+/// Compila el patrón de una regla.
+///
+/// [por que `Option` y no `panic!`] El workspace deniega `unwrap` y `panic!`. Un patrón estático
+/// inválido es un fallo de programación: se avisa una vez al inicializar y la regla calla; los
+/// fixtures de la regla lo delatan al primer test.
+pub fn compilar(patron: &'static str) -> Option<Regex> {
+    match Regex::new(patron) {
+        Ok(r) => Some(r),
+        Err(e) => {
+            eprintln!("sentinela: patrón inválido {patron:?}: {e}");
+            None
+        }
+    }
+}
+
+/// Supresión auditable: `// sentinela-ok(<regla>): <motivo>` en la línea o en la anterior.
+///
+/// Es la única vía legítima de callar un hallazgo, y exige motivo para que quede en el diff.
+pub fn suprimida(ruta: &str, vista: &Vista, regla: &str, linea: usize) -> bool {
+    let _ = ruta;
+    let etiqueta = format!("sentinela-ok({regla})");
+    [linea, linea.saturating_sub(1)].iter().any(|l| {
+        if *l == 0 { return false; }
+        let texto = vista.texto_linea(*l);
+        match texto.find(&etiqueta) {
+            Some(p) => texto.get(p + etiqueta.len()..).is_some_and(|resto| resto.contains(':')),
+            None => false,
+        }
+    })
+}
+
+/// ¿La posición cae dentro de un literal de patrón (`r"…"` / `r#"…"#`)?
+///
+/// [por que] Una regla que busca SQL o shell ve su propio patrón: `compilar(r"(?i)select …")`
+/// no es una consulta, es la definición de la regla. El prefijo `r` (raw) es el marcador fiable.
+pub fn en_literal_de_patron(linea: &str, pos: usize) -> bool {
+    let b = linea.as_bytes();
+    let mut i = 0;
+    while i < pos {
+        let es_raw = b[i] == b'r'
+            && b.get(i.wrapping_sub(1)).map_or(true, |c| !c.is_ascii_alphanumeric() && *c != b'_')
+            && matches!(b.get(i + 1), Some(b'"') | Some(b'#'));
+        if !es_raw { i += 1; continue; }
+        let mut almillas = 0;
+        let mut j = i + 1;
+        while b.get(j) == Some(&b'#') { almillas += 1; j += 1; }
+        // Apertura: `r"` o `r#"…"#`. Se busca el cierre con el mismo número de almohadillas.
+        let cierre: Vec<u8> = std::iter::once(b'"').chain(std::iter::repeat(b'#').take(almillas)).collect();
+        j += 1;
+        let mut fin = None;
+        while j + cierre.len() <= b.len() {
+            if b.get(j..j + cierre.len()) == Some(&cierre[..]) { fin = Some(j + cierre.len()); break; }
+            j += 1;
+        }
+        match fin {
+            // La posición está dentro del literal.
+            Some(f) if pos < f => return true,
+            Some(f) => i = f,
+            None => return pos > i,
+        }
+    }
+    false
+}
+
+/// ¿La línea define un patrón (`apoyo::compilar(r"…")`)? Esa línea nunca es código infractor.
+///
+/// [por que central] Una regla cuyo patrón contiene el texto de otra (`part\.content_type`,
+/// `headers\(\)`) se dispararía contra su propia definición y la autovigilancia la vería como
+/// deuda. Detectar el literal raw aquí evita parchear regla por regla.
+pub fn es_definicion_de_patron(linea: &str) -> bool {
+    linea.contains("compilar(r")
+}
+
+/// Dónde cae un byte del original según las dos vistas enmascaradas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Zona {
+    /// Código de verdad (ni comentario ni cadena).
+    Codigo,
+    Comentario,
+    Cadena,
+}
+
+/// Clasifica un desplazamiento de bytes del original.
+///
+/// [por que sirve] `con_cadenas` conserva las cadenas y borra los comentarios; `codigo` borra
+/// ambas. Con las dos se distingue sin una tercera copia del archivo: si `con_cadenas` está en
+/// blanco era comentario; si `codigo` está en blanco pero `con_cadenas` no, era cadena.
+pub fn zona(vista: &Vista, pos: usize) -> Zona {
+    let con = vista.con_cadenas.as_bytes().get(pos).copied().unwrap_or(b' ');
+    let cod = vista.codigo.as_bytes().get(pos).copied().unwrap_or(b' ');
+    if con == b' ' || con == b'\n' || con == b'\r' {
+        Zona::Comentario
+    } else if cod == b' ' || cod == b'\n' || cod == b'\r' {
+        Zona::Cadena
+    } else {
+        Zona::Codigo
+    }
+}
+
+/// Describe un tramo de código para el mensaje, acotado para no inundar la salida.
+pub fn recortar(texto: &str, max: usize) -> String {
+    let limpio = texto.trim();
+    match limpio.char_indices().nth(max) {
+        Some((corte, _)) => format!("{}…", limpio.get(..corte).unwrap_or(limpio)),
+        None => limpio.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn la_supresion_exige_motivo() {
+        let v = Vista::nueva(crate::lenguaje::Lenguaje::Rust, "x // sentinela-ok(a) : porque\ny\n".into());
+        assert!(suprimida("r.rs", &v, "a", 1));
+        let v2 = Vista::nueva(crate::lenguaje::Lenguaje::Rust, "x // sentinela-ok(a)\ny\n".into());
+        assert!(!suprimida("r.rs", &v2, "a", 1));
+    }
+}

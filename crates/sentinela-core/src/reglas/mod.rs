@@ -2,4 +2,55 @@
 
 Cada regla vive en su propio archivo `<regla>.rs`, por debajo de 150 líneas, con una carpeta
 `tests/fixtures/<regla>/{positivo,negativo}` en la raíz del repo. Aquí solo se registran.
- */
+
+[por que una tabla estática] Añadir una regla es un archivo y una línea; el compilador avisa si se
+olvida cualquiera de las dos y el orden de la tabla es el de la salida, así que dos pasadas
+coinciden. */
+
+pub mod apoyo;
+pub mod rust;
+pub mod seguridad;
+pub mod universal;
+
+use crate::regla::Regla;
+
+pub const TODAS: &[&dyn Regla] = &[
+    // Universal
+    &universal::archivo_enorme::ArchivoEnorme,
+    &universal::funcion_larga::FuncionLarga,
+    &universal::anidacion_excesiva::AnidacionExcesiva,
+    &universal::parametros_excesivos::ParametrosExcesivos,
+    &universal::directorio_abarrotado::DirectorioAbarrotado,
+    &universal::error_silenciado::ErrorSilenciado,
+    &universal::error_enmascarado::ErrorEnmascarado,
+    &universal::codigo_incompleto::CodigoIncompleto,
+    &universal::emoji_en_codigo::EmojiEnCodigo,
+    &universal::git_add_all::GitAddAll,
+    // Seguridad
+    &seguridad::secreto_hardcodeado::SecretoHardcodeado,
+    &seguridad::secreto_en_log::SecretoEnLog,
+    &seguridad::sql_interpolado::SqlInterpolado,
+    &seguridad::n_plus_1::NPlus1Query,
+    &seguridad::toctou_select_insert::ToctouSelectInsert,
+    &seguridad::shell_interpolado::ShellInterpolado,
+    &seguridad::html_sin_sanitizar::HtmlSinSanitizar,
+    &seguridad::mime_type_cliente::MimeTypeCliente,
+    // Rust
+    &rust::lock_a_traves_de_await::LockATravesDeAwait,
+    &rust::block_en_async::BlockEnAsync,
+    &rust::rusqlite_en_async::RusqliteEnAsync,
+    &rust::clone_bajo_lock::CloneBajoLock,
+    &rust::path_join_sin_canonicalize::PathJoinSinCanonicalize,
+    &rust::axum_ruta_sintaxis::AxumRutaSintaxis,
+    &rust::handler_accede_bd::HandlerAccedeBd,
+    &rust::ruta_post_sin_rate_limit::RutaPostSinRateLimit,
+    &rust::sqlx_sin_macro::SqlxSinMacro,
+    &rust::unsafe_sin_justificacion::UnsafeSinJustificacion,
+];
+
+/// Las que necesitan el árbol entero; el motor las llama una vez con la raíz y las rutas.
+pub fn agregadas(raiz: &std::path::Path, rutas: &[String]) -> Vec<crate::hallazgo::Hallazgo> {
+    let mut salida = universal::directorio_abarrotado::hallazgos(rutas);
+    salida.extend(rust::higiene_cargo::hallazgos(raiz));
+    salida
+}
