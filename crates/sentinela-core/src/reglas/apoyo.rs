@@ -145,6 +145,48 @@ pub fn zona(vista: &Vista, pos: usize) -> Zona {
     }
 }
 
+/// Las líneas de `vista.codigo`: casi todas las reglas de TS/React recorren con índice.
+pub fn lineas_codigo(vista: &Vista) -> Vec<&str> {
+    vista.codigo.split('\n').collect()
+}
+
+/// Índice de la línea donde se cierra el bloque que se abre en `desde`, contando llaves.
+///
+/// [por que sobre `codigo`] Las llaves dentro de cadenas ya están en blanco; si se contara sobre
+/// el original, un `"{"` en un mensaje descuadraría el bloque y la regla miraría otra función.
+pub fn fin_de_bloque(lineas: &[&str], desde: usize) -> Option<usize> {
+    let mut nivel = 0i32;
+    for (i, linea) in lineas.iter().enumerate().skip(desde) {
+        nivel += linea.bytes().filter(|b| *b == b'{').count() as i32;
+        nivel -= linea.bytes().filter(|b| *b == b'}').count() as i32;
+        if nivel <= 0 && i >= desde && linea.contains('}') { return Some(i); }
+    }
+    None
+}
+
+/// Índice de la línea donde se cierra el paréntesis abierto en `desde` (llamadas partidas).
+///
+/// [por que aparte de `fin_de_bloque`] Una llamada como `fetch(\n  url,\n  opciones,\n)` no abre
+/// llaves; contar llaves devolvería la misma línea y la regla no vería los argumentos reales.
+pub fn fin_de_llamada(lineas: &[&str], desde: usize) -> Option<usize> {
+    let mut nivel = 0i32;
+    for (i, linea) in lineas.iter().enumerate().skip(desde) {
+        nivel += linea.bytes().filter(|b| *b == b'(').count() as i32;
+        nivel -= linea.bytes().filter(|b| *b == b')').count() as i32;
+        if nivel <= 0 && linea.contains(')') { return Some(i); }
+        // Tope: una llamada no razonable se corta para no recorrer el archivo entero.
+        if i - desde > 12 { return Some(i); }
+    }
+    None
+}
+
+/// ¿Alguna línea de `[desde, hasta]` (índices, inclusivo) cumple el patrón?
+pub fn alguna(lineas: &[&str], desde: usize, hasta: usize, patron: &Regex) -> bool {
+    lineas.iter().enumerate()
+        .filter(|(i, _)| *i >= desde && *i <= hasta)
+        .any(|(_, l)| patron.is_match(l))
+}
+
 /// Describe un tramo de código para el mensaje, acotado para no inundar la salida.
 pub fn recortar(texto: &str, max: usize) -> String {
     let limpio = texto.trim();

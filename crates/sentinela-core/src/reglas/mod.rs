@@ -10,6 +10,7 @@ coinciden. */
 pub mod apoyo;
 pub mod rust;
 pub mod seguridad;
+pub mod ts;
 pub mod universal;
 
 use crate::regla::Regla;
@@ -46,11 +47,29 @@ pub const TODAS: &[&dyn Regla] = &[
     &rust::ruta_post_sin_rate_limit::RutaPostSinRateLimit,
     &rust::sqlx_sin_macro::SqlxSinMacro,
     &rust::unsafe_sin_justificacion::UnsafeSinJustificacion,
+    // TypeScript / React
+    &ts::estilo::any_explicito::AnyExplicito,
+    &ts::estilo::non_null_assertion::NonNullAssertion,
+    &ts::estilo::console_en_produccion::ConsoleEnProduccion,
+    &ts::red::promise_sin_catch::PromiseSinCatch,
+    &ts::red::handler_sin_trycatch::HandlerSinTrycatch,
+    &ts::red::fetch_sin_timeout::FetchSinTimeout,
+    &ts::estilo::cola_sin_limite::ColaSinLimite,
+    &ts::react::usestate_excesivo::UseStateExcesivo,
+    &ts::react::useeffect_sin_cleanup::UseEffectSinCleanup,
+    &ts::red::listen_sin_cleanup::ListenSinCleanup,
+    &ts::react::mutacion_directa_estado::MutacionDirectaEstado,
+    &ts::react::update_optimista_sin_rollback::UpdateOptimistaSinRollback,
+    &ts::react::zustand_sin_selector::ZustandSinSelector,
+    &ts::react::zustand_sin_selector::ZustandObjetoSelector,
+    &ts::estilo::mixed_barrel_logic::MixedBarrelLogic,
+    &ts::red::api_obsoleta::ApiObsoleta,
 ];
 
 /// Las que necesitan el árbol entero; el motor las llama una vez con la raíz y las rutas.
 pub fn agregadas(raiz: &std::path::Path, rutas: &[String]) -> Vec<crate::hallazgo::Hallazgo> {
     let mut salida = universal::directorio_abarrotado::hallazgos(rutas);
     salida.extend(rust::higiene_cargo::hallazgos(raiz));
+    salida.extend(ts::red::api_endpoint_faltante::hallazgos(raiz, rutas));
     salida
 }

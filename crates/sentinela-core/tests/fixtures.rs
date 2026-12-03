@@ -48,10 +48,21 @@ fn analizar(ruta: &Path, regla: &str) -> Result<usize, Box<dyn Error>> {
     Ok(resultado.hallazgos.iter().filter(|h| h.regla == regla).count())
 }
 
-/// Qué espera un testigo por su nombre: `malo*` dispara, `bueno*` no.
+/// Qué espera un testigo: `malo*` dispara, `bueno*` no.
+///
+/// [por que también cuenta el directorio] Algunas reglas dependen del nombre del archivo
+/// (`mixed-barrel-logic` solo mira `index.*`), así que el testigo vive en `malo/index.ts`.
 fn espera_hallazgo(ruta: &Path) -> Option<bool> {
     let nombre = ruta.file_name()?.to_str()?;
-    if nombre.starts_with("malo") { Some(true) } else if nombre.starts_with("bueno") { Some(false) } else { None }
+    let carpeta = ruta.parent()?.file_name()?.to_str()?;
+    let etiqueta = if nombre.starts_with("malo") || carpeta == "malo" {
+        "malo"
+    } else if nombre.starts_with("bueno") || carpeta == "bueno" {
+        "bueno"
+    } else {
+        nombre
+    };
+    if etiqueta.starts_with("malo") { Some(true) } else if etiqueta.starts_with("bueno") { Some(false) } else { None }
 }
 
 #[test]
