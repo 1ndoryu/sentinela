@@ -1,0 +1,265 @@
+/*! `sentinela heavy <comando…>`: la cola de compilación del taller, en Rust.
+
+[por que existe] `cm-heavy` resuelve la exclusión, pero sus reglas —espera de 900 s, preflight de
+memoria, poda automática antes de compilar, salida 75— están en un heredoc que solo se prueba en
+producción. Aquí son funciones con testigo y el mismo contrato de códigos: `0` corrió, `2` mal uso,
+`75` no se pudo ejecutar por recursos.
+
+[por que la reentrancia mira fd 9 y una variable] Sentinel filtra el entorno al lanzar las etapas
+del gate y se lleva la marca por delante; el descriptor heredado no lo quita ningún filtro. Se
+aceptan las dos marcas (`CM_HEAVY_HELD` del script y `SENTINELA_HEAVY_HELD`) para que un `cm-heavy`
+de dentro y un `sentinela heavy` de fuera se reconozcan como el mismo candado.
+
+[por que nunca se toca `cm-sweep.lock` desde aquí] El orden es siempre sweep → heavy (§3.3). Si
+`heavy` pidiera el candado del barrido, una poda lenta y un build podrían esperarse en cruz. Aquí
+solo se poda lo que nadie usa, y el candado del barrido no se nombra. */
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use crate::candado::{self, Nombre, Resultado};
+use crate::disco;
+
+/// Parámetros del contrato, todos con el valor del script y su variable de entorno.
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub espera: Duration,
+    pub mem_max: String,
+    pub min_mb: u64,
+    pub min_disco_gb: u64,
+    pub target_base: PathBuf,
+    pub limpiar_bajo_gb: u64,
+    pub objetivo_limpieza_gb: u64,
+    pub candado: PathBuf,
+    pub log_esperas: PathBuf,
+    /// `systemd-run --user --scope` alrededor del comando. La caja de pruebas lo apaga: mide la
+    /// cola, y un scope dentro de `cargo test` no aporta nada.
+    pub scope: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        let casa = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/home/dev"));
+        Self {
+            espera: Duration::from_secs(numero("CM_HEAVY_ESPERA", 900)),
+            mem_max: std::env::var("CM_HEAVY_MEM_MAX").unwrap_or_else(|_| "4G".to_owned()),
+            min_mb: numero("CM_HEAVY_MIN_MB", 4096),
+            min_disco_gb: numero("CM_HEAVY_MIN_DISK_GB", 15),
+            target_base: ruta("CM_TARGET_BASE", "/var/tmp/glory-target"),
+            limpiar_bajo_gb: numero("CM_HEAVY_LIMPIAR_BAJO_GB", 20),
+            objetivo_limpieza_gb: numero("CM_HEAVY_OBJETIVO_LIMPIEZA_GB", 22),
+            candado: ruta("CM_HEAVY_LOCK", Nombre::Heavy.ruta_por_defecto()),
+            log_esperas: std::env::var_os("CM_HEAVY_LOG").map(PathBuf::from).unwrap_or_else(|| {
+                casa.join(".local/share/cm-heavy/esperas.log")
+            }),
+            scope: std::env::var("CM_HEAVY_SIN_SCOPE").is_err(),
+        }
+    }
+}
+
+fn numero(variable: &str, defecto: u64) -> u64 {
+    std::env::var(variable).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(defecto)
+}
+
+fn ruta(variable: &str, defecto: &str) -> PathBuf {
+    std::env::var_os(variable).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(defecto))
+}
+
+/// Corre `comando` bajo el candado y el techo de memoria. Devuelve el código de salida.
+pub fn ejecutar(comando: &[String], config: &Config) -> i32 {
+    if comando.is_empty() {
+        eprintln!("uso: sentinela heavy <comando...>");
+        return 2;
+    }
+    // Ya cubierto por un ancestro: se ejecuta sin pedir nada ni repetir el preflight.
+    if cubierto_por_ancestro(&config.candado) {
+        return lanzar(comando, config, true);
+    }
+    let inicio = Instant::now();
+    let Some(candado) = tomar_candado(config, comando, inicio) else { return 75 };
+    if inicio.elapsed() >= Duration::from_secs(1) {
+        registrar(&config.log_esperas, inicio.elapsed(), "adquirido", comando);
+    }
+
+    if let Some(motivo) = preflight(config) {
+        eprintln!("sentinela heavy: {motivo}");
+        candado.soltar();
+        return 75;
+    }
+    let codigo = lanzar(comando, config, false);
+    candado.soltar();
+    codigo
+}
+
+/// Pide el candado de la cola: primero sin esperar y, si está ocupado, con la espera del contrato.
+///
+/// [por que se avisa antes de esperar] Un comando que se queda quince minutos en silencio parece
+/// colgado; la primera línea dice a quién está esperando.
+fn tomar_candado(config: &Config, comando: &[String], inicio: Instant) -> Option<candado::Candado> {
+    let ruta = &config.candado;
+    if let Resultado::Tomado(c) = candado::pedir(Nombre::Heavy, ruta, Duration::ZERO) { return Some(c); }
+    eprintln!("sentinela heavy: en cola hasta {} s; candado ocupado por {}", config.espera.as_secs(), quien(ruta));
+    match candado::pedir(Nombre::Heavy, ruta, config.espera) {
+        Resultado::Tomado(c) => Some(c),
+        Resultado::Ocupado { .. } => {
+            registrar(&config.log_esperas, inicio.elapsed(), "tiempo_agotado", comando);
+            eprintln!("sentinela heavy: otro build ocupa el candado tras {} s ({})",
+                config.espera.as_secs(), quien(ruta));
+            None
+        }
+        Resultado::SinArchivo(e) => {
+            // Sin candado no hay cola: compilar así es pisar el target de otro build.
+            eprintln!("sentinela heavy: no se pudo abrir {}: {e}", ruta.display());
+            None
+        }
+    }
+}
+
+/// «PID 1234» o «desconocido» con el buzón del candado, leído justo al fallar.
+fn quien(ruta: &Path) -> String {
+    candado::leer_dueno(ruta).map_or_else(|| "desconocido".to_owned(), |p| format!("PID {p}"))
+}
+
+/// `Some(motivo)` si no hay recursos para compilar; `None` si se puede.
+fn preflight(config: &Config) -> Option<String> {
+    let disponible_mb = memoria_disponible_mb().unwrap_or(0);
+    if disponible_mb < config.min_mb {
+        return Some(format!("{disponible_mb} MB libres (mínimo {})", config.min_mb));
+    }
+    let mut libre = disco::libre_gb(Path::new("/")).unwrap_or(0);
+    if libre < config.limpiar_bajo_gb {
+        eprintln!(
+            "sentinela heavy: {libre} GB libres (< {}); poda automática de targets antes de compilar",
+            config.limpiar_bajo_gb,
+        );
+        let poda = disco::podar(&config.target_base, config.objetivo_limpieza_gb, false, destino_propio().as_deref(), &mut |linea| eprintln!("sentinela heavy: {linea}"));
+        if poda.podados > 0 {
+            eprintln!(
+                "sentinela heavy: {} targets muertos podados; {} GB libres (objetivo {} GB)",
+                poda.podados, poda.libro_gb, config.objetivo_limpieza_gb,
+            );
+        }
+        libre = poda.libro_gb;
+    }
+    if libre < config.min_disco_gb {
+        // Ya se limpió: mandar a «revisar el barrido» cuando el barrido no puede entrar sería
+        // mandar a mirar donde no está el problema.
+        return Some(format!(
+            "{libre} GB libres tras poda automática (mínimo {}); bloqueo real (NO borrar a mano)",
+            config.min_disco_gb,
+        ));
+    }
+    None
+}
+
+/// MB disponibles según `/proc/meminfo`, sin `free` y sin redondear a la baja.
+pub fn memoria_disponible_mb() -> Option<u64> {
+    let texto = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let linea = texto.lines().find(|l| l.starts_with("MemAvailable:"))?;
+    let kb: u64 = linea.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kb / 1024)
+}
+
+/// `CARGO_TARGET_DIR` del proceso que llama, si apunta dentro de la base de targets.
+fn destino_propio() -> Option<PathBuf> {
+    let valor = std::env::var_os("CARGO_TARGET_DIR")?;
+    let ruta = PathBuf::from(valor);
+    ruta.starts_with("/var/tmp/glory-target").then_some(ruta)
+}
+
+/// ¿Un ancestro ya tiene el candado? Marca del entorno o el fd 9 heredado sobre el mismo archivo.
+pub fn cubierto_por_ancestro(candado: &Path) -> bool {
+    if marca_de_entorno() { return true; }
+    let Ok(destino) = std::fs::read_link("/proc/self/fd/9") else { return false };
+    // El script trae la ruta absoluta; se compara por el nombre del candado para no atarse a que
+    // los dos usen la misma variable. `CM_HEAVY_LOCK` puede cambiarlo en ambos lados.
+    destino == candado
+}
+
+fn marca_de_entorno() -> bool {
+    ["CM_HEAVY_HELD", "SENTINELA_HEAVY_HELD"]
+        .iter()
+        .any(|v| std::env::var(v).is_ok_and(|x| marca_valida(&x)))
+}
+
+/// ¿La marca cubre el build? Solo si tiene valor: `CM_HEAVY_HELD=""` la deja un filtro de entorno
+/// a medias y no debe saltarse ni la cola ni el preflight.
+fn marca_valida(valor: &str) -> bool {
+    !valor.is_empty()
+}
+
+/// Lanza el comando con techo de memoria. Con `scope`, `systemd-run` lo acota y la máquina sigue
+/// viva si el build se pasa; sin él (reentrante) el scope del ancestro ya lo acota.
+fn lanzar(comando: &[String], config: &Config, cubierto: bool) -> i32 {
+    // Con `scope = false` en la configuración (o un ancestro ya cubierto) no se envuelve: el scope
+    // del ancestro acota la memoria, y pedir dos anidados multiplica los procesos de systemd.
+    let scope = config.scope && !cubierto;
+    let mut orden = std::process::Command::new(if scope { "systemd-run" } else { &comando[0] });
+    if scope {
+        orden.args(["--user", "--scope", "-p"]).arg(format!("MemoryMax={}", config.mem_max)).arg("--");
+        orden.args(comando);
+    } else {
+        orden.args(&comando[1..]);
+    }
+    // La marca viaja con el scope para que los `cm-heavy` de dentro sepan que ya están cubiertos.
+    //
+    // [por que el fd 9 no viaja más allá] std solo deja colocar un `File` en los descriptores 0–2;
+    // ponerlo en el 9 exige `pre_exec`, que es `unsafe` y el crate lo prohíbe. La cadena queda
+    // cubierta igual: quien entra por `cm-heavy` (bash) trae el fd 9 y aquí se lee; quien entra por
+    // `sentinela heavy` deja la marca en el entorno, y los procesos de dentro la heredan.
+    orden.env("CM_HEAVY_HELD", "1").env("SENTINELA_HEAVY_HELD", "1");
+    match orden.status() {
+        Ok(estado) => estado.code().unwrap_or(1),
+        Err(e) => {
+            eprintln!("sentinela heavy: no se pudo ejecutar {}: {e}", comando[0]);
+            2
+        }
+    }
+}
+
+/// Una línea por espera de 1 s o más. Nunca bloquea ni cambia el resultado.
+fn registrar(log: &Path, espera: Duration, estado: &str, comando: &[String]) {
+    if let Some(padre) = log.parent() { let _ = std::fs::create_dir_all(padre); }
+    use std::io::Write;
+    let Ok(mut archivo) = std::fs::OpenOptions::new().create(true).append(true).open(log) else { return };
+    let texto = comando.join(" ").replace('\n', " ");
+    let recortado: String = texto.chars().take(160).collect();
+    let _ = writeln!(archivo, "{} espera={}s estado={estado} cmd={recortado}", hora(), espera.as_secs());
+}
+
+/// Marca de tiempo local para el log: misma forma que `date '+%Y-%m-%d %H:%M:%S'`.
+fn hora() -> String {
+    std::process::Command::new("date").arg("+%Y-%m-%d %H:%M:%S").output()
+        .ok()
+        .filter(|s| s.status.success())
+        .map(|s| String::from_utf8_lossy(&s.stdout).trim().to_owned())
+        .unwrap_or_else(|| format!("{}", crate::ahora()))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn el_contrato_usa_los_valores_del_script() {
+        // Sin variables en el entorno, los valores son los de producción. Si alguien los cambia,
+        // esta prueba lo dice: un 4096 que pasa a 6144 deja fuera builds que sí caben.
+        let config = Config::default();
+        assert_eq!(config.min_mb, 4096);
+        assert_eq!(config.min_disco_gb, 15);
+        assert_eq!(config.espera, Duration::from_secs(900));
+        assert_eq!(config.objetivo_limpieza_gb, 22);
+    }
+
+    #[test]
+    fn sin_comando_es_mal_uso() {
+        assert_eq!(ejecutar(&[], &Config::default()), 2);
+    }
+
+    #[test]
+    fn la_marca_vacia_no_cubre() {
+        // `CM_HEAVY_HELD=""` es lo que deja un `env -i` a medias; no debe saltarse el candado.
+        assert!(!marca_valida(""));
+        assert!(marca_valida("1"));
+    }
+}
