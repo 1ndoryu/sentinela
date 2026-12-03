@@ -79,6 +79,26 @@ enum Comando {
         #[arg(long = "en-taller")]
         en_taller: bool,
     },
+    /// Corre un comando bajo la cola del taller (candado, techo de memoria y preflight).
+    Heavy {
+        /// Comando y argumentos; todo lo que va detrás.
+        #[arg(trailing_var_arg = true, required = true)]
+        comando: Vec<String>,
+    },
+    /// Barrido de limpieza de la 89 (siempre como `dev`, nunca como `root`).
+    SweepDev {
+        /// Solo dice qué borraría; no borra nada.
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+    },
+    /// Foto del taller en el JSON del panel (contrato v1).
+    Sonda {
+        /// Añade la foto a `~/taller/_datos/estado.jsonl`.
+        #[arg(long)]
+        registrar: bool,
+    },
+    /// Recrea las sesiones `tmux` caídas de los proyectos supervisados.
+    Vigilar,
     /// Gestiona la configuración global de sentinela.
     #[command(subcommand)]
     Config(ConfigComando),
@@ -126,6 +146,26 @@ fn main() {
             let raiz = raiz.map_or_else(|| PathBuf::from("."), PathBuf::from);
             preparar_prueba(&raiz, &proyecto, filtro, alcance.map(PathBuf::from), en_taller)
         }
+        Comando::Heavy { comando } => {
+            // Un `heavy` de fuera del taller es casi siempre un error de dedo: el contrato de la 89
+            // dice que nada compila fuera de `cm-heavy`, y aquí estamos dentro de él.
+            if cfg!(not(target_os = "linux")) {
+                eprintln!("sentinela: `heavy` solo tiene sentido en la 89 (Linux); aquí no hay cola que pedir");
+                2
+            } else {
+                sentinela_infra::heavy::ejecutar(&comando, &sentinela_infra::heavy::Config::default())
+            }
+        }
+        Comando::SweepDev { dry_run } => {
+            if cfg!(not(target_os = "linux")) {
+                eprintln!("sentinela: `sweep-dev` corre en la 89 (Linux); nada que barrer aquí");
+                2
+            } else {
+                sentinela_infra::sweep::ejecutar(dry_run)
+            }
+        }
+        Comando::Sonda { registrar } => sentinela_infra::sonda::ejecutar(registrar),
+        Comando::Vigilar => sentinela_infra::vigilante::ejecutar(),
         Comando::Config(ConfigComando::Doctor) => resultado(sentinela_taller::config::doctor()),
         Comando::Config(ConfigComando::Migrar { area }) => {
             resultado(sentinela_taller::config::migrar(area.as_deref()))
