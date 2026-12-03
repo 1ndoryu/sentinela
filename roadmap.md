@@ -11,7 +11,7 @@ se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --
 
 ## Siguiente bloque ejecutable
 
-- [ ] `S3` — **Infraestructura de la 89: `heavy`, `sweep-dev`, `sonda`, `vigilar`.**
+- [ ] `S2-bis` — **Blindar `sentinela-alcance` contra doble ejecución y falsos `Completo`/`Docs`.** Criterio de hecho: `huella.rs` usa blobs Git de código excluyendo docs (mismo BLAKE3 antes y después de `roadmap.md` + `git commit`), `clasificador.rs` filtra docs antes de clasificar y soporta crate raíz + filtro de módulo, `RustRapido` corre en `≤ 60 s` sin suite completa, y todos los tests + `sentinela check --all` (0 hallazgos) pasan en la 89.
 - [ ] `S4` — **Mando completo del taller.**
 - [ ] `S5` — **Validación en sombra y estrés.**
 - [ ] `S6` — **Piloto real y v1.0.0.**
