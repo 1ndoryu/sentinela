@@ -78,7 +78,7 @@ impl Excepciones {
     pub fn cubre(&self, h: &Hallazgo) -> bool {
         self.lista.iter().any(|e| {
             // Sin `regla`, la excepción calla el archivo entero.
-            e.regla.as_ref().map_or(true, |r| r == h.regla) && coincide(&e.ruta, &h.ruta)
+            e.regla.as_ref().is_none_or(|r| r == h.regla) && coincide(&e.ruta, &h.ruta)
         })
     }
 

@@ -86,14 +86,14 @@ pub fn en_literal_de_patron(linea: &str, pos: usize) -> bool {
     let mut i = 0;
     while i < pos {
         let es_raw = b[i] == b'r'
-            && b.get(i.wrapping_sub(1)).map_or(true, |c| !c.is_ascii_alphanumeric() && *c != b'_')
+            && b.get(i.wrapping_sub(1)).is_none_or(|c| !c.is_ascii_alphanumeric() && *c != b'_')
             && matches!(b.get(i + 1), Some(b'"') | Some(b'#'));
         if !es_raw { i += 1; continue; }
         let mut almillas = 0;
         let mut j = i + 1;
         while b.get(j) == Some(&b'#') { almillas += 1; j += 1; }
         // Apertura: `r"` o `r#"…"#`. Se busca el cierre con el mismo número de almohadillas.
-        let cierre: Vec<u8> = std::iter::once(b'"').chain(std::iter::repeat(b'#').take(almillas)).collect();
+        let cierre: Vec<u8> = std::iter::once(b'"').chain(std::iter::repeat_n(b'#', almillas)).collect();
         j += 1;
         let mut fin = None;
         while j + cierre.len() <= b.len() {
