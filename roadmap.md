@@ -11,8 +11,6 @@ se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --
 
 ## Siguiente bloque ejecutable
 
-- [ ] `S1b` — **Reglas TS/React anti-IA-slop.**
-- [ ] `S1c` — **Motor CSS esencial.**
 - [ ] `S2` — **Puerta única: alcance por `git diff` y caché BLAKE3.**
 - [ ] `S3` — **Infraestructura de la 89: `heavy`, `sweep-dev`, `sonda`, `vigilar`.**
 - [ ] `S4` — **Mando completo del taller.**
