@@ -11,10 +11,6 @@ se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --
 
 ## Siguiente bloque ejecutable
 
-- [ ] `S0` — **Scaffold, contratos y compilación cruzada.** Criterio de hecho: `clippy --all-targets
-  -- -D warnings` en 0, `sentinela --version` en Linux y `sentinela.exe --version` en Windows.
-- [ ] `S1a` — **Motor léxico y reglas universales, seguridad y Rust.** Criterio: fixtures en verde
-  y `sentinela check --all` del propio repo en 0 hallazgos.
 - [ ] `S1b` — **Reglas TS/React anti-IA-slop.**
 - [ ] `S1c` — **Motor CSS esencial.**
 - [ ] `S2` — **Puerta única: alcance por `git diff` y caché BLAKE3.**
@@ -25,7 +21,11 @@ se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --
 
 ## Pendientes
 
-- Sin pendientes fuera de las etapas del plan.
+- [ ] `S0-auto-sync` — **Sincronizar `~/.config/sentinela/config.toml` laptop → 89 por hash.** Criterio
+  de hecho: cambiar la config en el laptop y que la 89 reciba la copia (`0600`) antes del siguiente
+  comando remoto. Depende del transporte, que llega en `S4`.
+- [ ] `S1a-remoto` — **Dar remoto a `sentinela` y empujar.** Criterio de hecho: `git remote -v` con
+  un remoto propio y `main` empujada; hoy el repo solo tiene historia local.
 
 ## Bloqueos
 
