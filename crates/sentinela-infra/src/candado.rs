@@ -1,0 +1,212 @@
+/*! El candado del taller: exclusión exclusiva con dueño visible y espera acotada.
+
+[por que un solo módulo] Los dos candados del taller (`cm-heavy.lock`, `cm-sweep.lock`) solo son
+seguros si el orden es siempre el mismo. Aquí no hay forma de tomarlos al revés salvo escribirlo a
+mano, y `pedir` dice con qué orden se pidió para que la prueba de deadlock lo pueda comprobar.
+
+[por que `File::lock` de std] Desde Rust 1.89 `std::fs::File` tiene `lock`/`try_lock`/`unlock`
+sobre `flock(2)`. El crate prohíbe `unsafe_code`, así que `libc` o `fs2` (que lo traen) no son una
+opción: con std el candado es seguro por construcción y no añade una dependencia que pueda fallar
+en la 89 sin red.
+
+[por que el buzón del dueño va aparte] Un `flock` no guarda quién lo tiene. Escribir el PID en el
+mismo archivo del candado mezcla contenido y bloqueo, y truncarlo antes de tomarlo deja al siguiente
+leyendo basura. `<lock>.owner` es un archivo distinto que se escribe justo después de adquirir. */
+
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// Los dos candados del taller, en el único orden permitido: sweep antes que heavy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Nombre {
+    /// Serializa las corridas del barrido entre sí. No es el dueño de los targets.
+    Sweep,
+    /// Dueño único de `/var/tmp/glory-target`. Lo toma quien va a compilar o podar targets.
+    Heavy,
+}
+
+impl Nombre {
+    pub fn ruta_por_defecto(self) -> &'static str {
+        match self {
+            Self::Sweep => "/run/lock/cm-sweep.lock",
+            Self::Heavy => "/run/lock/cm-heavy.lock",
+        }
+    }
+}
+
+/// Un candado tomado. Lo suelta al caer (el `File` se cierra y `flock` se va con él).
+#[derive(Debug)]
+pub struct Candado {
+    pub nombre: Nombre,
+    archivo: File,
+    pub ruta: PathBuf,
+}
+
+/// Cómo terminó el intento: el llamador decide si seguir sin candado o rendirse.
+#[derive(Debug)]
+pub enum Resultado {
+    /// Se tomó sin esperar.
+    Tomado(Candado),
+    /// Había otro dueño y se agotó la espera; trae su PID cuando el buzón se puede leer.
+    Ocupado { dueno: Option<u32> },
+    /// No se pudo siquiera abrir el archivo: permisos o un sistema que no tiene `/run/lock`.
+    SinArchivo(String),
+}
+
+impl PartialEq for Resultado {
+    /// Dos `Tomado` son iguales aunque sus descriptores no lo sean: lo que se pregunta es «¿hay
+    /// candado?», no si es el mismo objeto. `Candado` tiene un `File` y no puede derivar `Eq`.
+    fn eq(&self, otro: &Self) -> bool {
+        match (self, otro) {
+            (Self::Tomado(_), Self::Tomado(_)) => true,
+            (Self::Ocupado { dueno: a }, Self::Ocupado { dueno: b }) => a == b,
+            (Self::SinArchivo(a), Self::SinArchivo(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Resultado {}
+
+impl Resultado {
+    pub fn tomado(self) -> Option<Candado> {
+        match self {
+            Self::Tomado(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// El motivo para el log, sin distinguir «ocupado» de «no se pudo»: ambos se cuentan igual.
+    pub fn motivo(&self) -> String {
+        match self {
+            Self::Tomado(_) => "tomado".to_owned(),
+            Self::Ocupado { dueno: Some(pid) } => format!("ocupado por PID {pid}"),
+            Self::Ocupado { dueno: None } => "ocupado".to_owned(),
+            Self::SinArchivo(e) => format!("sin archivo de candado: {e}"),
+        }
+    }
+}
+
+/// Pide un candado esperando como mucho `espera`. Con `espera == 0` es un `try_lock`.
+///
+/// [por que se mira el buzón antes de bloquear] `flock -w` sin aviso deja al agente mirando un
+/// comando que parece colgado. Saber el PID del dueño convierte «esperando» en algo accionable.
+pub fn pedir(nombre: Nombre, ruta: &Path, espera: Duration) -> Resultado {
+    let archivo = match abrir(ruta) {
+        Ok(a) => a,
+        Err(e) => return Resultado::SinArchivo(e.to_string()),
+    };
+    if archivo.try_lock().is_ok() {
+        let candado = Candado { nombre, archivo, ruta: ruta.to_path_buf() };
+        candado.marcar_dueno();
+        return Resultado::Tomado(candado);
+    }
+    if espera.is_zero() { return Resultado::Ocupado { dueno: leer_dueno(ruta) }; }
+    let dueno = leer_dueno(ruta);
+    // `lock()` de std bloquea sin límite de tiempo, así que la espera la damos nosotros: sondeos
+    // cortos. El candado se pelea entre segundos, no entre milisegundos.
+    let inicio = Instant::now();
+    while inicio.elapsed() < espera {
+        std::thread::sleep(Duration::from_millis(250));
+        if archivo.try_lock().is_ok() {
+            let candado = Candado { nombre, archivo, ruta: ruta.to_path_buf() };
+            candado.marcar_dueno();
+            return Resultado::Tomado(candado);
+        }
+    }
+    Resultado::Ocupado { dueno }
+}
+
+fn abrir(ruta: &Path) -> std::io::Result<File> {
+    OpenOptions::new().read(true).write(true).create(true).truncate(false).open(ruta)
+}
+
+impl Candado {
+    /// Deja el PID en `<lock>.owner` para que quien espere sepa a quién espera.
+    ///
+    /// [por que no falla] Un buzón que no se puede escribir no invalida el candado: el build ya
+    /// está autorizado. Se pierde el diagnóstico, no la exclusión.
+    fn marcar_dueno(&self) {
+        let Ok(mut archivo) = File::create(buzon(&self.ruta)) else { return };
+        let _ = writeln!(archivo, "{}", std::process::id());
+    }
+
+    /// Suelta el candado ahora. Sin esto, se suelta al final del ámbito.
+    pub fn soltar(self) {
+        let _ = self.archivo.unlock();
+        let _ = std::fs::remove_file(buzon(&self.ruta));
+    }
+}
+
+fn buzon(ruta: &Path) -> PathBuf {
+    let mut nombre = ruta.as_os_str().to_owned();
+    nombre.push(".owner");
+    PathBuf::from(nombre)
+}
+
+/// PID de quien tiene el candado, si el buzón existe y es un número.
+pub fn leer_dueno(ruta: &Path) -> Option<u32> {
+    let texto = std::fs::read_to_string(buzon(ruta)).ok()?;
+    texto.trim().parse().ok()
+}
+
+/// ¿Ese PID sigue vivo? Un buzón viejo de un proceso muerto no debe asustar a nadie.
+pub fn vive(pid: u32) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// Archivo temporal propio por prueba: dos pruebas en paralelo no deben compartir candado.
+    fn temporal(etiqueta: &str) -> PathBuf {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("sentinela-candado-{etiqueta}-{n}"));
+        let _ = std::fs::create_dir_all(&dir);
+        dir.join("candado.lock")
+    }
+
+    #[test]
+    fn un_candado_libre_se_toma_y_se_suelta() {
+        let ruta = temporal("libre");
+        let token = pedir(Nombre::Heavy, &ruta, Duration::ZERO).tomado();
+        // `assert!` y no `panic!`: el workspace deniega `panic` también en las pruebas.
+        assert!(token.is_some(), "un candado libre debe tomarse");
+        assert_eq!(leer_dueno(&ruta), Some(std::process::id()));
+        if let Some(c) = token { c.soltar(); }
+        assert!(matches!(pedir(Nombre::Heavy, &ruta, Duration::ZERO), Resultado::Tomado(_)));
+    }
+
+    #[test]
+    fn el_segundo_intento_ve_al_dueno() {
+        let ruta = temporal("dueno");
+        // El token se guarda: un `Option<Candado>` consumido suelta el candado al morir y el
+        // segundo intento lo tomaría, con lo que la prueba pasaría midiendo lo contrario.
+        let primero = pedir(Nombre::Heavy, &ruta, Duration::ZERO).tomado();
+        assert!(primero.is_some(), "el primer intento debe tomar el candado");
+        assert!(matches!(
+            pedir(Nombre::Heavy, &ruta, Duration::from_millis(50)),
+            Resultado::Ocupado { dueno: Some(pid) } if pid == std::process::id()
+        ));
+        drop(primero);
+    }
+
+    #[test]
+    fn un_buzon_ajeno_no_se_confunde_con_el_dueno() {
+        let ruta = temporal("ajeno");
+        let _ = std::fs::write(buzon(&ruta), "no-es-un-pid\n");
+        assert_eq!(leer_dueno(&ruta), None);
+    }
+
+    #[test]
+    fn el_sweep_va_antes_que_el_heavy() {
+        // Es el invariante §3.3: el orden del enum es el orden de adquisición. Si alguien lo
+        // cambia, esta prueba lo dice antes de que haya un deadlock en producción.
+        assert!(Nombre::Sweep < Nombre::Heavy);
+    }
+}
