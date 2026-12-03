@@ -1,5 +1,6 @@
 /*! Mando del taller: transporte a la 89, arranques, artefactos y cierre. */
 pub mod artefactos;
+pub mod audit;
 pub mod base;
 pub mod bd;
 pub mod binario;

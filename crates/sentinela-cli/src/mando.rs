@@ -121,6 +121,14 @@ pub fn cargo(args: &[String], proyecto: &Option<String>, area: &Option<String>) 
     sentinela_taller::cargo::ejecutar(&ctx, &sentinela_taller::cargo::Opciones { proyecto: proyecto.clone() }, args)
 }
 
+/// `audit [--proyecto <id>] [--json] [--fresco]`: vulnerabilidades de las dependencias.
+pub fn audit(proyecto: &Option<String>, json: bool, fresco: bool, area: &Option<String>) -> i32 {
+    let ctx = match contexto(area) { Ok(c) => c, Err(c) => return c };
+    sentinela_taller::audit::ejecutar(&ctx, &sentinela_taller::audit::Opciones {
+        proyecto: proyecto.clone(), json, fresco,
+    })
+}
+
 /// Opciones de `publicar-host`.
 #[derive(Debug, Clone, Default)]
 pub struct PublicarArgs {

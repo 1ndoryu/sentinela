@@ -204,6 +204,20 @@ enum Comando {
         #[arg(long)]
         area: Option<String>,
     },
+    /// Vulnerabilidades conocidas en las dependencias, medidas en la 89.
+    Audit {
+        /// Sobre un proyecto del registro; sin él, todos los activos.
+        #[arg(long)]
+        proyecto: Option<String>,
+        /// Salida JSON completa.
+        #[arg(long)]
+        json: bool,
+        /// Ignora la caché y vuelve a preguntar (la base de RUSTSEC cambia sin tocar el lockfile).
+        #[arg(long)]
+        fresco: bool,
+        #[arg(long)]
+        area: Option<String>,
+    },
     /// Publica un dev de la 89 en `<nombre>-dev.<zona>` por el túnel de Cloudflare.
     PublicarHost {
         /// Host completo, por ejemplo `mn-dev.wandori.us`.
@@ -311,6 +325,7 @@ fn main() {
         Comando::Artefactos { json, area } => mando::artefactos(json, &area),
         Comando::Puertos { json, area } => mando::puertos(json, &area),
         Comando::Cargo { args, proyecto, area } => mando::cargo(&args, &proyecto, &area),
+        Comando::Audit { proyecto, json, fresco, area } => mando::audit(&proyecto, json, fresco, &area),
         Comando::PublicarHost { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area } => {
             mando::publicar_host(&mando::PublicarArgs { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area })
         }
