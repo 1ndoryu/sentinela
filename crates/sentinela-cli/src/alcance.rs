@@ -73,5 +73,5 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
         println!("alcance escrito en {}", ruta.display());
     }
     // Se informa del sello, pero el código de salida dice si falta trabajo: 1 = falta algo.
-    if plan.cache_hit() { 0 } else { 1 }
+    if plan.cache_hit() || plan.sin_etapas() { 0 } else { 1 }
 }

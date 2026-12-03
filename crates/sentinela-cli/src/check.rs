@@ -10,7 +10,7 @@ que es la deuda heredada que no se toca pero tampoco crece. */
 use std::io::BufRead;
 use std::path::PathBuf;
 
-use sentinela_alcance::cache::{self, Sello};
+use sentinela_alcance::cache;
 use sentinela_alcance::nivel::Etapa;
 use sentinela_alcance::Manifiesto;
 use sentinela_core::descubrir;
@@ -87,8 +87,9 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     };
     let version = env!("CARGO_PKG_VERSION");
     let plan = sentinela_alcance::plan::desde_manifiesto(&manifiesto, &opciones.raiz, version);
-    if plan.cache_hit() {
-        println!("{}", plan.resumen());
+    // `check` solo posee la etapa de análisis; las de prueba son de `test`.
+    if plan.sin_etapas() || plan.analisis_cubierto() {
+        println!("{}", plan.resumen_analisis());
         return 0;
     }
 
@@ -102,18 +103,10 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
 
     // Solo un verde se firma: cachear un rojo lo convertiría en un rojo fantasma.
     if !resultado.hallazgos.is_empty() { return 1; }
-    let mut etapas: Vec<Etapa> = plan.cubiertas.clone();
-    etapas.push(Etapa::Analisis);
-    let sello = Sello {
-        huella: plan.huella.valor.clone(),
-        commit: plan.huella.commit.clone(),
-        rama: plan.huella.rama.clone(),
-        nivel: plan.nivel,
-        etapas,
-        version: version.to_owned(),
-        registrado: cache::ahora(),
-    };
-    if let Err(e) = cache::guardar(&manifiesto.proyecto, &sello) {
+    if let Err(e) = cache::anotar(
+        &manifiesto.proyecto, &plan.huella.valor, &plan.huella.commit, &plan.huella.rama,
+        plan.nivel, &[Etapa::Analisis], version,
+    ) {
         eprintln!("sentinela: sello no guardado: {e}");
     }
     0
@@ -128,6 +121,19 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
             return 2;
         }
     };
+    // Un cambio de sólo documentación no se analiza: ni ssh ni motor, se responde aquí.
+    if manifiesto.nivel == sentinela_alcance::Nivel::Docs {
+        println!("OK (docs {}, nada que verificar)", &manifiesto.huella[..12.min(manifiesto.huella.len())]);
+        return 0;
+    }
+    // El portátil guarda su propio sello tras cada pasada verde: la siguiente corrida con la misma
+    // huella se responde aquí y no abre conexión. Es lo que hace el cache hit de verdad instantáneo.
+    let version = env!("CARGO_PKG_VERSION");
+    let plan = sentinela_alcance::plan::desde_manifiesto(&manifiesto, &opciones.raiz, version);
+    if plan.sin_etapas() || plan.analisis_cubierto() {
+        println!("{}", plan.resumen_analisis());
+        return 0;
+    }
     let ajustes = match sentinela_taller::config::ajustes() {
         Ok(a) => a,
         Err(e) => {
@@ -142,7 +148,16 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
          sentinela check --en-taller --alcance {destino} --raiz {replicas}{json}",
         json = if opciones.json { " --json" } else { "" },
     );
-    crate::remoto::delegar_manifiesto(&ajustes.host, &orden, &manifiesto)
+    let codigo = crate::remoto::delegar_manifiesto(&ajustes.host, &orden, &manifiesto);
+    // Verde remoto = sello en el portátil también: la réplica ya lo escribió, esta copia evita el
+    // ssh de la próxima vez. Si fallara el guardado, la corrida sigue siendo válida.
+    if codigo == 0 {
+        let _ = cache::anotar(
+            &manifiesto.proyecto, &manifiesto.huella, &manifiesto.commit, &manifiesto.rama,
+            manifiesto.nivel, &[Etapa::Analisis], version,
+        );
+    }
+    codigo
 }
 
 fn imprimir_compacto(resultado: &Resultado) {
