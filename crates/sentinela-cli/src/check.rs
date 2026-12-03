@@ -10,6 +10,9 @@ que es la deuda heredada que no se toca pero tampoco crece. */
 use std::io::BufRead;
 use std::path::PathBuf;
 
+use sentinela_alcance::cache::{self, Sello};
+use sentinela_alcance::nivel::Etapa;
+use sentinela_alcance::Manifiesto;
 use sentinela_core::descubrir;
 use sentinela_core::hallazgo::Hallazgo;
 use sentinela_core::motor::{self, Resultado};
@@ -23,10 +26,19 @@ pub struct Opciones {
     pub raiz: PathBuf,
     pub json: bool,
     pub rutas: Vec<String>,
+    /// Manifiesto de alcance del portátil: aporta huella, proyecto y rutas.
+    pub alcance: Option<PathBuf>,
+    /// Ya estamos en la 89 con la réplica delante: analizar aquí y no delegar.
+    pub en_taller: bool,
 }
 
 /// Ejecuta la pasada; devuelve el código de salida (`0` limpio, `1` con hallazgos, `2` error).
 pub fn ejecutar(opciones: &Opciones) -> i32 {
+    // Un solo `.md` tocado no se analiza: el motor no lo trata como fuente y el agente merece
+    // la respuesta en la misma línea, no el ruido de «no hay archivos que analizar».
+    if let Some(alcance) = &opciones.alcance {
+        return con_alcance(opciones, alcance);
+    }
     let archivos = if opciones.tocados_stdin {
         let entrada = std::io::stdin().lock().lines().map_while(Result::ok);
         descubrir::filtrar_tocados(&opciones.raiz, entrada)
@@ -56,6 +68,81 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
         imprimir_compacto(&resultado);
     }
     if resultado.hallazgos.is_empty() { 0 } else { 1 }
+}
+
+/// Pasada con manifiesto: la huella y el nivel vienen del portátil, y el sello manda.
+///
+/// [por que se guarda el sello aquí y no en el portátil] El sello dice «esta huella ya pasó el
+/// análisis», y el análisis corrió en la 89. Quien mide es quien firma; el portátil solo transporta
+/// el manifiesto y lo consulta por esta misma carpeta de caché.
+fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
+    // En la 89 se analiza; en el portátil solo se calcula el alcance y se delega.
+    if !opciones.en_taller { return delegar_alcance(opciones, ruta); }
+    let manifiesto = match Manifiesto::leer(ruta) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("sentinela: {e}");
+            return 2;
+        }
+    };
+    let version = env!("CARGO_PKG_VERSION");
+    let plan = sentinela_alcance::plan::desde_manifiesto(&manifiesto, &opciones.raiz, version);
+    if plan.cache_hit() {
+        println!("{}", plan.resumen());
+        return 0;
+    }
+
+    let archivos = descubrir::filtrar_tocados(&opciones.raiz, manifiesto.rutas.iter().cloned());
+    let resultado = motor::correr(&opciones.raiz, archivos);
+    for aviso in &resultado.avisos {
+        eprintln!("sentinela: {aviso}");
+    }
+    println!("{}", resultado.escaneados);
+    if opciones.json { imprimir_json(&resultado); } else { imprimir_compacto(&resultado); }
+
+    // Solo un verde se firma: cachear un rojo lo convertiría en un rojo fantasma.
+    if !resultado.hallazgos.is_empty() { return 1; }
+    let mut etapas: Vec<Etapa> = plan.cubiertas.clone();
+    etapas.push(Etapa::Analisis);
+    let sello = Sello {
+        huella: plan.huella.valor.clone(),
+        commit: plan.huella.commit.clone(),
+        rama: plan.huella.rama.clone(),
+        nivel: plan.nivel,
+        etapas,
+        version: version.to_owned(),
+        registrado: cache::ahora(),
+    };
+    if let Err(e) = cache::guardar(&manifiesto.proyecto, &sello) {
+        eprintln!("sentinela: sello no guardado: {e}");
+    }
+    0
+}
+
+/// Calcula en el portátil, deja el manifiesto en la 89 y corre allí `check --alcance`.
+fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
+    let manifiesto = match Manifiesto::leer(ruta) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("sentinela: {e}");
+            return 2;
+        }
+    };
+    let ajustes = match sentinela_taller::config::ajustes() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("sentinela: {e}");
+            return 2;
+        }
+    };
+    let replicas = format!("{}/{}", ajustes.dir_remoto.trim_end_matches('/'), manifiesto.proyecto);
+    let destino = crate::remoto::ruta_remota(&manifiesto.proyecto);
+    let orden = format!(
+        "mkdir -p ~/.local/share/sentinela/alcance && cat > {destino} && \
+         sentinela check --en-taller --alcance {destino} --raiz {replicas}{json}",
+        json = if opciones.json { " --json" } else { "" },
+    );
+    crate::remoto::delegar_manifiesto(&ajustes.host, &orden, &manifiesto)
 }
 
 fn imprimir_compacto(resultado: &Resultado) {

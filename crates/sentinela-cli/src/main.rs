@@ -7,7 +7,10 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
+mod alcance;
 mod check;
+mod prueba;
+mod remoto;
 
 #[derive(Parser)]
 #[command(name = "sentinela", version, about = "Gate y mando del taller en un solo binario")]
@@ -34,6 +37,47 @@ enum Comando {
         json: bool,
         /// Rutas concretas (relativas a la raíz).
         rutas: Vec<String>,
+        /// Manifiesto de alcance escrito en el portátil: aporta huella, proyecto y rutas.
+        #[arg(long)]
+        alcance: Option<String>,
+        /// Ya estamos en la 89: analizar aquí en vez de delegar.
+        #[arg(long = "en-taller")]
+        en_taller: bool,
+    },
+    /// Calcula el alcance del cambio y deja el manifiesto para la 89 (solo portátil).
+    Alcance {
+        /// Raíz del proyecto; por defecto, el directorio actual.
+        #[arg(long)]
+        raiz: Option<String>,
+        /// Nombre del proyecto (carpeta de la caché); por defecto, el de la raíz.
+        #[arg(long)]
+        proyecto: Option<String>,
+        /// Fuerza el nivel completo.
+        #[arg(long)]
+        completo: bool,
+        /// Nivel explícito: docs, front-rapido, rust-rapido o completo.
+        #[arg(long)]
+        nivel: Option<String>,
+        /// Dónde dejar el manifiesto JSON para el wrapper.
+        #[arg(long)]
+        salida: Option<String>,
+    },
+    /// Compila y prueba en la 89 solo lo que el alcance exige, sin repetir lo ya verde.
+    Test {
+        /// Filtro de `cargo test`.
+        filtro: Option<String>,
+        /// Manifiesto de alcance escrito en el portátil.
+        #[arg(long)]
+        alcance: Option<String>,
+        /// Raíz del proyecto; por defecto, el directorio actual.
+        #[arg(long)]
+        raiz: Option<String>,
+        /// Nombre del proyecto (carpeta de caché y de la réplica).
+        #[arg(long)]
+        proyecto: Option<String>,
+        /// Ya estamos en la 89: no delegar, correr aquí.
+        #[arg(long = "en-taller")]
+        en_taller: bool,
     },
     /// Gestiona la configuración global de sentinela.
     #[command(subcommand)]
@@ -55,15 +99,32 @@ enum ConfigComando {
 fn main() {
     let cli = Cli::parse();
     let codigo = match cli.comando {
-        Comando::Check { all, tocados_stdin, raiz, json, rutas } => {
+        Comando::Check { all, tocados_stdin, raiz, json, rutas, alcance, en_taller } => {
             let opciones = check::Opciones {
                 todo: all,
                 tocados_stdin,
                 raiz: raiz.map_or_else(|| PathBuf::from("."), PathBuf::from),
                 json,
                 rutas,
+                alcance: alcance.map(PathBuf::from),
+                en_taller,
             };
             check::ejecutar(&opciones)
+        }
+        Comando::Alcance { raiz, proyecto, completo, nivel, salida } => {
+            let raiz = raiz.map_or_else(|| PathBuf::from("."), PathBuf::from);
+            let proyecto = proyecto.unwrap_or_else(|| nombre_de_proyecto(&raiz));
+            alcance::ejecutar(&alcance::Opciones {
+                raiz,
+                proyecto,
+                completo,
+                nivel,
+                salida: salida.map(PathBuf::from),
+            })
+        }
+        Comando::Test { filtro, alcance, raiz, proyecto, en_taller } => {
+            let raiz = raiz.map_or_else(|| PathBuf::from("."), PathBuf::from);
+            preparar_prueba(&raiz, &proyecto, filtro, alcance.map(PathBuf::from), en_taller)
         }
         Comando::Config(ConfigComando::Doctor) => resultado(sentinela_taller::config::doctor()),
         Comando::Config(ConfigComando::Migrar { area }) => {
@@ -71,6 +132,65 @@ fn main() {
         }
     };
     std::process::exit(codigo);
+}
+
+/// Resuelve de la config lo que `test` necesita para llegar a la 89.
+fn preparar_prueba(
+    raiz: &std::path::Path,
+    proyecto: &Option<String>,
+    filtro: Option<String>,
+    alcance: Option<PathBuf>,
+    en_taller: bool,
+) -> i32 {
+    let ajustes = match sentinela_taller::config::ajustes() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("sentinela: {e}");
+            return 2;
+        }
+    };
+    // El análisis vive en la 89; sin esta parada, `--local` compilaría en el portátil.
+    if !en_taller && ajustes.lugar != "taller" {
+        eprintln!("sentinela: [analisis] lugar = {:?}: `test` solo sabe correr en el taller", ajustes.lugar);
+        return 2;
+    }
+    let nombre = proyecto.clone().or_else(|| {
+        alcance.as_ref().and_then(|r| sentinela_alcance::Manifiesto::leer(r).ok()).map(|m| m.proyecto)
+    }).unwrap_or_else(|| nombre_de_proyecto(raiz));
+    let rama = alcance_de_rama(&alcance);
+    prueba::ejecutar(&prueba::Opciones {
+        alcance,
+        // En la 89 la réplica ya es la raíz: se usa tal cual la pase el mando remoto.
+        raiz: raiz.to_path_buf(),
+        proyecto: Some(nombre.clone()),
+        filtro,
+        host: ajustes.host,
+        dir_remoto: format!("{}/{}", ajustes.dir_remoto.trim_end_matches('/'), nombre),
+        target: format!("{}/{}_{}", ajustes.target_base.trim_end_matches('/'), nombre, rama),
+        lock: ajustes.lock,
+        en_taller,
+    })
+}
+
+/// Rama del manifiesto, saneada como `rcargo`: el target es `<proyecto>_<rama-slug>`.
+fn alcance_de_rama(alcance: &Option<PathBuf>) -> String {
+    let rama = alcance.as_ref()
+        .and_then(|r| sentinela_alcance::Manifiesto::leer(r).ok())
+        .map(|m| m.rama)
+        .unwrap_or_else(|| "main".to_owned());
+    let limpio: String = rama.to_lowercase().chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let limpio = limpio.trim_matches('-').to_owned();
+    if limpio.is_empty() { "main".to_owned() } else { limpio }
+}
+
+/// Nombre del proyecto a partir de su carpeta: `MN-Inmobiliaria`, no `MN-Inmobiliaria/.`.
+fn nombre_de_proyecto(raiz: &std::path::Path) -> String {
+    raiz.canonicalize().ok()
+        .and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "proyecto".to_owned())
 }
 
 /// Traduce un `Result` de la CLI a código de salida, diciendo el error por stderr.

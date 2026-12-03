@@ -24,6 +24,40 @@ fn base_config() -> PathBuf {
     }
 }
 
+/// Lo que la CLI necesita saber del taller, ya resuelto desde el TOML.
+#[derive(Debug, Clone)]
+pub struct Ajustes {
+    pub lugar: String,
+    pub host: String,
+    pub dir_remoto: String,
+    pub target_base: String,
+    pub lock: String,
+}
+
+/// Lee los ajustes con valores por defecto para lo que falte.
+///
+/// [por que hay defaults] Un `config.toml` de la versión anterior no tiene `target_base` ni `lock`:
+/// negarse por eso obligaría a editar a mano un archivo en cada máquina. Los defaults son los del
+/// taller real (`/var/tmp/glory-target`, `cm-heavy`), no invenciones.
+pub fn ajustes() -> anyhow::Result<Ajustes> {
+    let ruta = ruta_config();
+    let texto = std::fs::read_to_string(&ruta)
+        .map_err(|e| anyhow::anyhow!("no se pudo leer {}: {e}", ruta.display()))?;
+    let valor: toml::Value = toml::from_str(&texto)?;
+    let texto_de = |tabla: &str, clave: &str| {
+        valor.get(tabla).and_then(|t| t.get(clave)).and_then(|v| v.as_str()).map(str::to_owned)
+    };
+    let host = texto_de("taller", "host")
+        .ok_or_else(|| anyhow::anyhow!("falta [taller] host en {}", ruta.display()))?;
+    Ok(Ajustes {
+        lugar: texto_de("analisis", "lugar").unwrap_or_else(|| "taller".to_owned()),
+        host,
+        dir_remoto: texto_de("taller", "dir_remoto").unwrap_or_else(|| "~/taller".to_owned()),
+        target_base: texto_de("taller", "target_base").unwrap_or_else(|| "/var/tmp/glory-target".to_owned()),
+        lock: texto_de("taller", "lock").unwrap_or_else(|| "cm-heavy".to_owned()),
+    })
+}
+
 /// `sentinela config doctor`: existe, claves conocidas, permisos 0600 fuera de Windows.
 pub fn doctor() -> anyhow::Result<()> {
     let ruta = ruta_config();
