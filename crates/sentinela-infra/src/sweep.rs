@@ -123,6 +123,19 @@ impl Nivel {
     }
 }
 
+/// Umbral de un target para un `nivel` dado.
+///
+/// [por que depende del nivel y no solo del disco] El umbral de una rama principal sale de los
+/// umbrales del nivel (48 h en mantenimiento, 12 h en aviso); si se leyera del disco en la prueba,
+/// el resultado cambiaría según el uso del servidor que la ejecuta.
+fn umbral_target(nivel: Nivel, ruta: &Path, config: &Config) -> u64 {
+    let nombre = ruta.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let rama = nombre.rsplit_once('_').map(|(_, r)| r).unwrap_or("main");
+    if rama == "main" || rama == "master" { nivel.umbrales(config).target }
+    else if nivel == Nivel::Aviso { 2 }
+    else { config.umbral_rama_h }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Umbrales {
     pub target: u64,
@@ -327,11 +340,7 @@ impl<'a> Barrido<'a> {
 
     /// Umbral de un target concreto: las ramas de trabajo caducan antes que las principales.
     fn umbral_target(&self, ruta: &Path, config: &Config) -> u64 {
-        let nombre = ruta.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        let rama = nombre.rsplit_once('_').map(|(_, r)| r).unwrap_or("main");
-        if rama == "main" || rama == "master" { self.umbrales.target }
-        else if self.nivel == Nivel::Aviso { 2 }
-        else { config.umbral_rama_h }
+        umbral_target(self.nivel, ruta, config)
     }
 
     fn limpiar_targets(&mut self, techo_gb: u64) {
@@ -525,11 +534,15 @@ mod pruebas {
     #[test]
     fn el_umbral_de_una_rama_de_trabajo_es_menor() {
         // `proyecto_feature` caduca antes que `proyecto_main`: nadie la va a usar mañana.
+        // El nivel se fija a mano: `Barrido::nuevo` lo saca del disco libre de la máquina y la
+        // prueba pasaría o fallaría según lo llena que esté la 89.
         let c = config();
-        let b = Barrido::nuevo(&c, true);
-        assert_eq!(b.umbral_target(Path::new("/t/proyecto_main"), &c), 48);
-        assert_eq!(b.umbral_target(Path::new("/t/proyecto_feature"), &c), 12);
+        assert_eq!(umbral_target(Nivel::Mantenimiento, Path::new("/t/proyecto_main"), &c), 48);
+        assert_eq!(umbral_target(Nivel::Mantenimiento, Path::new("/t/proyecto_feature"), &c), 12);
         // Sin `_<rama>` se trata como principal: conservador.
-        assert_eq!(b.umbral_target(Path::new("/t/suelto"), &c), 48);
+        assert_eq!(umbral_target(Nivel::Mantenimiento, Path::new("/t/suelto"), &c), 48);
+        // En aviso la principal baja a 12 y la rama a 2, que es lo que usa `limpiar_targets`.
+        assert_eq!(umbral_target(Nivel::Aviso, Path::new("/t/proyecto_main"), &c), 12);
+        assert_eq!(umbral_target(Nivel::Aviso, Path::new("/t/proyecto_feature"), &c), 2);
     }
 }
