@@ -10,7 +10,7 @@ porque el binario ya está en la 89 y no puede volver a pasar por Node. */
 
 use std::path::{Path, PathBuf};
 
-use sentinela_alcance::cache::{self, Sello};
+use sentinela_alcance::cache;
 use sentinela_alcance::nivel::{Etapa, Nivel};
 use sentinela_alcance::plan::{self, Plan};
 use sentinela_alcance::Manifiesto;
@@ -49,26 +49,20 @@ fn local(opciones: &Opciones) -> i32 {
             return 2;
         }
     };
-    if plan.cache_hit() {
+    if plan.sin_etapas() {
         println!("{}", plan.resumen());
         return 0;
     }
-    let pendientes: Vec<Etapa> = plan.pendientes.iter().copied()
-        .filter(|e| plan.nivel.etapas_prueba().contains(e)).collect();
-    if pendientes.is_empty() {
-        println!("{}", plan.resumen());
-        println!("pendiente de análisis: usa `sentinela check --alcance`");
-        return 1;
-    }
-    println!("{}", plan.resumen());
+    let pendientes = plan.pruebas_pendientes();
+    if pendientes.is_empty() { return sin_pruebas(&plan); }
+    println!("{}", plan.resumen_pruebas());
 
-    let mut verdes: Vec<Etapa> = plan.cubiertas.clone();
+    // Se firma etapa por etapa: si la tercera falla, las dos primeras quedan verdes y no se repiten.
     for etapa in pendientes {
         if let Err(codigo) = correr(opciones, &plan, etapa) { return codigo; }
-        verdes.push(etapa);
-    }
-    if let Err(e) = firmar(opciones, &plan, &verdes, version) {
-        eprintln!("sentinela: sello no guardado: {e}");
+        if let Err(e) = firmar(opciones, &plan, &[etapa], version) {
+            eprintln!("sentinela: sello no guardado: {e}");
+        }
     }
     0
 }
@@ -79,6 +73,7 @@ fn local(opciones: &Opciones) -> i32 {
 /// entrada estándar el manifiesto viaja en la misma conexión que la orden y no queda un archivo
 /// suelto que limpiar. `BatchMode=yes` impide que ssh se quede pidiendo contraseña.
 fn delegar(opciones: &Opciones) -> i32 {
+    let version = env!("CARGO_PKG_VERSION");
     let manifiesto = match &opciones.alcance {
         Some(ruta) => match Manifiesto::leer(ruta) {
             Ok(m) => m,
@@ -93,6 +88,15 @@ fn delegar(opciones: &Opciones) -> i32 {
         }
     };
     let proyecto = opciones.proyecto.clone().unwrap_or_else(|| manifiesto.proyecto.clone());
+    // Antes de abrir la conexión: si el sello del portátil ya cubre las pruebas, se responde aquí.
+    // El portátil firma su copia tras cada pasada verde remota, así que este es el cache hit real.
+    let plan = plan::desde_manifiesto(&manifiesto, &opciones.raiz, version);
+    if plan.sin_etapas() {
+        println!("{}", plan.resumen());
+        return 0;
+    }
+    let pendientes = plan.pruebas_pendientes();
+    if pendientes.is_empty() { return sin_pruebas(&plan); }
     let remoto = format!("{}/{}", opciones.dir_remoto.trim_end_matches('/'), proyecto);
     let destino = crate::remoto::ruta_remota(&proyecto);
     let filtro = opciones.filtro.as_ref().map(|f| format!(" --{f}")).unwrap_or_default();
@@ -102,7 +106,27 @@ fn delegar(opciones: &Opciones) -> i32 {
          sentinela test --en-taller --alcance {destino} --raiz {remoto} --proyecto {proyecto}{filtro}"
     );
     // La salida del remoto va a la consola del agente tal cual: es la evidencia que se lee.
-    crate::remoto::delegar_manifiesto(&opciones.host, &orden, &manifiesto)
+    let codigo = crate::remoto::delegar_manifiesto(&opciones.host, &orden, &manifiesto);
+    // Verde remoto = sello también en el portátil: la 89 ya lo escribió, esta copia evita el ssh
+    // de la próxima vez. Si el guardado falla, la corrida sigue siendo válida; se avisa y se sigue.
+    if codigo == 0 {
+        if let Err(e) = cache::anotar(
+            &proyecto, &manifiesto.huella, &manifiesto.commit, &manifiesto.rama,
+            manifiesto.nivel, &pendientes, version,
+        ) {
+            eprintln!("sentinela: sello no guardado: {e}");
+        }
+    }
+    codigo
+}
+
+/// No hay pruebas pendientes: si el análisis sí falta, se dice cómo cerrarlo.
+fn sin_pruebas(plan: &Plan) -> i32 {
+    println!("{}", plan.resumen_pruebas());
+    if plan.analisis_cubierto() { 0 } else {
+        println!("pendiente de análisis: usa `sentinela check --alcance`");
+        1
+    }
 }
 
 fn calcular(opciones: &Opciones, version: &str) -> anyhow::Result<Plan> {
@@ -119,12 +143,15 @@ fn correr(opciones: &Opciones, plan: &Plan, etapa: Etapa) -> Result<(), i32> {
     if etapa == Etapa::Tsc { return correr_tsc(opciones, plan); }
     let args = argumentos(opciones, plan, etapa);
     eprintln!("sentinela: {etapa} en la 89…", etapa = etapa.etiqueta());
-    // `cm-heavy` es el envoltorio del taller: sin él, dos builds pisan el mismo target.
+    // `cm-heavy` es el envoltorio del taller: sin él, dos builds pisan el mismo target. Se pasa por
+    // `bash -lc` para tener el PATH del login (cargo vive en `~/.cargo/bin`, node en `~/.local/bin`),
+    // que el ssh no interactivo no trae.
+    let mut linea = format!("cd {} && ", opciones.dir_remoto);
+    linea.push_str(&args.join(" "));
     let estado = std::process::Command::new(&opciones.lock)
-        .args(&args)
+        .args(["bash", "-lc", &linea])
         .env("CARGO_TARGET_DIR", &opciones.target)
         .env("RUSTC_WRAPPER", "")
-        .current_dir(&opciones.dir_remoto)
         .status();
     match estado {
         Ok(s) if s.success() => Ok(()),
@@ -180,16 +207,10 @@ fn firmar(opciones: &Opciones, plan: &Plan, verdes: &[Etapa], version: &str) -> 
         Some(ruta) => Manifiesto::leer(ruta)?.proyecto,
         None => opciones.proyecto.clone().unwrap_or_else(|| "proyecto".to_owned()),
     };
-    let sello = Sello {
-        huella: plan.huella.valor.clone(),
-        commit: plan.huella.commit.clone(),
-        rama: plan.huella.rama.clone(),
-        nivel: plan.nivel,
-        etapas: verdes.to_vec(),
-        version: version.to_owned(),
-        registrado: cache::ahora(),
-    };
-    cache::guardar(&proyecto, &sello)
+    cache::anotar(
+        &proyecto, &plan.huella.valor, &plan.huella.commit, &plan.huella.rama,
+        plan.nivel, verdes, version,
+    ).map(|_| ())
 }
 
 /// Ruta de un front del proyecto sin el prefijo de la raíz (para `cd` dentro de la réplica).
