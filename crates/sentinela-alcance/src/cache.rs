@@ -80,6 +80,38 @@ pub fn leer(proyecto: &str, huella: &str) -> Option<Sello> {
     serde_json::from_str(&texto).ok()
 }
 
+/// Añade etapas verdes al sello de una huella, sin perder las que ya estaban.
+///
+/// [por que une y no reemplaza] `check` firma el análisis y `test` las pruebas: si cada uno
+/// escribiera su sello entero, el segundo borraría el trabajo del primero y `close` volvería a
+/// compilar todo. Las etapas son un conjunto que solo crece; una versión nueva del binario lo
+/// invalida entero (`cubre` lo comprueba), así que no hay que limpiarlas aquí.
+pub fn anotar(
+    proyecto: &str,
+    huella: &str,
+    commit: &str,
+    rama: &str,
+    nivel: Nivel,
+    nuevas: &[Etapa],
+    version: &str,
+) -> Result<Sello> {
+    let mut etapas: Vec<Etapa> = leer(proyecto, huella).map(|s| s.etapas).unwrap_or_default();
+    for etapa in nuevas {
+        if !etapas.contains(etapa) { etapas.push(*etapa); }
+    }
+    let sello = Sello {
+        huella: huella.to_owned(),
+        commit: commit.to_owned(),
+        rama: rama.to_owned(),
+        nivel,
+        etapas,
+        version: version.to_owned(),
+        registrado: ahora(),
+    };
+    guardar(proyecto, &sello)?;
+    Ok(sello)
+}
+
 /// Guarda (o amplía) el sello de una huella. Un fallo no rompe el cierre: se avisa y se sigue.
 pub fn guardar(proyecto: &str, sello: &Sello) -> Result<()> {
     let dir = carpeta(proyecto);

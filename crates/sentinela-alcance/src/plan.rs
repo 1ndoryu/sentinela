@@ -34,13 +34,51 @@ impl Plan {
     /// Ninguna etapa pendiente: el sello vigente basta.
     pub fn cache_hit(&self) -> bool { self.pendientes.is_empty() }
 
+    /// ¿El sello ya cubre todas las etapas de análisis del nivel? Es el cache hit de `check`, que
+    /// no mira las de prueba: `test` tiene su propio plan y su propia firma.
+    pub fn analisis_cubierto(&self) -> bool {
+        self.nivel.etapas_analisis().iter().all(|e| self.cubiertas.contains(e))
+            || self.nivel.etapas_analisis().is_empty()
+    }
+
+    /// ¿El nivel no exige ninguna etapa? Un cambio de `.md` no compila nada.
+    pub fn sin_etapas(&self) -> bool { todas(self.nivel).is_empty() }
+
     /// Línea de una sola fila para la salida compacta.
     pub fn resumen(&self) -> String {
+        if self.sin_etapas() {
+            return format!("OK ({} {}, nada que verificar)", self.nivel.etiqueta(), self.huella.corta());
+        }
         if self.cache_hit() {
             return format!("OK (cache hit, {} {})", self.nivel.etiqueta(), self.huella.corta());
         }
         let etapas: Vec<&str> = self.pendientes.iter().map(|e| e.etiqueta()).collect();
         format!("{} {} → {}", self.nivel.etiqueta(), self.huella.corta(), etapas.join(" + "))
+    }
+
+    /// Etapas de prueba que el nivel pide y el sello no cubre todavía.
+    pub fn pruebas_pendientes(&self) -> Vec<Etapa> {
+        self.nivel.etapas_prueba().iter().copied()
+            .filter(|e| !self.cubiertas.contains(e)).collect()
+    }
+
+    /// Resumen para `test`: solo cuenta las etapas de prueba.
+    pub fn resumen_pruebas(&self) -> String {
+        let pendientes = self.pruebas_pendientes();
+        if pendientes.is_empty() {
+            return format!("OK (pruebas al día, {} {})", self.nivel.etiqueta(), self.huella.corta());
+        }
+        let etapas: Vec<&str> = pendientes.iter().map(|e| e.etiqueta()).collect();
+        format!("{} {} → {}", self.nivel.etiqueta(), self.huella.corta(), etapas.join(" + "))
+    }
+
+    /// Resumen para `check`: solo cuenta las etapas de análisis. Un `rust-rapido` con el análisis
+    /// verde está limpio aunque deje sin correr `cargo test`: eso es de `test`.
+    pub fn resumen_analisis(&self) -> String {
+        if self.analisis_cubierto() {
+            return format!("OK (análisis al día, {} {})", self.nivel.etiqueta(), self.huella.corta());
+        }
+        format!("{} {} → analisis", self.nivel.etiqueta(), self.huella.corta())
     }
 }
 
@@ -105,6 +143,19 @@ pub fn todas(nivel: Nivel) -> Vec<Etapa> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn los_docs_no_tienen_nada_que_verificar() {
+        // Sin esto, un `.md` salía con `1` (falta trabajo) para siempre: nunca hay sello que firmar.
+        let huella = Huella {
+            valor: "a".repeat(64), commit: "c".into(), rama: "main".into(),
+            rutas: vec!["README.md".into()], raiz: PathBuf::from("."),
+        };
+        let plan = con_sello(huella, Nivel::Docs, Stack::default(), "x", "0.1.0");
+        assert!(plan.sin_etapas());
+        assert!(plan.resumen().starts_with("OK (docs"));
+    }
 
     #[test]
     fn el_analisis_va_primero_y_no_se_repite() {
