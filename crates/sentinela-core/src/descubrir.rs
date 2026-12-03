@@ -30,7 +30,9 @@ fn es_tecnico(ruta: &Path) -> bool {
     // Los testigos (`tests/fixtures/<regla>/malo.*`) son código malo a propósito: analizarlos
     // haría que la autovigilancia fallara siempre por su propia razón de existir.
     let partes: Vec<&str> = ruta.components().filter_map(|c| c.as_os_str().to_str()).collect();
-    if partes.windows(2).any(|p| p == ["tests", "fixtures"]) { return true; }
+    // Un directorio llamado `fixtures` es dato de prueba, esté donde esté (`tests/fixtures`,
+    // `tools/<herramienta>/fixtures/equivalence`): su código es malo a propósito.
+    if partes.contains(&"fixtures") { return true; }
     ruta.components().any(|c| {
         c.as_os_str().to_str().is_some_and(|s| DIRS_TECNICOS.contains(&s))
     })

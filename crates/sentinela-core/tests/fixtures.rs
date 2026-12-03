@@ -40,12 +40,41 @@ fn testigos(regla: &str) -> Vec<PathBuf> {
 
 /// Hallazgos de esta regla en el testigo (los de otras reglas no cuentan: un testigo es de una).
 fn analizar(ruta: &Path, regla: &str) -> Result<usize, Box<dyn Error>> {
-    let bytes = std::fs::metadata(ruta)?.len();
     let raiz = fixtures();
     let rel = ruta.strip_prefix(&raiz)?.to_string_lossy().replace('\\', "/");
-    let archivo = Descubierto { ruta: rel, absoluta: ruta.to_path_buf(), bytes };
-    let resultado = motor::correr(&raiz, vec![archivo]);
-    Ok(resultado.hallazgos.iter().filter(|h| h.regla == regla).count())
+    Ok(hallazgos_de(&[rel], regla))
+}
+
+/// Hallazgos de una regla sobre varios archivos analizados juntos.
+fn hallazgos_de(rutas: &[String], regla: &str) -> usize {
+    let raiz = fixtures();
+    let archivos: Vec<Descubierto> = rutas.iter().map(|rel| Descubierto {
+        ruta: rel.clone(),
+        absoluta: raiz.join(rel),
+        bytes: std::fs::metadata(raiz.join(rel)).map(|m| m.len()).unwrap_or(0),
+    }).collect();
+    motor::correr(&raiz, archivos).hallazgos.iter().filter(|h| h.regla == regla).count()
+}
+
+/// Reglas cuyo testigo se mide con la carpeta entera, como corre en producción.
+///
+/// [por que juntas] Una clase definida en `malo.css` y consumida en `bueno.tsx` solo se puede juzgar
+/// viendo los dos: analizarlas por separado mediría un escenario que nunca ocurre. Las que no
+/// necesitan el árbol (`higiene-cargo`, `directorio-abarrotado`) se quedan fuera: no tienen testigo.
+fn se_mide_por_carpeta(regla: &str) -> bool {
+    sentinela_core::reglas::DE_ARBOL.contains(&regla)
+        && matches!(regla,
+            "css-var-indefinida" | "css-inline-prohibido" | "css-valor-hardcoded"
+            | "css-clase-huerfana" | "css-token-duplicado")
+}
+
+/// Los testigos de una carpeta (`malo`/`bueno`), como rutas relativas a `fixtures/`.
+fn relativa_de_carpeta(testigos: &[PathBuf], carpeta: &str) -> Vec<String> {
+    testigos.iter()
+        .filter(|t| t.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(carpeta)))
+        .filter_map(|t| t.strip_prefix(fixtures()).ok())
+        .map(|t| t.to_string_lossy().replace('\\', "/"))
+        .collect()
 }
 
 /// Qué espera un testigo: `malo*` dispara, `bueno*` no.
@@ -70,15 +99,33 @@ fn cada_regla_tiene_testigos_y_se_comportan() -> Result<(), Box<dyn Error>> {
     let mut sin_testigos: Vec<&str> = Vec::new();
     let mut fallos: Vec<String> = Vec::new();
 
-    for regla in TODAS {
-        let nombre = regla.nombre();
+    // `TODAS` más las de árbol: sin las segundas, una regla de árbol nueva no mediría nada.
+    let nombres: Vec<&str> = TODAS.iter().map(|r| r.nombre())
+        .chain(sentinela_core::reglas::DE_ARBOL.iter().copied())
+        .collect();
+    for nombre in nombres {
         // Las que solo existen por árbol no se pueden probar con un archivo suelto.
-        if matches!(nombre, "directorio-abarrotado" | "higiene-cargo" | "codigo-duplicado-workspace") {
+        if matches!(nombre, "directorio-abarrotado" | "higiene-cargo" | "api-endpoint-faltante" | "codigo-duplicado-workspace") {
             continue;
         }
         let testigos = testigos(nombre);
         if testigos.is_empty() {
             sin_testigos.push(nombre);
+            continue;
+        }
+        // Una regla de árbol se mide con su carpeta entera; el resto, archivo a archivo.
+        if se_mide_por_carpeta(nombre) {
+            for (carpeta, espera) in [("malo", true), ("bueno", false)] {
+                let rutas = relativa_de_carpeta(&testigos, carpeta);
+                if rutas.is_empty() { continue; }
+                let encontrados = hallazgos_de(&rutas, nombre);
+                if (encontrados > 0) != espera {
+                    fallos.push(format!(
+                        "{nombre}: la carpeta {carpeta} debía {} y dio {encontrados} hallazgos",
+                        if espera { "disparar" } else { "callar" }
+                    ));
+                }
+            }
             continue;
         }
         for ruta in &testigos {

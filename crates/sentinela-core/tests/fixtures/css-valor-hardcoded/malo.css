@@ -1,0 +1,9 @@
+:root {
+  --marca: #2f6fed;
+}
+
+/* El proyecto ya tiene tokens: un `font-size` literal es deuda. */
+.titulo {
+  color: #111111;
+  font-size: 14px;
+}

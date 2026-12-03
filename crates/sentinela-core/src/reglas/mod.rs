@@ -8,6 +8,7 @@ olvida cualquiera de las dos y el orden de la tabla es el de la salida, así que
 coinciden. */
 
 pub mod apoyo;
+pub mod css;
 pub mod rust;
 pub mod seguridad;
 pub mod ts;
@@ -71,5 +72,34 @@ pub fn agregadas(raiz: &std::path::Path, rutas: &[String]) -> Vec<crate::hallazg
     let mut salida = universal::directorio_abarrotado::hallazgos(rutas);
     salida.extend(rust::higiene_cargo::hallazgos(raiz));
     salida.extend(ts::red::api_endpoint_faltante::hallazgos(raiz, rutas));
+    salida
+}
+
+/// Reglas que deciden por árbol y no están en `TODAS` (no reciben `(ruta, vista)`).
+///
+/// [por que una lista] El arnés de testigos recorre `TODAS`; sin esta lista, una regla de árbol
+/// nueva pasaría la prueba sin que nadie comprobara sus testigos. La lista es la fuente y el
+/// arnés la lee, así que una regla que falte se ve como testigo huérfano.
+pub const DE_ARBOL: &[&str] = &[
+    "directorio-abarrotado",
+    "higiene-cargo",
+    "api-endpoint-faltante",
+    "css-var-indefinida",
+    "css-inline-prohibido",
+    "css-valor-hardcoded",
+    "css-clase-huerfana",
+    "css-token-duplicado",
+];
+
+/// Las reglas CSS, resueltas por el motor sobre el índice que ya fundió todos los archivos.
+///
+/// [por que no están en `agregadas`] `agregadas` relee del disco lo que necesita; el índice CSS
+/// sale de la misma lectura paralela que la pasada normal, así que el motor lo pasa ya hecho.
+pub fn css(indice: &css::indice::Indice) -> Vec<crate::hallazgo::Hallazgo> {
+    let mut salida = css::var_indefinida::hallazgos(indice);
+    salida.extend(css::inline_prohibido::hallazgos(indice));
+    salida.extend(css::valor_hardcoded::hallazgos(indice));
+    salida.extend(css::clase_huerfana::hallazgos(indice));
+    salida.extend(css::token_duplicado::hallazgos(indice));
     salida
 }

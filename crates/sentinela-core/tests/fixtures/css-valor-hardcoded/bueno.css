@@ -1,0 +1,18 @@
+:root {
+  --marca: #2f6fed;
+  --tamano-titulo: 14px;
+}
+
+/* Token o palabra clave neutra: nada que reclamar. */
+.titulo {
+  color: var(--marca);
+  font-size: var(--tamano-titulo);
+  background: transparent;
+  border-color: currentColor;
+  margin: 0.5rem;
+}
+
+/* Un valor neutro sin token no es una decisión de diseño. */
+.caja {
+  color: inherit;
+}

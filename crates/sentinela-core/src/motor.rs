@@ -36,6 +36,8 @@ pub struct Resultado {
     cuerpos: Vec<(String, usize, String)>,
     /// Hallazgos callados por `sentinela.toml`; se informan para que la deuda sea visible.
     pub callados: usize,
+    /// Parte de cada archivo para el índice CSS; se funde al final, cuando ya hay árbol entero.
+    pub indice: reglas::css::indice::Indice,
 }
 
 /// Analiza los archivos indicados (o todo lo que hay bajo `raiz`).
@@ -49,6 +51,8 @@ pub fn correr(raiz: &Path, archivos: Vec<Descubierto>) -> Resultado {
         .map(|archivo| analizar_uno(raiz, archivo, &avisos, &bytes))
         .reduce(Resultado::default, fusionar);
 
+    // El índice CSS sale de la misma lectura paralela: fundirlo aquí evita releer el árbol.
+    resultado.hallazgos.extend(reglas::css(&resultado.indice));
     resultado.hallazgos.extend(reglas::agregadas(raiz, &rutas));
     let cuerpos: Vec<reglas::universal::codigo_duplicado::Cuerpo<'_>> = resultado
         .cuerpos
@@ -94,6 +98,7 @@ fn analizar_uno(raiz: &Path, archivo: &Descubierto, avisos: &std::sync::Mutex<Ve
     bytes.fetch_add(texto.len() as u64, Ordering::Relaxed);
     let vista = Vista::nueva(Lenguaje::de(&archivo.absoluta), texto);
     let estructura = vista.estructura(&archivo.ruta);
+    r.indice.sumar(&archivo.ruta, &vista);
     for f in &estructura.funciones {
         if f.lineas < LINEAS_PARA_DUPLICADO || estructura.en_test(f.linea) { continue; }
         let cuerpo = cuerpo_de(&vista, f);
@@ -119,6 +124,7 @@ fn cuerpo_de(vista: &Vista, f: &crate::estructura::Funcion) -> String {
 fn fusionar(mut a: Resultado, b: Resultado) -> Resultado {
     a.hallazgos.extend(b.hallazgos);
     a.cuerpos.extend(b.cuerpos);
+    a.indice.absorber(b.indice);
     a.archivos += b.archivos;
     a
 }
