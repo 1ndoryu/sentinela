@@ -8,7 +8,7 @@ use crate::hallazgo::Hallazgo;
 use crate::vista::Vista;
 
 /// Extensiones que la regla puede ver. Una regla Rust no corre sobre CSS aunque el archivo exista.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Familia {
     Universal,
     Rust,

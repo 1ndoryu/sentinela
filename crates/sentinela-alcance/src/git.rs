@@ -21,13 +21,36 @@ pub fn linea(raiz: &Path, args: &[&str]) -> Option<String> {
     (!texto.is_empty()).then_some(texto)
 }
 
-/// Rutas modificadas o nuevas frente a `HEAD`, sin las que git ignora y ordenadas.
+/// Rutas tocadas: el árbol de trabajo frente a `HEAD` **y** los commits de la rama frente a la base.
+///
+/// [por que también la rama] Un agente comitea antes de pedir el gate. Si solo se mirara el árbol
+/// de trabajo, `check` respondería «docs, nada que verificar» con el código ya comiteado: un verde
+/// falso que salta el análisis entero.
+///
+/// [por que tres puntos] `base...HEAD` compara contra el punto de divergencia: si la base avanzó,
+/// esos commits ajenos no cuentan como trabajo de esta rama.
 pub fn rutas_tocadas(raiz: &Path) -> Vec<String> {
     let mut rutas = de_diff(raiz, &["diff", "--name-only", "-z", "--relative", "HEAD"]);
     rutas.extend(de_diff(raiz, &["ls-files", "--others", "--exclude-standard", "-z"]));
+    if let Some(base) = base(raiz) {
+        let rango = format!("{base}...HEAD");
+        rutas.extend(de_diff(raiz, &["diff", "--name-only", "-z", "--relative", &rango]));
+    }
     rutas.sort();
     rutas.dedup();
     rutas
+}
+
+/// Rama base: `main`, `master` o la que apunte `origin/HEAD`. `None` si el repo no tiene ninguna
+/// (repo recién creado): entonces solo cuenta el árbol de trabajo.
+pub fn base(raiz: &Path) -> Option<String> {
+    for candidata in ["main", "master"] {
+        if linea(raiz, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{candidata}")]).is_some() {
+            return Some(candidata.to_owned());
+        }
+    }
+    let cabeza = linea(raiz, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])?;
+    Some(cabeza.trim_start_matches("origin/").to_owned())
 }
 
 fn de_diff(raiz: &Path, args: &[&str]) -> Vec<String> {

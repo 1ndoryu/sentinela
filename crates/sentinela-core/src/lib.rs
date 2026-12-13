@@ -15,4 +15,5 @@ pub mod lenguaje;
 pub mod motor;
 pub mod regla;
 pub mod reglas;
+pub mod sugerencias;
 pub mod vista;

@@ -25,6 +25,22 @@ pub fn dentro(base: &Path, hijo: impl AsRef<Path>) -> PathBuf {
     salida
 }
 
+/// Expande un `~` inicial con el `$HOME` del proceso.
+///
+/// [por que] La orden remota viaja entre comillas (para que un espacio en el nombre del proyecto no
+/// la parta), y entonces el shell no expande `~`: el programa recibía un directorio llamado `~` y
+/// respondía «no existe». La expansión tiene que hacerla quien interpreta la ruta, no el shell.
+pub fn con_tilde(ruta: &Path) -> PathBuf {
+    let texto = ruta.to_string_lossy();
+    let resto = match texto.strip_prefix("~/") {
+        Some(resto) => resto.to_owned(),
+        None if texto == "~" => String::new(),
+        None => return ruta.to_path_buf(),
+    };
+    let Some(casa) = std::env::var_os("HOME") else { return ruta.to_path_buf() };
+    if resto.is_empty() { PathBuf::from(casa) } else { dentro(&PathBuf::from(casa), resto) }
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -43,6 +59,18 @@ mod pruebas {
         assert_eq!(dentro(base, "../../etc/passwd"), PathBuf::from("/area/app/etc/passwd"));
         // Una ruta absoluta no reemplaza la base.
         assert_eq!(dentro(base, "/etc/passwd"), PathBuf::from("/area/app/etc/passwd"));
+    }
+
+    #[test]
+    fn la_tilde_se_expande_sin_depender_del_shell() {
+        let anterior = std::env::var_os("HOME");
+        std::env::set_var("HOME", "/casa");
+        assert_eq!(con_tilde(Path::new("~/taller/x")), PathBuf::from("/casa/taller/x"));
+        assert_eq!(con_tilde(Path::new("relativo/x")), PathBuf::from("relativo/x"));
+        match anterior {
+            Some(v) => std::env::set_var("HOME", v),
+            None => std::env::remove_var("HOME"),
+        }
     }
 
     #[test]

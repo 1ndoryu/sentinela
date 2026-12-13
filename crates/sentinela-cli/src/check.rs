@@ -20,6 +20,7 @@ use sentinela_core::motor::{self, Resultado};
 /// Tope de líneas de hallazgos impresas; el resto se resume.
 const MAXIMO_LINEAS: usize = 20;
 
+#[derive(Clone)]
 pub struct Opciones {
     pub todo: bool,
     pub tocados_stdin: bool,
@@ -34,11 +35,31 @@ pub struct Opciones {
 
 /// Ejecuta la pasada; devuelve el código de salida (`0` limpio, `1` con hallazgos, `2` error).
 pub fn ejecutar(opciones: &Opciones) -> i32 {
+    // La réplica llega como `~/taller/x` entre comillas: se expande aquí, no en el shell.
+    let mut expandidas = opciones.clone();
+    expandidas.raiz = sentinela_taller::ruta::con_tilde(&opciones.raiz);
+    let opciones = &expandidas;
     // Un solo `.md` tocado no se analiza: el motor no lo trata como fuente y el agente merece
     // la respuesta en la misma línea, no el ruido de «no hay archivos que analizar».
     if let Some(alcance) = &opciones.alcance {
         return con_alcance(opciones, alcance);
     }
+    // Sin manifiesto y fuera del taller: el proyecto es donde el agente está parado. Se calcula
+    // aquí el alcance y se delega en una sola conexión; el agente no tiene que correr `alcance`
+    // antes, que es justo el paso que se olvidaba.
+    if !opciones.en_taller && !opciones.tocados_stdin && opciones.rutas.is_empty() {
+        // Sin git no hay alcance que calcular (réplica de la 89): se analiza el árbol aquí.
+        if let Some(raiz) = raiz_git(&opciones.raiz) {
+            let mut local = opciones.clone();
+            local.raiz = raiz;
+            return auto_alcance(&local);
+        }
+    }
+    analisis_local(opciones)
+}
+
+/// Pasada sobre el árbol de este equipo: la de la 89 y la de un portátil sin git.
+fn analisis_local(opciones: &Opciones) -> i32 {
     let archivos = if opciones.tocados_stdin {
         let entrada = std::io::stdin().lock().lines().map_while(Result::ok);
         descubrir::filtrar_tocados(&opciones.raiz, entrada)
@@ -70,6 +91,74 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
     if resultado.hallazgos.is_empty() { 0 } else { 1 }
 }
 
+/// Alcance y delegación en un paso, desde el proyecto en el que está el agente.
+///
+/// [por que se sube a la raíz de git] Un agente suele estar en `src/` o en una subcarpeta: calcular
+/// la huella desde ahí daría un alcance que no es el del proyecto.
+fn auto_alcance(opciones: &Opciones) -> i32 {
+    let Some(raiz) = raiz_git(&opciones.raiz) else {
+        eprintln!("sentinela: {} no es un repositorio git", opciones.raiz.display());
+        return 2;
+    };
+    let proyecto = raiz.canonicalize().ok()
+        .and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "proyecto".to_owned());
+    let version = env!("CARGO_PKG_VERSION");
+    let plan = match sentinela_alcance::plan::calcular(&raiz, &proyecto, version, opciones.todo, None) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("sentinela: {e}");
+            return 2;
+        }
+    };
+    if plan.sin_etapas() || plan.analisis_cubierto() {
+        println!("{}", plan.resumen_analisis());
+        return 0;
+    }
+    let manifiesto = Manifiesto {
+        huella: plan.huella.valor.clone(),
+        commit: plan.huella.commit.clone(),
+        rama: plan.huella.rama.clone(),
+        proyecto: proyecto.clone(),
+        nivel: plan.nivel,
+        version: version.to_owned(),
+        rutas: plan.huella.rutas.clone(),
+    };
+    let ruta = manifiesto_local(&proyecto);
+    if let Err(e) = manifiesto.escribir(&ruta) {
+        eprintln!("sentinela: {e}");
+        return 2;
+    }
+    let mut delegadas = opciones.clone();
+    delegadas.raiz = raiz;
+    delegar_alcance(&delegadas, &ruta)
+}
+
+/// Raíz del repositorio desde cualquier subcarpeta; si no hay git, la carpeta tal cual.
+fn raiz_git(desde: &std::path::Path) -> Option<PathBuf> {
+    let salida = std::process::Command::new("git")
+        .arg("-C").arg(desde).args(["rev-parse", "--show-toplevel"])
+        .output().ok()?;
+    if !salida.status.success() { return None; }
+    let texto = String::from_utf8(salida.stdout).ok()?;
+    let ruta = PathBuf::from(texto.trim());
+    ruta.is_dir().then_some(ruta)
+}
+
+/// Dónde deja el portátil el manifiesto que acaba de calcular: uno por corrida, fuera del repo.
+fn manifiesto_local(proyecto: &str) -> PathBuf {
+    let base = match std::env::var_os("XDG_DATA_HOME") {
+        Some(datos) => PathBuf::from(datos),
+        None => match std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+            Some(casa) => PathBuf::from(casa).join(".local").join("share"),
+            None => std::env::temp_dir(),
+        },
+    };
+    let carpeta = base.join("sentinela").join("alcance");
+    let nombre = format!("{}-{}.json", cache::sanear(proyecto), std::process::id());
+    sentinela_taller::ruta::dentro(&carpeta, nombre)
+}
+
 /// Pasada con manifiesto: la huella y el nivel vienen del portátil, y el sello manda.
 ///
 /// [por que se guarda el sello aquí y no en el portátil] El sello dice «esta huella ya pasó el
@@ -93,10 +182,33 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         return 0;
     }
 
-    let archivos = descubrir::filtrar_tocados(&opciones.raiz, manifiesto.rutas.iter().cloned());
+    // Una réplica vacía o desincronizada daría «cero archivos, cero hallazgos»: un verde falso
+    // justo cuando el trabajo está sin llegar. Se dice y se sale con 2.
+    if !opciones.raiz.is_dir() {
+        eprintln!("sentinela: la réplica {} no existe: sincroniza el proyecto antes de analizar", opciones.raiz.display());
+        return 2;
+    }
+    let archivos = if manifiesto.rutas.is_empty() {
+        descubrir::descubrir(&opciones.raiz)
+    } else {
+        descubrir::filtrar_tocados(&opciones.raiz, manifiesto.rutas.iter().cloned())
+    };
+    if archivos.is_empty() {
+        eprintln!(
+            "sentinela: ninguna de las {} rutas del alcance está en {}: réplica incompleta o desincronizada",
+            manifiesto.rutas.len(), opciones.raiz.display()
+        );
+        return 2;
+    }
     let resultado = motor::correr(&opciones.raiz, archivos);
     for aviso in &resultado.avisos {
         eprintln!("sentinela: {aviso}");
+    }
+    // Cero archivos leídos no es «limpio»: es un alcance sin réplica. Firmarlo daría un verde
+    // que sobrevive a la sincronización y salta el análisis de verdad.
+    if resultado.archivos == 0 {
+        eprintln!("sentinela: no se leyó ningún archivo del alcance en {}", opciones.raiz.display());
+        return 2;
     }
     println!("{}", resultado.escaneados);
     if opciones.json { imprimir_json(&resultado); } else { imprimir_compacto(&resultado); }

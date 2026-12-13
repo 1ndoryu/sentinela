@@ -8,6 +8,8 @@ publish = false
 
 [dependencies]
 anyhow.workspace = true
+sentinela-core = { path = "../sentinela-core" }
+sentinela-alcance = { path = "../sentinela-alcance" }
 serde.workspace = true
 serde_json.workspace = true
 regex.workspace = true

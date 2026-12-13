@@ -17,8 +17,10 @@ se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --
   `excepciones.rs` endurecido, reglas `supresion-sin-justificacion` / `test-desactivado-o-vacio` /
   `import-circular`, cola FIFO + `.owner` rico en `sentinela-infra`, puerta única en 1 SSH, y el
   aviso de tests lentos (> 30 s). Criterio: checklist de `S2-bis` del plan en verde y `0` hallazgos.
-- [ ] `S4` — **Mando completo del taller.** Faltan `close`, `ignore`/`unignore`, `doctor`,
-  `problemas`, `alta`, `hook` y `self-install`; el resto ya existe.
+- [ ] `S4` — **Mando completo del taller.** Hecho el 2026-12-13: `check` sin `--alcance` (calcuala
+  y delega en un ssh), `close` con contrato de sello, `explicar`/`reglas`, `self-install` (con
+  `.prev`) y códigos de salida intactos. Faltan `ignore`/`unignore`, `doctor` del taller,
+  `problemas`, `alta` y `hook install`.
 
 ## Pendientes
 
@@ -33,6 +35,13 @@ se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --
 
 - `S1a-remoto` (2026-12-13): `origin` = `https://github.com/1ndoryu/sentinela` (privado) y `main`
   empujada.
+- `F3` (2026-12-13): lote `root` aplicado en la 89 — `cm-heavy` 126 líneas y `cm-sweep` 753 con
+  `SELF_LOCK`; timer activo y una corrida real `estado=OK`. Evidencia en
+  `workspace-manager/Agente/completados/lote-root-f3-2026-12-13.md`.
+- `S4` parcial (2026-12-13): `check` desde el proyecto en un solo ssh, `close`, `explicar`,
+  `reglas` y `self-install`; arreglados cuatro verdes falsos (rama comiteada, réplica ausente,
+  `~` sin expandir y código de salida aplastado). Evidencia en
+  `Agente/completados/s4-cierre-2026-12-13.md`.
 
 ## Bloqueos
 

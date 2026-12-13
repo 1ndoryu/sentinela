@@ -80,6 +80,38 @@ enum Comando {
         #[arg(long = "en-taller")]
         en_taller: bool,
     },
+    /// Cierra una tarea: árbol limpio, tarea fuera del roadmap y sello vigente.
+    Close {
+        /// Id del proyecto; sin él, el de la carpeta actual.
+        id: Option<String>,
+        /// Id de la tarea del plan, tal cual aparece en `roadmap.md`.
+        #[arg(long)]
+        tarea: String,
+        /// Carpeta del proyecto; por defecto, el directorio actual.
+        #[arg(long)]
+        raiz: Option<String>,
+    },
+    /// Lista las reglas con su familia y qué detectan.
+    Reglas {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Explica una regla: qué detecta y cómo se arregla.
+    Explicar {
+        /// Nombre de la regla (acepta el sufijo `-rs` opcional).
+        regla: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Instala el binario en la 89 desde la réplica (deja `.prev` para volver atrás).
+    SelfInstall {
+        /// Host del taller; por defecto, el de la config.
+        #[arg(long)]
+        host: Option<String>,
+        /// Carpeta del proyecto `sentinela` en la 89; por defecto, `<dir_remoto>/sentinela`.
+        #[arg(long)]
+        dir: Option<String>,
+    },
     /// Corre un comando bajo la cola del taller (candado, techo de memoria y preflight).
     Heavy {
         /// Comando y argumentos; todo lo que va detrás.
@@ -305,6 +337,16 @@ fn main() {
             let raiz = raiz.map_or_else(|| PathBuf::from("."), PathBuf::from);
             preparar_prueba(&raiz, &proyecto, filtro, alcance.map(PathBuf::from), en_taller)
         }
+        Comando::Close { id, tarea, raiz } => sentinela_taller::cierre::ejecutar(
+            &sentinela_taller::cierre::Opciones {
+                id: id.as_deref(),
+                tarea: &tarea,
+                raiz: raiz.map_or_else(|| PathBuf::from("."), PathBuf::from),
+            },
+        ),
+        Comando::Reglas { json } => resultado(sentinela_taller::reglas(json)),
+        Comando::Explicar { regla, json } => resultado(sentinela_taller::explicar(&regla, json)),
+        Comando::SelfInstall { host, dir } => instalar(host, dir),
         Comando::Heavy { comando } => {
             // Un `heavy` de fuera del taller es casi siempre un error de dedo: el contrato de la 89
             // dice que nada compila fuera de `cm-heavy`, y aquí estamos dentro de él.
@@ -358,6 +400,20 @@ fn main() {
     std::process::exit(codigo);
 }
 
+/// `self-install`: host y carpeta por defecto salen de la config del taller.
+fn instalar(host: Option<String>, dir: Option<String>) -> i32 {
+    let ajustes = match sentinela_taller::config::ajustes() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("sentinela: {e}");
+            return 2;
+        }
+    };
+    let host = host.unwrap_or_else(|| ajustes.host.clone());
+    let dir = dir.unwrap_or_else(|| format!("{}/sentinela", ajustes.dir_remoto.trim_end_matches('/')));
+    remoto::self_install(&host, &dir)
+}
+
 /// Resuelve de la config lo que `test` necesita para llegar a la 89.
 fn preparar_prueba(
     raiz: &std::path::Path,
@@ -384,8 +440,8 @@ fn preparar_prueba(
     let rama = alcance_de_rama(&alcance);
     prueba::ejecutar(&prueba::Opciones {
         alcance,
-        // En la 89 la réplica ya es la raíz: se usa tal cual la pase el mando remoto.
-        raiz: raiz.to_path_buf(),
+        // En la 89 la réplica ya es la raíz; llega con `~` y se expande aquí.
+        raiz: sentinela_taller::ruta::con_tilde(raiz),
         proyecto: Some(nombre.clone()),
         filtro,
         host: ajustes.host,

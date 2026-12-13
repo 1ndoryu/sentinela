@@ -28,7 +28,8 @@ pub fn delegar(host: &str, orden: &str, entrada: &[u8]) -> i32 {
     }
     match hijo.wait() {
         Ok(s) if s.success() => 0,
-        Ok(s) => s.code().unwrap_or(1).min(1),
+        // El código viaja intacto: `75` (taller ocupado) y `2` (error) no son «hay hallazgos».
+        Ok(s) => s.code().unwrap_or(1).clamp(1, 254),
         Err(e) => {
             eprintln!("sentinela: ssh terminó mal: {e}");
             2
@@ -45,6 +46,31 @@ pub fn delegar_manifiesto(host: &str, orden: &str, manifiesto: &sentinela_alcanc
             2
         }
     }
+}
+
+/// `self-install`: compila en la 89 desde la réplica y cambia el binario dejando `.prev`.
+///
+/// [por que no se copia el binario del portátil] El portátil es Windows: su `.exe` no corre en
+/// Linux. La fuente ya está en la réplica, así que se compila allí, dentro de `cm-heavy`.
+pub fn self_install(host: &str, dir: &str) -> i32 {
+    // `bash -lc` no es adorno: por ssh no interactivo el PATH no trae `~/.cargo/bin`, y `cm-heavy`
+    // no encuentra `cargo`. La sesión de login sí carga el PATH del taller.
+    let compilar = sentinela_taller::cita::cita(
+        "cargo build --release --target-dir /var/tmp/glory-target/sentinela_self",
+    );
+    let orden = format!(
+        "set -e; cd {} && cm-heavy bash -lc {} && \
+         install -m 755 /var/tmp/glory-target/sentinela_self/release/sentinela ~/.local/bin/sentinela.new && \
+         [ ! -e ~/.local/bin/sentinela ] || cp -a ~/.local/bin/sentinela ~/.local/bin/sentinela.prev; \
+         mv ~/.local/bin/sentinela.new ~/.local/bin/sentinela && \
+         ~/.local/bin/sentinela explicar archivo-enorme | head -1 && \
+         ~/.local/bin/sentinela --version",
+        sentinela_taller::cita::cita(dir),
+        compilar,
+    );
+    let codigo = delegar(host, &orden, b"");
+    if codigo != 0 { eprintln!("sentinela: la instalación en {host} falló (código {codigo})"); }
+    codigo
 }
 
 /// Ruta del manifiesto en la 89, una por proyecto.

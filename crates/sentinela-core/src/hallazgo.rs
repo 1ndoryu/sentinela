@@ -12,11 +12,16 @@ pub struct Hallazgo {
     pub ruta: String,
     pub linea: usize,
     pub mensaje: String,
+    /// Arreglo recomendado, de una frase. Va en `--json` y en `sentinela explicar`.
+    pub sugerencia: &'static str,
 }
 
 impl Hallazgo {
     pub fn nuevo(regla: &'static str, ruta: &str, linea: usize, mensaje: impl Into<String>) -> Self {
-        Self { regla, ruta: ruta.to_owned(), linea, mensaje: mensaje.into() }
+        Self {
+            regla, ruta: ruta.to_owned(), linea, mensaje: mensaje.into(),
+            sugerencia: crate::sugerencias::de(regla),
+        }
     }
 
     pub fn clave(&self) -> String {

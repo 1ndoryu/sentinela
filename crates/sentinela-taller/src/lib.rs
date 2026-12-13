@@ -6,6 +6,7 @@
 //! tocar a sus consumidores.
 */
 pub mod audit;
+pub mod cierre;
 pub mod cita;
 pub mod ciclo;
 pub mod config;
@@ -19,6 +20,47 @@ pub mod privacidad;
 pub mod ruta;
 pub mod sistema;
 pub mod taller;
+
+/// `sentinela reglas`: la lista de reglas con su familia, para elegir qué explicar.
+pub fn reglas(json: bool) -> anyhow::Result<()> {
+    let mut filas: Vec<(&str, String, &str)> = sentinela_core::reglas::TODAS
+        .iter()
+        .map(|r| (r.nombre(), format!("{:?}", r.familia()), r.descripcion()))
+        .collect();
+    filas.sort_by(|a, b| a.0.cmp(b.0));
+    if json {
+        let lista: Vec<serde_json::Value> = filas.iter()
+            .map(|(n, f, d)| serde_json::json!({ "regla": n, "familia": f, "descripcion": d }))
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&lista)?);
+        return Ok(());
+    }
+    for (nombre, familia, descripcion) in filas {
+        println!("{nombre:<34} {familia:<10} {descripcion}");
+    }
+    Ok(())
+}
+
+/// `sentinela explicar <regla>`: qué detecta la regla y cómo se arregla.
+pub fn explicar(regla: &str, json: bool) -> anyhow::Result<()> {
+    let buscar = |nombre: &str| sentinela_core::reglas::TODAS.iter().find(|r| r.nombre() == nombre);
+    let encontrada = buscar(regla).or_else(|| buscar(&format!("{regla}-rs")));
+    let Some(regla) = encontrada else {
+        anyhow::bail!("regla desconocida: {regla}\nLista completa en `sentinela reglas`");
+    };
+    let sugerencia = sentinela_core::sugerencias::de(regla.nombre());
+    if json {
+        println!("{}", serde_json::json!({
+            "regla": regla.nombre(),
+            "familia": format!("{:?}", regla.familia()),
+            "descripcion": regla.descripcion(),
+            "sugerencia": sugerencia,
+        }));
+    } else {
+        println!("{}\nDetecta:  {}\nArreglo:  {}", regla.nombre(), regla.descripcion(), sugerencia);
+    }
+    Ok(())
+}
 
 pub use mapa::{artefactos, duenos, puertos, sondas};
 pub use paquete::{base, bd, binario, cargo, comandos};
