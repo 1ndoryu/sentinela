@@ -65,7 +65,7 @@ fn se_mide_por_carpeta(regla: &str) -> bool {
     sentinela_core::reglas::DE_ARBOL.contains(&regla)
         && matches!(regla,
             "css-var-indefinida" | "css-inline-prohibido" | "css-valor-hardcoded"
-            | "css-clase-huerfana" | "css-token-duplicado")
+            | "css-clase-huerfana" | "css-token-duplicado" | "import-circular")
 }
 
 /// Los testigos de una carpeta (`malo`/`bueno`), como rutas relativas a `fixtures/`.

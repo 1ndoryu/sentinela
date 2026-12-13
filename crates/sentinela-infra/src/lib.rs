@@ -10,6 +10,7 @@ candados —la única fuente de deadlocks del taller— es el de un solo módulo
 implementación que se mide en sombra; el corte lo decide la usuaria. */
 
 pub mod candado;
+pub mod cola;
 pub mod disco;
 pub mod heavy;
 pub mod poda;

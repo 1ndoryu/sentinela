@@ -28,6 +28,10 @@ pub const TODAS: &[&dyn Regla] = &[
     &universal::codigo_incompleto::CodigoIncompleto,
     &universal::emoji_en_codigo::EmojiEnCodigo,
     &universal::git_add_all::GitAddAll,
+    &universal::higiene::supresion_sin_justificacion::SupresionSinJustificacion,
+    &universal::higiene::test_desactivado_o_vacio::TestDesactivadoOVacio,
+    &universal::estructura::fan_out_excesivo::FanOutExcesivo,
+    &universal::estructura::cast_doble_inseguro::CastDobleInseguro,
     // Seguridad
     &seguridad::secreto_hardcodeado::SecretoHardcodeado,
     &seguridad::secreto_en_log::SecretoEnLog,
@@ -72,6 +76,7 @@ pub fn agregadas(raiz: &std::path::Path, rutas: &[String]) -> Vec<crate::hallazg
     let mut salida = universal::directorio_abarrotado::hallazgos(rutas);
     salida.extend(rust::higiene_cargo::hallazgos(raiz));
     salida.extend(ts::red::api_endpoint_faltante::hallazgos(raiz, rutas));
+    salida.extend(universal::estructura::import_circular::ImportCircular::hallazgos(raiz, rutas));
     salida
 }
 
@@ -84,6 +89,7 @@ pub const DE_ARBOL: &[&str] = &[
     "directorio-abarrotado",
     "higiene-cargo",
     "api-endpoint-faltante",
+    "import-circular",
     "css-var-indefinida",
     "css-inline-prohibido",
     "css-valor-hardcoded",

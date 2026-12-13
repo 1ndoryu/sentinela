@@ -13,6 +13,7 @@ pub mod config;
 pub mod contexto;
 pub mod escritorio;
 pub mod ficha;
+pub mod gestion;
 pub mod instalacion;
 pub mod mapa;
 pub mod paquete;
@@ -20,6 +21,9 @@ pub mod privacidad;
 pub mod ruta;
 pub mod sistema;
 pub mod taller;
+
+// Rutas históricas de los módulos que viven en `gestion/`.
+pub use gestion::{bloqueo, diagnostico, hook, proyectos};
 
 /// `sentinela reglas`: la lista de reglas con su familia, para elegir qué explicar.
 pub fn reglas(json: bool) -> anyhow::Result<()> {

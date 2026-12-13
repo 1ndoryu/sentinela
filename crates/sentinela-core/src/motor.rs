@@ -51,8 +51,13 @@ pub fn correr(raiz: &Path, archivos: Vec<Descubierto>) -> Resultado {
         .map(|archivo| analizar_uno(raiz, archivo, &avisos, &bytes))
         .reduce(Resultado::default, fusionar);
 
-    // El índice CSS sale de la misma lectura paralela: fundirlo aquí evita releer el árbol.
-    resultado.hallazgos.extend(reglas::css(&resultado.indice));
+    // [por que completar el índice CSS] Los tokens viven en un archivo que el cambio no toca:
+    // analizar solo `boton.css` marcaría `var(--azul)` como indefinida aunque `tokens.css` la
+    // declare. El índice se completa con el árbol y los hallazgos se filtran a lo tocado.
+    let parcial = completar_css(raiz, &rutas, &mut resultado);
+    let mut css = reglas::css(&resultado.indice);
+    if parcial { css.retain(|h| rutas.contains(&h.ruta)); }
+    resultado.hallazgos.extend(css);
     resultado.hallazgos.extend(reglas::agregadas(raiz, &rutas));
     let cuerpos: Vec<reglas::universal::codigo_duplicado::Cuerpo<'_>> = resultado
         .cuerpos
@@ -71,10 +76,30 @@ pub fn correr(raiz: &Path, archivos: Vec<Descubierto>) -> Resultado {
     resultado.avisos.extend(excepciones.avisos.iter().cloned());
     resultado.callados = excepciones.aplicar(&mut resultado.hallazgos);
     hallazgo::ordenar(&mut resultado.hallazgos);
-    resultado.avisos = avisos.into_inner().unwrap_or_default();
+    // `extend` y no `=`: una asignación aquí borraba los avisos de `sentinela.toml` que se
+    // acaban de añadir, y el agente cerraba con una excepción rechazada sin enterarse.
+    resultado.avisos.extend(avisos.into_inner().unwrap_or_default());
     resultado.bytes = bytes.load(Ordering::Relaxed);
     resultado.escaneados = formato_escaneados(&rutas);
     resultado
+}
+
+/// Suma al índice los `.css` del árbol que no se analizaron; `true` si añadió alguno.
+fn completar_css(raiz: &Path, rutas: &[String], resultado: &mut Resultado) -> bool {
+    if !rutas.iter().any(|r| r.ends_with(".css")) { return false; }
+    let mut vistos: std::collections::HashSet<String> = rutas.iter().cloned().collect();
+    let mut parcial = false;
+    let base = raiz.canonicalize().unwrap_or_else(|_| raiz.to_path_buf());
+    for archivo in descubrir::descubrir(raiz) {
+        if !archivo.ruta.ends_with(".css") || !vistos.insert(archivo.ruta.clone()) { continue; }
+        // La ruta viene del disco, pero se resuelve y se comprueba que no salga de la raíz.
+        let Ok(absoluta) = base.join(&archivo.ruta).canonicalize() else { continue };
+        if !absoluta.starts_with(&base) { continue; }
+        let Ok(texto) = std::fs::read_to_string(&absoluta) else { continue };
+        resultado.indice.sumar(&archivo.ruta, &Vista::nueva(crate::lenguaje::Lenguaje::Css, texto));
+        parcial = true;
+    }
+    parcial
 }
 
 fn analizar_uno(raiz: &Path, archivo: &Descubierto, avisos: &std::sync::Mutex<Vec<String>>, bytes: &AtomicU64) -> Resultado {
@@ -151,4 +176,55 @@ pub fn formato_escaneados(rutas: &[String]) -> String {
 /// Punto de entrada de una pasada completa sobre `raiz`.
 pub fn analizar_arbol(raiz: &Path) -> Resultado {
     correr(raiz, descubrir::descubrir(raiz))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// Los avisos de `sentinela.toml` y los de lectura conviven: antes, la asignación final
+    /// borraba los primeros y una excepción rechazada pasaba desapercibida.
+    /// Tocar solo `boton.css` no puede inventar una variable indefinida: el token vive en
+    /// `tokens.css`, que el cambio no toca. Y sin el token, la regla debe dispararse.
+    #[test]
+    fn tocar_un_css_resuelve_los_tokens_del_resto_del_arbol() {
+        let dir = std::env::temp_dir().join(format!("sentinela-motor-css-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        if std::fs::create_dir_all(&dir).is_err() { return; }
+        let _ = std::fs::write(dir.join("tokens.css"), ":root { --azul: #0000ff; }
+");
+        let _ = std::fs::write(dir.join("boton.css"), ".b { color: var(--azul); }
+");
+        let tocados = || descubrir::filtrar_tocados(&dir, vec!["boton.css".to_owned()].into_iter());
+        let r = correr(&dir, tocados());
+        assert!(r.hallazgos.iter().all(|h| h.regla != "css-var-indefinida"),
+            "falso positivo con el token fuera del alcance: {:?}", r.hallazgos);
+        let _ = std::fs::remove_file(dir.join("tokens.css"));
+        let r = correr(&dir, tocados());
+        assert!(r.hallazgos.iter().any(|h| h.regla == "css-var-indefinida"),
+            "sin el token, la variable indefinida debe salir: {:?}", r.hallazgos);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn los_avisos_de_excepciones_y_de_lectura_no_se_pisan() {
+        let dir = std::env::temp_dir().join(format!("sentinela-motor-avisos-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        if std::fs::create_dir_all(&dir).is_err() { return; }
+        let _ = std::fs::write(dir.join("a.rs"), "fn a() {}\n");
+        // Entrada inválida: sin `regla`, se rechaza con aviso.
+        let _ = std::fs::write(dir.join(excepciones::ARCHIVO),
+            "[[excepcion]]\nruta = \"a.rs\"\nmotivo = \"motivo suficientemente largo\"\nduenio = \"Wan\"\nhasta = \"2099-01-01\"\n");
+        let archivos = vec![
+            Descubierto { ruta: "a.rs".into(), absoluta: dir.join("a.rs"), bytes: 9 },
+            // El segundo no es UTF-8: la lectura falla y añade su propio aviso.
+            Descubierto { ruta: "b.rs".into(), absoluta: dir.join("b.rs"), bytes: 3 },
+        ];
+        let _ = std::fs::write(dir.join("b.rs"), [0xff, 0xfe, 0xfd]);
+        let resultado = correr(&dir, archivos);
+        assert_eq!(resultado.avisos.len(), 2, "{:?}", resultado.avisos);
+        assert!(resultado.avisos.iter().any(|a| a.contains("rechazada")));
+        assert!(resultado.avisos.iter().any(|a| a.contains("no se pudo leer")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

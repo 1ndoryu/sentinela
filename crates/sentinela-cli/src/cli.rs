@@ -1,0 +1,364 @@
+//! Contrato de la CLI: comandos, banderas y subcomandos.
+//!
+//! [por que aparte de `main`] El archivo de `main` pasaba de 450 líneas por las definiciones: el
+//! leve del binario y la tabla de comandos no cambian al mismo ritmo.
+
+use clap::{Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(name = "sentinela", version, about = "Gate y mando del taller en un solo binario")]
+pub struct Cli {
+    #[command(subcommand)]
+    pub comando: Comando,
+}
+
+#[derive(Subcommand)]
+pub enum Comando {
+    /// Analiza el árbol y falla si hay hallazgos.
+    Check {
+        /// Exige cero hallazgos en todo el árbol (autovigilancia).
+        #[arg(long)]
+        all: bool,
+        /// Lee las rutas tocadas de la entrada estándar, una por línea.
+        #[arg(long = "touched-stdin")]
+        tocados_stdin: bool,
+        /// Raíz del análisis; por defecto, el directorio actual.
+        #[arg(long)]
+        raiz: Option<String>,
+        /// Salida JSON completa para el tablero.
+        #[arg(long)]
+        json: bool,
+        /// Rutas concretas (relativas a la raíz).
+        rutas: Vec<String>,
+        /// Manifiesto de alcance escrito en el portátil: aporta huella, proyecto y rutas.
+        #[arg(long)]
+        alcance: Option<String>,
+        /// Ya estamos en la 89: analizar aquí en vez de delegar.
+        #[arg(long = "en-taller")]
+        en_taller: bool,
+    },
+    /// Calcula el alcance del cambio y deja el manifiesto para la 89 (solo portátil).
+    Alcance {
+        /// Raíz del proyecto; por defecto, el directorio actual.
+        #[arg(long)]
+        raiz: Option<String>,
+        /// Nombre del proyecto (carpeta de la caché); por defecto, el de la raíz.
+        #[arg(long)]
+        proyecto: Option<String>,
+        /// Fuerza el nivel completo.
+        #[arg(long)]
+        completo: bool,
+        /// Nivel explícito: docs, front-rapido, rust-rapido o completo.
+        #[arg(long)]
+        nivel: Option<String>,
+        /// Dónde dejar el manifiesto JSON para el wrapper.
+        #[arg(long)]
+        salida: Option<String>,
+    },
+    /// Compila y prueba en la 89 solo lo que el alcance exige, sin repetir lo ya verde.
+    Test {
+        /// Filtro de `cargo test`.
+        filtro: Option<String>,
+        /// Manifiesto de alcance escrito en el portátil.
+        #[arg(long)]
+        alcance: Option<String>,
+        /// Raíz del proyecto; por defecto, el directorio actual.
+        #[arg(long)]
+        raiz: Option<String>,
+        /// Nombre del proyecto (carpeta de caché y de la réplica).
+        #[arg(long)]
+        proyecto: Option<String>,
+        /// Ya estamos en la 89: no delegar, correr aquí.
+        #[arg(long = "en-taller")]
+        en_taller: bool,
+    },
+    /// Cierra una tarea: árbol limpio, tarea fuera del roadmap y sello vigente.
+    Close {
+        /// Id del proyecto; sin él, el de la carpeta actual.
+        id: Option<String>,
+        /// Id de la tarea del plan, tal cual aparece en `roadmap.md`.
+        #[arg(long)]
+        tarea: String,
+        /// Carpeta del proyecto; por defecto, el directorio actual.
+        #[arg(long)]
+        raiz: Option<String>,
+    },
+    /// Lista las reglas con su familia y qué detectan.
+    Reglas {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Explica una regla: qué detecta y cómo se arregla.
+    Explicar {
+        /// Nombre de la regla (acepta el sufijo `-rs` opcional).
+        regla: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Instala el binario en la 89 desde la réplica (deja `.prev` para volver atrás).
+    SelfInstall {
+        /// Host del taller; por defecto, el de la config.
+        #[arg(long)]
+        host: Option<String>,
+        /// Carpeta del proyecto `sentinela` en la 89; por defecto, `<dir_remoto>/sentinela`.
+        #[arg(long)]
+        dir: Option<String>,
+        /// Vuelve al `.prev` que dejó la última instalación.
+        #[arg(long)]
+        rollback: bool,
+    },
+    /// Ignora un proyecto: no lo analiza ni lo gestiona hasta `unignore`.
+    Ignore {
+        id: String,
+        /// Por qué se ignora (10 caracteres o más).
+        #[arg(long)]
+        motivo: String,
+    },
+    /// Saca un proyecto de la lista de ignorados.
+    Unignore { id: String },
+    /// Salud del taller: config, ssh, cola, réplicas y disco.
+    Doctor {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Problemas de protocolo de un proyecto: roadmap, git, excepciones y target.
+    Problemas {
+        #[arg(long)]
+        proyecto: Option<String>,
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Da de alta un proyecto en `registro.json` (plan; escribe con `--aplicar`).
+    Alta {
+        /// Carpeta o id del proyecto; por defecto, el directorio actual.
+        objetivo: Option<String>,
+        #[arg(long)]
+        area: Option<String>,
+        #[arg(long)]
+        aplicar: bool,
+    },
+    /// Toma el lock local de un proyecto: sirve para ver quién lo tiene y para esperar turno.
+    Bloqueo {
+        id: String,
+        /// Segundos que espera si otro agente lo tiene (0 = no espera).
+        #[arg(long, default_value_t = 0)]
+        espera: u64,
+        /// Segundos que lo mantiene tomado tras entrar (para probar la exclusión).
+        #[arg(long, default_value_t = 0)]
+        mantener: u64,
+    },
+    /// Hook `pre-push` que bloquea el push sin sello verde.
+    #[command(subcommand)]
+    Hook(HookComando),
+    /// Corre un comando bajo la cola del taller (candado, techo de memoria y preflight).
+    Heavy {
+        /// Comando y argumentos; todo lo que va detrás.
+        #[arg(trailing_var_arg = true, required = true)]
+        comando: Vec<String>,
+    },
+    /// Barrido de limpieza de la 89 (siempre como `dev`, nunca como `root`).
+    SweepDev {
+        /// Solo dice qué borraría; no borra nada.
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+    },
+    /// Foto del taller en el JSON del panel (contrato v1).
+    Sonda {
+        /// Añade la foto a `~/taller/_datos/estado.jsonl`.
+        #[arg(long)]
+        registrar: bool,
+    },
+    /// Recrea las sesiones `tmux` caídas de los proyectos supervisados.
+    Vigilar,
+    /// Arranca (o repara) un proyecto en la 89 y lo deja visible desde el portátil.
+    Up {
+        /// Id del proyecto en el registro.
+        id: String,
+        /// Restaura la base de la 89 desde el portátil aunque ya esté arriba.
+        #[arg(long)]
+        bd: bool,
+        /// No toca la base (arranque rápido tras cambiar código).
+        #[arg(long = "sin-bd")]
+        sin_bd: bool,
+        /// Fuerza el modo dev.
+        #[arg(long)]
+        dev: bool,
+        /// Fuerza el modo build (el front compilado lo sirve el backend).
+        #[arg(long)]
+        build: bool,
+        /// Deja el proyecto bajo el vigilante (reinicio automático).
+        #[arg(long)]
+        permanente: bool,
+        /// Lo saca del vigilante.
+        #[arg(long = "no-permanente", conflicts_with = "permanente")]
+        no_permanente: bool,
+        /// Solo reabre el túnel del portátil, sin sesiones ni preparación.
+        #[arg(long = "solo-tunel")]
+        solo_tunel: bool,
+        /// Carpeta del área de trabajo; por defecto se busca hacia arriba.
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Para las sesiones del proyecto y cierra sus túneles.
+    Stop {
+        id: String,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Estado real (sesiones, dueños, sondas y túnel) de uno o todos los proyectos.
+    Status {
+        id: Option<String>,
+        /// Incluye los proyectos sin servicio.
+        #[arg(long = "con-ignorados")]
+        con_ignorados: bool,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Últimas líneas de los logs de cada puerto del proyecto.
+    Logs {
+        id: String,
+        /// Líneas por puerto.
+        #[arg(long, default_value_t = 40)]
+        lineas: usize,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// URLs que el navegador del portátil alcanza.
+    Open {
+        id: String,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Lee o fija la bandera `permanente` del proyecto en el registro.
+    Permanente {
+        id: String,
+        /// Sin bandera, solo dice cómo está.
+        #[arg(long = "si", conflicts_with = "no")]
+        si: bool,
+        #[arg(long = "no", conflicts_with = "si")]
+        no: bool,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Compila el `.exe` de Windows de una app de escritorio y lo instala en el portátil.
+    App {
+        /// Id del proyecto en el registro.
+        id: String,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Artefactos que un proyecto consume de otro y si están al día.
+    Artefactos {
+        /// Salida JSON completa.
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Mapa de puertos del área: colisiones, deriva de `.env` y quién ocupa cada uno.
+    Puertos {
+        /// Salida JSON completa.
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Corre cargo en la 89 con el entorno, el target y la base de datos de la rama.
+    Cargo {
+        /// Subcomando y argumentos de cargo; todo lo que va detrás.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+        /// Id del proyecto; por defecto, el del repositorio actual.
+        #[arg(long)]
+        proyecto: Option<String>,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Vulnerabilidades conocidas en las dependencias, medidas en la 89.
+    Audit {
+        /// Sobre un proyecto del registro; sin él, todos los activos.
+        #[arg(long)]
+        proyecto: Option<String>,
+        /// Salida JSON completa.
+        #[arg(long)]
+        json: bool,
+        /// Ignora la caché y vuelve a preguntar (la base de RUSTSEC cambia sin tocar el lockfile).
+        #[arg(long)]
+        fresco: bool,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Busca datos personales en lo que se va a comitear, en el árbol o en el historial.
+    Privacidad {
+        /// Lo que entraría en el próximo commit (por defecto).
+        #[arg(long)]
+        staged: bool,
+        /// Todo lo rastreado por git.
+        #[arg(long)]
+        todo: bool,
+        /// Las líneas añadidas de todos los commits.
+        #[arg(long)]
+        historial: bool,
+        /// Repo a escanear; por defecto, el directorio actual.
+        #[arg(long)]
+        raiz: Option<String>,
+        /// Términos privados; por defecto, `~/.config/sentinela/privacidad.local.toml`.
+        #[arg(long)]
+        config: Option<String>,
+    },
+    /// Publica un dev de la 89 en `<nombre>-dev.<zona>` por el túnel de Cloudflare.
+    PublicarHost {
+        /// Host completo, por ejemplo `mn-dev.wandori.us`.
+        host: String,
+        /// Puerto de la 89 que se publica.
+        #[arg(long)]
+        puerto: Option<u16>,
+        /// Proyecto del registro cuyo `hostsPublicos` se actualiza.
+        #[arg(long)]
+        proyecto: Option<String>,
+        /// Host del que copiar la política de Access al crear la app.
+        #[arg(long = "copiar-acceso")]
+        copiar_acceso: Option<String>,
+        /// Cambia el destino de un host ya publicado.
+        #[arg(long)]
+        repuntar: bool,
+        /// Escribe en Cloudflare y en `registro.json` (por defecto solo enseña el plan).
+        #[arg(long)]
+        aplicar: bool,
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Gestiona la configuración global de sentinela.
+    #[command(subcommand)]
+    Config(ConfigComando),
+}
+
+#[derive(Subcommand)]
+pub enum HookComando {
+    /// Instala `.git/hooks/pre-push` (idempotente).
+    Install {
+        /// Repo; por defecto, el directorio actual.
+        #[arg(long)]
+        raiz: Option<String>,
+    },
+    /// Comprueba el sello del estado actual (lo llama el hook).
+    Verificar {
+        #[arg(long)]
+        raiz: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum ConfigComando {
+    /// Comprueba que la config existe, tiene los permisos correctos y las claves conocidas.
+    Doctor,
+    /// Genera config.toml a partir de la config privada del taller (solo lectura, no escribe).
+    Migrar {
+        /// Carpeta del área de trabajo.
+        #[arg(long)]
+        area: Option<String>,
+    },
+}
+

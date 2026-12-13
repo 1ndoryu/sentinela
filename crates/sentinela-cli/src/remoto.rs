@@ -52,25 +52,52 @@ pub fn delegar_manifiesto(host: &str, orden: &str, manifiesto: &sentinela_alcanc
 ///
 /// [por que no se copia el binario del portátil] El portátil es Windows: su `.exe` no corre en
 /// Linux. La fuente ya está en la réplica, así que se compila allí, dentro de `cm-heavy`.
-pub fn self_install(host: &str, dir: &str) -> i32 {
+pub fn self_install(host: &str, dir: &str, rollback: bool) -> i32 {
+    if rollback {
+        // Vuelta atrás: el `.prev` que dejó la última instalación vuelve a su sitio y se prueba.
+        let orden = "set -e; BIN=$HOME/.local/bin/sentinela; \
+             if ! test -f $BIN.prev; then echo 'sentinela: no hay .prev para volver atrás'; exit 1; fi; \
+             mv $BIN $BIN.bad; mv $BIN.prev $BIN; \
+             if $BIN --version >/dev/null; then echo \"rollback OK: $($BIN --version)\"; exit 0; fi; \
+             mv $BIN.bad $BIN; echo 'sentinela: el .prev tampoco arranca; restaurado'; exit 1";
+        let codigo = delegar(host, orden, b"");
+        if codigo != 0 { eprintln!("sentinela: rollback en {host} falló (código {codigo})"); }
+        return codigo;
+    }
     // `bash -lc` no es adorno: por ssh no interactivo el PATH no trae `~/.cargo/bin`, y `cm-heavy`
     // no encuentra `cargo`. La sesión de login sí carga el PATH del taller.
     let compilar = sentinela_taller::cita::cita(
         "cargo build --release --target-dir /var/tmp/glory-target/sentinela_self",
     );
+    // El binario nuevo se prueba ANTES de pisar el que corre; si no arranca, no se toca nada.
+    // La cadena va toda con `&&` (un `;` después del `if` hacía el `mv` aunque el build fallara) y
+    // el log del build se imprime si algo se rompe.
     let orden = format!(
-        "set -e; cd {} && cm-heavy bash -lc {} && \
-         install -m 755 /var/tmp/glory-target/sentinela_self/release/sentinela ~/.local/bin/sentinela.new && \
-         [ ! -e ~/.local/bin/sentinela ] || cp -a ~/.local/bin/sentinela ~/.local/bin/sentinela.prev; \
-         mv ~/.local/bin/sentinela.new ~/.local/bin/sentinela && \
-         ~/.local/bin/sentinela explicar archivo-enorme | head -1 && \
-         ~/.local/bin/sentinela --version",
-        sentinela_taller::cita::cita(dir),
+        "set -e; cd {} && \
+         if ! cm-heavy bash -lc {} >/tmp/sentinela-self.log 2>&1; then echo 'sentinela: falló el build'; tail -5 /tmp/sentinela-self.log; exit 1; fi && \
+         install -m 755 /var/tmp/glory-target/sentinela_self/release/sentinela $HOME/.local/bin/sentinela.new && \
+         $HOME/.local/bin/sentinela.new --version >/dev/null && \
+         $HOME/.local/bin/sentinela.new explicar archivo-enorme >/dev/null && \
+         ( if test -f $HOME/.local/bin/sentinela; then cp -a $HOME/.local/bin/sentinela $HOME/.local/bin/sentinela.prev; fi ) && \
+         mv $HOME/.local/bin/sentinela.new $HOME/.local/bin/sentinela && \
+         $HOME/.local/bin/sentinela --version",
+        ruta_remota_citada(dir),
         compilar,
     );
     let codigo = delegar(host, &orden, b"");
     if codigo != 0 { eprintln!("sentinela: la instalación en {host} falló (código {codigo})"); }
     codigo
+}
+
+/// Cita una ruta del taller dejando que `$HOME` lo expanda el shell remoto.
+///
+/// [por que] `~/taller/x` entre comillas es un directorio llamado `~`: el shell no toca la tilde
+/// dentro de comillas. `"$HOME"/'taller/x'` sí se expande y aguanta espacios en el id.
+fn ruta_remota_citada(dir: &str) -> String {
+    match dir.strip_prefix("~/") {
+        Some(resto) => format!("\"$HOME\"/{}", sentinela_taller::cita::cita(resto)),
+        None => sentinela_taller::cita::cita(dir),
+    }
 }
 
 /// Ruta del manifiesto en la 89, una por proyecto.

@@ -545,7 +545,7 @@ mod pruebas {
     #[test]
     fn la_supresion_vale_para_la_linea_siguiente() {
         let i = con_uno("a.css", Lenguaje::Css,
-            "/* sentinela-ok(css-var-indefinida): heredado */
+            "/* sentinela-ok(css-var-indefinida): heredado del tema viejo, se migra en S9 */
 .a { color: var(--x); }
 ");
         assert!(i.suprimida("a.css", "css-var-indefinida", 2));

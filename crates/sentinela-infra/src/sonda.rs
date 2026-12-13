@@ -309,6 +309,7 @@ fn modo_de(ruta: &Path) -> Option<String> {
         let modo = std::fs::metadata(ruta).ok()?.permissions().mode() & 0o777;
         return Some(format!("{modo:o}"));
     }
+    // Las ramas de cfg que no aplican al SO no son alcanzables aquí; la última línea es el tipo.
     #[allow(unreachable_code)]
     None
 }

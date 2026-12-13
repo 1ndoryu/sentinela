@@ -60,6 +60,11 @@ pub fn de(regla: &str) -> &'static str {
         "css-clase-huerfana" => "Quita la clase o úsala en algún componente.",
         "css-token-duplicado" => "Deja un solo token por valor.",
         "api-endpoint-faltante" => "Añade el endpoint a `openapi.json` o corrige la ruta.",
+        "supresion-sin-justificacion" => "Escribe el motivo en el mismo comentario (`// por que: …`), con 15 caracteres o más.",
+        "test-desactivado-o-vacio" => "Enciende la prueba o bórrala; si no puede correr, usa `#[ignore = \"motivo\"]`.",
+        "import-circular" => "Rompe el ciclo: mueve la pieza compartida a un tercer módulo.",
+        "fan-out-excesivo" => "Divide el archivo por responsabilidad y deja el orquestador con pocas dependencias.",
+        "cast-doble-inseguro" => "Valida el valor (`zod`, `serde`) en vez de `as unknown as`.",
         "higiene-cargo" => "Quita del `Cargo.toml` el `path` absoluto o la dependencia sin usar.",
         _ => "Corrige lo que señala la regla; si es un falso positivo, añade `sentinela-ok(<regla>): <motivo>`.",
     }

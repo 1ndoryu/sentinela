@@ -1,6 +1,8 @@
 /*! Reglas que valen para cualquier lenguaje del motor. */
 
 pub mod anidacion_excesiva;
+pub mod estructura;
+pub mod higiene;
 pub mod archivo_enorme;
 pub mod codigo_duplicado;
 pub mod codigo_incompleto;

@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::candado::{self, Nombre, Resultado};
-use crate::disco;
+use crate::{cola, disco};
 
 /// Parámetros del contrato, todos con el valor del script y su variable de entorno.
 #[derive(Debug, Clone)]
@@ -97,27 +97,47 @@ pub fn ejecutar(comando: &[String], config: &Config) -> i32 {
 /// colgado; la primera línea dice a quién está esperando.
 fn tomar_candado(config: &Config, comando: &[String], inicio: Instant) -> Option<candado::Candado> {
     let ruta = &config.candado;
-    if let Resultado::Tomado(c) = candado::pedir(Nombre::Heavy, ruta, Duration::ZERO) { return Some(c); }
-    eprintln!("sentinela heavy: en cola hasta {} s; candado ocupado por {}", config.espera.as_secs(), quien(ruta));
-    match candado::pedir(Nombre::Heavy, ruta, config.espera) {
-        Resultado::Tomado(c) => Some(c),
-        Resultado::Ocupado { .. } => {
+    // Sin candado no hay cola: compilar así es pisar el target de otro build.
+    if let Resultado::SinArchivo(e) = candado::pedir(Nombre::Heavy, ruta, Duration::ZERO) {
+        eprintln!("sentinela heavy: no se pudo abrir {}: {e}", ruta.display());
+        return None;
+    }
+    let dueno = candado::Dueno::actual(&candado::proyecto_por_defecto(), &comando.join(" "));
+    // Turno FIFO: sin él, dos esperas se adelantan entre sí según la suerte del sondeo.
+    let turno = cola::anotarse(ruta);
+    let fin = Instant::now() + config.espera;
+    let mut avisado = false;
+    loop {
+        let primero = turno.as_ref().is_none_or(|t| cola::es_primero(ruta, t));
+        if primero {
+            if let Resultado::Tomado(c) = candado::pedir(Nombre::Heavy, ruta, Duration::ZERO) {
+                if let Some(t) = &turno { cola::salir(ruta, t); }
+                return Some(c.con_dueno(dueno));
+            }
+        }
+        if !avisado {
+            eprintln!("sentinela heavy: en cola hasta {} s; candado ocupado por {}",
+                config.espera.as_secs(), quien(ruta));
+            avisado = true;
+        }
+        if Instant::now() >= fin {
+            if let Some(t) = &turno { cola::salir(ruta, t); }
             registrar(&config.log_esperas, inicio.elapsed(), "tiempo_agotado", comando);
             eprintln!("sentinela heavy: otro build ocupa el candado tras {} s ({})",
                 config.espera.as_secs(), quien(ruta));
-            None
+            return None;
         }
-        Resultado::SinArchivo(e) => {
-            // Sin candado no hay cola: compilar así es pisar el target de otro build.
-            eprintln!("sentinela heavy: no se pudo abrir {}: {e}", ruta.display());
-            None
-        }
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
-/// «PID 1234» o «desconocido» con el buzón del candado, leído justo al fallar.
+/// «PID 1234 (proyecto, cmd)» con el buzón del candado, leído justo al fallar.
 fn quien(ruta: &Path) -> String {
-    candado::leer_dueno(ruta).map_or_else(|| "desconocido".to_owned(), |p| format!("PID {p}"))
+    candado::leer_dueno_completo(ruta).map_or_else(|| "desconocido".to_owned(), |d| {
+        let extra: Vec<String> = [(d.proyecto.as_str(), "proyecto"), (d.cmd.as_str(), "cmd")]
+            .into_iter().filter(|(v, _)| !v.is_empty()).map(|(v, k)| format!("{k}: {v}")).collect();
+        if extra.is_empty() { format!("PID {}", d.pid) } else { format!("PID {} ({})", d.pid, extra.join(", ")) }
+    })
 }
 
 /// `Some(motivo)` si no hay recursos para compilar; `None` si se puede.

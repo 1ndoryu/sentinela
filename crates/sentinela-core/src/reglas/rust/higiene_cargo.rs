@@ -31,6 +31,49 @@ pub fn hallazgos(raiz: &Path) -> Vec<Hallazgo> {
         let Ok(texto) = std::fs::read_to_string(&ruta) else { continue };
         let rel = ruta.strip_prefix(raiz).unwrap_or(&ruta).to_string_lossy().replace('\\', "/");
         salida.extend(revisar(&rel, &texto));
+        if texto.contains("[workspace]") { salida.extend(eficiencia(raiz, &rel, &texto)); }
+    }
+    salida
+}
+
+/// Eficiencia de compilación en VPS compartida: perfiles flojos cuestan RAM y minutos de más.
+///
+/// [por que solo en el manifiesto del workspace] Los perfiles son globales: repetir el aviso en
+/// cada crate multiplica el ruido sin añadir información.
+fn eficiencia(raiz: &Path, ruta: &str, texto: &str) -> Vec<Hallazgo> {
+    let mut salida = Vec::new();
+    let mut aviso = |mensaje: &str| salida.push(Hallazgo::nuevo(NOMBRE, ruta, 1, mensaje));
+    let Ok(valor) = texto.parse::<toml::Value>() else { return salida };
+    let perfil = |nombre: &str| valor.get("profile").and_then(|p| p.get(nombre));
+    let debug_ok = perfil("dev").and_then(|d| d.get("debug"))
+        .is_some_and(|d| d.as_str().is_some_and(|s| s == "line-tables-only")
+            || d.as_integer().is_some_and(|n| n <= 1));
+    if !debug_ok {
+        aviso("perfil dev sin `debug = \"line-tables-only\"` (o 0/1): full debug gasta disco y RAM");
+    }
+    let deps_ok = valor.get("profile").and_then(|p| p.get("dev"))
+        .and_then(|d| d.get("package")).and_then(|p| p.get("*"))
+        .and_then(|d| d.get("opt-level")).is_some();
+    if !deps_ok { aviso("perfil dev sin `[profile.dev.package.\"*\"] opt-level = 1`: las dependencias compilan sin optimizar"); }
+    if let Some(release) = perfil("release") {
+        let fat = release.get("lto").and_then(|l| l.as_str()) == Some("fat");
+        if fat && release.get("codegen-units").is_none() {
+            aviso("`lto = \"fat\"` sin `codegen-units`: OOM probable en VPS; usa `thin` y `strip`");
+        }
+    }
+    let resolver_ok = valor.get("workspace").and_then(|w| w.get("resolver"))
+        .and_then(|r| r.as_str()).is_some_and(|r| r == "2" || r == "3");
+    if !resolver_ok { aviso("workspace sin `resolver = \"2\"`: mezcla versiones de dependencias"); }
+    if raiz.join("target").is_dir() {
+        aviso("`target/` dentro del árbol del repo: usa `CARGO_TARGET_DIR` en /var/tmp");
+    }
+    let config = raiz.join(".cargo/config.toml");
+    if let Ok(texto) = std::fs::read_to_string(&config) {
+        let jobs = texto.lines().find_map(|l| l.trim().strip_prefix("jobs")?.split('=').nth(1)
+            .and_then(|n| n.trim().parse::<u32>().ok()));
+        if jobs.is_some_and(|n| n > 16) {
+            aviso("`.cargo/config.toml` con `jobs` alto: satura la VPS compartida; usa `cm-heavy`");
+        }
     }
     salida
 }
@@ -73,5 +116,40 @@ mod pruebas {
         let h = revisar("Cargo.toml", texto);
         assert_eq!(h.len(), 3, "{h:?}");
         assert!(h.iter().all(|x| x.linea >= 2 && x.linea <= 4));
+    }
+
+    fn temporal(nombre: &str, contenido: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sentinela-cargo-{nombre}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).ok();
+        std::fs::write(dir.join("Cargo.toml"), contenido).ok();
+        dir
+    }
+
+    #[test]
+    fn un_workspace_sin_perfiles_avisa_de_la_eficiencia() {
+        let dir = temporal("flojo", "[workspace]\nmembers = [\"a\"]\n");
+        let avisos = eficiencia(&dir, "Cargo.toml", &std::fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default());
+        assert_eq!(avisos.len(), 3, "dev, dependencias y resolver: {avisos:?}");
+        // Con `target/` en el árbol y `lto` gordo, dos avisos más.
+        std::fs::create_dir_all(dir.join("target")).ok();
+        std::fs::create_dir_all(dir.join(".cargo")).ok();
+        std::fs::write(dir.join(".cargo/config.toml"), "[build]\njobs = 64\n").ok();
+        let gordo = "[workspace]\nmembers = [\"a\"]\n[profile.release]\nlto = \"fat\"\n";
+        let mas = eficiencia(&dir, "Cargo.toml", gordo);
+        assert!(mas.iter().any(|h| h.mensaje.contains("target/")), "{mas:?}");
+        assert!(mas.iter().any(|h| h.mensaje.contains("jobs")), "{mas:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn un_workspace_bien_perfilado_no_avisa() {
+        let texto = "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n\
+[profile.dev]\ndebug = \"line-tables-only\"\n\
+[profile.dev.package.\"*\"]\nopt-level = 1\n\
+[profile.release]\nlto = \"thin\"\n";
+        let dir = temporal("fino", texto);
+        assert!(eficiencia(&dir, "Cargo.toml", texto).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

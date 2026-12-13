@@ -60,7 +60,9 @@ fn local(opciones: &Opciones) -> i32 {
 
     // Se firma etapa por etapa: si la tercera falla, las dos primeras quedan verdes y no se repiten.
     for etapa in pendientes {
+        let inicio = std::time::Instant::now();
         if let Err(codigo) = correr(opciones, &plan, etapa) { return codigo; }
+        if let Some(aviso) = aviso_lento(etapa, inicio.elapsed()) { eprintln!("sentinela: {aviso}"); }
         if let Err(e) = firmar(opciones, &plan, &[etapa], version) {
             eprintln!("sentinela: sello no guardado: {e}");
         }
@@ -122,6 +124,19 @@ fn delegar(opciones: &Opciones) -> i32 {
         }
     }
     codigo
+}
+
+/// Aviso cuando una etapa de pruebas pasa de 30 s: el presupuesto del taller es 60 s.
+///
+/// [por que solo pruebas] `cargo check` de un crate grande puede pasar de 30 s sin ser un problema;
+/// una prueba lenta sí devora el presupuesto y esconde un test mal escrito o un `opt-level` bajo.
+fn aviso_lento(etapa: Etapa, duracion: std::time::Duration) -> Option<String> {
+    if duracion <= std::time::Duration::from_secs(30) { return None; }
+    if !matches!(etapa, Etapa::TestsCrate | Etapa::SuiteCompleta) { return None; }
+    Some(format!(
+        "{} tardó {} s (> 30 s): marca los tests lentos con `#[ignore]` o usa `[profile.test] opt-level = 2`",
+        etapa.etiqueta(), duracion.as_secs(),
+    ))
 }
 
 /// No hay pruebas pendientes: si el análisis sí falta, se dice cómo cerrarlo.
@@ -231,4 +246,19 @@ fn firmar(opciones: &Opciones, plan: &Plan, verdes: &[Etapa], version: &str) -> 
 /// Ruta de un front del proyecto sin el prefijo de la raíz (para `cd` dentro de la réplica).
 pub fn front_relativo(raiz: &Path, front: &Path) -> String {
     front.strip_prefix(raiz).unwrap_or(Path::new(".")).to_string_lossy().replace('\\', "/")
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn el_aviso_de_lentitud_se_dispara_solo_por_encima_de_30_s() {
+        assert!(aviso_lento(Etapa::TestsCrate, Duration::from_secs(31)).is_some());
+        assert!(aviso_lento(Etapa::SuiteCompleta, Duration::from_secs(30)).is_none());
+        assert!(aviso_lento(Etapa::TestsCrate, Duration::from_secs(29)).is_none());
+        assert!(aviso_lento(Etapa::CargoCheck, Duration::from_secs(90)).is_none(),
+            "compilar lento no es un test lento");
+    }
 }

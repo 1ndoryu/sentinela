@@ -36,12 +36,65 @@ impl Nombre {
     }
 }
 
+/// Quién tiene el candado. Se escribe en `<lock>.owner` para que quien espera sepa a quién.
+#[derive(Debug, Clone, Default)]
+pub struct Dueno {
+    pub pid: u32,
+    pub proyecto: String,
+    pub cmd: String,
+    pub desde: String,
+}
+
+impl Dueno {
+    /// Datos del proceso que pide el candado, con `proyecto` y `cmd` recortados.
+    pub fn actual(proyecto: &str, cmd: &str) -> Self {
+        Self {
+            pid: std::process::id(),
+            proyecto: proyecto.chars().take(40).collect(),
+            cmd: cmd.chars().take(160).collect(),
+            desde: ahora_legible(),
+        }
+    }
+
+    /// Una línea con un dato por campo, separados por tabulador: `proyecto` y `cmd` llevan
+    /// espacios, así que separar por espacio rompería el formato.
+    pub fn texto(&self) -> String {
+        format!("pid={}\tproyecto={}\tcmd={}\tdesde={}", self.pid, self.proyecto, self.cmd, self.desde)
+    }
+
+    /// Lee el buzón: acepta el formato viejo (solo el PID) y el nuevo.
+    pub fn leer(texto: &str) -> Option<Self> {
+        let t = texto.trim();
+        if let Ok(pid) = t.parse::<u32>() { return Some(Self { pid, ..Self::default() }); }
+        let campo = |clave: &str| {
+            t.split('\t').find_map(|parte| parte.strip_prefix(&format!("{clave}="))).map(str::to_owned)
+        };
+        Some(Self {
+            pid: campo("pid")?.parse().ok()?,
+            proyecto: campo("proyecto").unwrap_or_default(),
+            cmd: campo("cmd").unwrap_or_default(),
+            desde: campo("desde").unwrap_or_default(),
+        })
+    }
+}
+
+/// Marca de tiempo local para el buzón: misma forma que `date '+%Y-%m-%d %H:%M:%S'`.
+pub fn ahora_legible() -> String {
+    std::process::Command::new("date").arg("+%Y-%m-%d %H:%M:%S").output()
+        .ok()
+        .filter(|s| s.status.success())
+        .map(|s| String::from_utf8_lossy(&s.stdout).trim().to_owned())
+        .unwrap_or_else(|| format!("unix:{}", std::process::id()))
+}
+
 /// Un candado tomado. Lo suelta al caer (el `File` se cierra y `flock` se va con él).
 #[derive(Debug)]
 pub struct Candado {
     pub nombre: Nombre,
     archivo: File,
     pub ruta: PathBuf,
+    /// Quién lo tiene, tal como se escribió en el buzón.
+    pub dueno: Dueno,
 }
 
 /// Cómo terminó el intento: el llamador decide si seguir sin candado o rendirse.
@@ -99,7 +152,10 @@ pub fn pedir(nombre: Nombre, ruta: &Path, espera: Duration) -> Resultado {
         Err(e) => return Resultado::SinArchivo(e.to_string()),
     };
     if archivo.try_lock().is_ok() {
-        let candado = Candado { nombre, archivo, ruta: ruta.to_path_buf() };
+        let candado = Candado {
+            nombre, archivo, ruta: ruta.to_path_buf(),
+            dueno: Dueno::actual(&proyecto_por_defecto(), ""),
+        };
         candado.marcar_dueno();
         return Resultado::Tomado(candado);
     }
@@ -111,7 +167,10 @@ pub fn pedir(nombre: Nombre, ruta: &Path, espera: Duration) -> Resultado {
     while inicio.elapsed() < espera {
         std::thread::sleep(Duration::from_millis(250));
         if archivo.try_lock().is_ok() {
-            let candado = Candado { nombre, archivo, ruta: ruta.to_path_buf() };
+            let candado = Candado {
+                nombre, archivo, ruta: ruta.to_path_buf(),
+                dueno: Dueno::actual(&proyecto_por_defecto(), ""),
+            };
             candado.marcar_dueno();
             return Resultado::Tomado(candado);
         }
@@ -130,7 +189,17 @@ impl Candado {
     /// está autorizado. Se pierde el diagnóstico, no la exclusión.
     fn marcar_dueno(&self) {
         let Ok(mut archivo) = File::create(buzon(&self.ruta)) else { return };
-        let _ = writeln!(archivo, "{}", std::process::id());
+        let _ = writeln!(archivo, "{}", self.dueno.texto());
+    }
+
+    /// Cambia el buzón por los datos completos del dueño (proyecto, comando, desde).
+    ///
+    /// [por que después de tomarlo] El candado se toma sin saber aún el comando; el buzón rico se
+    /// escribe en cuanto se conoce, y quien espera ve qué build le bloquea, no solo un PID.
+    pub fn con_dueno(mut self, dueno: Dueno) -> Self {
+        self.dueno = dueno;
+        self.marcar_dueno();
+        self
     }
 
     /// Suelta el candado ahora. Sin esto, se suelta al final del ámbito.
@@ -148,8 +217,20 @@ fn buzon(ruta: &Path) -> PathBuf {
 
 /// PID de quien tiene el candado, si el buzón existe y es un número.
 pub fn leer_dueno(ruta: &Path) -> Option<u32> {
-    let texto = std::fs::read_to_string(buzon(ruta)).ok()?;
-    texto.trim().parse().ok()
+    Dueno::leer(&std::fs::read_to_string(buzon(ruta)).ok()?).map(|d| d.pid)
+}
+
+/// Dueño completo (proyecto, comando, desde) para el aviso de cola.
+pub fn leer_dueno_completo(ruta: &Path) -> Option<Dueno> {
+    Dueno::leer(&std::fs::read_to_string(buzon(ruta)).ok()?)
+}
+
+/// Proyecto del proceso: `CM_PROYECTO` o el nombre de la carpeta actual.
+pub fn proyecto_por_defecto() -> String {
+    if let Ok(p) = std::env::var("CM_PROYECTO") { if !p.trim().is_empty() { return p; } }
+    std::env::current_dir().ok()
+        .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "?".to_owned())
 }
 
 /// ¿Ese PID sigue vivo? Un buzón viejo de un proceso muerto no debe asustar a nadie.

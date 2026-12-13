@@ -36,7 +36,7 @@ pub fn instalar(nuevo: &Path, destino: &Path, comprobar: impl Fn(&Path) -> bool)
     }
     // `nuevo` y `destino` pueden estar en sistemas de archivos distintos (el build vive en
     // `/var/tmp`): un `rename` entre ellos falla, así que se copia al lado de `destino` primero.
-    let junto = destino.with_extension("new");
+    let junto = hermano(destino, "new");
     copiar(nuevo, &junto)?;
     #[cfg(unix)]
     {
@@ -50,9 +50,31 @@ pub fn instalar(nuevo: &Path, destino: &Path, comprobar: impl Fn(&Path) -> bool)
     anyhow::bail!("el binario nuevo no arranca; se restauró {}", reemplazo.previo.display())
 }
 
+/// `destino` con un sufijo detrás del nombre completo: `sentinela.exe` → `sentinela.exe.prev`.
+///
+/// [por que no `with_extension`] En Windows `sentinela.exe` pierde `.exe`: el `.prev` quedaba como
+/// `sentinela.prev` y `volver_atras` no podía restaurar el ejecutable.
+pub fn hermano(destino: &Path, sufijo: &str) -> PathBuf {
+    let mut nombre = destino.as_os_str().to_owned();
+    nombre.push(".");
+    nombre.push(sufijo);
+    PathBuf::from(nombre)
+}
+
+/// Restaura el `.prev` sobre `destino` (el binario actual queda en `.bad`).
+pub fn volver_al_previo(destino: &Path) -> anyhow::Result<()> {
+    let previo = hermano(destino, "prev");
+    if !previo.is_file() { anyhow::bail!("no hay {} para volver atrás", previo.display()); }
+    let malo = hermano(destino, "bad");
+    let _ = std::fs::remove_file(&malo);
+    if destino.exists() { std::fs::rename(destino, &malo)?; }
+    std::fs::rename(&previo, destino)?;
+    Ok(())
+}
+
 /// Pone `junto` en su sitio dejando el anterior en `.prev`.
 fn reemplazar(junto: &Path, destino: &Path) -> anyhow::Result<Reemplazo> {
-    let previo = destino.with_extension("prev");
+    let previo = hermano(destino, "prev");
     if destino.exists() {
         // En Windows el `.prev` de una corrida anterior puede seguir bloqueado: se intenta
         // borrarlo y, si no se puede, renombrar encima falla igual, así que el error es el del
@@ -71,7 +93,7 @@ fn reemplazar(junto: &Path, destino: &Path) -> anyhow::Result<Reemplazo> {
 
 /// Devuelve el anterior a su sitio.
 pub fn volver_atras(reemplazo: &Reemplazo) -> anyhow::Result<()> {
-    let malo = reemplazo.destino.with_extension("bad");
+    let malo = hermano(&reemplazo.destino, "bad");
     let _ = std::fs::remove_file(&malo);
     if reemplazo.destino.exists() {
         std::fs::rename(&reemplazo.destino, &malo)
@@ -147,13 +169,32 @@ mod pruebas {
     }
 
     #[test]
+    fn los_sufijos_no_se_comen_el_exe() {
+        let destino = Path::new("C:/bin/sentinela.exe");
+        assert_eq!(hermano(destino, "prev"), PathBuf::from("C:/bin/sentinela.exe.prev"));
+        assert_eq!(hermano(destino, "new"), PathBuf::from("C:/bin/sentinela.exe.new"));
+    }
+
+    #[test]
+    fn volver_al_previo_restaura_el_binario() -> anyhow::Result<()> {
+        let raiz = caja("prev-rollback");
+        let destino = raiz.join("sentinela.exe");
+        std::fs::write(&destino, "nuevo")?;
+        std::fs::write(hermano(&destino, "prev"), "viejo")?;
+        volver_al_previo(&destino)?;
+        assert_eq!(std::fs::read_to_string(&destino)?, "viejo");
+        assert_eq!(std::fs::read_to_string(hermano(&destino, "bad"))?, "nuevo");
+        Ok(())
+    }
+
+    #[test]
     fn la_primera_instalacion_no_deja_previo() -> anyhow::Result<()> {
         let raiz = caja("primera");
         let nuevo = raiz.join("nuevo");
         let destino = raiz.join("sentinela");
         std::fs::write(&nuevo, "v1")?;
         let _ = instalar(&nuevo, &destino, |_| true)?;
-        assert!(!destino.with_extension("prev").exists());
+        assert!(!hermano(&destino, "prev").exists());
         Ok(())
     }
 }
