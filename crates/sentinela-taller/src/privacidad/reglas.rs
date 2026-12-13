@@ -191,15 +191,17 @@ pub fn hallazgos_en_texto(texto: &str, ruta: &str, reglas: &[Regla]) -> Vec<Hall
                 regla: regla.id, fragmento: ocultar(valor),
             });
         }
-        if !sin_ip(ruta) {
-            for ip in ips(linea) {
-                salida.push(Hallazgo {
-                    ruta: ruta.to_owned(), sitio: (i + 1).to_string(), regla: "ip", fragmento: ocultar(&ip),
-                });
-            }
-        }
+        salida.extend(hallazgos_ip(linea, ruta, i + 1));
     }
     salida
+}
+
+/// IPs de una línea, salvo en rutas donde una IP es parte del nombre.
+fn hallazgos_ip(linea: &str, ruta: &str, numero: usize) -> Vec<Hallazgo> {
+    if sin_ip(ruta) { return Vec::new(); }
+    ips(linea).into_iter().map(|ip| Hallazgo {
+        ruta: ruta.to_owned(), sitio: numero.to_string(), regla: "ip", fragmento: ocultar(&ip),
+    }).collect()
 }
 
 /// ¿La coincidencia está suelta: sin letras, dígitos ni guion pegados a los lados?

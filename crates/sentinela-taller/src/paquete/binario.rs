@@ -67,22 +67,30 @@ pub fn cargo_interno(argv: &[String]) -> Option<Vec<String>> {
         [shell, bandera, cadena, ..] if (shell == "sh" || shell == "bash") && bandera == "-c" => cadena,
         _ => return None,
     };
-    // El tramo empieza tras un separador de orden; hasta el siguiente `;`, `&` o `|`.
-    let mut resto = cadena.as_str();
+    tramo_cargo(cadena)
+}
+
+/// Primer `cargo run` de una cadena de `sh -c` que empieza una orden de verdad.
+fn tramo_cargo(cadena: &str) -> Option<Vec<String>> {
+    let mut resto = cadena;
     while let Some(desde) = resto.find("cargo run") {
-        let antes = &resto[..desde];
-        let limite_ok = antes.is_empty() || antes.ends_with(';') || antes.ends_with('&')
-            || antes.ends_with('|') || antes.ends_with(char::is_whitespace)
-            || antes.trim_end().ends_with("exec");
         let valor = &resto[desde..];
         let fin = valor.find([';', '&', '|']).unwrap_or(valor.len());
-        if limite_ok {
+        if empieza_orden(&resto[..desde]) {
             return Some(dividir(&valor[..fin]));
         }
         resto = &valor[fin..];
         if resto.is_empty() { break; }
     }
     None
+}
+
+/// ¿Lo que hay antes del tramo termina una orden? Solo entonces `cargo run` se ejecuta.
+fn empieza_orden(antes: &str) -> bool {
+    antes.is_empty()
+        || matches!(antes.chars().last(), Some(';' | '&' | '|'))
+        || antes.ends_with(char::is_whitespace)
+        || antes.trim_end().ends_with("exec")
 }
 
 /// Lo que se puede sacar de la cola de un `cargo run`.
@@ -118,15 +126,11 @@ pub fn cola_cargo_run(tokens: &[String]) -> Cola {
             datos.ok = false;
             return datos;
         }
-        let valor = match valor_pegado {
-            Some(v) => v,
-            None => {
-                i += 1;
-                match tokens.get(i) {
-                    Some(v) => v.clone(),
-                    None => { datos.ok = false; return datos; }
-                }
-            }
+        // El valor puede venir pegado (`--bin=x`) o en el token siguiente.
+        let valor = valor_pegado.or_else(|| { i += 1; tokens.get(i).cloned() });
+        let Some(valor) = valor else {
+            datos.ok = false;
+            return datos;
         };
         match clave {
             "--bin" => datos.bin = Some(valor),
@@ -175,7 +179,7 @@ pub fn nombre_binario(argv: &[String], dir_proyecto: &Path, leer: &dyn Fn(&Path)
     if !cola.ok { return Ok(None); }
     if let Some(bin) = cola.bin { return Ok(Some((bin, cola.manifiesto))); }
     let dir_manifiesto = match &cola.manifiesto {
-        Some(m) => dir_proyecto.join(m.trim_end_matches("Cargo.toml").trim_end_matches('/')),
+        Some(m) => crate::ruta::dentro(dir_proyecto, m.trim_end_matches("Cargo.toml").trim_end_matches('/')),
         None => dir_proyecto.to_path_buf(),
     };
     let toml = leer(&dir_manifiesto.join("Cargo.toml")).unwrap_or_default();

@@ -143,9 +143,11 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     };
     let replicas = format!("{}/{}", ajustes.dir_remoto.trim_end_matches('/'), manifiesto.proyecto);
     let destino = crate::remoto::ruta_remota(&manifiesto.proyecto);
+    // La réplica se cita: `PROYECTO TASKS` tiene espacio y `--raiz` es un solo argumento.
     let orden = format!(
         "mkdir -p ~/.local/share/sentinela/alcance && cat > {destino} && \
-         sentinela check --en-taller --alcance {destino} --raiz {replicas}{json}",
+         sentinela check --en-taller --alcance {destino} --raiz {}{json}",
+        sentinela_taller::cita::cita(&replicas),
         json = if opciones.json { " --json" } else { "" },
     );
     let codigo = crate::remoto::delegar_manifiesto(&ajustes.host, &orden, &manifiesto);

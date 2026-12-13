@@ -176,7 +176,7 @@ pub fn ocupantes_laptop(netstat: &str) -> Vec<Ocupante> {
 fn deriva_de_ficha(ficha: &Ficha, raiz: &Path, declarados: &BTreeSet<u16>, reclamo: &BTreeMap<u16, Vec<String>>) -> Vec<DerivaEnv> {
     let mut salida = Vec::new();
     for archivo in [".env", ".env.example"] {
-        let Ok(texto) = std::fs::read_to_string(raiz.join(archivo)) else { continue; };
+        let Ok(texto) = std::fs::read_to_string(crate::ruta::dentro(raiz, archivo)) else { continue; };
         for linea in texto.lines() {
             let Some(resto) = linea.trim_start().strip_prefix("PORT") else { continue; };
             let Some(valor) = resto.trim_start().strip_prefix('=') else { continue; };
@@ -226,19 +226,10 @@ pub fn revisar(ctx: &Contexto) -> Informe {
     let remotos: Vec<u16> = mapa.keys().filter(|(d, _)| d != "laptop").map(|(_, p)| *p).collect();
     match transporte::correr(&ctx.ajustes.host, "ss -ltnpH", &[], &ctx.ajustes) {
         Ok(s) if s.codigo == 0 => {
-            let por_puerto = lineas_por_puerto(&s.stdout);
-            for p in &remotos {
-                match por_puerto.get(p).and_then(|l| ocupante_de_ss(&ctx.ajustes.host, l)) {
-                    Some(o) => {
-                        // Un backend en `0.0.0.0` queda expuesto sin firewall: el `up` lo dice igual.
-                        if sondas::es_publica(&o.direccion) {
-                            informe.errores.push(format!("puerto {p} escucha fuera de loopback en {}", ctx.ajustes.host));
-                        }
-                        informe.ocupantes.push(o);
-                    }
-                    None => informe.libres.push((ids_de(&mapa, &ctx.ajustes.host, *p), *p)),
-                }
-            }
+            let (ocupantes, errores, libres) = cruzar_remotos(&ctx.ajustes.host, &remotos, &s.stdout, &mapa);
+            informe.ocupantes.extend(ocupantes);
+            informe.errores.extend(errores);
+            informe.libres.extend(libres);
         }
         Ok(s) => informe.errores.push(format!("`ss` falló en {}: {}", ctx.ajustes.host, s.stderr.trim())),
         Err(e) => informe.errores.push(format!("sin ssh a {}: {e}", ctx.ajustes.host)),
@@ -271,6 +262,31 @@ pub fn revisar(ctx: &Contexto) -> Informe {
     }
     informe.libres.sort_by_key(|(_, p)| *p);
     informe
+}
+
+/// Cruza la `ss -ltnpH` de la 89 con los puertos reclamados: ocupantes, avisos y libres.
+///
+/// Devuelve las tres listas para que quien llama no anide el `match` dentro del `for`.
+fn cruzar_remotos(
+    host: &str, remotos: &[u16], ss: &str,
+    mapa: &BTreeMap<(String, u16), BTreeSet<String>>,
+) -> (Vec<Ocupante>, Vec<String>, Vec<(String, u16)>) {
+    let por_puerto = lineas_por_puerto(ss);
+    let mut ocupantes = Vec::new();
+    let mut errores = Vec::new();
+    let mut libres = Vec::new();
+    for p in remotos {
+        let Some(o) = por_puerto.get(p).and_then(|l| ocupante_de_ss(host, l)) else {
+            libres.push((ids_de(mapa, host, *p), *p));
+            continue;
+        };
+        // Un backend en `0.0.0.0` queda expuesto sin firewall: el `up` lo dice igual.
+        if sondas::es_publica(&o.direccion) {
+            errores.push(format!("puerto {p} escucha fuera de loopback en {host}"));
+        }
+        ocupantes.push(o);
+    }
+    (ocupantes, errores, libres)
 }
 
 /// Los ids que reclaman un puerto en una máquina, para el texto.

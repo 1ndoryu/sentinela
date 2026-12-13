@@ -143,7 +143,7 @@ fn arbol(raiz: &Path, modo: Modo, reglas: &[reglas::Regla]) -> anyhow::Result<Ve
         if reglas::RUTAS_EXCLUIDAS.contains(&rel.as_str()) || rel.ends_with("privacidad.local.toml") {
             continue;
         }
-        let Ok(bytes) = std::fs::read(raiz.join(&rel)) else { continue; }; // borrado en el índice
+        let Ok(bytes) = std::fs::read(crate::ruta::dentro(raiz, &rel)) else { continue; }; // borrado en el índice
         // Un binario no es un texto: no se escanea (sería ruido y podría no ser UTF-8).
         if bytes.contains(&0) { continue; }
         hallazgos.extend(reglas::hallazgos_en_texto(&String::from_utf8_lossy(&bytes), &rel, reglas));

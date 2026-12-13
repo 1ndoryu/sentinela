@@ -52,12 +52,12 @@ fn intentar(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
         .ok_or_else(|| anyhow::anyhow!("la ficha no declara appEscritorio: no es una app de escritorio"))?;
     let instalado = instalado_de(app)?;
     let raiz = ctx.raiz(ficha);
-    let src_tauri = raiz.join(relativa(app.src_tauri.as_deref(), "src-tauri"));
+    let src_tauri = crate::ruta::dentro(&raiz, relativa(app.src_tauri.as_deref(), "src-tauri"));
     if !src_tauri.is_dir() {
         anyhow::bail!("no existe {} (no es una app de escritorio)", src_tauri.display());
     }
     let front_rel = relativa(app.front.as_deref(), ".");
-    let front = raiz.join(front_rel);
+    let front = crate::ruta::dentro(&raiz, front_rel);
     let rutas = ctx.rutas(ficha, &ctx.rama(ficha));
 
     let mutagen = ctx.taller.mutagen.clone()
@@ -120,6 +120,7 @@ fn construir_front(
 pub fn frontend_dist(conf: &str, src_tauri: &Path, raiz: &Path, dir_remoto: &str) -> Option<String> {
     let valor: serde_json::Value = serde_json::from_str(conf).ok()?;
     let rel = valor.get("build")?.get("frontendDist")?.as_str()?;
+    // sentinela-ok(path-join-sin-canonicalize): `rel` viene de `tauri.conf.json` y el resultado se recorta con `strip_prefix(raiz)` unas líneas después.
     let destino = normalizar(&src_tauri.join(rel));
     let dentro = destino.strip_prefix(raiz).ok()?;
     Some(en_remoto(dir_remoto, &en_slash(dentro)))
@@ -173,7 +174,7 @@ fn traer(ctx: &Contexto, id: &str, exe: &str) -> anyhow::Result<PathBuf> {
     std::fs::create_dir_all(&dir).map_err(|e| anyhow::anyhow!("no se pudo crear {}: {e}", dir.display()))?;
     let nombre = Path::new(exe).file_name().map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| format!("{id}.exe"));
-    let destino = dir.join(&nombre);
+    let destino = crate::ruta::dentro(&dir, &nombre);
     transporte::traer(&ctx.ajustes, exe, &destino)?;
     Ok(destino)
 }

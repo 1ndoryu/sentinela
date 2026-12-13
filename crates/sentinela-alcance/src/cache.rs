@@ -38,8 +38,8 @@ impl Sello {
     }
 
     /// ¿Este sello ya cubre todas las etapas del nivel pedido?
-    pub fn basta_para(&self, nivel: Nivel, version: &str) -> bool {
-        nivel.etapas_analisis().iter().chain(nivel.etapas_prueba())
+    pub fn basta_para(&self, nivel: Nivel, stack: &crate::stack::Stack, version: &str) -> bool {
+        nivel.etapas_analisis().iter().chain(nivel.etapas_prueba(stack))
             .all(|e| self.cubre(*e, version))
     }
 }
@@ -177,11 +177,12 @@ mod pruebas {
 
     #[test]
     fn el_nivel_completo_exige_sus_seis_etapas() {
+        let pila = crate::stack::Stack { rust: true, front: true, ..crate::stack::Stack::default() };
         let parcial = sello(vec![Etapa::Analisis, Etapa::Tsc]);
-        assert!(!parcial.basta_para(Nivel::Completo, "0.1.0"));
-        let todas = Nivel::Completo.etapas_prueba().iter()
+        assert!(!parcial.basta_para(Nivel::Completo, &pila, "0.1.0"));
+        let todas = Nivel::Completo.etapas_prueba(&pila).iter()
             .chain(Nivel::Completo.etapas_analisis()).copied().collect();
-        assert!(sello(todas).basta_para(Nivel::Completo, "0.1.0"));
+        assert!(sello(todas).basta_para(Nivel::Completo, &pila, "0.1.0"));
     }
 
     #[test]

@@ -9,6 +9,8 @@ analizador ni de un compilador: se responde con el sello que ya existe, o con na
 
 use serde::{Deserialize, Serialize};
 
+use crate::stack::Stack;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Nivel {
@@ -49,12 +51,21 @@ impl Nivel {
     }
 
     /// Etapas de compilación y prueba (`sentinela test`).
-    pub fn etapas_prueba(self) -> &'static [Etapa] {
+    ///
+    /// [por que depende del stack] Un proyecto solo Rust no tiene `package.json` que pasar por
+    /// `tsc` (pedirlo salía con `exit 2` en cada cierre) y uno solo TS no tiene `cargo`. Cada stack
+    /// exige lo que de verdad puede correr.
+    pub fn etapas_prueba(self, stack: &Stack) -> &'static [Etapa] {
         match self {
             Self::Docs => &[],
-            Self::FrontRapido => &[Etapa::Tsc],
-            Self::RustRapido => &[Etapa::CargoCheck, Etapa::TestsCrate],
-            Self::Completo => &[Etapa::Clippy, Etapa::SuiteCompleta, Etapa::Tsc],
+            Self::FrontRapido if stack.front => &[Etapa::Tsc],
+            Self::FrontRapido => &[],
+            Self::RustRapido if stack.rust => &[Etapa::CargoCheck, Etapa::TestsCrate],
+            Self::RustRapido => &[],
+            Self::Completo if stack.rust && stack.front => &[Etapa::Clippy, Etapa::SuiteCompleta, Etapa::Tsc],
+            Self::Completo if stack.rust => &[Etapa::Clippy, Etapa::SuiteCompleta],
+            Self::Completo if stack.front => &[Etapa::Tsc],
+            Self::Completo => &[Etapa::Clippy, Etapa::SuiteCompleta],
         }
     }
 }
@@ -96,17 +107,37 @@ impl Etapa {
 mod pruebas {
     use super::*;
 
+    fn completo() -> Stack { Stack { rust: true, front: true, ..Stack::default() } }
+
     #[test]
-    fn el_nivel_completo_contiene_lo_rapido() {
-        // Es lo que permite subir de sello sin repetir: lo requerido ya está en el anterior.
-        for etapa in Nivel::FrontRapido.etapas_prueba() {
-            assert!(Nivel::Completo.etapas_prueba().contains(etapa), "falta {etapa:?}");
+    fn el_nivel_completo_contiene_el_front_rapido() {
+        // Un sello de `front-rapido` (árbol solo TS) ya pasó `tsc`: no se repite al subir de nivel.
+        let s = completo();
+        for etapa in Nivel::FrontRapido.etapas_prueba(&s) {
+            assert!(Nivel::Completo.etapas_prueba(&s).contains(etapa), "falta {etapa:?}");
         }
+        // En Rust, `completo` cambia de etapa (`clippy` + suite del workspace): no hereda las del rápido.
+        assert!(!Nivel::RustRapido.etapas_prueba(&s).is_empty());
     }
 
     #[test]
     fn los_docs_no_exigen_nada() {
         assert!(Nivel::Docs.etapas_analisis().is_empty());
-        assert!(Nivel::Docs.etapas_prueba().is_empty());
+        assert!(Nivel::Docs.etapas_prueba(&completo()).is_empty());
+    }
+
+    #[test]
+    fn un_repo_solo_rust_no_pide_tsc() {
+        let solo_rust = Stack { rust: true, front: false, ..Stack::default() };
+        assert!(!Nivel::Completo.etapas_prueba(&solo_rust).contains(&Etapa::Tsc));
+        assert!(Nivel::Completo.etapas_prueba(&solo_rust).contains(&Etapa::SuiteCompleta));
+    }
+
+    #[test]
+    fn un_repo_solo_ts_no_pide_cargo() {
+        let solo_front = Stack { rust: false, front: true, ..Stack::default() };
+        let etapas = Nivel::Completo.etapas_prueba(&solo_front);
+        assert!(etapas.contains(&Etapa::Tsc));
+        assert!(!etapas.contains(&Etapa::SuiteCompleta));
     }
 }

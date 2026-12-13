@@ -210,7 +210,7 @@ fn traer_lock(ctx: &Contexto, plan: &Plan) {
     let carpeta = carpeta_del_lock(&plan.args);
     let dir = plan.rutas.dir_remoto.trim_end_matches('/');
     let remoto = if carpeta == "." { format!("{dir}/Cargo.lock") } else { format!("{dir}/{carpeta}/Cargo.lock") };
-    let destino = plan.raiz.join(&carpeta).join("Cargo.lock");
+    let destino = crate::ruta::dentro(&crate::ruta::dentro(&plan.raiz, &carpeta), "Cargo.lock");
     if let Err(e) = transporte::traer(&ctx.ajustes, &remoto, &destino) {
         eprintln!("cargo: no se pudo traer Cargo.lock de la 89: {e}");
     }

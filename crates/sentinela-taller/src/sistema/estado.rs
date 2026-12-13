@@ -42,12 +42,12 @@ pub fn dir_estado() -> PathBuf {
 
 /// Ruta del estado del `up` de un proyecto (id saneado: no puede escapar de la carpeta).
 pub fn ruta(proyecto: &str) -> PathBuf {
-    dir_estado().join(format!("{}.json", crate::mutagen::slug(proyecto)))
+    crate::ruta::dentro(&dir_estado(), format!("{}.json", crate::mutagen::slug(proyecto)))
 }
 
 /// Ruta del estado del túnel permanente.
 pub fn ruta_tunel(proyecto: &str) -> PathBuf {
-    dir_estado().join(format!("{}.tunel.json", crate::mutagen::slug(proyecto)))
+    crate::ruta::dentro(&dir_estado(), format!("{}.tunel.json", crate::mutagen::slug(proyecto)))
 }
 
 /// Escribe el estado; un fallo se devuelve, no se traga.

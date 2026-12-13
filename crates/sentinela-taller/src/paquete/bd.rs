@@ -125,6 +125,7 @@ fn orden_conteos(nombre: &str, tablas: &[String]) -> String {
         partes.push(format!(
             "printf '%s=' {}; psql -X -At -d {} -c {} 2>/dev/null || echo no-existe",
             crate::cita::cita(t), crate::cita::cita(nombre),
+            // sentinela-ok(sql-interpolado): DDL/DML no parametriza identificadores; la tabla va entre comillas y sin comillas internas.
             crate::cita::cita(&format!("select count(*) from \"{tabla}\"")),
         ));
     }
@@ -134,6 +135,7 @@ fn orden_conteos(nombre: &str, tablas: &[String]) -> String {
 /// ¿La 89 tiene tablas de trabajo que el portátil no tiene? Solo lectura.
 fn desvio(ajustes: &Ajustes, bd: &BaseDatos, nombre: &str, tablas: &[String], local: &Local, pg: &Path) -> anyhow::Result<Vec<String>> {
     if tablas.is_empty() { return Ok(Vec::new()); }
+    // sentinela-ok(sql-interpolado): `datname` va como literal y la comilla se quita del nombre antes.
     let pregunta = format!("select 1 from pg_database where datname='{}'", nombre.replace('\'', ""));
     let orden = format!(
         "PATH=$HOME/.local/bin:/usr/bin:/bin; psql -X -At -d postgres -c {} 2>/dev/null || echo FALLO",
@@ -151,6 +153,7 @@ fn desvio(ajustes: &Ajustes, bd: &BaseDatos, nombre: &str, tablas: &[String], lo
     let mut locales = BTreeMap::new();
     let psql = pg.with_file_name(if cfg!(windows) { "psql.exe" } else { "psql" });
     for t in tablas {
+        // sentinela-ok(sql-interpolado): identificador de tabla entre comillas; no hay parámetro para un nombre.
         let consulta = format!("select count(*) from \"{}\"", t.replace('"', ""));
         let (ok, salida, _) = correr_local(&psql, &[
             "-h".into(), local.host.clone(), "-p".into(), local.puerto.to_string(),
@@ -181,7 +184,7 @@ pub fn sincronizar(ajustes: &Ajustes, taller: &Taller, nombre: &str, raiz: &Path
     }
 
     std::fs::create_dir_all(dir_volcados())?;
-    let volcado = dir_volcados().join(format!("{}-sync.sql", local.nombre.replace(['/', '\\'], "_")));
+    let volcado = crate::ruta::dentro(&dir_volcados(), format!("{}-sync.sql", local.nombre.replace(['/', '\\'], "_")));
     let env = vec![("PGPASSWORD".to_owned(), local.clave.clone())];
     let (ok, _, err) = correr_local(&pg, &[
         "-h".into(), local.host.clone(), "-p".into(), local.puerto.to_string(),
@@ -214,6 +217,7 @@ pub fn sincronizar(ajustes: &Ajustes, taller: &Taller, nombre: &str, raiz: &Path
         let (ok, salida, _) = correr_local(&psql, &[
             "-h".into(), local.host.clone(), "-p".into(), local.puerto.to_string(),
             "-U".into(), local.usuario.clone(), "-X".into(), "-At".into(), "-d".into(), local.nombre.clone(),
+            // sentinela-ok(sql-interpolado): identificador de tabla entre comillas.
             "-c".into(), format!("select count(*) from \"{}\"", t.replace('"', "")),
         ], &env)?;
         locales.insert(t.clone(), if ok { salida.trim().to_owned() } else { String::new() });
@@ -247,6 +251,7 @@ fn copia_previa(ajustes: &Ajustes, dir_datos: &str, nombre: &str) -> anyhow::Res
          if [ \"$e\" = 1 ]; then pg_dump -Fc -d {n} -f {r} || {{ rm -f {r}; exit 1; }}; \
          ls -1t {d}/{n}-previo-*.dump 2>/dev/null | tail -n +4 | xargs -r rm -f; fi",
         d = crate::cita::cita(&dir),
+        // sentinela-ok(sql-interpolado): `datname` como literal; la comilla se quita antes.
         p = crate::cita::cita(&format!("select 1 from pg_database where datname='{}'", nombre.replace('\'', ""))),
         n = crate::cita::cita(nombre), r = crate::cita::cita(&ruta),
     );

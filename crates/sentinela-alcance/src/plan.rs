@@ -42,7 +42,7 @@ impl Plan {
     }
 
     /// ¿El nivel no exige ninguna etapa? Un cambio de `.md` no compila nada.
-    pub fn sin_etapas(&self) -> bool { todas(self.nivel).is_empty() }
+    pub fn sin_etapas(&self) -> bool { todas(self.nivel, &self.stack).is_empty() }
 
     /// Línea de una sola fila para la salida compacta.
     pub fn resumen(&self) -> String {
@@ -58,7 +58,7 @@ impl Plan {
 
     /// Etapas de prueba que el nivel pide y el sello no cubre todavía.
     pub fn pruebas_pendientes(&self) -> Vec<Etapa> {
-        self.nivel.etapas_prueba().iter().copied()
+        self.nivel.etapas_prueba(&self.stack).iter().copied()
             .filter(|e| !self.cubiertas.contains(e)).collect()
     }
 
@@ -126,15 +126,15 @@ pub fn desde_arbol(raiz: &Path, proyecto: &str, version: &str, nivel: Nivel) -> 
 
 fn con_sello(huella: Huella, nivel: Nivel, stack: Stack, proyecto: &str, version: &str) -> Plan {
     let sello = cache::leer(proyecto, &huella.valor);
-    let (cubiertas, pendientes): (Vec<Etapa>, Vec<Etapa>) = todas(nivel).into_iter()
+    let (cubiertas, pendientes): (Vec<Etapa>, Vec<Etapa>) = todas(nivel, &stack).into_iter()
         .partition(|e| sello.as_ref().is_some_and(|s| s.cubre(*e, version)));
     Plan { huella, nivel, stack, pendientes, cubiertas }
 }
 
 /// Etapas exigidas por un nivel, en orden, sin repetir.
-pub fn todas(nivel: Nivel) -> Vec<Etapa> {
+pub fn todas(nivel: Nivel, stack: &Stack) -> Vec<Etapa> {
     let mut salida: Vec<Etapa> = nivel.etapas_analisis().to_vec();
-    for etapa in nivel.etapas_prueba() {
+    for etapa in nivel.etapas_prueba(stack) {
         if !salida.contains(etapa) { salida.push(*etapa); }
     }
     salida
@@ -159,7 +159,7 @@ mod pruebas {
 
     #[test]
     fn el_analisis_va_primero_y_no_se_repite() {
-        let etapas = todas(Nivel::Completo);
+        let etapas = todas(Nivel::Completo, &Stack { rust: true, front: true, ..Stack::default() });
         assert_eq!(etapas.first(), Some(&Etapa::Analisis));
         let mut vistos = etapas.clone();
         vistos.dedup();

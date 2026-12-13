@@ -28,7 +28,9 @@ pub fn orden_crear(bd: &BaseDatos, nombre: &str) -> String {
         "psql -h {} -U {} -d {db} -v ON_ERROR_STOP=1 -qtAc {}",
         cita(&bd.socket), cita(&bd.usuario), cita(sql),
     );
+    // sentinela-ok(sql-interpolado): el `SELECT` es literal; el nombre se compara con `grep -qF` como dato.
     let existe = format!("{} | grep -qxF -- {}", psql("postgres", "SELECT datname FROM pg_database"), cita(nombre));
+    // sentinela-ok(sql-interpolado): `CREATE DATABASE` no admite parámetros; el nombre va entre comillas.
     let crear = psql("postgres", &format!("CREATE DATABASE \"{}\"", nombre.replace('"', "")));
     format!("( {existe} || {crear} )")
 }

@@ -1,27 +1,25 @@
-/*! Mando del taller: transporte a la 89, arranques, artefactos y cierre. */
-pub mod artefactos;
+/*! Mando del taller: transporte a la 89, arranques, artefactos y cierre.
+//!
+//! [por que hay tres carpetas y re-exports] `sistema`, `paquete` y `mapa` separan por responsabilidad
+//! (la regla `directorio-abarrotado` pide 12 archivos por carpeta como máximo). Los `pub use` de
+//! abajo conservan las rutas históricas (`crate::transporte`), así que mover un archivo no obliga a
+//! tocar a sus consumidores.
+*/
 pub mod audit;
-pub mod base;
-pub mod bd;
-pub mod binario;
-pub mod cargo;
 pub mod cita;
 pub mod ciclo;
-pub mod comandos;
 pub mod config;
 pub mod contexto;
-pub mod duenos;
-pub mod entorno;
 pub mod escritorio;
-pub mod estado;
 pub mod ficha;
 pub mod instalacion;
-pub mod mutagen;
+pub mod mapa;
+pub mod paquete;
 pub mod privacidad;
-pub mod procesos;
-pub mod puertos;
-pub mod rutas;
-pub mod sondas;
+pub mod ruta;
+pub mod sistema;
 pub mod taller;
-pub mod transporte;
-pub mod tunel;
+
+pub use mapa::{artefactos, duenos, puertos, sondas};
+pub use paquete::{base, bd, binario, cargo, comandos};
+pub use sistema::{entorno, estado, mutagen, procesos, rutas, transporte, tunel};

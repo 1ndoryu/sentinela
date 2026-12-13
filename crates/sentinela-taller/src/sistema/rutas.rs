@@ -41,7 +41,7 @@ pub fn de(ajustes: &Ajustes, proyecto: &str, rama: &str) -> Rutas {
 
 /// Log local del túnel: en `.local/share`, fuera de `cm-sweep` y de la réplica.
 pub fn log_local(proyecto: &str, etiqueta: &str) -> std::path::PathBuf {
-    crate::estado::dir_estado().join(format!("{}-{etiqueta}.log", crate::mutagen::slug(proyecto)))
+    crate::ruta::dentro(&crate::estado::dir_estado(), format!("{}-{etiqueta}.log", crate::mutagen::slug(proyecto)))
 }
 
 /// Rama actual del proyecto local, si hay repositorio. Sin git (o sin rama) se usa `main`.

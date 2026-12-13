@@ -43,6 +43,33 @@ fn de_diff(raiz: &Path, args: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// Blobs de `HEAD`: `(ruta, hash)` de cada archivo rastreado.
+///
+/// [por que `ls-tree`] El hash del blob es el mismo que daría `git hash-object` sobre el archivo
+/// sin cambios: con él se compara un árbol de código sin leer ni un byte del contenido.
+pub fn blobs_head(raiz: &Path) -> Vec<(String, String)> {
+    let salida = match Command::new("git").arg("-C").arg(raiz).args(["ls-tree", "-r", "-z", "HEAD"]).output() {
+        Ok(s) if s.status.success() => s,
+        _ => return Vec::new(),
+    };
+    // Formato por entrada: `<modo> <tipo> <hash>\t<ruta>`.
+    String::from_utf8_lossy(&salida.stdout)
+        .split('\0')
+        .filter(|e| !e.is_empty())
+        .filter_map(|e| {
+            let (meta, ruta) = e.split_once('\t')?;
+            let hash = meta.split_whitespace().nth(2)?;
+            Some((ruta.to_owned(), hash.to_owned()))
+        })
+        .collect()
+}
+
+/// Hash del blob que git daría a un archivo del árbol de trabajo (`--no-filters` no: se respetan
+/// los filtros de `.gitattributes`, igual que en el índice).
+pub fn hash_de_archivo(raiz: &Path, ruta: &str) -> Option<String> {
+    linea(raiz, &["hash-object", "--", ruta])
+}
+
 /// ¿La carpeta es la raíz de un repo git?
 pub fn es_repo(raiz: &Path) -> bool {
     linea(raiz, &["rev-parse", "--is-inside-work-tree"]).as_deref() == Some("true")

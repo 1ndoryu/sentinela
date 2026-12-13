@@ -279,6 +279,7 @@ pub fn orden_duenos(proyecto: &str, puertos: &[u16], dir_remoto: &str) -> String
     for p in puertos {
         lineas.push(format!("dueno {p} {} {}", cita(&sesion_tmux(proyecto, *p)), cita(dir_remoto)));
     }
+    // sentinela-ok(shell-interpolado): cada dato va por `cita`; el texto es el programa, no un dato suelto.
     format!("bash -c {}", cita(&lineas.join("\n")))
 }
 

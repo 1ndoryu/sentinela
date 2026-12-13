@@ -88,6 +88,30 @@ pub fn pedir(token: &str, metodo: &str, ruta: &str, cuerpo: Option<&str>) -> any
     Ok(valor.get("result").cloned().unwrap_or(Value::Null))
 }
 
+/// Crea la app de Access copiando la política `allow` de otra app.
+///
+/// Sin política la app deniega todo: si el segundo paso falla, el host queda cerrado, no abierto.
+fn crear_app_acceso(
+    token: &str, cuenta: &str, host: &str, referencia: &str, apps: &Value,
+) -> anyhow::Result<()> {
+    let app_ref = apps.as_array()
+        .and_then(|a| a.iter().find(|x| x.get("domain").and_then(Value::as_str) == Some(referencia)))
+        .and_then(|x| x.get("id")).and_then(Value::as_str)
+        .ok_or_else(|| anyhow::anyhow!("no encuentro la app de referencia {referencia}"))?;
+    let politicas = pedir(token, "GET", &format!("/accounts/{cuenta}/access/apps/{app_ref}/policies"), None)?;
+    let permitida = politicas.as_array()
+        .and_then(|a| a.iter().find(|p| p.get("decision").and_then(Value::as_str) == Some("allow")))
+        .and_then(|p| p.get("include")).cloned()
+        .ok_or_else(|| anyhow::anyhow!("{referencia} no tiene política allow que copiar"))?;
+    let cuerpo = serde_json::json!({ "name": host, "domain": host, "type": "self_hosted", "session_duration": "24h" });
+    let app = pedir(token, "POST", &format!("/accounts/{cuenta}/access/apps"), Some(&cuerpo.to_string()))?;
+    let app_id = app.get("id").and_then(Value::as_str)
+        .ok_or_else(|| anyhow::anyhow!("Cloudflare no devolvió la app creada"))?;
+    let pol = serde_json::json!({ "name": "Acceso del propietario", "decision": "allow", "precedence": 1, "include": permitida });
+    pedir(token, "POST", &format!("/accounts/{cuenta}/access/apps/{app_id}/policies"), Some(&pol.to_string()))?;
+    Ok(())
+}
+
 /// `sentinela publicar-host`: enseña el plan y, con `--aplicar`, lo escribe en ese orden.
 pub fn ejecutar(ctx: &Contexto, op: &Opciones) -> Informe {
     match intentar(ctx, op) {
@@ -96,22 +120,23 @@ pub fn ejecutar(ctx: &Contexto, op: &Opciones) -> Informe {
     }
 }
 
+/// Puerto a publicar: el pedido o el primero que la ficha sirve en modo build (dev público).
+fn puerto_a_publicar(ctx: &Contexto, op: &Opciones) -> anyhow::Result<u16> {
+    let Some(pedido) = op.puerto else {
+        let id = op.proyecto.as_deref().ok_or_else(|| anyhow::anyhow!(
+            "sin --puerto hace falta --proyecto para saber qué puerto publicar"))?;
+        let ficha = ctx.ficha(id)?;
+        let p = ficha.puertos_remotos(ficha.modo_efectivo(None)).first().copied()
+            .ok_or_else(|| anyhow::anyhow!("la ficha de {} no declara puerto remoto", ficha.id))?;
+        return publicar::validar_puerto(p);
+    };
+    publicar::validar_puerto(pedido)
+}
+
 fn intentar(ctx: &Contexto, op: &Opciones) -> anyhow::Result<Informe> {
     let dev = dev_publico(ctx)?;
     let host = publicar::validar_host(&op.host, &dev.zona)?;
-    // El puerto por defecto es el primero que la ficha sirve en modo build (dev público).
-    let puerto = match op.puerto {
-        Some(p) => publicar::validar_puerto(p)?,
-        None => {
-            let ficha = op.proyecto.as_deref().map(|id| ctx.ficha(id)).transpose()?;
-            let Some(ficha) = ficha else {
-                anyhow::bail!("sin --puerto hace falta --proyecto para saber qué puerto publicar");
-            };
-            let p = ficha.puertos_remotos(ficha.modo_efectivo(None)).first().copied()
-                .ok_or_else(|| anyhow::anyhow!("la ficha de {} no declara puerto remoto", ficha.id))?;
-            publicar::validar_puerto(p)?
-        }
-    };
+    let puerto = puerto_a_publicar(ctx, op)?;
     let token = token()?;
     let tuneles = pedir(&token, "GET", &format!("/accounts/{}/cfd_tunnel?name={}&is_deleted=false", dev.cuenta, dev.tunel), None)?;
     let tunel_id = tuneles.as_array().and_then(|a| a.first()).and_then(|t| t.get("id")).and_then(Value::as_str)
@@ -180,19 +205,7 @@ fn intentar(ctx: &Contexto, op: &Opciones) -> anyhow::Result<Informe> {
     if acc == Accion::Crear {
         let referencia = op.copiar_acceso.as_deref().ok_or_else(|| anyhow::anyhow!(
             "--copiar-acceso <host> es obligatorio para crear la app: de ahí se copia la política allow"))?;
-        let app_ref = apps.as_array().and_then(|a| a.iter().find(|x| x.get("domain").and_then(Value::as_str) == Some(referencia)))
-            .and_then(|x| x.get("id")).and_then(Value::as_str)
-            .ok_or_else(|| anyhow::anyhow!("no encuentro la app de referencia {referencia}"))?;
-        let politicas = pedir(&token, "GET", &format!("/accounts/{}/access/apps/{app_ref}/policies", dev.cuenta), None)?;
-        let permitida = politicas.as_array().and_then(|a| a.iter().find(|p| p.get("decision").and_then(Value::as_str) == Some("allow")))
-            .and_then(|p| p.get("include")).cloned()
-            .ok_or_else(|| anyhow::anyhow!("{referencia} no tiene política allow que copiar"))?;
-        let cuerpo = serde_json::json!({ "name": host, "domain": host, "type": "self_hosted", "session_duration": "24h" });
-        let app = pedir(&token, "POST", &format!("/accounts/{}/access/apps", dev.cuenta), Some(&cuerpo.to_string()))?;
-        let app_id = app.get("id").and_then(Value::as_str).ok_or_else(|| anyhow::anyhow!("Cloudflare no devolvió la app creada"))?;
-        // Sin política la app deniega todo: si este paso falla, el host queda cerrado pero no abierto.
-        let pol = serde_json::json!({ "name": "Acceso del propietario", "decision": "allow", "precedence": 1, "include": permitida });
-        pedir(&token, "POST", &format!("/accounts/{}/access/apps/{app_id}/policies", dev.cuenta), Some(&pol.to_string()))?;
+        crear_app_acceso(&token, &dev.cuenta, &host, referencia, &apps)?;
         lineas.push(format!("✓ Access app {host} creada con política allow"));
     }
     if ing.accion != Accion::Ya {

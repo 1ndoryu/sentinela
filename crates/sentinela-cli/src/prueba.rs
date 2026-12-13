@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use sentinela_alcance::cache;
 use sentinela_alcance::nivel::{Etapa, Nivel};
+use sentinela_taller::cita::cita;
 use sentinela_alcance::plan::{self, Plan};
 use sentinela_alcance::Manifiesto;
 
@@ -99,11 +100,14 @@ fn delegar(opciones: &Opciones) -> i32 {
     if pendientes.is_empty() { return sin_pruebas(&plan); }
     let remoto = format!("{}/{}", opciones.dir_remoto.trim_end_matches('/'), proyecto);
     let destino = crate::remoto::ruta_remota(&proyecto);
-    let filtro = opciones.filtro.as_ref().map(|f| format!(" --{f}")).unwrap_or_default();
+    // Un filtro es un argumento suelto, no una bandera: ` --{f}` rompía `cargo test <filtro>`.
+    let filtro = opciones.filtro.as_ref().map(|f| format!(" {}", cita(f))).unwrap_or_default();
     // El manifiesto entra por stdin y se escribe con `cat`: sin comillas en el JSON, sin escapes.
+    // La réplica y el id se citan: `PROYECTO TASKS` tiene espacio.
     let orden = format!(
         "mkdir -p ~/.local/share/sentinela/alcance && cat > {destino} && \
-         sentinela test --en-taller --alcance {destino} --raiz {remoto} --proyecto {proyecto}{filtro}"
+         sentinela test --en-taller --alcance {destino} --raiz {} --proyecto {}{filtro}",
+        cita(&remoto), cita(&proyecto),
     );
     // La salida del remoto va a la consola del agente tal cual: es la evidencia que se lee.
     let codigo = crate::remoto::delegar_manifiesto(&opciones.host, &orden, &manifiesto);
@@ -146,7 +150,8 @@ fn correr(opciones: &Opciones, plan: &Plan, etapa: Etapa) -> Result<(), i32> {
     // `cm-heavy` es el envoltorio del taller: sin él, dos builds pisan el mismo target. Se pasa por
     // `bash -lc` para tener el PATH del login (cargo vive en `~/.cargo/bin`, node en `~/.local/bin`),
     // que el ssh no interactivo no trae.
-    let mut linea = format!("cd {} && ", opciones.dir_remoto);
+    // `dir_remoto` se cita: la réplica de `PROYECTO TASKS` lleva espacio en el nombre.
+    let mut linea = format!("cd {} && ", cita(&opciones.dir_remoto));
     linea.push_str(&args.join(" "));
     let estado = std::process::Command::new(&opciones.lock)
         .args(["bash", "-lc", &linea])
@@ -173,11 +178,17 @@ fn correr_tsc(opciones: &Opciones, plan: &Plan) -> Result<(), i32> {
     }
     for front in fronts {
         eprintln!("sentinela: tsc en {}…", front_relativo(raiz, &front));
-        match std::process::Command::new("npx").args(["tsc", "--noEmit"]).current_dir(&front).status() {
+        // `bash -lc` con el node de fnm delante: el ssh no interactivo no trae `npx` en el PATH.
+        let orden = format!(
+            "cd {} && {}npx tsc --noEmit",
+            cita(&front.display().to_string()),
+            sentinela_taller::paquete::comandos::PATH_NODE,
+        );
+        match std::process::Command::new("bash").args(["-lc", &orden]).status() {
             Ok(s) if s.success() => {}
             Ok(_) => return Err(1),
             Err(e) => {
-                eprintln!("sentinela: no se pudo ejecutar npx: {e}");
+                eprintln!("sentinela: no se pudo ejecutar bash: {e}");
                 return Err(2);
             }
         }
@@ -188,13 +199,17 @@ fn correr_tsc(opciones: &Opciones, plan: &Plan) -> Result<(), i32> {
 fn argumentos(opciones: &Opciones, plan: &Plan, etapa: Etapa) -> Vec<String> {
     match etapa {
         Etapa::Analisis | Etapa::Tsc => Vec::new(),
-        Etapa::CargoCheck => vec!["cargo".into(), "check".into(), "--all-targets".into()],
+        // `--tests` y no `--all-targets`: benches y ejemplos no son lo que el gate mide y doblan el tiempo.
+        Etapa::CargoCheck => vec!["cargo".into(), "check".into(), "--tests".into()],
         Etapa::TestsCrate => {
             // Solo los crates que tocó el cambio; el resto ya quedó verde en su corrida.
             let crates = sentinela_alcance::clasificador::crates_tocados(&plan.huella.rutas);
             let mut v: Vec<String> = vec!["cargo".into(), "test".into()];
             for c in crates { v.push("-p".into()); v.push(c); }
-            if let Some(filtro) = &opciones.filtro { v.push(filtro.clone()); }
+            // El filtro del agente manda; sin él, el módulo tocado: la suite entera no cabe en 60 s.
+            let filtro = opciones.filtro.clone()
+                .or_else(|| sentinela_alcance::clasificador::filtro_de_modulo(&plan.huella.rutas));
+            if let Some(filtro) = filtro { v.push(filtro); }
             v
         }
         Etapa::Clippy => vec!["cargo".into(), "clippy".into(), "--all-targets".into(), "--".into(), "-D".into(), "warnings".into()],

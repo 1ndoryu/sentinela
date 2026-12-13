@@ -191,7 +191,7 @@ pub fn dir_cache() -> PathBuf {
 /// Ruta de caché de un lockfile concreto, por hash de su contenido.
 fn ruta_cache(proyecto: &str, gestor: Gestor, lockfile: &str, hash: u64) -> PathBuf {
     let plano: String = lockfile.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-    dir_cache().join(format!("{}-{}-{plano}-{hash:016x}.json", crate::mutagen::slug(proyecto), gestor.como_texto()))
+    crate::ruta::dentro(&dir_cache(), format!("{}-{}-{plano}-{hash:016x}.json", crate::mutagen::slug(proyecto), gestor.como_texto()))
 }
 
 /// Texto de un lockfile leído como bytes: el hash tiene que coincidir aunque el archivo no sea UTF-8.
@@ -215,34 +215,44 @@ pub fn ejecutar(ctx: &Contexto, op: &Opciones) -> i32 {
 /// Audita los proyectos pedidos (o todos los activos con lockfile).
 pub fn revisar(ctx: &Contexto, op: &Opciones) -> Informe {
     let mut informe = Informe::default();
-    let objetivos: Vec<&crate::ficha::Ficha> = match &op.proyecto {
-        Some(id) => match ctx.registro.por_id(id) {
-            Some(f) => vec![f],
-            None => {
-                informe.fallos.push(Fallo {
-                    proyecto: id.clone(), lockfile: "-".to_owned(),
-                    motivo: "no está en el registro".to_owned(),
-                });
-                return informe;
-            }
-        },
-        None => ctx.registro.proyectos.iter().filter(|f| !f.sin_servicio).collect(),
+    let objetivos = match objetivos_auditables(ctx, op.proyecto.as_deref()) {
+        Ok(o) => o,
+        Err(fallo) => {
+            informe.fallos.push(fallo);
+            return informe;
+        }
     };
-    for ficha in objetivos {
-        let raiz = ctx.raiz(ficha);
-        // Las excepciones son del proyecto, no del lockfile: se leen una vez y valen para todos.
-        let excepciones = excepciones_de(&raiz);
-        informe.avisos.extend(excepciones.avisos().into_iter().map(|a| format!("{}: {a}", ficha.id)));
-        for (gestor, relativo) in lockfiles(&raiz) {
-            match auditar(ctx, op, ficha.id.as_str(), &raiz, gestor, &relativo, &excepciones) {
-                Ok(a) => informe.auditados.push(a),
-                Err(e) => informe.fallos.push(Fallo {
-                    proyecto: ficha.id.clone(), lockfile: relativo, motivo: e.to_string(),
-                }),
-            }
+    for ficha in objetivos { auditar_ficha(ctx, op, ficha, &mut informe); }
+    informe
+}
+
+/// Audita los lockfiles de una ficha y anota el resultado en el informe.
+fn auditar_ficha(ctx: &Contexto, op: &Opciones, ficha: &crate::ficha::Ficha, informe: &mut Informe) {
+    let raiz = ctx.raiz(ficha);
+    // Las excepciones son del proyecto, no del lockfile: se leen una vez y valen para todos.
+    let excepciones = excepciones_de(&raiz);
+    informe.avisos.extend(excepciones.avisos().into_iter().map(|a| format!("{}: {a}", ficha.id)));
+    for (gestor, relativo) in lockfiles(&raiz) {
+        match auditar(ctx, op, ficha.id.as_str(), &raiz, gestor, &relativo, &excepciones) {
+            Ok(a) => informe.auditados.push(a),
+            Err(e) => informe.fallos.push(fallo_de(ficha, relativo, &e)),
         }
     }
-    informe
+}
+
+/// Fallo de informe de un lockfile, con el proyecto y el motivo.
+fn fallo_de(ficha: &crate::ficha::Ficha, lockfile: String, e: &anyhow::Error) -> Fallo {
+    Fallo { proyecto: ficha.id.clone(), lockfile, motivo: e.to_string() }
+}
+
+/// Fichas a auditar: la pedida o todas las activas. Un id desconocido es un fallo del informe.
+fn objetivos_auditables<'a>(ctx: &'a Contexto, id: Option<&str>) -> Result<Vec<&'a crate::ficha::Ficha>, Fallo> {
+    match id {
+        Some(id) => ctx.registro.por_id(id).map(|f| vec![f]).ok_or_else(|| Fallo {
+            proyecto: id.to_owned(), lockfile: "-".to_owned(), motivo: "no está en el registro".to_owned(),
+        }),
+        None => Ok(ctx.registro.proyectos.iter().filter(|f| !f.sin_servicio).collect()),
+    }
 }
 
 /// Excepciones del proyecto: `.cargo/audit.toml` en la raíz o en `pulse/`.
@@ -251,7 +261,7 @@ pub fn revisar(ctx: &Contexto, op: &Opciones) -> Informe {
 /// resto, en la raíz. Se aceptan las dos y manda la primera que exista.
 pub fn excepciones_de(raiz: &Path) -> Excepciones {
     for sub in [".cargo/audit.toml", "pulse/.cargo/audit.toml"] {
-        if let Ok(toml) = std::fs::read_to_string(raiz.join(sub)) {
+        if let Ok(toml) = std::fs::read_to_string(crate::ruta::dentro(raiz, sub)) {
             return excepciones::leer(&toml, &excepciones::hoy());
         }
     }
@@ -263,7 +273,7 @@ fn auditar(
     ctx: &Contexto, op: &Opciones, proyecto: &str, raiz: &Path, gestor: Gestor,
     relativo: &str, excepciones: &Excepciones,
 ) -> anyhow::Result<Auditado> {
-    let local = raiz.join(relativo);
+    let local = crate::ruta::dentro(raiz, relativo);
     let hash = hash_de(&local).ok_or_else(|| anyhow::anyhow!("no se pudo leer {}", local.display()))?;
     let cache = ruta_cache(proyecto, gestor, relativo, hash);
     if !op.fresco {

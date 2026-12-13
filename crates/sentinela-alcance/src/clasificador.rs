@@ -9,20 +9,68 @@ uno que se equivoca por arriba cuesta minutos. Cualquier ruta que no se reconozc
 [por que > 8 archivos ya es completo] Ocho cambios a la vez no son un arreglo puntual: es un bloque,
 y en un bloque el ahorro de no compilar el resto no compensa el riesgo de no ver el todo. */
 
+use std::collections::BTreeSet;
+
 use crate::nivel::Nivel;
 use crate::stack::Stack;
 
-/// Tope de archivos de un cambio "rápido".
+/// Tope de archivos de un cambio «rápido» en el front.
 pub const TOPE_RAPIDO: usize = 8;
 
 pub fn clasificar(rutas: &[String], stack: &Stack, forzar_completo: bool) -> Nivel {
-    if forzar_completo || rutas.len() > TOPE_RAPIDO { return Nivel::Completo; }
+    if forzar_completo { return Nivel::Completo; }
     if rutas.is_empty() { return Nivel::Docs; }
-    if rutas.iter().any(|r| es_pesado(r)) { return Nivel::Completo; }
-    if rutas.iter().all(|r| es_documento(r)) { return Nivel::Docs; }
-    if stack.front && rutas.iter().all(|r| es_front_local(r)) { return Nivel::FrontRapido; }
-    if stack.rust && rutas.iter().all(|r| es_rust_local(r)) { return Nivel::RustRapido; }
+    // Los documentos no cuentan: ni cambian el resultado ni disparan el tope de archivos. Sin esto,
+    // tocar un `.rs` y su `roadmap.md` escalaba siempre a `completo`.
+    let codigo: Vec<&String> = rutas.iter().filter(|r| !es_documento(r)).collect();
+    if codigo.is_empty() { return Nivel::Docs; }
+    if codigo.iter().any(|r| es_pesado(r)) { return Nivel::Completo; }
+    if stack.front && codigo.iter().all(|r| es_front_local(r)) && codigo.len() <= TOPE_RAPIDO {
+        return Nivel::FrontRapido;
+    }
+    // Un solo crate o capa, sin manifiestos: el cambio no recompila al resto del workspace, así que
+    // el número de archivos deja de importar.
+    if stack.rust && codigo.iter().all(|r| es_rust_local(r)) && capas(&codigo).len() <= 1 {
+        return Nivel::RustRapido;
+    }
     Nivel::Completo
+}
+
+/// Capas que toca el cambio: `crates/<nombre>` o la primera carpeta (`src`, `frontend`…).
+pub fn capas(rutas: &[&String]) -> BTreeSet<String> {
+    rutas.iter().map(|r| {
+        let partes: Vec<&str> = r.split('/').collect();
+        match partes.as_slice() {
+            ["crates", nombre, ..] => format!("crates/{nombre}"),
+            [primera, ..] => (*primera).to_owned(),
+            [] => String::new(),
+        }
+    }).collect()
+}
+
+/// Módulo tocado, para filtrar `cargo test`: `src/cli/check.rs` → `cli`.
+///
+/// Solo se devuelve cuando **todas** las rutas `.rs` caen en el mismo módulo de segundo nivel; en
+/// la raíz del crate (`src/main.rs`) no hay módulo que filtrar y se prueba el paquete entero.
+pub fn filtro_de_modulo(rutas: &[String]) -> Option<String> {
+    let mut modulos: Vec<String> = Vec::new();
+    for ruta in rutas.iter().filter(|r| r.ends_with(".rs")) {
+        modulos.push(modulo_de(ruta)?);
+    }
+    modulos.sort();
+    modulos.dedup();
+    (modulos.len() == 1).then(|| modulos.remove(0))
+}
+
+/// Módulo de segundo nivel de una ruta `.rs`, si lo tiene.
+fn modulo_de(ruta: &str) -> Option<String> {
+    let partes: Vec<&str> = ruta.strip_suffix(".rs")?.split('/').collect();
+    match partes.as_slice() {
+        ["crates", _, "src", resto @ ..] | ["src", resto @ ..] if resto.len() > 1 => {
+            Some(resto.first().copied().unwrap_or_default().to_owned())
+        }
+        _ => None,
+    }
 }
 
 /// Un archivo que puede cambiar el resultado de todo el proyecto.
@@ -136,10 +184,34 @@ mod pruebas {
     }
 
     #[test]
-    fn muchos_archivos_o_la_bandera_fuerzan_completo() {
+    fn muchos_archivos_de_un_crate_siguen_siendo_rapidos() {
+        // Un bloque local no recompila al resto: contar archivos no lo vuelve transversal.
         let muchos: Vec<String> = (0..9).map(|i| format!("crates/sentinela-cli/src/x{i}.rs")).collect();
-        assert_eq!(clasificar(&muchos, &stack(true, false), false), Nivel::Completo);
+        assert_eq!(clasificar(&muchos, &stack(true, false), false), Nivel::RustRapido);
         assert_eq!(clasificar(&rutas(&["crates/sentinela-cli/src/x.rs"]), &stack(true, false), true), Nivel::Completo);
+    }
+
+    #[test]
+    fn dos_crates_sin_manifiesto_ya_son_completos() {
+        let r = rutas(&["crates/sentinela-cli/src/x.rs", "crates/sentinela-infra/src/y.rs"]);
+        assert_eq!(clasificar(&r, &stack(true, false), false), Nivel::Completo);
+    }
+
+    #[test]
+    fn un_rs_con_su_roadmap_sigue_siendo_rust_rapido() {
+        // El caso real de cerrar: código + documentación en el mismo cambio.
+        let r = rutas(&["crates/sentinela-cli/src/check.rs", "roadmap.md", "Agente/completados/tareas-2026-12-13.md"]);
+        assert_eq!(clasificar(&r, &stack(true, false), false), Nivel::RustRapido);
+    }
+
+    #[test]
+    fn el_modulo_solo_sale_cuando_es_unico() {
+        let uno = rutas(&["crates/sentinela-cli/src/cli/check.rs"]);
+        assert_eq!(filtro_de_modulo(&uno), Some("cli".to_owned()));
+        let dos = rutas(&["crates/sentinela-cli/src/cli/check.rs", "crates/sentinela-cli/src/mando/up.rs"]);
+        assert_eq!(filtro_de_modulo(&dos), None);
+        // En la raíz del crate no hay módulo: se prueba el paquete entero.
+        assert_eq!(filtro_de_modulo(&rutas(&["src/main.rs"])), None);
     }
 
     #[test]

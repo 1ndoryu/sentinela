@@ -11,16 +11,22 @@ se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --
 
 ## Siguiente bloque ejecutable
 
-- [ ] `S2-bis` — **Blindar `sentinela-alcance` contra doble ejecución y falsos `Completo`/`Docs`.** Criterio de hecho: `huella.rs` usa blobs Git de código excluyendo docs (mismo BLAKE3 antes y después de `roadmap.md` + `git commit`), `clasificador.rs` filtra docs antes de clasificar y soporta crate raíz + filtro de módulo, `RustRapido` corre en `≤ 60 s` sin suite completa, y todos los tests + `sentinela check --all` (0 hallazgos) pasan en la 89.
-- [ ] `S4` — **Mando completo del taller.**
-- [ ] `S5` — **Validación en sombra y estrés.**
-- [ ] `S6` — **Piloto real y v1.0.0.**
+- [ ] `S2-bis` (resto) — **Terminar el blindaje.** Hecho el 2026-12-13: huella de blobs de código,
+  filtro de docs, capas, filtro de módulo, etapas por `stack`, citado de `prueba.rs` y
+  autovigilancia en 0. Falta: índices globales filtrados a tocados en `motor.rs`, `avisos` pisados,
+  `excepciones.rs` endurecido, reglas `supresion-sin-justificacion` / `test-desactivado-o-vacio` /
+  `import-circular`, cola FIFO + `.owner` rico en `sentinela-infra`, puerta única en 1 SSH, y el
+  aviso de tests lentos (> 30 s). Criterio: checklist de `S2-bis` del plan en verde y `0` hallazgos.
+- [ ] `S4` — **Mando completo del taller.** Faltan `close`, `ignore`/`unignore`, `doctor`,
+  `problemas`, `alta`, `hook` y `self-install`; el resto ya existe.
 
 ## Pendientes
 
+- [ ] `S5` — **Validación en sombra y estrés.** Depende de `S4`.
+- [ ] `S6` — **Piloto real y v1.0.0.** Depende de `S5`.
 - [ ] `S0-auto-sync` — **Sincronizar `~/.config/sentinela/config.toml` laptop → 89 por hash.** Criterio
   de hecho: cambiar la config en el laptop y que la 89 reciba la copia (`0600`) antes del siguiente
-  comando remoto. Depende del transporte, que llega en `S4`.
+  comando remoto.
 - [ ] `S1a-remoto` — **Dar remoto a `sentinela` y empujar.** Criterio de hecho: `git remote -v` con
   un remoto propio y `main` empujada; hoy el repo solo tiene historia local.
 
@@ -28,6 +34,8 @@ se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --
 
 - `S3` adopta lo que hoy vive como `root` en la 89 (`cm-sweep`, `cm-heavy`): el cambio real de esos
   archivos lo aplica la usuaria en `S7`, no este repo.
+- `S7` (corte global) necesita OK explícito y una ventana sin otros agentes; además el lote `root` de
+  `S7.2` lo aplica la usuaria.
 
 ## Planes activos
 
