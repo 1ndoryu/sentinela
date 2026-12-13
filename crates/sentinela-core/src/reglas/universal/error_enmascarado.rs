@@ -15,8 +15,12 @@ use crate::reglas::apoyo;
 use crate::vista::Vista;
 
 /// `return` inmediato con un literal de éxito dentro del cuerpo del `catch`.
+///
+/// [por que no está `false`] `return false` es la forma normal de decir «no se pudo»: cuenta el
+/// fallo, no lo esconde. Marcarlo hacía que cada `catch` que devolvía un booleano saliera como
+/// enmascarado aunque además registrara el error.
 static EXITO: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    apoyo::compilar(r"\breturn\s+(true|false|\[\]|null|undefined|0)\s*;?")
+    apoyo::compilar(r"\breturn\s+(true|\[\]|null|undefined|0)\s*;?")
 });
 
 pub struct ErrorEnmascarado;
@@ -35,6 +39,11 @@ impl Regla for ErrorEnmascarado {
         for (i, linea) in lineas.iter().enumerate() {
             let reportable = |l: &str, ln: usize| es_exito_reportable(ruta, vista, e, exito, l, ln);
             if let Avance::Reportar { linea_catch } = estado.avanzar(linea, i, reportable) {
+                // Un `.catch` que devuelve un valor para un caso y relanza el resto no esconde
+                // nada: el `throw` de las líneas siguientes lo declara.
+                let relanza = lineas.iter().skip(i + 1).take(3).any(|l| l.trim_start().starts_with("throw"))
+                    || linea.contains("throw");
+                if relanza { continue; }
                 salida.push(Hallazgo::nuevo(self.nombre(), ruta, i + 1,
                     format!("el `catch` de la línea {linea_catch} responde como si no hubiera fallado")));
             }
@@ -98,4 +107,27 @@ fn apertura_de_catch(linea: &str, i: usize) -> Option<(i32, Option<usize>)> {
     let resto = cola.get(abre + 1..).unwrap_or("");
     let nivel = 1 + resto.matches('{').count() as i32 - resto.matches('}').count() as i32;
     Some((nivel, (nivel > 0).then_some(i + 1)))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn cuenta(texto: &str) -> usize {
+        ErrorEnmascarado.analizar("a.ts", &Vista::nueva(crate::lenguaje::Lenguaje::Ts, texto.to_owned())).len()
+    }
+
+    /// Devolver «no se pudo» no es esconder el fallo; devolver «todo bien», sí.
+    #[test]
+    fn el_return_false_calla_y_el_true_dispara() {
+        let fallo = "try {\n  a();\n} catch (e) {\n  log.error(e);\n  return false;\n}\n";
+        assert_eq!(cuenta(fallo), 0);
+        let exito = "try {\n  a();\n} catch (e) {\n  return true;\n}\n";
+        assert_eq!(cuenta(exito), 1);
+        let vacio = "try {\n  a();\n} catch (e) {\n  return [];\n}\n";
+        assert_eq!(cuenta(vacio), 1);
+        let relanza = "const m = await lstat(p).catch(error => {\n  if (error?.code === 'ENOENT') return null;\n  throw error;\n});\n";
+        assert_eq!(cuenta(relanza), 0);
+    }
 }

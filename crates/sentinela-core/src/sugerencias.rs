@@ -28,6 +28,7 @@ pub fn de(regla: &str) -> &'static str {
         "shell-interpolado" => "Pasa los datos como argumentos separados, nunca dentro del texto de la orden.",
         "html-sin-sanitizar" => "Escapa el valor o sanitízalo con la librería del proyecto.",
         "mime-type-cliente" => "No confíes en el `Content-Type` del cliente: detecta el tipo en el servidor.",
+        "eval-en-codigo" => "No ejecutes texto como código: usa una tabla de operaciones permitidas o `JSON.parse`.",
         "lock-a-traves-await" => "Suelta el candado antes del `await` (acota el bloque con llaves).",
         "block-en-async" => "Mueve el trabajo bloqueante a `spawn_blocking` o a un worker.",
         "rusqlite-bloqueante-en-async" => "Envuelve la consulta en `spawn_blocking` o usa `sqlx`.",

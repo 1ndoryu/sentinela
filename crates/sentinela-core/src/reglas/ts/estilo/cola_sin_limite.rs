@@ -41,6 +41,10 @@ impl Regla for ColaSinLimite {
             let Some(nombre) = c.get(2).map(|m| m.as_str()) else { continue };
             let Some(inicio) = c.get(0) else { continue };
             let linea_decl = vista.linea_de(inicio.start());
+            // [por que solo las de fuera de una función] Un array local que se llena y se devuelve
+            // (`positions` de una geometría) no es una fuga: muere con la llamada. La regla busca
+            // búferes que sobreviven, y esos se declaran en el módulo o en un campo de clase.
+            if e.funciones.iter().any(|f| en_rango(linea_decl, f.linea, f.lineas)) { continue; }
             // Solo colecciones que el archivo realmente empuja.
             let empuja = format!(r"\b{nombre}\s*\.\s*(push|unshift)\s*\(");
             let Ok(empuja) = Regex::new(&empuja) else { continue };
@@ -58,5 +62,30 @@ impl Regla for ColaSinLimite {
             }
         }
         salida
+    }
+}
+
+/// La línea cae dentro del cuerpo de la función (declaración + sus líneas).
+fn en_rango(linea: usize, inicio: usize, largas: u32) -> bool {
+    let fin = inicio.saturating_add(largas as usize);
+    (inicio..=fin).contains(&linea)
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn corre(texto: &str) -> Vec<Hallazgo> {
+        ColaSinLimite.analizar("a.ts", &Vista::nueva(crate::lenguaje::Lenguaje::Ts, texto.to_owned()))
+    }
+
+    /// Un temporal que se llena y se devuelve no es una fuga; el búfer del módulo sí.
+    #[test]
+    fn el_temporal_local_calla_y_el_buffer_del_modulo_dispara() {
+        let local = "export function geometria(n: number) {\n  const posiciones: number[] = [];\n  for (let i = 0; i < n; i++) posiciones.push(i);\n  return posiciones;\n}\n";
+        assert!(corre(local).is_empty(), "el array local no es una cola: {:?}", corre(local));
+        let modulo = "const eventos: string[] = [];\nexport function llega(e: string) {\n  eventos.push(e);\n}\n";
+        assert_eq!(corre(modulo).len(), 1);
     }
 }

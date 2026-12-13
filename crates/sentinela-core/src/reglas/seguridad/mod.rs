@@ -1,5 +1,6 @@
 /*! Reglas de seguridad y de datos: lo que no puede llegar a producción. */
 
+pub mod eval_en_codigo;
 pub mod html_sin_sanitizar;
 pub mod mime_type_cliente;
 pub mod n_plus_1;

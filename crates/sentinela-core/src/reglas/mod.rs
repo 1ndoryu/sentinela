@@ -36,6 +36,7 @@ pub const TODAS: &[&dyn Regla] = &[
     &seguridad::secreto_hardcodeado::SecretoHardcodeado,
     &seguridad::secreto_en_log::SecretoEnLog,
     &seguridad::sql_interpolado::SqlInterpolado,
+    &seguridad::eval_en_codigo::EvalEnCodigo,
     &seguridad::n_plus_1::NPlus1Query,
     &seguridad::toctou_select_insert::ToctouSelectInsert,
     &seguridad::shell_interpolado::ShellInterpolado,

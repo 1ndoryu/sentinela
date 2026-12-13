@@ -47,7 +47,12 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
     // Sin manifiesto y fuera del taller: el proyecto es donde el agente está parado. Se calcula
     // aquí el alcance y se delega en una sola conexión; el agente no tiene que correr `alcance`
     // antes, que es justo el paso que se olvidaba.
-    if !opciones.en_taller && !opciones.tocados_stdin && opciones.rutas.is_empty() {
+    // `--en-taller` lo pone el portátil al delegar; pero un repo con su propio `.git` dentro de la
+    // réplica (clon suelto, no Mutagen) parecía portátil y se delegaba a sí mismo: `ssh dev89`
+    // desde la 89 falla. Si la carpeta ya está bajo `dir_remoto`, se analiza aquí.
+    if !opciones.en_taller && !opciones.tocados_stdin && opciones.rutas.is_empty()
+        && !en_replica(&opciones.raiz)
+    {
         // Sin git no hay alcance que calcular (réplica de la 89): se analiza el árbol aquí.
         if let Some(raiz) = raiz_git(&opciones.raiz) {
             let mut local = opciones.clone();
@@ -132,6 +137,19 @@ fn auto_alcance(opciones: &Opciones) -> i32 {
     let mut delegadas = opciones.clone();
     delegadas.raiz = raiz;
     delegar_alcance(&delegadas, &ruta)
+}
+
+/// ¿La ruta ya es la réplica del taller? Entonces no hay a quién delegar.
+fn en_replica(raiz: &std::path::Path) -> bool {
+    let Ok(ajustes) = sentinela_taller::config::ajustes() else { return false };
+    let base = sentinela_taller::ruta::con_tilde(std::path::Path::new(&ajustes.dir_remoto));
+    dentro_de(&base, raiz)
+}
+
+/// `raiz` está dentro de `base`, comparando rutas reales (un symlink no engaña).
+fn dentro_de(base: &std::path::Path, raiz: &std::path::Path) -> bool {
+    let (Ok(base), Ok(raiz)) = (base.canonicalize(), raiz.canonicalize()) else { return false };
+    raiz.starts_with(base)
 }
 
 /// Raíz del repositorio desde cualquier subcarpeta; si no hay git, la carpeta tal cual.
@@ -302,5 +320,21 @@ fn imprimir_json(resultado: &Resultado) {
     match serde_json::to_string_pretty(&salida) {
         Ok(texto) => println!("{texto}"),
         Err(e) => eprintln!("sentinela: no se pudo serializar: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::dentro_de;
+
+    /// La réplica del taller analiza en local; una carpeta vecina no.
+    #[test]
+    fn replica_reconocida_por_ruta() {
+        let casa = std::env::temp_dir().join(format!("sentinela-replica-{}", std::process::id()));
+        let dentro = casa.join("taller").join("PROYECTO TASKS");
+        let Ok(()) = std::fs::create_dir_all(&dentro) else { return };
+        assert!(dentro_de(&casa.join("taller"), &dentro));
+        assert!(!dentro_de(&casa.join("taller"), &casa));
+        let _ = std::fs::remove_dir_all(&casa);
     }
 }

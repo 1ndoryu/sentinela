@@ -11,10 +11,10 @@ se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --
 
 ## Siguiente bloque ejecutable
 
-- [ ] `S5` — **Validación en sombra y estrés.** Depende de `S2-bis` y `S4`, ya hechos en lo
-  ejecutable. Criterio de hecho: paridad contra Sentinel + VarSense en un repo real, `--touched`
-  CSS cross-file sin falsos positivos, latencia/caché por archivo medida, repo con espacios, y
-  estrés multi-agente (2 en el mismo repo, 3 en repos distintos) sin interbloqueos ni `75` falsos.
+- [ ] `S6` — **Piloto real, convivencia 48–72 h y Go/No-Go `v1.0.0`.** Criterio de hecho: cuatro
+  tareas reales (Rust, fullstack, TS y solo-docs) cerradas con `sentinela check` + `close`, cero
+  escapes críticos frente a `Arranque gate`, `self-install` y `hook` probados en real, y la puerta
+  cuantitativa del plan en verde. Necesita días de uso, no solo código.
 - [ ] `S4-resto` — **Cerrar los huecos de `S4`:** `.exe` de Windows (`self-install` y `app` para
   binarios CLI con `--target x86_64-pc-windows-msvc`; hoy no hay toolchain MSVC en el portátil),
   `sentinela taller cambiar-host`, `config migrar --aplicar`, `run`/`guardia` y el resto de `close`
@@ -23,13 +23,24 @@ se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --
 
 ## Pendientes
 
-- [ ] `S6` — **Piloto real y v1.0.0.** Depende de `S5`.
+- [ ] `S5-resto` — **Cerrar los límites de la validación en sombra.** Criterio de hecho: muestra de
+  ≥ 50 hallazgos revisada a mano con `< 5 %` de falsos positivos medido, `n-plus-1-query` sin
+  marcar `<select` dentro de expresiones regulares, y comparación real con `varsense` (hoy sin
+  build en la 89). Detalle en `Agente/completados/validacion-sombra-2026-12-13.md`.
 - [ ] `S7` — **Corte global.** Reservado a la usuaria (OK explícito y lote `root`).
 - [ ] `S0-auto-sync` — **Sincronizar `~/.config/sentinela/config.toml` laptop → 89 por hash.** Criterio
   de hecho: cambiar la config en el laptop y que la 89 reciba la copia (`0600`) antes del siguiente
   comando remoto.
 
 ## Hecho recientemente
+
+- `S5` (2026-12-13): 23 proyectos medidos en la 89 (26 473 hallazgos; peor caso 4,75 s y 64 MB),
+  regresión CSS cross-file en 0 falsos positivos, estrés de 4 agentes en el mismo repo y de 3
+  `heavy` en paralelo, y **8 defectos corregidos con test**: `check` delegándose a sí mismo en un
+  repo con `.git` dentro de la réplica, clase huérfana con el consumidor fuera del alcance, cola
+  local marcada como fuga, `return false` como éxito, pruebas y scripts marcados como producción,
+  `.freebuff` y código generado analizados, `sql-interpolado` sobre escapadores y métodos, y la
+  regla nueva `eval-en-codigo`. 259 tests y `clippy -D warnings` en 0; `check --all` exit 0.
 
 - `S2-bis` (2026-12-13): huella de blobs de código, clasificador por capas, etapas por `stack`,
   filtro de módulo, citado de `prueba.rs`, aviso de tests > 30 s, `excepciones.rs` endurecido,

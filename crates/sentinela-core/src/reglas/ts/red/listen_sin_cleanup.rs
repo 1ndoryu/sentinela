@@ -24,11 +24,19 @@ static RETIRA: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r"\.(off|removeListener|removeAllListeners|removeEventListener)\s*\(")
 });
 
-/// Archivos que son la vida del proceso: allí escuchar sin retirar es lo correcto.
+/// Receptores que viven lo que dura una operación: un hijo, una petición o un socket sueltan sus
+/// oyentes al terminar. Reclamarles un `off` es ruido, no una fuga.
+static RECEPTOR_CORTO: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    apoyo::compilar(r"\b(proc|child|proceso|hijo|subproceso|req|res|request|response|socket|ws)\s*\.\s*(on|once|addListener)\s*\(")
+});
+
 fn es_arranque(ruta: &str) -> bool {
-    let archivo = ruta.replace('\\', "/").rsplit('/').next().unwrap_or("").to_ascii_lowercase();
-    ["main.ts", "main.js", "index.ts", "index.js", "server.ts", "server.js", "app.ts", "app.js"]
-        .contains(&archivo.as_str())
+    let norm = ruta.replace('\\', "/").to_ascii_lowercase();
+    let archivo = norm.rsplit('/').next().unwrap_or("");
+    // Un script de `scripts/` vive lo que dura la orden: sus `process.once('SIGTERM')` son suyos.
+    norm.starts_with("scripts/") || norm.contains("/scripts/")
+        || ["main.ts", "main.js", "index.ts", "index.js", "server.ts", "server.js", "app.ts", "app.js"]
+            .contains(&archivo)
 }
 
 pub struct ListenSinCleanup;
@@ -48,7 +56,8 @@ impl Regla for ListenSinCleanup {
         lineas.iter().enumerate()
             .filter(|(i, l)| {
                 let ln = i + 1;
-                !e.en_test(ln) && !apoyo::es_definicion_de_patron(l) && escucha.is_match(l)
+                let corto = RECEPTOR_CORTO.as_ref().is_some_and(|r| r.is_match(l));
+                !e.en_test(ln) && !corto && !apoyo::es_definicion_de_patron(l) && escucha.is_match(l)
                     && !apoyo::suprimida(ruta, vista, self.nombre(), ln)
             })
             .map(|(i, _)| Hallazgo::nuevo(self.nombre(), ruta, i + 1,

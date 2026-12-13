@@ -471,10 +471,18 @@ fn siguiente_profundidad(linea: &str, actual: usize) -> usize {
     d.max(0) as usize
 }
 
-/// Marcadores de consumo de una clase: atributo, `className`, `classList` y `setAttribute`.
+/// Marcadores de consumo de una clase: atributo, `className`, `classList`, `setAttribute` y los
+/// ayudantes que reciben nombres de clase (`clsx`, `classNames`, `cn`, `createElement` y las
+/// fábricas de elementos tipo `el`). Sin ellos, la clase se reportaba huérfana aunque se usara.
+static AYUDANTE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    // `\b` para que `label(` no cuente como `el(`: el nombre del ayudante va entero.
+    apoyo::compilar(r"\b(clsx|classNames|createElement|el)\s*\(")
+});
+
 fn es_consumo(linea: &str) -> bool {
     ["class=", "className", "classList.", "setAttribute(\"class\"", "setAttribute('class'"]
         .iter().any(|m| linea.contains(m))
+        || AYUDANTE.as_ref().is_some_and(|r| r.is_match(linea))
 }
 
 /// ¿La línea abre una constante cuyo nombre sugiere que transporta nombres de clase?
@@ -550,6 +558,20 @@ mod pruebas {
 ");
         assert!(i.suprimida("a.css", "css-var-indefinida", 2));
         assert!(!i.suprimida("a.css", "css-clase-huerfana", 2));
+    }
+
+    /// La clase pasada por un ayudante (`clsx`, `createElement`) cuenta como uso.
+    #[test]
+    fn los_ayudantes_de_clases_cuentan_como_consumo() {
+        let i = con_uno("a.tsx", Lenguaje::Ts,
+            "const c = clsx('tarjeta', activa && 'activa');\nconst e = createElement('main', 'contenidoEditor');\nconst t = el('div', 'toast-mensaje');\n");
+        assert!(i.usadas.contains("tarjeta"));
+        assert!(i.usadas.contains("activa"), "las cadenas del ayudante cuentan: {:?}", i.usadas);
+        assert!(i.usadas.contains("contenidoEditor"));
+        assert!(i.usadas.contains("toast-mensaje"), "la fábrica `el` también: {:?}", i.usadas);
+        // `label(` no es el ayudante `el(`.
+        let j = con_uno("b.tsx", Lenguaje::Ts, "const x = label('no-es-clase');\n");
+        assert!(!j.usadas.contains("no-es-clase"));
     }
 
     #[test]

@@ -17,6 +17,8 @@ use crate::lenguaje::Lenguaje;
 const DIRS_TECNICOS: &[&str] = &[
     "target", "node_modules", "dist", "dist-server", "out", "build", ".git", ".sentinel",
     ".quality-reports", ".next", ".vite", "coverage", "vendor",
+    // `.freebuff` es el borrador de los agentes: pruebas y sondas de un rato, no código servido.
+    ".freebuff",
 ];
 
 /// Archivo generado o de datos que jamás se lee.

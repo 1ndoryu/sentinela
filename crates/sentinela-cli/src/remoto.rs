@@ -29,13 +29,19 @@ pub fn delegar(host: &str, orden: &str, entrada: &[u8]) -> i32 {
     match hijo.wait() {
         Ok(s) if s.success() => 0,
         // El código viaja intacto: `75` (taller ocupado) y `2` (error) no son «hay hallazgos».
-        Ok(s) => s.code().unwrap_or(1).clamp(1, 254),
+        Ok(s) => codigo_de_salida(s.code()),
         Err(e) => {
             eprintln!("sentinela: ssh terminó mal: {e}");
             2
         }
     }
 }
+
+/// Código del remoto tal cual; `1` si el proceso murió sin código propio.
+fn codigo_de_salida(codigo: Option<i32>) -> i32 {
+    codigo.unwrap_or(1).clamp(1, 254)
+}
+
 
 /// Deja el manifiesto en la 89 y ejecuta allí el mismo binario. `orden` ya lleva la ruta de destino.
 pub fn delegar_manifiesto(host: &str, orden: &str, manifiesto: &sentinela_alcance::Manifiesto) -> i32 {
@@ -106,4 +112,19 @@ pub fn ruta_remota(proyecto: &str) -> String {
         "~/.local/share/sentinela/alcance/{}.json",
         sentinela_alcance::cache::sanear(proyecto),
     )
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::codigo_de_salida;
+
+    /// `75` y `2` cruzan el ssh intactos: aplastarlos a `1` convertiría «taller ocupado» en
+    /// «hay hallazgos», y el agente reintentaría contra un gate que nunca corrió.
+    #[test]
+    fn los_codigos_del_remoto_no_se_aplanan() {
+        assert_eq!(codigo_de_salida(Some(75)), 75);
+        assert_eq!(codigo_de_salida(Some(2)), 2);
+        assert_eq!(codigo_de_salida(Some(1)), 1);
+        assert_eq!(codigo_de_salida(None), 1);
+    }
 }

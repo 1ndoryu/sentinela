@@ -24,7 +24,13 @@ static CONSOLA: LazyLock<Option<Regex>> = LazyLock::new(|| {
 fn es_logger(ruta: &str) -> bool {
     let norm = ruta.replace('\\', "/").to_ascii_lowercase();
     let archivo = norm.rsplit('/').next().unwrap_or("");
-    norm.contains("/logger/") || norm.contains("/logging/")
+    // Una prueba no se sirve a nadie: su `console.log` es la evidencia, no un resto. Se mira la
+    // carpeta y el nombre (`*.test.*`, `*.spec.*`, `_e2e_…`).
+    let es_prueba = norm.contains("/test/") || norm.contains("/tests/") || norm.contains("/e2e/")
+        || norm.starts_with("test/") || norm.starts_with("tests/")
+        || archivo.contains(".test.") || archivo.contains(".spec.") || archivo.contains("_e2e_");
+    es_prueba
+        || norm.contains("/logger/") || norm.contains("/logging/")
         || norm.starts_with("scripts/") || norm.contains("/scripts/")
         || ["logger.ts", "logger.js", "log.ts", "log.js"].contains(&archivo)
 }
@@ -49,5 +55,25 @@ impl Regla for ConsoleEnProduccion {
             .map(|(i, _)| Hallazgo::nuevo(self.nombre(), ruta, i + 1,
                 "salida de depuración en producción; usa el logger del proyecto"))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn cuenta(ruta: &str, texto: &str) -> usize {
+        ConsoleEnProduccion.analizar(ruta, &Vista::nueva(crate::lenguaje::Lenguaje::Ts, texto.to_owned())).len()
+    }
+
+    /// El log de depuración se reclama en el código servido, no en una prueba ni en un script.
+    #[test]
+    fn las_pruebas_y_los_scripts_no_cuentan_y_el_src_si() {
+        let linea = "function a() { console.log('x'); }\n";
+        assert_eq!(cuenta("src/a.ts", linea), 1);
+        assert_eq!(cuenta("integrations/codex-bridge/test/_e2e_faithful.cjs", linea), 0);
+        assert_eq!(cuenta("app/foo.test.ts", linea), 0);
+        assert_eq!(cuenta("scripts/build.mjs", linea), 0);
     }
 }
