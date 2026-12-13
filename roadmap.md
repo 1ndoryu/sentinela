@@ -27,8 +27,12 @@ se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --
 - [ ] `S0-auto-sync` — **Sincronizar `~/.config/sentinela/config.toml` laptop → 89 por hash.** Criterio
   de hecho: cambiar la config en el laptop y que la 89 reciba la copia (`0600`) antes del siguiente
   comando remoto.
-- [ ] `S1a-remoto` — **Dar remoto a `sentinela` y empujar.** Criterio de hecho: `git remote -v` con
-  un remoto propio y `main` empujada; hoy el repo solo tiene historia local.
+
+
+## Hecho recientemente
+
+- `S1a-remoto` (2026-12-13): `origin` = `https://github.com/1ndoryu/sentinela` (privado) y `main`
+  empujada.
 
 ## Bloqueos
 
