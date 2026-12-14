@@ -15,6 +15,7 @@ clave, `ssh` falla en diez segundos y se dice. Un gate colgado es peor que un ga
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::cita::cita;
 use crate::config::Ajustes;
@@ -45,14 +46,79 @@ pub fn es_produccion(host: &str) -> bool {
     NUNCA_HOSTS.iter().any(|n| host.trim().eq_ignore_ascii_case(n))
 }
 
-/// ¿Se puede usar este host? Solo el de la config, y nunca uno de producción.
+/// ¿Se puede usar este host? Solo el de la config, nunca `root@` y nunca uno de producción.
+///
+/// [por que el usuario y no la IP] El taller puede mudarse de VPS y correr co-hospedado bajo un
+/// usuario sin privilegios (§3.12): prohibir una IP fija no sirve en el destino nuevo. Lo que no
+/// cambia es el rol: `root@` cuenta la máquina entera y §3.5 prohíbe ese salto.
 pub fn host_permitido(host: &str, configurado: &str) -> bool {
     let host = host.trim();
-    !host.is_empty() && host == configurado.trim() && !es_produccion(host)
+    !host.is_empty() && host == configurado.trim() && !es_produccion(host) && !es_usuario_root(host)
+}
+
+/// ¿El destino pide `root`? Vale `root@host` y `ssh://root@host`.
+pub fn es_usuario_root(host: &str) -> bool {
+    let resto = host.split_once('@').map_or("", |(usuario, _)| usuario);
+    resto.trim().trim_start_matches("ssh://").eq_ignore_ascii_case("root")
+}
+
+/// Evita que el sync de la config se llame a sí mismo (él usa `correr`).
+static SYNC_EN_CURSO: AtomicBool = AtomicBool::new(false);
+
+/// ¿Hay que subir la config? `true` cuando el hash local no coincide con la última subida.
+fn necesita_sync(actual: u64, previo: Option<u64>) -> bool {
+    previo != Some(actual)
+}
+
+/// `~/.config/sentinela/config.toml` (respeta `XDG_CONFIG_HOME`).
+pub fn ruta_config_local() -> PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME").map_or_else(
+        || home().join(".config"), PathBuf::from,
+    );
+    base.join("sentinela").join("config.toml")
+}
+
+/// Marca del hash ya subido: `~/.local/share/sentinela/config-sync.hash`.
+fn ruta_marca_config() -> PathBuf {
+    let base = std::env::var_os("XDG_DATA_HOME").map_or_else(
+        || home().join(".local").join("share"), PathBuf::from,
+    );
+    base.join("sentinela").join("config-sync.hash")
+}
+
+fn home() -> PathBuf {
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+}
+
+/// Sube la config al taller si su contenido cambió desde la última vez (`S0-auto-sync`).
+///
+/// [por que en `correr`] Es el único camino a la 89: si el sync vive aquí, ninguna orden remota
+/// puede olvidarlo. La marca local hace que el caso normal (config sin tocar) no abra una sesión
+/// de más para comparar.
+pub fn sincronizar_config_si_cambio(ajustes: &Ajustes) -> anyhow::Result<bool> {
+    let local = ruta_config_local();
+    let Ok(bytes) = std::fs::read(&local) else { return Ok(false) };
+    let actual = hash(&bytes);
+    let marca = ruta_marca_config();
+    let previo = std::fs::read_to_string(&marca).ok().and_then(|t| t.trim().parse::<u64>().ok());
+    if !necesita_sync(actual, previo) { return Ok(false); }
+    let subido = sincronizar_config(ajustes, &local)?;
+    if let Some(padre) = marca.parent() { let _ = std::fs::create_dir_all(padre); }
+    let _ = std::fs::write(&marca, actual.to_string());
+    Ok(subido)
 }
 
 /// Ejecuta `orden` en `host`. `entrada` va por stdin; el manifiesto y la orden son un solo paso.
 pub fn correr(host: &str, orden: &str, entrada: &[u8], ajustes: &Ajustes) -> anyhow::Result<Salida> {
+    // La config viaja antes de la orden. Si el sync falla, la orden sigue: un gate no se cae por
+    // una copia de configuración, pero el aviso queda en pantalla.
+    if !SYNC_EN_CURSO.swap(true, Ordering::SeqCst) {
+        if let Err(e) = sincronizar_config_si_cambio(ajustes) {
+            eprintln!("sentinela: config sin sincronizar: {e}");
+        }
+        SYNC_EN_CURSO.store(false, Ordering::SeqCst);
+    }
     if !host_permitido(host, &ajustes.host) {
         anyhow::bail!(
             "host '{host}' fuera de la lista blanca (config: '{}'); la VPS 66 es producción",
@@ -270,6 +336,30 @@ mod pruebas {
             lugar: "taller".into(), host: host.into(), dir_remoto: "~/taller".into(),
             target_base: "/var/tmp/glory-target".into(), lock: "cm-heavy".into(),
         }
+    }
+
+    /// Un host que entra como `root` no pasa, aunque sea el de la config.
+    #[test]
+    fn root_no_es_un_host_del_taller() {
+        assert!(!host_permitido("root@dev89", "root@dev89"));
+        assert!(es_usuario_root("ssh://root@203.0.113.10"));
+        assert!(!es_usuario_root("dev@dev89"));
+        assert!(host_permitido("dev@dev89", "dev@dev89"));
+    }
+
+    /// La config se sube solo si su hash cambió desde la última vez.
+    #[test]
+    fn la_config_sube_solo_si_cambio() {
+        assert!(necesita_sync(42, None));
+        assert!(necesita_sync(42, Some(7)));
+        assert!(!necesita_sync(42, Some(42)));
+    }
+
+    /// La config vive bajo `sentinela/config.toml` y la marca bajo `sentinela/config-sync.hash`.
+    #[test]
+    fn las_rutas_de_la_config_cuelgan_de_su_carpeta() {
+        assert!(ruta_config_local().ends_with("sentinela/config.toml"));
+        assert!(ruta_marca_config().ends_with("sentinela/config-sync.hash"));
     }
 
     #[test]

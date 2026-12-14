@@ -10,6 +10,12 @@ lugar = "taller"
 host = "dev89"
 dir_remoto = "~/taller"
 
+[guardia]
+# Guard global de comandos pesados (§3.13): `sentinela guardia on | off | estado`.
+# En `bloqueo`, un comando pesado fuera de `sentinela run` se rechaza con el comando exacto.
+activo = true
+modo = "aviso"
+
 [disco]
 # Techo y suelo de `/var/tmp/glory-target` en la 89 (GB). El build se rechaza por debajo del suelo.
 techo_gb = 16

@@ -130,6 +130,37 @@ pub fn asegurar(mutagen: &str, proyecto: &str, ruta_local: &Path, ignores: &[Str
     Ok(creada)
 }
 
+/// Ruta del binario de Mutagen: en el portátil vive fuera del `PATH` del usuario.
+///
+/// [por que no basta `"mutagen"`] El instalador de Windows deja el CLI en
+/// `%USERPROFILE%\bin\mutagen\mutagen.exe` y un proceso lanzado desde Git Bash no lo encuentra;
+/// el daemon sí existe, así que el fallo se ve como «program not found» con la réplica viva.
+pub fn binario() -> String {
+    if let Some(ruta) = std::env::var_os("MUTAGEN") { return ruta.to_string_lossy().into_owned(); }
+    if cfg!(windows) {
+        let casa = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+        if let Some(casa) = casa {
+            let ruta = std::path::PathBuf::from(casa).join("bin").join("mutagen").join("mutagen.exe");
+            if ruta.is_file() { return ruta.to_string_lossy().into_owned(); }
+        }
+    }
+    "mutagen".to_owned()
+}
+
+/// Flush de una sesión ya creada, sin rehacer ignores (`sentinela run`).
+///
+/// Devuelve `false` si la sesión no existe: sin réplica no hay nada que subir, y `run` sigue —
+/// el comando pesado puede no necesitar el árbol sincronizado.
+pub fn flush(mutagen: &str, proyecto: &str) -> anyhow::Result<bool> {
+    let sesion = nombre_sesion(proyecto);
+    if correr(mutagen, &["sync", "list", &sesion])?.codigo != 0 { return Ok(false); }
+    let r = correr_con_espera(mutagen, &["sync", "flush", &sesion], ESPERA_FLUSH)?;
+    if r.codigo != 0 {
+        anyhow::bail!("mutagen no pudo sincronizar {sesion}: {}", r.stderr.trim());
+    }
+    Ok(true)
+}
+
 /// Corre Mutagen sin espera propia (el `flush` ya trae la suya).
 fn correr(mutagen: &str, args: &[&str]) -> anyhow::Result<transporte::Salida> {
     correr_con_espera(mutagen, args, Duration::ZERO)

@@ -116,7 +116,9 @@ fn auto_alcance(opciones: &Opciones) -> i32 {
             return 2;
         }
     };
-    if plan.sin_etapas() || plan.analisis_cubierto() {
+    // Con `--all` no vale la caché: la pregunta es «¿está limpio el árbol entero?», y una firma
+    // vieja del mismo cambio no responde eso.
+    if plan.sin_etapas() || (plan.analisis_cubierto() && !opciones.todo) {
         println!("{}", plan.resumen_analisis());
         return 0;
     }
@@ -129,6 +131,11 @@ fn auto_alcance(opciones: &Opciones) -> i32 {
         version: version.to_owned(),
         rutas: plan.huella.rutas.clone(),
     };
+    // `--all` es el árbol entero, no el cambio: sin rutas, la 89 descubre todo con `descubrir`.
+    // Antes se colaba la lista de `git diff` y `check --all` desde el portátil solo miraba lo
+    // tocado: un verde que no era el de la autovigilancia.
+    let mut manifiesto = manifiesto;
+    if opciones.todo { manifiesto.rutas.clear(); }
     let ruta = manifiesto_local(&proyecto);
     if let Err(e) = manifiesto.escribir(&ruta) {
         eprintln!("sentinela: {e}");
@@ -280,6 +287,11 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         sentinela_taller::cita::cita(&replicas),
         json = if opciones.json { " --json" } else { "" },
     );
+    // La config del portátil viaja antes de la orden (`S0-auto-sync`): si cambió, la 89 la recibe
+    // ahora; si no cambió, la marca local evita la sesión de más.
+    if let Err(e) = sentinela_taller::transporte::sincronizar_config_si_cambio(&ajustes) {
+        eprintln!("sentinela: config sin sincronizar: {e}");
+    }
     let codigo = crate::remoto::delegar_manifiesto(&ajustes.host, &orden, &manifiesto);
     // Verde remoto = sello en el portátil también: la réplica ya lo escribió, esta copia evita el
     // ssh de la próxima vez. Si fallara el guardado, la corrida sigue siendo válida.

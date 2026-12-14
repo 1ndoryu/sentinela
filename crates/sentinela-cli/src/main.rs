@@ -103,6 +103,8 @@ fn comando() -> i32 {
         Comando::PublicarHost { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area } => {
             mando::publicar_host(&mando::PublicarArgs { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area })
         }
+        Comando::Run { comando, proyecto, area } => mando::run(&comando, &proyecto, &area),
+        Comando::Guardia { accion } => mando::guardia(&accion),
         Comando::Config(ConfigComando::Doctor) => resultado(sentinela_taller::config::doctor()),
         Comando::Config(ConfigComando::Migrar { area }) => resultado(sentinela_taller::config::migrar(area.as_deref())),
     }

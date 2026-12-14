@@ -72,7 +72,7 @@ pub fn doctor() -> anyhow::Result<()> {
     let raiz = valor
         .as_table()
         .ok_or_else(|| anyhow::anyhow!("el archivo no es una tabla TOML"))?;
-    let conocidas = ["analisis", "taller", "disco", "proyectos", "proyectos_ignorados"];
+    let conocidas = ["analisis", "taller", "disco", "guardia", "proyectos", "proyectos_ignorados"];
     for clave in raiz.keys() {
         if !conocidas.contains(&clave.as_str()) {
             anyhow::bail!("clave desconocida en la raíz: '{clave}' (válidas: {conocidas:?})");

@@ -330,6 +330,24 @@ pub enum Comando {
         #[arg(long)]
         area: Option<String>,
     },
+    /// Corre un comando pesado puntual en el taller, bajo `cm-heavy`, con la réplica al día.
+    Run {
+        /// Comando y argumentos; todo lo que va detrás de `--`.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        comando: Vec<String>,
+        /// Proyecto del taller; por defecto, el del directorio actual.
+        #[arg(long)]
+        proyecto: Option<String>,
+        /// Área de trabajo; por defecto se busca hacia arriba.
+        #[arg(long)]
+        area: Option<String>,
+    },
+    /// Enciende, apaga o consulta el guard global de comandos pesados (§3.13).
+    Guardia {
+        /// `on`, `off` o `estado`.
+        #[arg(default_value = "estado")]
+        accion: String,
+    },
     /// Gestiona la configuración global de sentinela.
     #[command(subcommand)]
     Config(ConfigComando),

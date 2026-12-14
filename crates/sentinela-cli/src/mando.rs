@@ -153,6 +153,68 @@ pub struct PublicarArgs {
     pub area: Option<String>,
 }
 
+/// Nombre del proyecto desde el directorio actual (sin `.git`, sirve en cualquier repo).
+fn proyecto_actual() -> String {
+    std::env::current_dir().ok()
+        .and_then(|d| d.canonicalize().ok())
+        .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "proyecto".to_owned())
+}
+
+/// `sentinela run <cmd...>`: el único canal para un comando pesado puntual (§3.13).
+///
+/// En la 89 ejecuta bajo `cm-heavy` (y por tanto bajo su candado y su `taller.slice`); en el
+/// portátil sincroniza la réplica de Mutagen del proyecto y lanza la misma orden por `ssh`. Un
+/// comando pesado lanzado a mano no tiene ni la cola ni el techo de disco, y ese es el fallo que
+/// este verbo existe para evitar.
+#[allow(clippy::needless_pass_by_value)] // `Vec` opcional de clap: la firma la fija el contrato.
+pub fn run(comando: &[String], proyecto: &Option<String>, area: &Option<String>) -> i32 {
+    if comando.is_empty() {
+        eprintln!("sentinela: falta el comando; ejemplo: sentinela run -- npm run build");
+        return 2;
+    }
+    if cfg!(target_os = "linux") {
+        return sentinela_infra::heavy::ejecutar(comando, &sentinela_infra::heavy::Config::default());
+    }
+    let ajustes = match sentinela_taller::config::ajustes() {
+        Ok(a) => a,
+        Err(e) => { eprintln!("sentinela: {e}"); return 2; }
+    };
+    let id = proyecto.clone().unwrap_or_else(proyecto_actual);
+    // La réplica al día antes de compilar: un `cargo` sobre un árbol viejo da errores que no existen.
+    if let Err(e) = sentinela_taller::mutagen::flush(&sentinela_taller::mutagen::binario(), &id) {
+        eprintln!("sentinela: la réplica de {id} no se pudo sincronizar: {e}");
+    }
+    let dir = format!("{}/{id}", ajustes.dir_remoto.trim_end_matches('/'));
+    // `~` entre comillas no lo expande bash: se pasa como `$HOME`, que la 89 sí resuelve.
+    let dir = dir.strip_prefix("~/").map_or_else(|| dir.clone(), |resto| format!("$HOME/{resto}"));
+    let cita_dir = sentinela_taller::cita::cita_remota(&dir)
+        .unwrap_or_else(|_| sentinela_taller::cita::cita(&dir));
+    let linea = sentinela_taller::cita::unir(comando);
+    let orden = format!(
+        "cd {} && cm-heavy bash -lc {}",
+        cita_dir,
+        sentinela_taller::cita::cita(&linea),
+    );
+    // El `area` no se usa aquí: el proyecto sale del directorio o de `--proyecto`; se acepta por
+    // simetría con el resto de los verbos y para no romper un alias que ya lo pase.
+    let _ = area;
+    match sentinela_taller::transporte::correr_heredando(&ajustes, &orden) {
+        Ok(codigo) => codigo,
+        Err(e) => { eprintln!("sentinela: {e}"); 2 }
+    }
+}
+
+/// `sentinela guardia on | off | estado`.
+pub fn guardia(accion: &str) -> i32 {
+    if accion == "estado" { return sentinela_taller::guardia::estado(); }
+    match sentinela_taller::guardia::fijar(accion) {
+        Ok(()) => 0,
+        Err(e) => { eprintln!("sentinela: {e}"); 2 }
+    }
+}
+
 pub fn publicar_host(a: &PublicarArgs) -> i32 {
     let ctx = match contexto(&a.area) { Ok(c) => c, Err(c) => return c };
     // Escribir en DNS es de la usuaria (§3): sin `--aplicar` solo se enseña el plan.

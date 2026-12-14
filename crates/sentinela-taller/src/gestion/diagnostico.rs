@@ -45,7 +45,10 @@ pub fn doctor(json: bool) -> i32 {
 
 fn comprobar_config() -> Comprobacion {
     let ruta = crate::config::ruta_config();
+    // En Windows no hay `0600` que comprobar: los `mut` sobran y el compilador lo dice.
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut detalle = ruta.display().to_string();
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut ok = ruta.is_file();
     #[cfg(unix)]
     if ok {

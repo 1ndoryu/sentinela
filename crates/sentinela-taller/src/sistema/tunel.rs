@@ -12,7 +12,10 @@ veces al día. Con 15 s × 3 el proceso muere en ~45 s y el supervisor lo rearma
 [por que no se reutiliza `ControlMaster`] El OpenSSH de Windows falla al usar un socket de control
 compartido con procesos de otro padre; el túnel se caería por una razón ajena a la red. */
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+// `PathBuf` solo lo usa la comprobación de `/proc`, que existe solo en Linux.
+#[cfg(unix)]
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 

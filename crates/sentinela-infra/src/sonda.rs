@@ -311,7 +311,11 @@ fn modo_de(ruta: &Path) -> Option<String> {
     }
     // Las ramas de cfg que no aplican al SO no son alcanzables aquí; la última línea es el tipo.
     #[allow(unreachable_code)]
-    None
+    {
+        // En Windows no hay modo de archivo POSIX que leer: el parámetro se consume aquí.
+        let _ = ruta;
+        None
+    }
 }
 
 fn usuario() -> String {

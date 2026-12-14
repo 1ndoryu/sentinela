@@ -68,4 +68,4 @@ pub fn explicar(regla: &str, json: bool) -> anyhow::Result<()> {
 
 pub use mapa::{artefactos, duenos, puertos, sondas};
 pub use paquete::{base, bd, binario, cargo, comandos};
-pub use sistema::{entorno, estado, mutagen, procesos, rutas, transporte, tunel};
+pub use sistema::{entorno, estado, guardia, mutagen, procesos, rutas, transporte, tunel};
