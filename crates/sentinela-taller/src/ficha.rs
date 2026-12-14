@@ -138,6 +138,28 @@ pub struct Ficha {
     pub consume_artefacto: Option<ConsumoArtefacto>,
     #[serde(default)]
     pub app_escritorio: Option<AppEscritorio>,
+    /// Binario CLI de Windows (sin ventana): `sentinela app` lo compila y lo instala igual.
+    #[serde(default)]
+    pub app_cli: Option<AppCli>,
+}
+
+/// `appCli`: un `.exe` de consola que se compila con `cargo xwin` y se prueba con `--version`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppCli {
+    /// Nombre del binario dentro del crate (`[[bin]] name`).
+    pub binario: String,
+    /// Ruta local donde queda instalado (con `.exe`).
+    pub instalado: String,
+    /// Paquete del workspace, si el binario no está en el paquete raíz.
+    #[serde(default)]
+    pub paquete: Option<String>,
+    /// Carpeta de `lld-link` en la 89 (`/usr/lib/llvm-18/bin`), si no está en el PATH.
+    #[serde(default)]
+    pub prepath: Option<String>,
+    /// Variables `K=V` para el build (una por elemento).
+    #[serde(default)]
+    pub env: Vec<String>,
 }
 
 /// `"todo"` o la lista de claves que viajan a la 89.

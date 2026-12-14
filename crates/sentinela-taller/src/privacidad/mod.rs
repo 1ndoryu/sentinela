@@ -17,7 +17,12 @@ mod toml_simple;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub use reglas::{Hallazgo, MARCA_IGNORAR};
+pub use reglas::{hallazgos_en_texto, Hallazgo, MARCA_IGNORAR};
+
+/// Escanea un texto con las reglas del área (el diff de `close`, por ejemplo).
+pub fn revisar_texto(texto: &str, ruta: &str, config: &Option<PathBuf>) -> anyhow::Result<Vec<Hallazgo>> {
+    Ok(hallazgos_en_texto(texto, ruta, &reglas_para(config)?))
+}
 
 /// Qué se escanea.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +98,11 @@ pub fn revisar(op: &Opciones) -> anyhow::Result<Vec<Hallazgo>> {
     };
     hallazgos.sort_by(|a, b| a.ruta.cmp(&b.ruta).then_with(|| a.sitio.cmp(&b.sitio)));
     Ok(hallazgos)
+}
+
+/// Reglas genéricas + términos privados del área, para escanear texto suelto (el diff de `close`).
+pub fn reglas_para(config: &Option<PathBuf>) -> anyhow::Result<Vec<reglas::Regla>> {
+    rules(config)
 }
 
 /// Reglas genéricas + términos privados del área.

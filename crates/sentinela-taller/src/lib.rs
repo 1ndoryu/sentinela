@@ -67,5 +67,5 @@ pub fn explicar(regla: &str, json: bool) -> anyhow::Result<()> {
 }
 
 pub use mapa::{artefactos, duenos, puertos, sondas};
-pub use paquete::{base, bd, binario, cargo, comandos};
-pub use sistema::{entorno, estado, guardia, mutagen, procesos, rutas, transporte, tunel};
+pub use paquete::{base, bd, binario, cargo, cli_exe, comandos};
+pub use sistema::{config_migrar, entorno, estado, estado_linea, guardia, host, mutagen, procesos, rutas, transporte, tunel};

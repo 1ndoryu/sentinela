@@ -8,7 +8,7 @@ use std::path::PathBuf;
 mod cli;
 
 use clap::Parser;
-use cli::{Cli, Comando, ConfigComando, HookComando};
+use cli::{Cli, Comando, ConfigComando, HookComando, TallerComando};
 
 mod alcance;
 mod check;
@@ -17,15 +17,21 @@ mod prueba;
 mod remoto;
 
 fn main() {
-    std::process::exit(comando());
+    // `--reportando-estado` lo pone el envoltorio al relanzarse: se quita antes de que `clap` lo
+    // vea, para no registrarlo como argumento de nadie.
+    let args: Vec<String> = std::env::args().filter(|a| a != "--reportando-estado").collect();
+    if let Some(codigo) = sentinela_taller::estado_linea::envolver() {
+        std::process::exit(codigo);
+    }
+    std::process::exit(comando(Cli::parse_from(args)));
 }
 
 /// Traduce el comando al crate que lo ejecuta y devuelve su código de salida.
 ///
 /// [por que una función y no todo en `main`] Las ramas del contrato crecen con cada subcomando; una
 /// `main` de cien líneas esconde el despacho entre la lógica de cada rama.
-fn comando() -> i32 {
-    match Cli::parse().comando {
+fn comando(cli: Cli) -> i32 {
+    match cli.comando {
         Comando::Check { all, tocados_stdin, raiz: r, json, rutas, alcance, en_taller } => check::ejecutar(
             &check::Opciones { todo: all, tocados_stdin, raiz: ruta(r), json, rutas,
                 alcance: alcance.map(PathBuf::from), en_taller }),
@@ -106,7 +112,12 @@ fn comando() -> i32 {
         Comando::Run { comando, proyecto, area } => mando::run(&comando, &proyecto, &area),
         Comando::Guardia { accion } => mando::guardia(&accion),
         Comando::Config(ConfigComando::Doctor) => resultado(sentinela_taller::config::doctor()),
-        Comando::Config(ConfigComando::Migrar { area }) => resultado(sentinela_taller::config::migrar(area.as_deref())),
+        Comando::Config(ConfigComando::Migrar { area, aplicar }) => {
+            resultado(sentinela_taller::config::migrar(area.as_deref(), aplicar))
+        }
+        Comando::Taller(TallerComando::CambiarHost { alias, modo, sin_mutagen, area }) => {
+            mando::cambiar_host(&alias, &modo, sin_mutagen, &area)
+        }
     }
 }
 

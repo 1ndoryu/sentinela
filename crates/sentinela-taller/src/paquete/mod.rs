@@ -3,4 +3,5 @@ pub mod base;
 pub mod bd;
 pub mod binario;
 pub mod cargo;
+pub mod cli_exe;
 pub mod comandos;

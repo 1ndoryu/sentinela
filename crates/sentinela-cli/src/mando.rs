@@ -90,8 +90,23 @@ pub fn permanente(id: &str, valor: Option<bool>, area: &Option<String>) -> i32 {
 /// `app <id>`: el `.exe` de Windows de una app de escritorio.
 pub fn app(id: &str, area: &Option<String>) -> i32 {
     match contexto(area) {
+        // Un `.exe` de consola se prueba con `--version`; una app Tauri, con su sha256.
+        Ok(ctx) if ctx.ficha(id).is_ok_and(|f| f.app_cli.is_some()) => {
+            imprimir(sentinela_taller::cli_exe::ejecutar(&ctx, id))
+        }
         Ok(ctx) => imprimir(sentinela_taller::escritorio::ejecutar(&ctx, id)),
         Err(c) => c,
+    }
+}
+
+/// `sentinela taller cambiar-host <alias> [--modo ...]`.
+pub fn cambiar_host(alias: &str, modo: &str, sin_mutagen: bool, area: &Option<String>) -> i32 {
+    let opciones = sentinela_taller::host::Opciones {
+        alias, modo, tocar_mutagen: !sin_mutagen, area: area.as_deref(),
+    };
+    match sentinela_taller::host::cambiar(&opciones) {
+        Ok(resumen) => { println!("{resumen}"); 0 }
+        Err(e) => { eprintln!("sentinela: {e}"); 2 }
     }
 }
 

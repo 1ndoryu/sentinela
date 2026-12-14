@@ -7,13 +7,20 @@ un solo sitio, y no en la cabeza del agente.
 [por que los docs no piden sello] Un `.md` no lo analiza ninguna herramienta: pedir sello sería
 pedir un compilador para editar texto. Solo el código exige sello vigente del nivel que pide el
 clasificador, y la huella del sello incluye el contenido actual, así que un cambio posterior al
-sello lo invalida solo. */
+sello lo invalida solo.
+
+[por que también se miran privacidad, ramas y procesos] Un cierre limpio de árbol puede dejar
+datos personales en el índice, una rama a medias o un build propio comiendo la 89. Los tres son
+parte de «la tarea está terminada», no del análisis de código. */
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use sentinela_alcance::{cache, clasificador, nivel::Nivel, plan, stack::Stack, huella::Huella};
+
+use crate::privacidad;
 
 pub struct Opciones<'a> {
     /// Id del proyecto; sin él se usa el nombre de la carpeta.
@@ -61,44 +68,104 @@ fn cerrar(op: &Opciones) -> Result<String> {
     }
 
     let base = rama_base(&raiz).ok_or(NoSePudo)?;
+
+    // Privacidad de lo que este cierre mete en el repo: se miran las líneas **añadidas** por el
+    // diff, no el índice (el contrato exige árbol limpio, así que el índice está vacío siempre).
+    // Un token nuevo en el diff ya está comiteado: se avisa aquí, antes de cerrar la tarea.
+    let añadidas: String = git(&raiz, &["diff", &format!("{base}...HEAD")])
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
+        .map(|l| format!("{}\n", l.trim_start_matches('+')))
+        .collect();
+    let secretos = privacidad::revisar_texto(&añadidas, &format!("{base}...HEAD"), &None)
+        .context("no se pudo revisar privacidad")?;
+    if !secretos.is_empty() {
+        let detalle: Vec<String> = secretos.iter().map(privacidad::Hallazgo::como_texto).collect();
+        bail!("privacidad: {} hallazgo(s) en el diff:\n{}", detalle.len(), detalle.join("\n"));
+    }
+
+    // Un proceso propio vivo (build, servidor) sobre el mismo proyecto: cerrar mientras compila
+    // deja el árbol a medias para el siguiente agente.
+    match crate::bloqueo::tomar(&proyecto, Duration::ZERO) {
+        Ok(bloqueo) => bloqueo.soltar(),
+        Err(e) => bail!("hay un proceso propio corriendo: {e}"),
+    }
+
+    let actual = git(&raiz, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
+    let sueltas = ramas_sueltas(
+        &git(&raiz, &["branch", "--no-merged", &base, "--format=%(refname:short)"]).unwrap_or_default(),
+        actual.trim(),
+    );
+    if !sueltas.is_empty() {
+        bail!("ramas sin integrar en {base}: {}; intégralas o bórralas antes de cerrar", sueltas.join(", "));
+    }
+
     let diff = git(&raiz, &["diff", "--name-only", &format!("{base}...HEAD")]).ok_or(NoSePudo)?;
     let rutas: Vec<String> = diff.lines().filter(|l| !l.trim().is_empty()).map(str::to_owned).collect();
     if rutas.is_empty() {
         bail!("no hay cambios respecto de {base}: no hay nada que cerrar");
     }
+    let supresiones = supresiones_nuevas(
+        &git(&raiz, &["diff", &format!("{base}...HEAD"), "--", "sentinela.toml"]).unwrap_or_default(),
+    );
 
     let stack = Stack::detectar(&raiz);
     let nivel = clasificador::clasificar(&rutas, &stack, false);
-    if nivel == Nivel::Docs {
-        return Ok(format!("OK (close {proyecto}: {} archivos de documentación, sin sello)", rutas.len()));
-    }
-
-    // La huella se recalcula aquí: si el código cambió después del sello, no coincide y no cubre.
-    let huella = Huella::calcular(&raiz, version).context("no se pudo calcular la huella")?;
-    let sello = cache::leer(&proyecto, &huella.valor);
-    let plan = plan::calcular(&raiz, &proyecto, version, false, Some(nivel))
-        .context("no se pudo calcular el plan")?;
-    let Some(sello) = sello else {
-        bail!(
-            "sin sello para el estado actual ({} {}): corre `sentinela check` y `sentinela test`",
-            nivel.etiqueta(),
-            huella.corta()
-        );
+    let resumen_base = if nivel == Nivel::Docs {
+        format!("OK (close {proyecto}: {} archivos de documentación, sin sello)", rutas.len())
+    } else {
+        // La huella se recalcula aquí: si el código cambió después del sello, no coincide y no cubre.
+        let huella = Huella::calcular(&raiz, version).context("no se pudo calcular la huella")?;
+        let sello = cache::leer(&proyecto, &huella.valor);
+        let plan = plan::calcular(&raiz, &proyecto, version, false, Some(nivel))
+            .context("no se pudo calcular el plan")?;
+        let Some(sello) = sello else {
+            bail!(
+                "sin sello para el estado actual ({} {}): corre `sentinela check` y `sentinela test`",
+                nivel.etiqueta(),
+                huella.corta()
+            );
+        };
+        if !plan.cache_hit() {
+            bail!("sello incompleto ({}): faltan {}; corre `sentinela check` y `sentinela test`",
+                huella.corta(), plan.resumen());
+        }
+        let cubre_todo = nivel.etapas_analisis().iter().chain(nivel.etapas_prueba(&stack))
+            .all(|e| sello.cubre(*e, version));
+        if !cubre_todo {
+            bail!("el sello {} no cubre el nivel {}; vuelve a correr check y test", huella.corta(), nivel.etiqueta());
+        }
+        format!(
+            "OK (close {proyecto}: {} archivos, {} {}, sello {} de {})",
+            rutas.len(), nivel.etiqueta(), huella.corta(),
+            sello.commit.chars().take(8).collect::<String>(), sello.registrado
+        )
     };
-    if !plan.cache_hit() {
-        bail!("sello incompleto ({}): faltan {}; corre `sentinela check` y `sentinela test`",
-            huella.corta(), plan.resumen());
-    }
-    let cubre_todo = nivel.etapas_analisis().iter().chain(nivel.etapas_prueba(&stack))
-        .all(|e| sello.cubre(*e, version));
-    if !cubre_todo {
-        bail!("el sello {} no cubre el nivel {}; vuelve a correr check y test", huella.corta(), nivel.etiqueta());
-    }
 
-    Ok(format!(
-        "OK (close {proyecto}: {} archivos, {} {}, sello {} de {})",
-        rutas.len(), nivel.etiqueta(), huella.corta(), sello.commit.chars().take(8).collect::<String>(), sello.registrado
-    ))
+    Ok(if supresiones.is_empty() {
+        resumen_base
+    } else {
+        format!("{resumen_base}; supresiones nuevas: {}", supresiones.join(", "))
+    })
+}
+
+/// Líneas añadidas al `sentinela.toml` en el diff: la lista auditable de lo que se silenció.
+fn supresiones_nuevas(diff: &str) -> Vec<String> {
+    diff.lines()
+        .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
+        .map(|l| l.trim_start_matches('+').trim().to_owned())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect()
+}
+
+/// Ramas que no están integradas en la base, sin contar la actual ni las de respaldo.
+fn ramas_sueltas(salida: &str, actual: &str) -> Vec<String> {
+    salida.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && *l != actual.trim() && !l.starts_with("rescate/"))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Documento (roadmap) que todavía menciona la tarea. `None` si ya no está en ninguno.
@@ -153,6 +220,20 @@ mod pruebas {
         let pila = Stack { rust: true, front: false, ..Stack::default() };
         assert_eq!(clasificador::clasificar(&["README.md".into()], &pila, false), Nivel::Docs);
         assert_ne!(clasificador::clasificar(&["src/lib.rs".into()], &pila, false), Nivel::Docs);
+    }
+
+    #[test]
+    fn las_supresiones_nuevas_salen_del_diff() {
+        let diff = "--- a/sentinela.toml\n+++ b/sentinela.toml\n@@ -1,2 +1,3 @@\n [reglas]\n+# regla larga\n+funcion-larga = \"src/viejo.rs\"\n";
+        assert_eq!(supresiones_nuevas(diff), vec!["funcion-larga = \"src/viejo.rs\"".to_owned()]);
+        assert!(supresiones_nuevas("--- a/sentinela.toml\n+++ b/sentinela.toml\n").is_empty());
+    }
+
+    #[test]
+    fn una_rama_suelta_se_detecta_salvo_la_actual() {
+        assert_eq!(ramas_sueltas("main\nfeature/x\n", "main"), vec!["feature/x".to_owned()]);
+        assert!(ramas_sueltas("main\n", "main").is_empty());
+        assert!(ramas_sueltas("rescate/algo\n", "main").is_empty());
     }
 
     #[test]

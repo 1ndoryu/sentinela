@@ -72,7 +72,11 @@ pub fn doctor() -> anyhow::Result<()> {
     let raiz = valor
         .as_table()
         .ok_or_else(|| anyhow::anyhow!("el archivo no es una tabla TOML"))?;
-    let conocidas = ["analisis", "taller", "disco", "guardia", "proyectos", "proyectos_ignorados"];
+    let conocidas = [
+        "analisis", "taller", "disco", "guardia", "proyectos", "proyectos_ignorados",
+        // Lo que añade `config migrar --aplicar` con la config privada completa.
+        "sync", "bd", "dev_publico", "registro", "taller_proyectos",
+    ];
     for clave in raiz.keys() {
         if !conocidas.contains(&clave.as_str()) {
             anyhow::bail!("clave desconocida en la raíz: '{clave}' (válidas: {conocidas:?})");
@@ -90,41 +94,25 @@ pub fn doctor() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Genera el TOML a partir de la config privada del taller, en la salida estándar.
+/// Genera el TOML a partir de la config privada del taller.
 ///
-/// Solo lectura: no escribe nada ni toca `workspace-manager`. Es el paso manual de `S0`; el
-/// auto-sync por hash llega con el transporte.
-pub fn migrar(area: Option<&str>) -> anyhow::Result<()> {
-    let raiz = match area {
+/// Sin `--aplicar` solo imprime (paso manual de `S0`, para revisar antes de pisar nada); con
+/// `--aplicar` escribe `~/.config/sentinela/config.toml` de forma atómica e idempotente. La
+/// migración completa vive en [`crate::config_migrar`].
+pub fn migrar(area: Option<&str>, aplicar: bool) -> anyhow::Result<()> {
+    let desde = match area {
         Some(a) => PathBuf::from(a),
         None => std::env::current_dir()?,
     };
-    let taller = raiz.join("workspace-manager").join("config").join("taller.json");
-    let texto = std::fs::read_to_string(&taller)
-        .map_err(|e| anyhow::anyhow!("no se pudo leer {}: {e}", taller.display()))?;
-    let json: serde_json::Value = serde_json::from_str(&texto)?;
-    let host = json
-        .get("host")
-        .and_then(|h| h.as_str())
-        .ok_or_else(|| anyhow::anyhow!("taller.json sin 'host'"))?;
-    let dir = json
-        .get("dirRemotoBase")
-        .and_then(|d| d.as_str())
-        .unwrap_or("~/taller");
-    println!("# Generado desde workspace-manager/config/taller.json (solo lectura).");
-    println!("[taller]");
-    println!("host = \"{host}\"");
-    println!("dir_remoto = \"{dir}\"");
-    println!();
-    println!("[analisis]");
-    println!("# Lugar donde corre el análisis: el taller (VPS 89).");
-    println!("lugar = \"taller\"");
-    println!();
-    println!("[disco]");
-    println!("techo_gb = 16");
-    println!("suelo_gb = 15");
-    println!("tenedor_min_mb = 4096");
-    println!();
-    println!("proyectos_ignorados = [\"Agente\", \"data\", \"respaldos\", \"TRABAJOS CLIENTES\", \"opencode-propio*\", \".archivado\"]");
+    let raiz = crate::sistema::config_migrar::area(&desde)?;
+    let (escrito, texto) = crate::sistema::config_migrar::migrar_archivo(&raiz, aplicar)?;
+    if aplicar {
+        println!("{texto}");
+        if escrito {
+            println!("siguiente: sentinela config doctor");
+        }
+    } else {
+        print!("{texto}");
+    }
     Ok(())
 }

@@ -351,6 +351,9 @@ pub enum Comando {
     /// Gestiona la configuración global de sentinela.
     #[command(subcommand)]
     Config(ConfigComando),
+    /// Gestiona el taller (host remoto y modo) sin editar la config a mano.
+    #[command(subcommand)]
+    Taller(TallerComando),
 }
 
 #[derive(Subcommand)]
@@ -372,9 +375,29 @@ pub enum HookComando {
 pub enum ConfigComando {
     /// Comprueba que la config existe, tiene los permisos correctos y las claves conocidas.
     Doctor,
-    /// Genera config.toml a partir de la config privada del taller (solo lectura, no escribe).
+    /// Genera config.toml a partir de la config privada del taller.
     Migrar {
         /// Carpeta del área de trabajo.
+        #[arg(long)]
+        area: Option<String>,
+        /// Escribe `~/.config/sentinela/config.toml` (por defecto solo lo imprime).
+        #[arg(long)]
+        aplicar: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum TallerComando {
+    /// Cambia el host del taller y su modo, recrea las sesiones Mutagen y lo verifica.
+    CambiarHost {
+        /// Alias SSH del usuario sin privilegios en el host nuevo (nunca `root@`).
+        alias: String,
+        /// `dedicado` (VPS propia del taller) o `cohospedado` (comparte máquina con producción).
+        #[arg(long, default_value = "dedicado")]
+        modo: String,
+        /// No toca Mutagen: solo cambia y verifica la config.
+        #[arg(long = "sin-mutagen")]
+        sin_mutagen: bool,
         #[arg(long)]
         area: Option<String>,
     },

@@ -113,7 +113,9 @@ pub fn sincronizar_config_si_cambio(ajustes: &Ajustes) -> anyhow::Result<bool> {
 pub fn correr(host: &str, orden: &str, entrada: &[u8], ajustes: &Ajustes) -> anyhow::Result<Salida> {
     // La config viaja antes de la orden. Si el sync falla, la orden sigue: un gate no se cae por
     // una copia de configuración, pero el aviso queda en pantalla.
-    if !SYNC_EN_CURSO.swap(true, Ordering::SeqCst) {
+    // En la 89 no hay a quién subir la config: la fuente es el portátil. Intentarlo allí solo
+    // gasta un `ssh` que no resuelve y ensucia la salida.
+    if !cfg!(target_os = "linux") && !SYNC_EN_CURSO.swap(true, Ordering::SeqCst) {
         if let Err(e) = sincronizar_config_si_cambio(ajustes) {
             eprintln!("sentinela: config sin sincronizar: {e}");
         }
