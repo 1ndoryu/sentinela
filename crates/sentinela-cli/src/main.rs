@@ -63,17 +63,17 @@ fn comando(cli: Cli) -> i32 {
         }
         Comando::Hook(HookComando::Verificar { raiz: r }) => sentinela_taller::hook::verificar(&ruta(r)),
         Comando::Heavy { comando } => {
-            // Un `heavy` de fuera del taller es casi siempre un error de dedo: el contrato de la 89
+            // Un `heavy` de fuera del taller es casi siempre un error de dedo: el contrato del taller
             // dice que nada compila fuera de `cm-heavy`, y aquí estamos dentro de él.
             if cfg!(not(target_os = "linux")) {
-                eprintln!("sentinela: `heavy` solo tiene sentido en la 89 (Linux); aquí no hay cola que pedir");
+                eprintln!("sentinela: `heavy` solo tiene sentido en el taller (Linux); aquí no hay cola que pedir");
                 return 2;
             }
             sentinela_infra::heavy::ejecutar(&comando, &sentinela_infra::heavy::Config::default())
         }
         Comando::SweepDev { dry_run } => {
             if cfg!(not(target_os = "linux")) {
-                eprintln!("sentinela: `sweep-dev` corre en la 89 (Linux); nada que barrer aquí");
+                eprintln!("sentinela: `sweep-dev` corre en el taller (Linux); nada que barrer aquí");
                 return 2;
             }
             sentinela_infra::sweep::ejecutar(dry_run)
@@ -110,7 +110,7 @@ fn comando(cli: Cli) -> i32 {
             mando::publicar_host(&mando::PublicarArgs { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area })
         }
         Comando::Run { comando, proyecto, area } => mando::run(&comando, &proyecto, &area),
-        Comando::Guardia { accion } => mando::guardia(&accion),
+        Comando::Guardia { accion, comando } => mando::guardia(&accion, &comando),
         Comando::Config(ConfigComando::Doctor) => resultado(sentinela_taller::config::doctor()),
         Comando::Config(ConfigComando::Migrar { area, aplicar }) => {
             resultado(sentinela_taller::config::migrar(area.as_deref(), aplicar))
@@ -153,7 +153,7 @@ fn bloquear(id: &str, espera: u64, mantener: u64) -> i32 {
     }
 }
 
-/// Resuelve de la config lo que `test` necesita para llegar a la 89.
+/// Resuelve de la config lo que `test` necesita para llegar al taller.
 fn preparar_prueba(
     raiz: &std::path::Path,
     proyecto: &Option<String>,
@@ -168,7 +168,7 @@ fn preparar_prueba(
             return 2;
         }
     };
-    // El análisis vive en la 89; sin esta parada, `--local` compilaría en el portátil.
+    // El análisis vive en el taller; sin esta parada, `--local` compilaría en el portátil.
     if !en_taller && ajustes.lugar != "taller" {
         eprintln!("sentinela: [analisis] lugar = {:?}: `test` solo sabe correr en el taller", ajustes.lugar);
         return 2;
@@ -179,7 +179,7 @@ fn preparar_prueba(
     let rama = alcance_de_rama(&alcance);
     prueba::ejecutar(&prueba::Opciones {
         alcance,
-        // En la 89 la réplica ya es la raíz; llega con `~` y se expande aquí.
+        // En el taller la réplica ya es la raíz; llega con `~` y se expande aquí.
         raiz: sentinela_taller::ruta::con_tilde(raiz),
         proyecto: Some(nombre.clone()),
         filtro,

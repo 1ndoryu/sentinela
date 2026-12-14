@@ -33,11 +33,11 @@ pub enum Comando {
         /// Manifiesto de alcance escrito en el portátil: aporta huella, proyecto y rutas.
         #[arg(long)]
         alcance: Option<String>,
-        /// Ya estamos en la 89: analizar aquí en vez de delegar.
+        /// Ya estamos en el taller: analizar aquí en vez de delegar.
         #[arg(long = "en-taller")]
         en_taller: bool,
     },
-    /// Calcula el alcance del cambio y deja el manifiesto para la 89 (solo portátil).
+    /// Calcula el alcance del cambio y deja el manifiesto paral taller (solo portátil).
     Alcance {
         /// Raíz del proyecto; por defecto, el directorio actual.
         #[arg(long)]
@@ -55,7 +55,7 @@ pub enum Comando {
         #[arg(long)]
         salida: Option<String>,
     },
-    /// Compila y prueba en la 89 solo lo que el alcance exige, sin repetir lo ya verde.
+    /// Compila y prueba en el taller solo lo que el alcance exige, sin repetir lo ya verde.
     Test {
         /// Filtro de `cargo test`.
         filtro: Option<String>,
@@ -68,7 +68,7 @@ pub enum Comando {
         /// Nombre del proyecto (carpeta de caché y de la réplica).
         #[arg(long)]
         proyecto: Option<String>,
-        /// Ya estamos en la 89: no delegar, correr aquí.
+        /// Ya estamos en el taller: no delegar, correr aquí.
         #[arg(long = "en-taller")]
         en_taller: bool,
     },
@@ -95,12 +95,12 @@ pub enum Comando {
         #[arg(long)]
         json: bool,
     },
-    /// Instala el binario en la 89 desde la réplica (deja `.prev` para volver atrás).
+    /// Instala el binario en el taller desde la réplica (deja `.prev` para volver atrás).
     SelfInstall {
         /// Host del taller; por defecto, el de la config.
         #[arg(long)]
         host: Option<String>,
-        /// Carpeta del proyecto `sentinela` en la 89; por defecto, `<dir_remoto>/sentinela`.
+        /// Carpeta del proyecto `sentinela` en el taller; por defecto, `<dir_remoto>/sentinela`.
         #[arg(long)]
         dir: Option<String>,
         /// Vuelve al `.prev` que dejó la última instalación.
@@ -158,7 +158,7 @@ pub enum Comando {
         #[arg(trailing_var_arg = true, required = true)]
         comando: Vec<String>,
     },
-    /// Barrido de limpieza de la 89 (siempre como `dev`, nunca como `root`).
+    /// Barrido de limpieza del taller (siempre como `dev`, nunca como `root`).
     SweepDev {
         /// Solo dice qué borraría; no borra nada.
         #[arg(long = "dry-run")]
@@ -172,11 +172,11 @@ pub enum Comando {
     },
     /// Recrea las sesiones `tmux` caídas de los proyectos supervisados.
     Vigilar,
-    /// Arranca (o repara) un proyecto en la 89 y lo deja visible desde el portátil.
+    /// Arranca (o repara) un proyecto en el taller y lo deja visible desde el portátil.
     Up {
         /// Id del proyecto en el registro.
         id: String,
-        /// Restaura la base de la 89 desde el portátil aunque ya esté arriba.
+        /// Restaura la base del taller desde el portátil aunque ya esté arriba.
         #[arg(long)]
         bd: bool,
         /// No toca la base (arranque rápido tras cambiar código).
@@ -265,7 +265,7 @@ pub enum Comando {
         #[arg(long)]
         area: Option<String>,
     },
-    /// Corre cargo en la 89 con el entorno, el target y la base de datos de la rama.
+    /// Corre cargo en el taller con el entorno, el target y la base de datos de la rama.
     Cargo {
         /// Subcomando y argumentos de cargo; todo lo que va detrás.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -276,7 +276,7 @@ pub enum Comando {
         #[arg(long)]
         area: Option<String>,
     },
-    /// Vulnerabilidades conocidas en las dependencias, medidas en la 89.
+    /// Vulnerabilidades conocidas en las dependencias, medidas en el taller.
     Audit {
         /// Sobre un proyecto del registro; sin él, todos los activos.
         #[arg(long)]
@@ -308,11 +308,11 @@ pub enum Comando {
         #[arg(long)]
         config: Option<String>,
     },
-    /// Publica un dev de la 89 en `<nombre>-dev.<zona>` por el túnel de Cloudflare.
+    /// Publica un dev del taller en `<nombre>-dev.<zona>` por el túnel de Cloudflare.
     PublicarHost {
         /// Host completo, por ejemplo `mn-dev.wandori.us`.
         host: String,
-        /// Puerto de la 89 que se publica.
+        /// Puerto del taller que se publica.
         #[arg(long)]
         puerto: Option<u16>,
         /// Proyecto del registro cuyo `hostsPublicos` se actualiza.
@@ -342,11 +342,14 @@ pub enum Comando {
         #[arg(long)]
         area: Option<String>,
     },
-    /// Enciende, apaga o consulta el guard global de comandos pesados (§3.13).
+        /// Enciende, apaga o consulta el guard global de comandos pesados (§3.13).
     Guardia {
-        /// `on`, `off` o `estado`.
+        /// `on`, `off`, `estado` o `comprobar`.
         #[arg(default_value = "estado")]
         accion: String,
+        /// Comando a comprobar (solo con `comprobar`); todo lo que va tras `--`.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        comando: Vec<String>,
     },
     /// Gestiona la configuración global de sentinela.
     #[command(subcommand)]

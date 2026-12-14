@@ -126,7 +126,7 @@ pub fn puertos(json: bool, area: &Option<String>) -> i32 {
     codigo
 }
 
-/// `cargo <args…>`: compila en la 89 con el entorno del taller y devuelve su código tal cual.
+/// `cargo <args…>`: compila en el taller con el entorno del taller y devuelve su código tal cual.
 pub fn cargo(args: &[String], proyecto: &Option<String>, area: &Option<String>) -> i32 {
     let ctx = match contexto(area) { Ok(c) => c, Err(c) => return c };
     if let Err(e) = ctx.exigir_taller() {
@@ -179,7 +179,7 @@ fn proyecto_actual() -> String {
 
 /// `sentinela run <cmd...>`: el único canal para un comando pesado puntual (§3.13).
 ///
-/// En la 89 ejecuta bajo `cm-heavy` (y por tanto bajo su candado y su `taller.slice`); en el
+/// En el taller ejecuta bajo `cm-heavy` (y por tanto bajo su candado y su `taller.slice`); en el
 /// portátil sincroniza la réplica de Mutagen del proyecto y lanza la misma orden por `ssh`. Un
 /// comando pesado lanzado a mano no tiene ni la cola ni el techo de disco, y ese es el fallo que
 /// este verbo existe para evitar.
@@ -202,7 +202,7 @@ pub fn run(comando: &[String], proyecto: &Option<String>, area: &Option<String>)
         eprintln!("sentinela: la réplica de {id} no se pudo sincronizar: {e}");
     }
     let dir = format!("{}/{id}", ajustes.dir_remoto.trim_end_matches('/'));
-    // `~` entre comillas no lo expande bash: se pasa como `$HOME`, que la 89 sí resuelve.
+    // `~` entre comillas no lo expande bash: se pasa como `$HOME`, que el taller sí resuelve.
     let dir = dir.strip_prefix("~/").map_or_else(|| dir.clone(), |resto| format!("$HOME/{resto}"));
     let cita_dir = sentinela_taller::cita::cita_remota(&dir)
         .unwrap_or_else(|_| sentinela_taller::cita::cita(&dir));
@@ -221,9 +221,10 @@ pub fn run(comando: &[String], proyecto: &Option<String>, area: &Option<String>)
     }
 }
 
-/// `sentinela guardia on | off | estado`.
-pub fn guardia(accion: &str) -> i32 {
+/// `sentinela guardia on | off | estado | comprobar -- <cmd...>`.
+pub fn guardia(accion: &str, comando: &[String]) -> i32 {
     if accion == "estado" { return sentinela_taller::guardia::estado(); }
+    if accion == "comprobar" { return sentinela_taller::guardia::comprobar(comando); }
     match sentinela_taller::guardia::fijar(accion) {
         Ok(()) => 0,
         Err(e) => { eprintln!("sentinela: {e}"); 2 }
