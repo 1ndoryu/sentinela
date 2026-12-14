@@ -26,6 +26,8 @@ mutación, §11 filtro y tiempos).
   tareas reales (Rust, fullstack, TS y solo-docs) cerradas con `sentinela check` + `close`, cero
   escapes críticos frente a `Arranque gate`, `self-install` y `hook` probados en real, y la puerta
   cuantitativa del plan en verde. Bloqueado por el calendario: necesita días de uso, no código.
+  Piloto corto hecho el 2026-12-14 con `prueba-daw` (ver `Agente/completados/tareas-2026-12-14.md`):
+  no sustituye a esta puerta ni autoriza el corte.
 - [ ] `S4-resto` — **Cerrar los huecos que queden de `S4`.** Ya hecho (2026-12-14): `taller
   cambiar-host`, `config migrar --aplicar`, intercepto del guard (`guardia comprobar` +
   `scripts/guardia.bash`), primera línea `OK`/`FAIL`/`BLOQUEADO(75)`, resto de `close`, `app`
