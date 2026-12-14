@@ -69,16 +69,21 @@ fn cerrar(op: &Opciones) -> Result<String> {
 
     let base = rama_base(&raiz).ok_or(NoSePudo)?;
 
+    // Diff de la tarea. Contra `base...HEAD` mientras haya commits propios; si la rama ya está
+    // en la base (todo pusheado o `main` directo), el último commit (`HEAD~1..HEAD`) es lo que
+    // se está cerrando. Sin esto, cerrar sobre `main` tras comitear respondía «nada que cerrar».
+    let rango = rango_de_tarea(&raiz, &base).ok_or(NoSePudo)?;
+
     // Privacidad de lo que este cierre mete en el repo: se miran las líneas **añadidas** por el
     // diff, no el índice (el contrato exige árbol limpio, así que el índice está vacío siempre).
     // Un token nuevo en el diff ya está comiteado: se avisa aquí, antes de cerrar la tarea.
-    let añadidas: String = git(&raiz, &["diff", &format!("{base}...HEAD")])
+    let añadidas: String = git(&raiz, &["diff", &rango])
         .unwrap_or_default()
         .lines()
         .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
         .map(|l| format!("{}\n", l.trim_start_matches('+')))
         .collect();
-    let secretos = privacidad::revisar_texto(&añadidas, &format!("{base}...HEAD"), &None)
+    let secretos = privacidad::revisar_texto(&añadidas, &rango, &None)
         .context("no se pudo revisar privacidad")?;
     if !secretos.is_empty() {
         let detalle: Vec<String> = secretos.iter().map(privacidad::Hallazgo::como_texto).collect();
@@ -101,13 +106,13 @@ fn cerrar(op: &Opciones) -> Result<String> {
         bail!("ramas sin integrar en {base}: {}; intégralas o bórralas antes de cerrar", sueltas.join(", "));
     }
 
-    let diff = git(&raiz, &["diff", "--name-only", &format!("{base}...HEAD")]).ok_or(NoSePudo)?;
+    let diff = git(&raiz, &["diff", "--name-only", &rango]).ok_or(NoSePudo)?;
     let rutas: Vec<String> = diff.lines().filter(|l| !l.trim().is_empty()).map(str::to_owned).collect();
     if rutas.is_empty() {
         bail!("no hay cambios respecto de {base}: no hay nada que cerrar");
     }
     let supresiones = supresiones_nuevas(
-        &git(&raiz, &["diff", &format!("{base}...HEAD"), "--", "sentinela.toml"]).unwrap_or_default(),
+        &git(&raiz, &["diff", &rango, "--", "sentinela.toml"]).unwrap_or_default(),
     );
 
     let stack = Stack::detectar(&raiz);
@@ -193,6 +198,18 @@ fn raiz_git(desde: &Path) -> Option<PathBuf> {
     ruta.is_dir().then_some(ruta)
 }
 
+/// Diff de la tarea: `base...HEAD` si la rama tiene commits propios; si no (ya está en la
+/// base), `HEAD~1..HEAD`. `None` solo si no hay ni commits ni padre que mirar.
+fn rango_de_tarea(raiz: &Path, base: &str) -> Option<String> {
+    let contra_base = format!("{base}...HEAD");
+    let propio = git(raiz, &["diff", "--name-only", &contra_base]).unwrap_or_default();
+    if !propio.trim().is_empty() { return Some(contra_base); }
+    if git(raiz, &["rev-parse", "--verify", "--quiet", "HEAD~1"]).is_some() {
+        return Some("HEAD~1..HEAD".to_owned());
+    }
+    Some(contra_base)
+}
+
 /// Rama principal: `main`, `master` o la que declare el remoto.
 fn rama_base(raiz: &Path) -> Option<String> {
     for candidata in ["main", "master"] {
@@ -234,6 +251,33 @@ mod pruebas {
         assert_eq!(ramas_sueltas("main\nfeature/x\n", "main"), vec!["feature/x".to_owned()]);
         assert!(ramas_sueltas("main\n", "main").is_empty());
         assert!(ramas_sueltas("rescate/algo\n", "main").is_empty());
+    }
+
+    #[test]
+    fn el_rango_cae_al_ultimo_commit_si_la_rama_ya_esta_en_la_base() {
+        // Repo temporal: un commit en `main` ya está en la base; el diff de la tarea debe ser
+        // `HEAD~1..HEAD`, no vacío (cerrar sobre main tras comitear fallaba con «nada que cerrar»).
+        let dir = std::env::temp_dir().join(format!("sentinela-rango-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        if std::fs::create_dir_all(&dir).is_err() { return; }
+        let git = |args: &[&str]| Command::new("git").arg("-C").arg(&dir).args(args).output();
+        if git(&["init", "-q", "-b", "main"]).is_err()
+            || std::fs::write(dir.join("a.md"), "uno
+").is_err()
+            || git(&["add", "a.md"]).is_err()
+            || git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "uno"]).is_err()
+        {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        // Un solo commit: no hay HEAD~1; lo que pide es un rango, no un fallo.
+        assert_eq!(rango_de_tarea(&dir, "main").as_deref(), Some("main...HEAD"));
+        let _ = std::fs::write(dir.join("a.md"), "dos
+");
+        let _ = git(&["add", "a.md"]);
+        let _ = git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "dos"]);
+        assert_eq!(rango_de_tarea(&dir, "main").as_deref(), Some("HEAD~1..HEAD"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
