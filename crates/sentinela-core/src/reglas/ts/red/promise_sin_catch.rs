@@ -58,6 +58,23 @@ fn profundidad_de(linea: &str) -> i32 {
     d
 }
 
+/// ¿La cadena que empieza en `lineas[i]` tiene `.catch`/`.finally` antes de cerrarse?
+///
+/// El `})` cierra la cadena y el `.catch(` suele ir en la línea siguiente: sin esa mirada, toda
+/// cadena multilínea con su `catch` al final salía como hallazgo.
+fn cadena_cubierta(lineas: &[&str], i: usize, linea: &str, maneja: &Regex) -> bool {
+    if maneja.is_match(linea) { return true; }
+    let mut nivel = profundidad_abierta(linea);
+    for (k, siguiente) in lineas.iter().skip(i + 1).take(8).enumerate() {
+        if maneja.is_match(siguiente) { return true; }
+        nivel += profundidad_de(siguiente);
+        if nivel <= 0 {
+            return lineas.get(i + 2 + k).is_some_and(|tras| maneja.is_match(tras));
+        }
+    }
+    false
+}
+
 pub struct PromiseSinCatch;
 
 impl Regla for PromiseSinCatch {
@@ -82,17 +99,14 @@ impl Regla for PromiseSinCatch {
             // `return fetch(url).then(…)` entrega la promesa al que llama: el rechazo no se pierde
             // aquí, y reclamar un `catch` obligaría a tragarse el error en la función.
             if linea.trim_start().starts_with("return ") { continue; }
+            // Un `await` en la misma sentencia propaga el rechazo al `try` del que llama; pedir un
+            // `catch` dentro de la cadena sería tragarse el error y dejar de verlo arriba.
+            let hasta_then = linea.split(".then").next().unwrap_or("");
+            if hasta_then.contains("await") { continue; }
             // La cadena puede seguir en las líneas siguientes: se recorre hasta que el `then(`
             // cierra. Un `;` dentro del cuerpo (`{ …; }`) no termina la cadena: el `.catch` viene
             // después de la llave de cierre.
-            let mut cubierto = maneja.is_match(linea);
-            let mut nivel = profundidad_abierta(linea);
-            for siguiente in lineas.iter().skip(i + 1).take(8) {
-                cubierto |= maneja.is_match(siguiente);
-                nivel += profundidad_de(siguiente);
-                if nivel <= 0 { break; }
-            }
-            if !cubierto {
+            if !cadena_cubierta(&lineas, i, linea, maneja) {
                 salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln,
                     "promesa sin manejador de rechazo; añade `.catch` o `await` con `try`"));
             }
@@ -122,6 +136,30 @@ mod pruebas {
         // El manejador de rechazo en la línea siguiente también cuenta.
         let dos_argumentos = "void copiar(t).then(\n  () => ok(),\n  () => fallo(),\n);\n";
         assert_eq!(cuenta(dos_argumentos), 0);
+    }
+
+    /// Cadena de varias líneas con el `.catch` en la línea siguiente al `})`: no es un hallazgo.
+    ///
+    /// Caso real de `workspace-manager/src-tauri/src/enlaces.js:92`, donde el `catch` vivía una
+    /// línea después del cierre y la regla lo daba por ausente.
+    #[test]
+    fn el_catch_en_la_linea_siguiente_al_cierre_calla() {
+        let cadena = concat!(
+            "fetch('/api/x')\n",
+            "  .then((r) => r.ok ? r.json() : null)\n",
+            "  .then((estado) => {\n",
+            "    apagada = estado === null;\n",
+            "  })\n",
+            "  .catch(() => conectar());\n",
+        );
+        assert_eq!(cuenta(cadena), 0);
+    }
+
+    /// `await import(...).then(...)`: el rechazo lo recoge el `try` de quien espera.
+    #[test]
+    fn un_then_esperado_con_await_no_es_hallazgo() {
+        assert_eq!(cuenta("await import('fs').then((fs) => fs.writeFile('a', 'b'));\n"), 0);
+        assert_eq!(cuenta("const f = import('fs').then((fs) => fs);\n"), 1, "sin await ni catch sigue siendo un fallo");
     }
 
     #[test]

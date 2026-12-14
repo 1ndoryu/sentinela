@@ -63,13 +63,24 @@ fn prosa_larga(linea: &str) -> bool {
     !linea.contains("//") && linea.trim().chars().count() >= MOTIVO_MINIMO
 }
 
-/// ¿La línea (o la anterior) trae un comentario con motivo suficiente?
+/// ¿La línea, o un comentario justo encima, trae motivo suficiente?
+///
+/// [por que hasta tres líneas] El motivo de un `#[allow]` suele ir en un comentario de bloque de
+/// dos o tres líneas (`/* … * … */`); mirar solo la anterior dejaba fuera esos casos y reportaba
+/// supresiones que ya estaban explicadas.
 fn justificada(linea: &str, lineas: &[&str], i: usize) -> bool {
     if motivo_en(linea).unwrap_or(false) { return true; }
-    match i.checked_sub(1).and_then(|p| lineas.get(p)) {
-        Some(anterior) => anterior.trim_start().starts_with("//") && motivo_en(anterior).unwrap_or(false),
-        None => false,
+    for atras in 1..=3usize {
+        let Some(anterior) = i.checked_sub(atras).and_then(|p| lineas.get(p)) else { break };
+        let recortada = anterior.trim_start();
+        let es_comentario = recortada.starts_with("//")
+            || recortada.starts_with('*')
+            || recortada.starts_with("/*");
+        if !es_comentario { break; }
+        let texto = recortada.trim_start_matches(['/', '*', ' ', '!']);
+        if texto.chars().count() >= MOTIVO_MINIMO { return true; }
     }
+    false
 }
 
 /// `true` si el comentario de la línea tiene 15 caracteres útiles o más.
@@ -99,6 +110,22 @@ mod pruebas {
         assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Rust, "#[allow(dead_code)]\nfn a() {}\n"), 1);
         assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Rust,
             "// lo usa el script de migración, se quita en S9\n#[allow(dead_code)]\nfn a() {}\n"), 0);
+    }
+
+    /// Caso real de `MN-Inmobiliaria/src/models/solicitud.rs:180`: el motivo va en un bloque de
+    /// dos líneas encima del `#[allow]`.
+    #[test]
+    fn el_motivo_en_un_bloque_encima_cuenta() {
+        let texto = concat!(
+            "/* El derive `custom` de validator 0.18 pasa `&Vec` tal cual: la firma con\n",
+            " * slice dispara E0308, asi que se permite `ptr_arg` solo aqui. */\n",
+            "#[allow(clippy::ptr_arg)]\n",
+            "fn validar(fotos: &Vec<String>) {}\n",
+        );
+        assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Rust, texto), 0);
+        // Sin motivo, sigue disparando.
+        assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Rust,
+            "#[allow(clippy::ptr_arg)]\nfn validar(fotos: &Vec<String>) {}\n"), 1);
     }
 
     #[test]

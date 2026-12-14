@@ -75,12 +75,15 @@ fn alias_de(regla: &str) -> &'static [&'static str] {
         "css-clase-huerfana" => &["class-orphan", "clase-huerfana"],
         "any-explicito" => &["any-type-explicito"],
         "fetch-sin-timeout" => &["fetch-without-timeout"],
+        // El taller declaró la supresión con el nombre viejo (sin `-rs`) y con `sentinel-disable-file`.
+        "sqlx-query-sin-macro-rs" => &["sqlx-query-sin-macro", "sqlx-query-as-sin-macro"],
         _ => &[],
     }
 }
 
 pub fn suprimida(ruta: &str, vista: &Vista, regla: &str, linea: usize) -> bool {
     let _ = ruta;
+    if desactivada_en_archivo(vista, regla) { return true; }
     if alias_de(regla).iter().any(|a| suprimida_por_nombre(vista, a, linea)) { return true; }
     let etiqueta = format!("sentinela-ok({regla})");
     // La sintaxis vieja de glory-sentinel sigue viva en el taller: `sentinel-disable path-join-…`
@@ -98,6 +101,21 @@ pub fn suprimida(ruta: &str, vista: &Vista, regla: &str, linea: usize) -> bool {
             None => false,
         }
     })
+}
+
+/// ¿El archivo entero declara la regla fuera? (`sentinel-disable-file <regla>`, cabecera).
+///
+/// [por que] La sintaxis vieja de glory-sentinel desactivaba una regla para todo el archivo desde
+/// su primera línea, y el taller tiene decenas así (fixtures con SQL dinámico). Reconocer solo la
+/// supresión por línea reportaba cada línea de esos archivos: un falso positivo con firma.
+fn desactivada_en_archivo(vista: &Vista, regla: &str) -> bool {
+    let nombres = std::iter::once(regla).chain(alias_de(regla).iter().copied());
+    for l in 1..=12usize {
+        let texto = vista.texto_linea(l);
+        if !texto.contains("sentinel-disable-file") { continue; }
+        if nombres.clone().any(|n| texto.contains(n)) { return true; }
+    }
+    false
 }
 
 /// ¿La regla (o su alias) está silenciada en la línea o en la anterior?
@@ -257,5 +275,16 @@ mod pruebas {
         assert!(suprimida("a.css", &alias, "css-inline-prohibido", 1));
         // La supresión de otra regla no calla esta.
         assert!(!suprimida("r.rs", &misma, "n-plus-1-query", 1));
+    }
+
+    /// `sentinel-disable-file` en la cabecera calla la regla en todo el archivo, con su alias viejo.
+    #[test]
+    fn la_desactivacion_de_archivo_calla_todas_sus_lineas() {
+        let vista = Vista::nueva(crate::lenguaje::Lenguaje::Rust,
+            "/* sentinel-disable-file sqlx-query-sin-macro sqlx-query-as-sin-macro: fixtures */\nfn a() {}\nfn b() {}\n".into());
+        assert!(suprimida("f.rs", &vista, "sqlx-query-sin-macro-rs", 2));
+        assert!(suprimida("f.rs", &vista, "sqlx-query-sin-macro-rs", 3));
+        // Otra regla del mismo archivo no queda callada.
+        assert!(!suprimida("f.rs", &vista, "funcion-larga", 2));
     }
 }

@@ -26,6 +26,17 @@ fn es_barrel(ruta: &str) -> bool {
     archivo.starts_with("index.") && (archivo.ends_with(".ts") || archivo.ends_with(".tsx") || archivo.ends_with(".js"))
 }
 
+/// ¿El archivo es el arranque del programa y no un índice de importaciones?
+///
+/// [por que] `src/server/index.ts` se ejecuta (`listen(...)`), no se importa como barrel: nadie
+/// arrastra el servidor por pedir un símbolo. Reclamarlo era un falso positivo con nombre de regla.
+fn es_entrada(vista: &Vista) -> bool {
+    vista.codigo.lines().any(|l| {
+        let t = l.trim_start();
+        t.starts_with("#!") || t.contains(".listen(") || t.contains("createServer(")
+    })
+}
+
 pub struct MixedBarrelLogic;
 
 impl Regla for MixedBarrelLogic {
@@ -34,7 +45,7 @@ impl Regla for MixedBarrelLogic {
     fn descripcion(&self) -> &'static str { "Barrel `index` con lógica además de reexportaciones" }
 
     fn analizar(&self, ruta: &str, vista: &Vista) -> Vec<Hallazgo> {
-        if !es_barrel(ruta) { return Vec::new(); }
+        if !es_barrel(ruta) || es_entrada(vista) { return Vec::new(); }
         let Some(logica) = LOGICA.as_ref() else { return Vec::new() };
         let e = vista.estructura(ruta);
         apoyo::lineas_codigo(vista).iter().enumerate()
@@ -47,5 +58,29 @@ impl Regla for MixedBarrelLogic {
             .map(|(i, _)| Hallazgo::nuevo(self.nombre(), ruta, i + 1,
                 "el barrel define lógica; muévela a su módulo y deja solo reexportaciones"))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn cuenta(ruta: &str, texto: &str) -> usize {
+        MixedBarrelLogic.analizar(ruta, &Vista::nueva(crate::lenguaje::Lenguaje::Ts, texto.to_owned())).len()
+    }
+
+    /// Un `index.ts` que solo reexporta no es un barrel con lógica.
+    #[test]
+    fn el_indice_que_solo_reexporta_calla() {
+        assert_eq!(cuenta("src/x/index.ts", "export * from './a';\nexport { b } from './b';\n"), 0);
+        assert_eq!(cuenta("src/x/index.ts", "export const puerto = 1;\n"), 1);
+    }
+
+    /// El arranque del programa no es un barrel aunque se llame `index.ts`.
+    #[test]
+    fn el_arranque_del_servidor_no_es_un_barrel() {
+        assert_eq!(cuenta("src/server/index.ts",
+            "export const PUERTO = 3000;\nconst s = createServer(app);\ns.listen(PUERTO);\n"), 0);
     }
 }

@@ -127,6 +127,10 @@ fn es_consumo(linea: &str) -> bool {
         "closest(", "querySelector", "getElementsByClassName", ".matches("]
         .iter().any(|m| linea.contains(m))
         || AYUDANTE.as_ref().is_some_and(|r| r.is_match(linea))
+        // Una constante que lleva una lista de clases armada con plantilla también es consumo:
+        // `const clase = `btn btn--${estado}`` no dice `className` en esa línea, y sin esto las
+        // tres clases del estado salían huérfanas. Solo puede quitar hallazgos, nunca inventarlos.
+        || (linea.contains('=') && linea.contains('`') && linea.contains("${"))
 }
 
 /// ¿La línea abre una constante o una función cuyo nombre sugiere que transporta nombres de clase?
@@ -188,6 +192,19 @@ mod pruebas {
         let usadas = clases_en_cadena("const b = crearBoton('desktop-menu-bar__item desktop-menu-bar__tema');\n");
         assert!(usadas.contains(&"desktop-menu-bar__tema".to_owned()), "{usadas:?}");
         assert!(clases_en_cadena("const u = 'https://api.example.com/v1';\n").is_empty());
+    }
+
+    /// Una constante que arma la lista con plantilla es un consumo: `btn btn--${estado}`.
+    ///
+    /// Caso real de `NAKOMI/frontend/src/components/panel/ListaProyectos.tsx:47`, donde las tres
+    /// clases de estado salían huérfanas porque esa línea no decía `className`.
+    #[test]
+    fn una_constante_con_plantilla_nombra_el_prefijo() {
+        let codigo = "const clase = `badge badge--${status}`;\n";
+        let prefijos = prefijos_de_plantilla(codigo);
+        assert_eq!(prefijos, vec!["badge--".to_owned()], "{prefijos:?}");
+        assert!(!prefijos_de_plantilla("const url = `/api/x/${id}`;\n").contains(&"`/api/x/".to_owned()),
+            "una url no debe quedar como prefijo de clase");
     }
 
     #[test]
