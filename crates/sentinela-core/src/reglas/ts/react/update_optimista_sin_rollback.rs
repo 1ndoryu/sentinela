@@ -95,5 +95,8 @@ mod pruebas {
         assert_eq!(cuenta(jsx), 0);
         let optimista = "function guardar() {\n  setLista(nueva);\n  return api.put(url, nueva);\n}\n";
         assert_eq!(cuenta(optimista), 1);
+        // Un `setX` cinco líneas más arriba, en el mismo JSX, no es la escritura de esta petición.
+        let lejos = "function guardar() {\n  setLista(nueva);\n  a();\n  b();\n  c();\n  return api.put(url, nueva);\n}\n";
+        assert_eq!(cuenta(lejos), 0);
     }
 }

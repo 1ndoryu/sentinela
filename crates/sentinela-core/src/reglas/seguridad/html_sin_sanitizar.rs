@@ -60,6 +60,24 @@ impl Regla for HtmlSinSanitizar {
     }
 }
 
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn cuenta(texto: &str) -> usize {
+        HtmlSinSanitizar.analizar("a.ts", &Vista::nueva(crate::lenguaje::Lenguaje::Ts, texto.to_owned())).len()
+    }
+
+    /// El valor que pasa por `esc(…)` no se marca; el crudo sí. `{{ … }}` no es HTML.
+    #[test]
+    fn el_innerhtml_escapado_calla_y_el_crudo_dispara() {
+        assert_eq!(cuenta("el.innerHTML = esc(dato);\n"), 0);
+        assert_eq!(cuenta("el.innerHTML = DOMPurify.sanitize(dato);\n"), 0);
+        assert_eq!(cuenta("el.innerHTML = dato;\n"), 1);
+        assert_eq!(cuenta("const props = {{ a: 1 }};\n"), 0);
+    }
+}
+
 /// ¿Alguna de las líneas de la expresión pasa el valor por una función de escape?
 fn sanea(lineas: &[&str]) -> bool {
     lineas.iter().any(|l| SANEA.as_ref().is_some_and(|r| r.is_match(l)))

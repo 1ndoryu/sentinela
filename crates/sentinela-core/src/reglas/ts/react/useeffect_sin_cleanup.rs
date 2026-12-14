@@ -72,6 +72,8 @@ mod pruebas {
     #[test]
     fn la_flecha_que_devuelve_la_limpieza_calla() {
         assert_eq!(cuenta("useEffect(() => parar, []);\n"), 0);
+        // El registro vive en la misma región del efecto, no en la línea de la flecha.
+        assert_eq!(cuenta("useEffect(() => parar, []);\nconst id = setInterval(tic, 1000);\n"), 0);
         let efecto = "useEffect(() => {\n  const id = setInterval(tic, 1000);\n}, []);\n";
         assert_eq!(cuenta(efecto), 1);
     }
