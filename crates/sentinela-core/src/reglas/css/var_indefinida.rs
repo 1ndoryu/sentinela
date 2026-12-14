@@ -36,3 +36,17 @@ pub fn hallazgos(indice: &Indice) -> Vec<Hallazgo> {
             format!("`{}` no está declarado en ningún CSS ni por `setProperty`", uso.token)))
         .collect()
 }
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// `--spacing` y `--tw-*` los define Tailwind v4 al compilar; un token propio sin declarar sí avisa.
+    #[test]
+    fn los_tokens_del_framework_no_se_marcan() {
+        assert!(del_framework("--spacing"));
+        assert!(del_framework("--tw-ring-offset"));
+        assert!(!del_framework("--spacing-lg"));
+        assert!(!del_framework("--colorPeligro"));
+    }
+}

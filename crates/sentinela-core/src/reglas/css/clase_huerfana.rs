@@ -49,3 +49,17 @@ pub fn hallazgos(indice: &Indice) -> Vec<Hallazgo> {
             format!("la clase `{}` no la usa ningún archivo", c.nombre)))
         .collect()
 }
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// La clase que una librería pone en runtime no es huérfana; una parecida escrita a mano, sí.
+    #[test]
+    fn la_clase_de_una_libreria_no_es_huerfana() {
+        assert!(de_libreria("tiptap"));
+        assert!(de_libreria("cm-editor"));
+        assert!(!de_libreria("tiptapear"));
+        assert!(!de_libreria("editorial"));
+    }
+}
