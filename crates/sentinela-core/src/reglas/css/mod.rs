@@ -13,6 +13,7 @@ portadores de clase, huérfanas). Las reglas de diseño por proyecto (botones de
 prohibidas por el plan: obligan a excepciones en cada repo y envejecen con el primer rediseño. */
 
 pub mod clase_huerfana;
+pub mod consumo;
 pub mod indice;
 pub mod inline_prohibido;
 pub mod token_duplicado;

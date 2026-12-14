@@ -35,6 +35,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::lenguaje::Lenguaje;
+use super::consumo::{clases_en_cadena, consumidores, prefijos_de_plantilla, selectores};
 use crate::reglas::apoyo;
 use crate::vista::Vista;
 
@@ -97,6 +98,9 @@ pub struct Indice {
     pub inline: Vec<Inline>,
     /// Nombres que aparecen en un consumidor (atributo, `classList`, portador).
     pub usadas: BTreeSet<String>,
+    /// Prefijos de una clase armada con plantilla (`toastAccionBtn${variante}`): la clase completa
+    /// no se escribe nunca, así que se compara por prefijo.
+    pub prefijos: BTreeSet<String>,
     /// `"<ruta>:<regla>"` → líneas con `sentinela-ok(<regla>):`, la propia y la siguiente.
     suprimidas: BTreeMap<String, BTreeSet<usize>>,
 }
@@ -147,8 +151,9 @@ static INLINE_DOM: LazyLock<Option<Regex>> = LazyLock::new(|| apoyo::compilar(r"
 static SET_PROPERTY: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r#"\.style\s*\.\s*setProperty\s*\(\s*['"`]--[A-Za-z0-9_-]+['"`]"#)
 });
-static TOKEN_CLASE: LazyLock<Option<Regex>> = LazyLock::new(|| apoyo::compilar(r"[A-Za-z_][A-Za-z0-9_-]*"));
-static SUPRESION: LazyLock<Option<Regex>> = LazyLock::new(|| apoyo::compilar(r"sentinela-ok\(([a-z0-9-]+)\)\s*:"));
+static SUPRESION: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    apoyo::compilar(r"sentinela-ok\(([a-z0-9-]+)\)\s*:|sentinel-disable(?:-next-line)?\s+([a-z0-9-]+)")
+});
 
 impl Indice {
     /// Suma un archivo ya preparado. Solo CSS y TS/JS aportan algo; el resto se ignora.
@@ -179,6 +184,7 @@ impl Indice {
         self.inline.extend(otro.inline);
         self.inline.sort_by(|a, b| (&a.ruta, a.linea).cmp(&(&b.ruta, b.linea)));
         self.usadas.extend(otro.usadas);
+        self.prefijos.extend(otro.prefijos);
         for (clave, lineas) in otro.suprimidas {
             self.suprimidas.entry(clave).or_default().extend(lineas);
         }
@@ -302,20 +308,33 @@ impl Indice {
         let lineas_texto: Vec<&str> = texto.split('\n').collect();
         for (i, (linea, codigo)) in lineas_texto.iter().zip(&lineas_codigo).enumerate() {
             let ln = i + 1;
-            self.anotar_runtime(ruta, ln, linea, codigo);
             let siguientes = &lineas_texto[i.saturating_add(1)..];
-            let prohibido = es_inline_prohibido(codigo, linea, siguientes);
-            // La clave `--x` de un objeto de estilo declara un token aunque el estilo esté
-            // permitido: es la definición runtime que luego `var(--x)` consume.
-            if prohibido || INLINE_JSX.as_ref().is_some_and(|r| r.is_match(codigo)) {
-                self.anotar_clave_estilo(ruta, ln, linea);
-            }
-            if prohibido {
-                self.inline.push(Inline { ruta: ruta.to_owned(), linea: ln });
+            self.anotar_estilo(ruta, ln, linea, codigo, siguientes);
+        }
+        self.usadas.extend(consumidores(texto));
+        self.usadas.extend(selectores(texto));
+        self.usadas.extend(clases_en_cadena(texto));
+        self.prefijos.extend(prefijos_de_plantilla(texto));
+    }
+
+    /// Anota el token de `setProperty`, la clave de un objeto de estilo y el estilo en línea.
+    fn anotar_estilo(&mut self, ruta: &str, ln: usize, linea: &str, codigo: &str, siguientes: &[&str]) {
+        self.anotar_runtime(ruta, ln, linea, codigo);
+        let prohibido = es_inline_prohibido(codigo, linea, siguientes);
+        // La clave `--x` de un objeto de estilo declara un token aunque el estilo esté permitido:
+        // es la definición runtime que luego `var(--x)` consume. El objeto suele abrirse en una
+        // línea y llevar las claves en las siguientes, así que la región se recorre hasta cerrar.
+        if INLINE_JSX.as_ref().is_some_and(|r| r.is_match(codigo)) {
+            self.anotar_clave_estilo(ruta, ln, linea);
+            let mut profundidad = profundidad_tras_jsx(codigo);
+            for (k, sig) in siguientes.iter().take(6).enumerate() {
+                if profundidad <= 0 { break; }
+                self.anotar_clave_estilo(ruta, ln + k + 1, sig);
+                profundidad += profundidad_de(sig);
             }
         }
-        for clase in consumidores(texto) {
-            self.usadas.insert(clase);
+        if prohibido {
+            self.inline.push(Inline { ruta: ruta.to_owned(), linea: ln });
         }
     }
 
@@ -325,7 +344,7 @@ impl Indice {
         for (i, linea) in texto.split('\n').enumerate() {
             let ln = i + 1;
             for c in supresion.captures_iter(linea) {
-                let Some(regla) = c.get(1) else { continue };
+                let Some(regla) = c.get(1).or_else(|| c.get(2)) else { continue };
                 // `apoyo::suprimida` mira la línea y la anterior: se anotan ambas.
                 self.suprimidas.entry(format!("{ruta}:{}", regla.as_str())).or_default().extend([ln, ln + 1]);
             }
@@ -430,164 +449,6 @@ fn solo_tokens(declaracion: &str) -> bool {
     !PROPIEDAD_ESTILO.as_ref().is_some_and(|r| r.is_match(&sin_tokens))
 }
 
-/// Nombres de clase que el archivo menciona como consumo: atributo, `classList` o portador.
-///
-/// Un marcador abre una región: el `className` de una línea, y el cuerpo de una constante
-/// portadora (`claseVariante: Record<…> = {`), que sigue en las líneas siguientes hasta el `;`
-/// que cierra la declaración. Sin la región, un mapa de variantes —la forma en que React le da
-/// una clase a un botón— dejaría huérfanas todas sus clases.
-fn consumidores(texto: &str) -> Vec<String> {
-    let Some(token) = TOKEN_CLASE.as_ref() else { return Vec::new() };
-    let mut salida = Vec::new();
-    // Llaves abiertas del portador en curso; 0 es «ningún portador».
-    let mut portador = 0usize;
-    for linea in texto.split('\n') {
-        let consumo = es_consumo(linea);
-        if consumo { anotar_literales(linea, token, &mut salida); }
-        if abre_portador(linea) { portador = 1; anotar_literales(linea, token, &mut salida); }
-        else if portador > 0 { anotar_literales(linea, token, &mut salida); }
-        if portador > 0 { portador = siguiente_profundidad(linea, portador); }
-    }
-    salida
-}
-
-/// Suma los nombres de las cadenas de la línea.
-fn anotar_literales(linea: &str, token: &Regex, salida: &mut Vec<String>) {
-    for trozo in literales(linea) {
-        salida.extend(token.find_iter(trozo).map(|m| m.as_str().to_owned()));
-    }
-}
-
-/// Profundidad de llaves tras la línea, sin bajar de cero: un `}` de más cierra el portador.
-fn siguiente_profundidad(linea: &str, actual: usize) -> usize {
-    let mut d = actual as isize;
-    for c in linea.chars() {
-        match c {
-            '{' => d += 1,
-            '}' => d -= 1,
-            _ => {}
-        }
-    }
-    d.max(0) as usize
-}
-
-/// Marcadores de consumo de una clase: atributo, `className`, `classList`, `setAttribute` y los
-/// ayudantes que reciben nombres de clase (`clsx`, `classNames`, `cn`, `createElement` y las
-/// fábricas de elementos tipo `el`). Sin ellos, la clase se reportaba huérfana aunque se usara.
-static AYUDANTE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    // `\b` para que `label(` no cuente como `el(`: el nombre del ayudante va entero.
-    apoyo::compilar(r"\b(clsx|classNames|createElement|el)\s*\(")
-});
-
-fn es_consumo(linea: &str) -> bool {
-    ["class=", "className", "classList.", "setAttribute(\"class\"", "setAttribute('class'"]
-        .iter().any(|m| linea.contains(m))
-        || AYUDANTE.as_ref().is_some_and(|r| r.is_match(linea))
-}
-
-/// ¿La línea abre una constante cuyo nombre sugiere que transporta nombres de clase?
-///
-/// El nombre no lleva el de la clase (`claseVariante` no contiene `botonPrimario`); lo que indica
-/// es que lo que se asigna son clases. Coincide por prefijo/sufijo y camel/snake, así que
-/// `clasesBoton`, `claseVariante`, `CLASE_TEXTO` y `estilosPanel` entran.
-fn abre_portador(linea: &str) -> bool {
-    let t = linea.trim_start();
-    let Some(resto) = ["const ", "let ", "var ", "export const "].iter()
-        .find_map(|p| t.strip_prefix(p))
-    else { return false };
-    let igual = resto.find('=').unwrap_or(resto.len());
-    let nombre = resto.get(..igual).unwrap_or("").to_ascii_lowercase();
-    let nombre = nombre.split(':').next().unwrap_or("").trim();
-    ["clase", "cls", "class", "estilo", "style"].iter().any(|m| nombre.contains(m))
-}
-
-
-/// Contenidos de las cadenas de una línea, sin las comillas.
-fn literales(linea: &str) -> Vec<&str> {
-    let mut salida = Vec::new();
-    let b = linea.as_bytes();
-    let mut desde = 0usize;
-    while let Some(inicio) = (desde..b.len()).find(|i| matches!(b[*i], b'"' | b'\'' | b'`')) {
-        let comilla = b[inicio];
-        let mut j = inicio + 1;
-        while j < b.len() && b[j] != comilla { j += 1; }
-        if let Some(trozo) = linea.get(inicio + 1..j) { salida.push(trozo); }
-        desde = j + 1;
-    }
-    salida
-}
-
 #[cfg(test)]
-mod pruebas {
-    use super::*;
-
-    /// Un índice con un solo archivo, como lo sumaría el motor.
-    fn con_uno(ruta: &str, lenguaje: Lenguaje, texto: &str) -> Indice {
-        let mut i = Indice::default();
-        i.sumar(ruta, &Vista::nueva(lenguaje, texto.to_owned()));
-        i
-    }
-
-    #[test]
-    fn indexa_tokens_css_y_runtime() {
-        let mut i = con_uno("a.css", Lenguaje::Css, ":root {
-  --color: #fff;
-}
-");
-        i.sumar("b.tsx", &Vista::nueva(Lenguaje::Ts, "el.style.setProperty('--alto', '2px');
-".to_owned()));
-        assert!(i.declarado("--color"));
-        assert!(i.declarado("--alto"));
-        assert!(!i.declarado("--inventado"));
-    }
-
-    #[test]
-    fn los_comentarios_no_declaran_tokens_ni_clases() {
-        let i = con_uno("a.css", Lenguaje::Css, "/* --viejo: 1px; */
-.btn { color: red; }
-");
-        assert!(!i.declarado("--viejo"));
-        assert_eq!(i.clases.len(), 1);
-    }
-
-    #[test]
-    fn la_supresion_vale_para_la_linea_siguiente() {
-        let i = con_uno("a.css", Lenguaje::Css,
-            "/* sentinela-ok(css-var-indefinida): heredado del tema viejo, se migra en S9 */
-.a { color: var(--x); }
-");
-        assert!(i.suprimida("a.css", "css-var-indefinida", 2));
-        assert!(!i.suprimida("a.css", "css-clase-huerfana", 2));
-    }
-
-    /// La clase pasada por un ayudante (`clsx`, `createElement`) cuenta como uso.
-    #[test]
-    fn los_ayudantes_de_clases_cuentan_como_consumo() {
-        let i = con_uno("a.tsx", Lenguaje::Ts,
-            "const c = clsx('tarjeta', activa && 'activa');\nconst e = createElement('main', 'contenidoEditor');\nconst t = el('div', 'toast-mensaje');\n");
-        assert!(i.usadas.contains("tarjeta"));
-        assert!(i.usadas.contains("activa"), "las cadenas del ayudante cuentan: {:?}", i.usadas);
-        assert!(i.usadas.contains("contenidoEditor"));
-        assert!(i.usadas.contains("toast-mensaje"), "la fábrica `el` también: {:?}", i.usadas);
-        // `label(` no es el ayudante `el(`.
-        let j = con_uno("b.tsx", Lenguaje::Ts, "const x = label('no-es-clase');\n");
-        assert!(!j.usadas.contains("no-es-clase"));
-    }
-
-    #[test]
-    fn set_property_no_es_estilo_en_linea() {
-        let i = con_uno("a.ts", Lenguaje::Ts,
-            "el.style.setProperty('--alto', '2px');
-el.style.color = 'red';
-");
-        assert_eq!(i.inline.len(), 1);
-    }
-
-    #[test]
-    fn un_estilo_que_solo_declara_tokens_no_es_estilo_en_linea() {
-        let i = con_uno("a.tsx", Lenguaje::Ts,
-            "<A style={{ '--alto': `${h}px` }} />\n<B style={{\n  color: 'red',\n}} />\n");
-        assert_eq!(i.inline.len(), 1, "el primero solo declara un token; el segundo pinta un color");
-        assert_eq!(i.tokens.get("--alto").map(Vec::len), Some(1));
-    }
-}
+#[path = "indice_tests.rs"]
+mod pruebas;

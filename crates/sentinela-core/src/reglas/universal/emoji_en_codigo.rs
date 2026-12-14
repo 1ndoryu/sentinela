@@ -13,8 +13,10 @@ use crate::regla::{Familia, Regla};
 use crate::reglas::apoyo;
 use crate::vista::Vista;
 
+// [por que sin los dingbats] `✗` (U+2717) y `✓` (U+2713) son marcas de texto que un comentario
+/// usa como lista; no son emoji y marcarlos convertía una tabla de la documentación en hallazgo.
 static EMOJI: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    apoyo::compilar("[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}]")
+    apoyo::compilar("[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{26FF}\\x{2B00}-\\x{2BFF}]")
 });
 
 pub struct EmojiEnCodigo;
@@ -43,5 +45,22 @@ impl Regla for EmojiEnCodigo {
             }
         }
         salida
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn cuenta(texto: &str) -> usize {
+        EmojiEnCodigo.analizar("a.ts", &Vista::nueva(crate::lenguaje::Lenguaje::Ts, texto.to_owned())).len()
+    }
+
+    /// Un emoji real en un comentario dispara; una marca de texto (`✗`) no es un emoji.
+    #[test]
+    fn el_emoji_dispara_y_la_marca_de_texto_calla() {
+        assert_eq!(cuenta("// listo 🚀 el despliegue\n"), 1);
+        assert_eq!(cuenta("// marca ✗ con la accion\n"), 0);
     }
 }

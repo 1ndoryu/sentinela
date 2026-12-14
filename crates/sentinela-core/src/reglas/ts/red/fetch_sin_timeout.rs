@@ -23,7 +23,8 @@ static LLAMADA: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 /// Cualquier forma de acotar la espera dentro de la llamada.
 static ACOTA: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    apoyo::compilar(r"(?i)(signal\s*:|AbortSignal\.timeout|AbortController|timeout\s*:)")
+    // `signal,` (propiedad abreviada: `fetch(url, { headers, signal })`) también acota la espera.
+    apoyo::compilar(r"(?i)(signal\s*[:,}]|AbortSignal\.timeout|AbortController|timeout\s*:)")
 });
 
 pub struct FetchSinTimeout;

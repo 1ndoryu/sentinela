@@ -40,6 +40,24 @@ fn segundo_argumento(linea: &str) -> bool {
     false
 }
 
+/// Paréntesis abiertos al final de la línea, contados desde el `.then(`.
+fn profundidad_abierta(linea: &str) -> i32 {
+    let desde = linea.find(".then").unwrap_or(0);
+    linea.get(desde..).map(profundidad_de).unwrap_or(0)
+}
+
+fn profundidad_de(linea: &str) -> i32 {
+    let mut d = 0i32;
+    for c in linea.chars() {
+        match c {
+            '(' | '[' | '{' => d += 1,
+            ')' | ']' | '}' => d -= 1,
+            _ => {}
+        }
+    }
+    d
+}
+
 pub struct PromiseSinCatch;
 
 impl Regla for PromiseSinCatch {
@@ -57,12 +75,22 @@ impl Regla for PromiseSinCatch {
         for (i, linea) in lineas.iter().enumerate() {
             let ln = i + 1;
             if e.en_test(ln) || !entonces.is_match(linea) || apoyo::es_definicion_de_patron(linea) { continue; }
-            if apoyo::suprimida(ruta, vista, self.nombre(), ln) || segundo_argumento(linea) { continue; }
-            // La cadena puede seguir en las líneas siguientes: se recorre hasta el `;`.
+            if apoyo::suprimida(ruta, vista, self.nombre(), ln) { continue; }
+            // El segundo argumento (manejador de rechazo) puede estar en la línea siguiente.
+            let hasta_arg = lineas.iter().skip(i).take(4).cloned().collect::<Vec<_>>().join("\n");
+            if segundo_argumento(&hasta_arg) { continue; }
+            // `return fetch(url).then(…)` entrega la promesa al que llama: el rechazo no se pierde
+            // aquí, y reclamar un `catch` obligaría a tragarse el error en la función.
+            if linea.trim_start().starts_with("return ") { continue; }
+            // La cadena puede seguir en las líneas siguientes: se recorre hasta que el `then(`
+            // cierra. Un `;` dentro del cuerpo (`{ …; }`) no termina la cadena: el `.catch` viene
+            // después de la llave de cierre.
             let mut cubierto = maneja.is_match(linea);
+            let mut nivel = profundidad_abierta(linea);
             for siguiente in lineas.iter().skip(i + 1).take(8) {
                 cubierto |= maneja.is_match(siguiente);
-                if siguiente.contains(';') { break; }
+                nivel += profundidad_de(siguiente);
+                if nivel <= 0 { break; }
             }
             if !cubierto {
                 salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln,
@@ -70,5 +98,35 @@ impl Regla for PromiseSinCatch {
             }
         }
         salida
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn cuenta(texto: &str) -> usize {
+        PromiseSinCatch.analizar("a.ts", &Vista::nueva(crate::lenguaje::Lenguaje::Ts, texto.to_owned())).len()
+    }
+
+    /// El `.catch` que viene tras la llave de cierre cuenta, aunque el cuerpo lleve `;`.
+    #[test]
+    fn el_catch_despues_del_cuerpo_calla() {
+        let con_catch = "import('x').then(({ a }) => {\n    a();\n}).catch(() => {});\n";
+        assert_eq!(cuenta(con_catch), 0);
+        let sin_catch = "import('x').then(({ a }) => {\n    a();\n});\n";
+        assert_eq!(cuenta(sin_catch), 1);
+        // Una promesa devuelta propaga el rechazo al que llama.
+        assert_eq!(cuenta("return fetch(url).then((r) => r.blob());\n"), 0);
+        // El manejador de rechazo en la línea siguiente también cuenta.
+        let dos_argumentos = "void copiar(t).then(\n  () => ok(),\n  () => fallo(),\n);\n";
+        assert_eq!(cuenta(dos_argumentos), 0);
+    }
+
+    #[test]
+    fn la_clase_de_una_libreria_no_es_huerfana() {
+        assert!(crate::reglas::css::clase_huerfana::de_libreria("tiptap"));
+        assert!(!crate::reglas::css::clase_huerfana::de_libreria("tiptapear"));
     }
 }

@@ -39,6 +39,23 @@ fn es_arranque(ruta: &str) -> bool {
             .contains(&archivo)
 }
 
+/// ¿Se llama en algún punto a una función guardada al suscribirse (`const unsub = x.on(…)`)?
+fn llama_al_retorno(lineas: &[&str]) -> bool {
+    let guardados: Vec<String> = lineas.iter()
+        .filter_map(|l| {
+            let resto = l.trim_start().strip_prefix("const ").or_else(|| l.trim_start().strip_prefix("let "))?;
+            let (nombre, valor) = resto.split_once('=')?;
+            let nombre = nombre.trim().trim_end_matches(':').trim();
+            let suscribe = valor.contains(".on(") || valor.contains(".once(") || valor.contains("addListener(");
+            (suscribe && !nombre.is_empty()).then(|| nombre.to_owned())
+        })
+        .collect();
+    guardados.iter().any(|n| {
+        let llamada = format!("{n}(");
+        lineas.iter().any(|l| l.contains(&llamada))
+    })
+}
+
 pub struct ListenSinCleanup;
 
 impl Regla for ListenSinCleanup {
@@ -52,7 +69,10 @@ impl Regla for ListenSinCleanup {
         let e = vista.estructura(ruta);
         let lineas = apoyo::lineas_codigo(vista);
         // Si el archivo retira en algún sitio, se da por manejado: contar pares exigiría flujo real.
+        // Retirar también es llamar al retorno guardado (`unsubNotif()`), que es como se desuscribe
+        // un `wsService.on(...)`.
         if apoyo::alguna(&lineas, 0, lineas.len().saturating_sub(1), retira) { return Vec::new(); }
+        if llama_al_retorno(&lineas) { return Vec::new(); }
         lineas.iter().enumerate()
             .filter(|(i, l)| {
                 let ln = i + 1;
@@ -63,5 +83,24 @@ impl Regla for ListenSinCleanup {
             .map(|(i, _)| Hallazgo::nuevo(self.nombre(), ruta, i + 1,
                 "suscripción sin retirada; guarda el retorno y llama a `off`"))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn cuenta(ruta: &str, texto: &str) -> usize {
+        ListenSinCleanup.analizar(ruta, &Vista::nueva(crate::lenguaje::Lenguaje::Ts, texto.to_owned())).len()
+    }
+
+    /// Llamar al retorno guardado (`unsub()`) ya retira la suscripción.
+    #[test]
+    fn el_retorno_guardado_que_se_llama_cuenta_como_retirada() {
+        let limpio = "const unsub = wsService.on('x', f);\nfunction fin() {\n  unsub();\n}\n";
+        assert_eq!(cuenta("src/hooks/useX.ts", limpio), 0);
+        let sucio = "const unsub = wsService.on('x', f);\nfunction fin() {\n  console.log(1);\n}\n";
+        assert_eq!(cuenta("src/hooks/useX.ts", sucio), 1);
     }
 }

@@ -43,8 +43,11 @@ impl Regla for ColaSinLimite {
             let linea_decl = vista.linea_de(inicio.start());
             // [por que solo las de fuera de una función] Un array local que se llena y se devuelve
             // (`positions` de una geometría) no es una fuga: muere con la llamada. La regla busca
-            // búferes que sobreviven, y esos se declaran en el módulo o en un campo de clase.
+            // búferes que sobreviven: los del módulo.
             if e.funciones.iter().any(|f| en_rango(linea_decl, f.linea, f.lineas)) { continue; }
+            // Un método de clase (`  scan() { const r = [] … }`) no lo detecta `firma`, pero su
+            // sangría lo delata: una declaración con sangría vive dentro de algo.
+            if lineas[linea_decl.saturating_sub(1)].starts_with([' ', '\t']) { continue; }
             // Solo colecciones que el archivo realmente empuja.
             let empuja = format!(r"\b{nombre}\s*\.\s*(push|unshift)\s*\(");
             let Ok(empuja) = Regex::new(&empuja) else { continue };
@@ -87,5 +90,8 @@ mod pruebas {
         assert!(corre(local).is_empty(), "el array local no es una cola: {:?}", corre(local));
         let modulo = "const eventos: string[] = [];\nexport function llega(e: string) {\n  eventos.push(e);\n}\n";
         assert_eq!(corre(modulo).len(), 1);
+        // Un array con sangría vive dentro de un método o de un bloque: no es el búfer del módulo.
+        let metodo = "class A {\n  scan(x: number[]) {\n    const r: number[] = [];\n    for (const i of x) r.push(i);\n    return r;\n  }\n}\n";
+        assert!(corre(metodo).is_empty(), "el array del método no es una cola: {:?}", corre(metodo));
     }
 }

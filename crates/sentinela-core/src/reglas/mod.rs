@@ -48,7 +48,6 @@ pub const TODAS: &[&dyn Regla] = &[
     &rust::rusqlite_en_async::RusqliteEnAsync,
     &rust::clone_bajo_lock::CloneBajoLock,
     &rust::path_join_sin_canonicalize::PathJoinSinCanonicalize,
-    &rust::axum_ruta_sintaxis::AxumRutaSintaxis,
     &rust::handler_accede_bd::HandlerAccedeBd,
     &rust::ruta_post_sin_rate_limit::RutaPostSinRateLimit,
     &rust::sqlx_sin_macro::SqlxSinMacro,
@@ -78,6 +77,8 @@ pub fn agregadas(raiz: &std::path::Path, rutas: &[String]) -> Vec<crate::hallazg
     salida.extend(rust::higiene_cargo::hallazgos(raiz));
     salida.extend(ts::red::api_endpoint_faltante::hallazgos(raiz, rutas));
     salida.extend(universal::estructura::import_circular::ImportCircular::hallazgos(raiz, rutas));
+    // Lee el `Cargo.toml` para saber qué sintaxis entiende el `axum` del proyecto.
+    salida.extend(rust::axum_ruta_sintaxis::hallazgos(raiz, rutas));
     salida
 }
 
@@ -91,6 +92,7 @@ pub const DE_ARBOL: &[&str] = &[
     "higiene-cargo",
     "api-endpoint-faltante",
     "import-circular",
+    "axum-ruta-sintaxis-rs",
     "css-var-indefinida",
     "css-inline-prohibido",
     "css-valor-hardcoded",

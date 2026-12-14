@@ -133,7 +133,16 @@ impl Abierta {
 pub fn ruta_es_test(ruta: &str) -> bool {
     let norm = ruta.replace('\\', "/").to_ascii_lowercase();
     let archivo = norm.rsplit('/').next().unwrap_or("");
-    archivo.contains(".test.") || archivo.contains(".spec.") || norm.contains("/tests/") || norm.starts_with("tests/")
+    // [por que los nombres en español] En este taller un módulo de pruebas se llama `pruebas.rs`
+    // (Rust) y si no se reconoce, sus `sqlx::query` de limpieza salen como deuda de producción.
+    let modulo_de_pruebas = archivo == "pruebas.rs" || archivo == "tests.rs"
+        || archivo.starts_with("test_") || archivo.starts_with("pruebas_")
+        || archivo.ends_with("_test.rs") || archivo.ends_with("_pruebas.rs");
+    modulo_de_pruebas
+        || archivo.contains(".test.") || archivo.contains(".spec.") || archivo.contains(".e2e.")
+        || norm.contains("/tests/") || norm.starts_with("tests/")
+        || norm.contains("/test/") || norm.starts_with("test/")
+        || norm.contains("/e2e/") || norm.contains("/pruebas/") || norm.ends_with("/pruebas")
 }
 
 /// Nombre y aridad de una línea que abre una función (Rust `fn`; TS/JS `function` y flechas `= (`).
@@ -210,6 +219,16 @@ mod pruebas {
         assert_eq!(e.funciones.len(), 2);
         assert_eq!(e.funciones[0].nombre, "a");
         assert_eq!(e.funciones[0].lineas, 3);
+    }
+
+    /// Un módulo de pruebas con nombre español no lleva `#[cfg(test)]`: el archivo lo delata.
+    #[test]
+    fn el_modulo_de_pruebas_en_espanol_se_reconoce() {
+        assert!(ruta_es_test("src/services/marketplace/pruebas.rs"));
+        assert!(ruta_es_test("crates/x/tests/loquesea.rs"));
+        assert!(ruta_es_test("src/test/suite/index.ts"));
+        assert!(!ruta_es_test("src/handlers/pagos.rs"));
+        assert!(!ruta_es_test("src/testing/pagos.ts"), "`testing/` no es `test/`");
     }
 
     #[test]

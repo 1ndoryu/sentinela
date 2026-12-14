@@ -64,16 +64,50 @@ pub fn compilar(patron: &'static str) -> Option<Regex> {
 /// Supresión auditable: `// sentinela-ok(<regla>): <motivo>` en la línea o en la anterior.
 ///
 /// Es la única vía legítima de callar un hallazgo, y exige motivo para que quede en el diff.
+/// Nombres con los que el taller llamó a una regla antes de renombrarla.
+///
+/// [por que] `sentinela-ok(css-inline-prohibido)` no aparece en el código; el autor escribió la
+/// supresión con el nombre viejo de glory-sentinel (`inline-style-prohibido`) y la línea seguía
+/// reportada. Una supresión existente que no se reconoce es un falso positivo con firma.
+fn alias_de(regla: &str) -> &'static [&'static str] {
+    match regla {
+        "css-inline-prohibido" => &["inline-style-prohibido", "cssInlineScript"],
+        "css-clase-huerfana" => &["class-orphan", "clase-huerfana"],
+        "any-explicito" => &["any-type-explicito"],
+        "fetch-sin-timeout" => &["fetch-without-timeout"],
+        _ => &[],
+    }
+}
+
 pub fn suprimida(ruta: &str, vista: &Vista, regla: &str, linea: usize) -> bool {
     let _ = ruta;
+    if alias_de(regla).iter().any(|a| suprimida_por_nombre(vista, a, linea)) { return true; }
     let etiqueta = format!("sentinela-ok({regla})");
+    // La sintaxis vieja de glory-sentinel sigue viva en el taller: `sentinel-disable path-join-…`
+    // en la misma línea, o `sentinel-disable-next-line` en la anterior. Ignorarla reportaba
+    // líneas que el autor ya había revisado y silenciado.
+    let vieja_propia = format!("sentinel-disable {regla}");
+    let vieja_anterior = format!("sentinel-disable-next-line {regla}");
     [linea, linea.saturating_sub(1)].iter().any(|l| {
         if *l == 0 { return false; }
         let texto = vista.texto_linea(*l);
+        if *l == linea.saturating_sub(1) && texto.contains(&vieja_anterior) { return true; }
+        if texto.contains(&vieja_propia) || texto.contains(&vieja_anterior) { return true; }
         match texto.find(&etiqueta) {
             Some(p) => texto.get(p + etiqueta.len()..).is_some_and(|resto| resto.contains(':')),
             None => false,
         }
+    })
+}
+
+/// ¿La regla (o su alias) está silenciada en la línea o en la anterior?
+fn suprimida_por_nombre(vista: &Vista, nombre: &str, linea: usize) -> bool {
+    let propias = [format!("sentinela-ok({nombre})"), format!("sentinel-disable {nombre}"),
+        format!("sentinel-disable-next-line {nombre}"), format!("varsense-disable {nombre}")];
+    [linea, linea.saturating_sub(1)].iter().any(|l| {
+        if *l == 0 { return false; }
+        let texto = vista.texto_linea(*l);
+        propias.iter().any(|p| texto.contains(p.as_str()))
     })
 }
 

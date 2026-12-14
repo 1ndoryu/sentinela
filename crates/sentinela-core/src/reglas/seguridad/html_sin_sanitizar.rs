@@ -15,8 +15,15 @@ use crate::vista::Vista;
 static ASIGNACION: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r"\.(innerHTML|outerHTML|insertAdjacentHTML)\s*(=|\()")
 });
+/// [por que solo la escritura explícita] `{{ … }}` no identifica HTML: en JSX es un objeto de props
+/// y en Rust es una llave escapada de `format!` (`'%{{http_code}}'`). Sin una marca que diga «esto
+/// es HTML», el hallazgo era falso.
 static PELIGROSO: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    apoyo::compilar(r"(dangerouslySetInnerHTML|\{\{\s*[a-zA-Z_])")
+    apoyo::compilar(r"dangerouslySetInnerHTML")
+});
+/// Una función que escapa antes de inyectar: `esc(…)`, `escapeHtml(…)`, `DOMPurify.sanitize(…)`.
+static SANEA: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    apoyo::compilar(r"\b(esc|escape|escapeHtml|sanitize|DOMPurify|encodeURIComponent|textContent)\b")
 });
 
 pub struct HtmlSinSanitizar;
@@ -31,18 +38,31 @@ impl Regla for HtmlSinSanitizar {
             return Vec::new();
         };
         let e = vista.estructura(ruta);
-        vista.codigo.split('\n').enumerate()
+        // La llamada a `esc(…)` vive dentro de una plantilla de cadena, y `codigo` la tiene en
+        // blanco: la búsqueda del escape se hace sobre la vista con cadenas.
+        let lineas: Vec<&str> = vista.con_cadenas.split('\n').collect();
+        let codigo: Vec<&str> = vista.codigo.split('\n').collect();
+        lineas.iter().enumerate()
             .filter(|(i, l)| {
                 let ln = i + 1;
                 if apoyo::es_definicion_de_patron(l) { return false; }
                 if e.en_test(ln) || apoyo::suprimida(ruta, vista, self.nombre(), ln) { return false; }
-                if !(asignacion.is_match(l) || peligroso.is_match(l)) { return false; }
-                es_dinamica(l, peligroso)
+                let en_codigo = codigo.get(*i).copied().unwrap_or("");
+                if !(asignacion.is_match(en_codigo) || peligroso.is_match(l)) { return false; }
+                if !es_dinamica(l, peligroso) { return false; }
+                // El valor escapa en la misma línea o al construir la plantilla de las siguientes.
+                let region = lineas.get(*i..).unwrap_or(&[]);
+                !sanea(&region[..region.len().min(8)])
             })
             .map(|(i, _)| Hallazgo::nuevo(self.nombre(), ruta, i + 1,
                 "HTML con datos sin sanitizar; escapa o usa un constructor seguro"))
             .collect()
     }
+}
+
+/// ¿Alguna de las líneas de la expresión pasa el valor por una función de escape?
+fn sanea(lineas: &[&str]) -> bool {
+    lineas.iter().any(|l| SANEA.as_ref().is_some_and(|r| r.is_match(l)))
 }
 
 /// ¿El valor inyectado es dinámico? Un literal de cadena a la derecha del `=` es estático y seguro.

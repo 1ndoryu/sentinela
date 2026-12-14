@@ -23,7 +23,9 @@ static REGISTRA: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r"(?i)\b(setInterval|setTimeout|addEventListener|subscribe|onSnapshot|observe|connect)\s*\(")
 });
 static LIMPIA: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    apoyo::compilar(r"(?i)(return\s*\(\s*\)\s*=>|clearInterval|clearTimeout|removeEventListener|unsubscribe|\.disconnect\s*\(|abort\s*\(|AbortController)")
+    // `useEffect(() => parar, [])` devuelve la función de limpieza sin escribir `return () =>`:
+    // la flecha devuelve el identificador y React lo llama al desmontar.
+    apoyo::compilar(r"(?i)(return\s*\(\s*\)\s*=>|clearInterval|clearTimeout|removeEventListener|unsubscribe|\.disconnect\s*\(|abort\s*\(|AbortController|=>\s*[A-Za-z_$][\w$]*\s*,\s*\[)")
 });
 
 pub struct UseEffectSinCleanup;
@@ -54,5 +56,23 @@ impl Regla for UseEffectSinCleanup {
                 "el efecto se suscribe y no limpia; devuelve una función de limpieza"));
         }
         salida
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn cuenta(texto: &str) -> usize {
+        UseEffectSinCleanup.analizar("a.tsx", &Vista::nueva(crate::lenguaje::Lenguaje::Ts, texto.to_owned())).len()
+    }
+
+    /// La flecha que devuelve la función de limpieza ya limpia; la que solo registra, no.
+    #[test]
+    fn la_flecha_que_devuelve_la_limpieza_calla() {
+        assert_eq!(cuenta("useEffect(() => parar, []);\n"), 0);
+        let efecto = "useEffect(() => {\n  const id = setInterval(tic, 1000);\n}, []);\n";
+        assert_eq!(cuenta(efecto), 1);
     }
 }

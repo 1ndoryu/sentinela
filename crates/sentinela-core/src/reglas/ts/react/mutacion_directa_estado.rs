@@ -39,13 +39,26 @@ fn nombre_de_selector(linea: &str) -> Option<String> {
 }
 
 /// Nombres de estado del archivo: el valor de `useState` y los selectores de un store.
+///
+/// [por que se quitan los reutilizados] Un archivo puede tener `const [lineas, setLineas]` en un
+/// componente y un `const lineas = []` local en otro sitio: el mismo nombre, distinto alcance. Si
+/// el nombre también se declara sin estado, no se puede decidir y no se reclama.
 fn nombres_estado(vista: &Vista) -> Vec<String> {
     let mut nombres: Vec<String> = Vec::new();
+    let mut locales: Vec<String> = Vec::new();
     for linea in apoyo::lineas_codigo(vista) {
         for nombre in [nombre_de_use_state(linea), nombre_de_selector(linea)].into_iter().flatten() {
             if !nombres.contains(&nombre) { nombres.push(nombre); }
         }
+        if linea.contains("useState") || linea.contains("= use") { continue; }
+        let t = linea.trim_start();
+        let resto = t.strip_prefix("const ").or_else(|| t.strip_prefix("let ")).or_else(|| t.strip_prefix("var "));
+        if let Some(resto) = resto {
+            let nombre = resto.split(['=', ':']).next().unwrap_or("").trim();
+            if !nombre.is_empty() && !nombre.contains(' ') { locales.push(nombre.to_owned()); }
+        }
     }
+    nombres.retain(|n| !locales.contains(n));
     nombres
 }
 
@@ -75,5 +88,24 @@ impl Regla for MutacionDirectaEstado {
             .map(|(i, _)| Hallazgo::nuevo(self.nombre(), ruta, i + 1,
                 "mutación in situ del estado: React no ve el cambio; crea un valor nuevo"))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn cuenta(texto: &str) -> usize {
+        MutacionDirectaEstado.analizar("a.tsx", &Vista::nueva(crate::lenguaje::Lenguaje::Ts, texto.to_owned())).len()
+    }
+
+    /// El estado mutado dispara; un array local con el mismo nombre no.
+    #[test]
+    fn el_estado_mutado_dispara_y_el_local_con_el_mismo_nombre_calla() {
+        let estado = "const [items, setItems] = useState<Item[]>([]);\nfunction f() {\n  items.push(x);\n}\n";
+        assert_eq!(cuenta(estado), 1);
+        let local = "const [items, setItems] = useState<Item[]>([]);\nfunction g() {\n  const items: Item[] = [];\n  items.push(x);\n}\n";
+        assert_eq!(cuenta(local), 0, "el `items` local no es el estado");
     }
 }

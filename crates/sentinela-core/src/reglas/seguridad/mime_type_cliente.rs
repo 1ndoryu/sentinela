@@ -16,8 +16,10 @@ use crate::vista::Vista;
 static CABECERA: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r#"(?i)(content[_-]?type|mime[_-]?type)"#)
 });
+/// [por que no basta `header(`] `.header("Content-Type", …)` es una cabecera que se **envía**
+/// (una petición saliente), no un dato del cliente que se valide. Solo cuenta la lectura.
 static DE_PETICION: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    apoyo::compilar(r#"(?i)(headers\(\)|header\s*\(|req\.|request\.|part\.content_type|multipart)"#)
+    apoyo::compilar(r#"(?i)(headers\(\)|req\.|request\.|part\.content_type|multipart)"#)
 });
 
 pub struct MimeTypeCliente;
@@ -50,5 +52,24 @@ impl Regla for MimeTypeCliente {
                 "el MIME lo declara el cliente; valida el contenido real (magic bytes)"));
         }
         salida
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn cuenta(texto: &str) -> usize {
+        MimeTypeCliente.analizar("a.rs", &Vista::nueva(crate::lenguaje::Lenguaje::Rust, texto.to_owned())).len()
+    }
+
+    /// Leer el MIME del cliente dispara; enviarlo en una petición saliente, no.
+    #[test]
+    fn la_lectura_del_cliente_dispara_y_el_envio_calla() {
+        let lee = "let t = req.headers().get(\"content-type\");\n";
+        assert_eq!(cuenta(lee), 1);
+        let envia = ".header(\"Content-Type\", \"application/json\")\n";
+        assert_eq!(cuenta(envia), 0, "una cabecera saliente no es un dato del cliente");
     }
 }

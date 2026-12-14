@@ -14,21 +14,36 @@ tiene ninguna regla de clase propia, la regla calla entera.
 [por que `setProperty` no cuenta aquí] Un token es una variable, no una clase: el índice de usos
 de clase no lo mira y esta regla tampoco debe. */
 
-use std::collections::BTreeSet;
-
 use crate::hallazgo::Hallazgo;
 use crate::reglas::css::indice::Indice;
 
 /// Longitud mínima de una clase para reclamarla; por debajo, cualquier palabra la activa.
 pub const MINIMO: usize = 3;
 
+/// ¿El árbol usa la clase? Por su nombre exacto o por el prefijo de una plantilla.
+///
+/// `toastAccionBtn${variante}` nunca escribe `toastAccionBtnPeligro`; sin el prefijo, cada clase
+/// que una plantilla arma salía huérfana.
+pub fn usada(indice: &Indice, nombre: &str) -> bool {
+    indice.usadas.contains(nombre)
+        || indice.prefijos.iter().any(|p| nombre.len() > p.len() && nombre.starts_with(p.as_str()))
+}
+
+/// Clases que pone una librería en tiempo de ejecución: `tiptap` (ProseMirror), `cm-editor`
+/// (CodeMirror), `monaco-editor`. El CSS las estiliza y ningún archivo las escribe.
+const DE_LIBRERIA: &[&str] = &["tiptap", "ProseMirror", "cm-editor", "monaco-editor", "leaflet"];
+
+pub fn de_libreria(nombre: &str) -> bool {
+    DE_LIBRERIA.iter().any(|c| nombre == *c || nombre.starts_with(&format!("{c}-")))
+}
+
 pub fn hallazgos(indice: &Indice) -> Vec<Hallazgo> {
     // Sin ninguna clase definida no hay hoja propia: un proyecto Tailwind o vacío.
     if indice.clases.is_empty() { return Vec::new(); }
-    let usadas: BTreeSet<&str> = indice.usadas.iter().map(String::as_str).collect();
     indice.clases.iter()
         .filter(|c| c.nombre.chars().count() >= MINIMO)
-        .filter(|c| !usadas.contains(c.nombre.as_str()))
+        .filter(|c| !de_libreria(&c.nombre))
+        .filter(|c| !usada(indice, &c.nombre))
         .filter(|c| !indice.suprimida(&c.ruta, "css-clase-huerfana", c.linea))
         .map(|c| Hallazgo::nuevo("css-clase-huerfana", &c.ruta, c.linea,
             format!("la clase `{}` no la usa ningún archivo", c.nombre)))

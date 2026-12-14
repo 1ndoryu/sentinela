@@ -66,12 +66,34 @@ impl Regla for UpdateOptimistaSinRollback {
             // La función que contiene la petición: escritura y compensación se buscan dentro.
             let ini = inicio_de_funcion(&lineas, i);
             let fin = apoyo::fin_de_bloque(&lineas, ini).unwrap_or(i);
-            if !apoyo::alguna(&lineas, ini, i, escribe) { continue; }
+            // La escritura tiene que ser de este tramo: en JSX una línea puede traer los `setX`
+            // de tres pasos distintos y no son la escritura que precede a esta petición.
+            let desde = ini.max(i.saturating_sub(3));
+            if !apoyo::alguna(&lineas, desde, i, escribe) { continue; }
             if apoyo::alguna(&lineas, ini, fin, compensa) { continue; }
             if apoyo::suprimida(ruta, vista, self.nombre(), ln) { continue; }
             salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln,
                 "escritura optimista sin vuelta atrás; guarda el valor previo y restáuralo al fallar"));
         }
         salida
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn cuenta(texto: &str) -> usize {
+        UpdateOptimistaSinRollback.analizar("a.tsx", &Vista::nueva(crate::lenguaje::Lenguaje::Ts, texto.to_owned())).len()
+    }
+
+    /// Un `mutate()` de JSX sin escritura local no es un update optimista.
+    #[test]
+    fn el_mutate_sin_escritura_previa_calla() {
+        let jsx = "{paso === 2 && <Button onClick={() => mutation.mutate()}>Guardar</Button>}\n";
+        assert_eq!(cuenta(jsx), 0);
+        let optimista = "function guardar() {\n  setLista(nueva);\n  return api.put(url, nueva);\n}\n";
+        assert_eq!(cuenta(optimista), 1);
     }
 }

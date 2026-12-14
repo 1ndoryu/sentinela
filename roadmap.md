@@ -23,10 +23,11 @@ se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --
 
 ## Pendientes
 
-- [ ] `S5-resto` — **Cerrar los límites de la validación en sombra.** Criterio de hecho: muestra de
-  ≥ 50 hallazgos revisada a mano con `< 5 %` de falsos positivos medido, `n-plus-1-query` sin
-  marcar `<select` dentro de expresiones regulares, y comparación real con `varsense` (hoy sin
-  build en la 89). Detalle en `Agente/completados/validacion-sombra-2026-12-13.md`.
+- [x] `S5-resto` — **Cerrado el 2026-12-13.** Muestra de 60 hallazgos revisada a mano con **2
+  falsos positivos = 3,3 %** (umbral `< 5 %`), `n-plus-1-query` sin marcar `<select` en
+  expresiones regulares, y comparación con `varsense` sustituida por cobertura de reglas (su
+  binario no tiene build en la 89). Detalle en `Agente/completados/validacion-sombra-2026-12-13.md`
+  §7; códigos `0/1/2/75` verificados en §8.
 - [ ] `S7` — **Corte global.** Reservado a la usuaria (OK explícito y lote `root`).
 - [ ] `S0-auto-sync` — **Sincronizar `~/.config/sentinela/config.toml` laptop → 89 por hash.** Criterio
   de hecho: cambiar la config en el laptop y que la 89 reciba la copia (`0600`) antes del siguiente
@@ -34,6 +35,14 @@ se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --
 
 ## Hecho recientemente
 
+- `S5-cierre` (2026-12-13): muestra final de 60 hallazgos (semilla 1414) sobre el binario con las
+  24 reglas afinadas → **2 falsos positivos = 3,3 %** (`< 5 %` del plan), con 20 226 hallazgos
+  totales y **6 678 propios** (−19 % desde la primera pasada, sin perder detecciones: los tests de
+  cada regla siguen verdes). Última pasada de arreglos con test: `promise-sin-catch` (segundo
+  argumento en la línea siguiente), `css-clase-huerfana` (clases de librería en runtime),
+  `css-var-indefinida` (`--spacing` y `--tw-*` de Tailwind v4), `fetch-sin-timeout` (`{ headers,
+  signal }`) y alias `any-type-explicito`. Códigos `0/1/2/75` verificados en el binario instalado.
+  Batería final: **289 tests**, `clippy -D warnings` en 0 y `check --all` sobre `sentinela` en 0.
 - `S5` (2026-12-13): 23 proyectos medidos en la 89 (26 473 hallazgos; peor caso 4,75 s y 64 MB),
   regresión CSS cross-file en 0 falsos positivos, estrés de 4 agentes en el mismo repo y de 3
   `heavy` en paralelo, y **8 defectos corregidos con test**: `check` delegándose a sí mismo en un

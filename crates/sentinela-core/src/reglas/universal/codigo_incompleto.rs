@@ -34,7 +34,13 @@ impl Regla for CodigoIncompleto {
         if let Some(marcador) = MARCADOR.as_ref() {
             for (i, linea) in vista.original.split('\n').enumerate() {
                 let ln = i + 1;
-                if e.en_test(ln) || !es_comentario(linea) || !marcador.is_match(linea) { continue; }
+                if e.en_test(ln) || !es_comentario(linea) { continue; }
+                // El marcador tiene que abrir el comentario (`// TODO: …`). Dentro de prosa
+                // (`deja … en TODO (medido)`) la palabra no es una deuda.
+                if !abre_comentario_con_marca(linea, marcador) { continue; }
+                // Varias marcas en la misma línea es una lista o la explicación de un marcador
+                // (`/* válido: TODO:/TODO(/TODO[. */`), no un pendiente: un TODO real va solo.
+                if marcador.find_iter(linea).count() > 1 { continue; }
                 if apoyo::suprimida(ruta, vista, self.nombre(), ln) { continue; }
                 salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln,
                     format!("pendiente sin cerrar: {}", apoyo::recortar(linea, 80))));
@@ -58,8 +64,35 @@ fn marcas_de_macro(ruta: &str, vista: &Vista, e: &Estructura) -> Vec<Hallazgo> {
         .collect()
 }
 
+/// ¿La marca es la primera palabra del texto del comentario?
+fn abre_comentario_con_marca(linea: &str, marcador: &Regex) -> bool {
+    let t = linea.trim_start();
+    let cuerpo = t.trim_start_matches('/').trim_start_matches('*').trim_start_matches('-').trim_start();
+    marcador.find(cuerpo).is_some_and(|m| m.start() == 0)
+}
+
 /// Heurística: la línea trae la marca de un comentario en cualquiera de los lenguajes del motor.
 fn es_comentario(linea: &str) -> bool {
     let t = linea.trim_start();
     t.starts_with("//") || t.starts_with("/*") || t.starts_with('*') || t.starts_with("--")
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn cuenta(texto: &str) -> usize {
+        CodigoIncompleto.analizar("a.ts", &Vista::nueva(crate::lenguaje::Lenguaje::Ts, texto.to_owned())).len()
+    }
+
+    /// Un pendiente va solo; una línea que enumera marcas es documentación, no deuda.
+    #[test]
+    fn el_pendiente_real_dispara_y_la_lista_de_marcas_calla() {
+        assert_eq!(cuenta("// TODO: cerrar el reintento antes de publicar\n"), 1);
+        assert_eq!(cuenta("/* Marcador valido TODO:/TODO(/TODO[. */\n"), 0);
+        assert_eq!(cuenta("/// resta los dos tal cual deja un cola en TODO (medido).\n"), 0,
+            "la palabra dentro de prosa no es una deuda");
+        assert_eq!(cuenta("/// factura del **día** y descuenta **IVA**\n"), 0);
+    }
 }

@@ -28,6 +28,9 @@ static FLECHA: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static PROTEGE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r"\b(try\s*\{|asyncHandler|withErrorHandling|catchAsync|\.catch\s*\()")
 });
+/// Un manejador síncrono que solo responde (`res.status(401).json(…)`) no puede rechazar: no hay
+/// promesa que capturar. Sin `await`, `.then` ni `async`, la falta de `try/catch` no es deuda.
+static ASINCRONO: LazyLock<Option<Regex>> = LazyLock::new(|| apoyo::compilar(r"\b(await|async|\.then\s*\()"));
 
 pub struct HandlerSinTrycatch;
 
@@ -52,10 +55,30 @@ impl Regla for HandlerSinTrycatch {
             let desde = if linea.contains('{') { i } else { i + 1 };
             let hasta = apoyo::fin_de_bloque(&lineas, desde).unwrap_or(desde);
             if apoyo::alguna(&lineas, desde, hasta, protege) { continue; }
+            if !ASINCRONO.as_ref().is_some_and(|r| apoyo::alguna(&lineas, desde, hasta, r)) { continue; }
             if apoyo::suprimida(ruta, vista, self.nombre(), ln) { continue; }
             salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln,
                 "handler sin `try/catch`: el fallo sale como 500 sin mensaje propio"));
         }
         salida
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn cuenta(texto: &str) -> usize {
+        HandlerSinTrycatch.analizar("a.ts", &Vista::nueva(crate::lenguaje::Lenguaje::Ts, texto.to_owned())).len()
+    }
+
+    /// Un ayudante que solo contesta 401 no rechaza; un handler `async` sí puede.
+    #[test]
+    fn el_ayudante_sincrono_calla_y_el_handler_async_dispara() {
+        let sano = "export function requireAdmin(req: Request, res: Response): boolean {\n  if (clave(req)) return true;\n  res.status(401).json({ error: 'no' });\n  return false;\n}\n";
+        assert_eq!(cuenta(sano), 0);
+        let roto = "function handler(req: Request, res: Response) {\n  const datos = await leer();\n  res.json(datos);\n}\n";
+        assert_eq!(cuenta(roto), 1);
     }
 }

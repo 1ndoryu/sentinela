@@ -44,14 +44,37 @@ impl Regla for PathJoinSinCanonicalize {
             let Some(segmento) = c.get(1).map(|m| m.as_str()) else { continue };
             if es_constante(segmento) { continue; }
             if e.en_test(ln) || apoyo::suprimida(ruta, vista, self.nombre(), ln) { continue; }
-            // La comprobación puede estar en la misma línea o en las tres siguientes.
-            let ventana = lineas.get(i..(i + 4).min(lineas.len())).unwrap_or(&[]).join("\n");
-            if ventana.contains("canonicalize") || ventana.contains("starts_with(") || ventana.contains("Component::Normal") {
+            // La comprobación suele ir antes del `join` (`validate_key(key)?`) o después
+            // (`canonicalize()`, `starts_with(base)`): la ventana mira las tres líneas de cada lado.
+            let desde = i.saturating_sub(3);
+            let ventana = lineas.get(desde..(i + 4).min(lineas.len())).unwrap_or(&[]).join("\n");
+            if ["canonicalize", "starts_with(", "Component::Normal", "validate_", "validar_", "sanitiza"]
+                .iter().any(|m| ventana.contains(m))
+            {
                 continue;
             }
             salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln,
                 format!("`.join({segmento})` con ruta dinámica; canonicaliza y comprueba la base")));
         }
         salida
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn cuenta(texto: &str) -> usize {
+        PathJoinSinCanonicalize.analizar("a.rs", &Vista::nueva(crate::lenguaje::Lenguaje::Rust, texto.to_owned())).len()
+    }
+
+    /// Un segmento ya validado antes del `join` no necesita canonicalizar otra vez.
+    #[test]
+    fn el_segmento_validado_antes_calla_y_el_crudo_dispara() {
+        let validado = "fn resolve(&self, key: &str) -> PathBuf {\n    validate_key(key)?;\n    self.root.join(key)\n}\n";
+        assert_eq!(cuenta(validado), 0);
+        let crudo = "fn resolve(&self, key: &str) -> PathBuf {\n    self.root.join(key)\n}\n";
+        assert_eq!(cuenta(crudo), 1);
     }
 }
