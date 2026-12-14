@@ -30,27 +30,52 @@ fn excluido(args: &[String]) -> bool {
     )
 }
 
+/// Marca del proceso hijo del envoltorio. No se reutiliza `SENTINELA_ESTADO`: esa variable mueve
+/// la carpeta de estado (`estado::dir_estado`) y con el valor "1" la dejaba en una ruta relativa
+/// `./1` (estado y logs escritos en el directorio actual).
+pub const MARCA_ENVOLTORIO: &str = "SENTINELA_ENVOLTORIO";
+
 /// Envoltorio: corre el comando real en un hijo, imprime la línea y su salida, y devuelve el código.
 ///
 /// Devuelve `None` cuando el comando no lleva línea (se ejecuta en el proceso actual).
+///
+/// [por que archivos y no `Command::output()`] `output()` espera a que se cierren las tuberías;
+/// en Windows un nieto desligado (el ssh del túnel, que hereda los descriptores) las mantiene
+/// abiertas y el envoltorio se quedaba colgado aunque el comando ya había terminado. Con archivos
+/// temporales solo se espera al hijo directo.
 pub fn envolver() -> Option<i32> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if std::env::var_os("SENTINELA_ESTADO").is_some() || excluido(&args) { return None; }
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = raw.iter().filter(|a| *a != "--reportando-estado").cloned().collect();
+    if std::env::var_os(MARCA_ENVOLTORIO).is_some()
+        || raw.iter().any(|a| a == "--reportando-estado")
+        || excluido(&args)
+    {
+        return None;
+    }
     let Ok(ejecutable) = std::env::current_exe() else { return None };
-    let salida = match std::process::Command::new(ejecutable)
+    let base = std::env::temp_dir();
+    let out_path = base.join(format!("sentinela-envoltorio-{}.out", std::process::id()));
+    let err_path = base.join(format!("sentinela-envoltorio-{}.err", std::process::id()));
+    let Ok(out_f) = std::fs::File::create(&out_path) else { return None };
+    let Ok(err_f) = std::fs::File::create(&err_path) else {
+        let _ = std::fs::remove_file(&out_path);
+        return None;
+    };
+    let estado = std::process::Command::new(ejecutable)
         .arg("--reportando-estado")
         .args(&args)
-        .env("SENTINELA_ESTADO", "1")
-        .output()
-    {
-        Ok(s) => s,
-        Err(_) => return None, // si no se puede relanzar, se ejecuta aquí y punto
-    };
-    let codigo = salida.status.code().unwrap_or(1).clamp(0, 254);
+        .env(MARCA_ENVOLTORIO, "1")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(out_f))
+        .stderr(std::process::Stdio::from(err_f))
+        .status();
+    let codigo = estado.ok().and_then(|s| s.code()).unwrap_or(1).clamp(0, 254);
     println!("{}", linea(codigo));
     use std::io::Write as _;
-    let _ = std::io::stdout().write_all(&salida.stdout);
-    let _ = std::io::stderr().write_all(&salida.stderr);
+    let _ = std::io::stdout().write_all(&std::fs::read(&out_path).unwrap_or_default());
+    let _ = std::io::stderr().write_all(&std::fs::read(&err_path).unwrap_or_default());
+    let _ = std::fs::remove_file(&out_path);
+    let _ = std::fs::remove_file(&err_path);
     Some(codigo)
 }
 
@@ -65,6 +90,23 @@ mod pruebas {
         assert_eq!(linea(2), "FAIL");
         assert_eq!(linea(75), "BLOQUEADO(75)");
         assert_eq!(linea(101), "FAIL");
+    }
+
+    #[test]
+    fn la_marca_del_envoltorio_no_pisa_la_carpeta_de_estado() {
+        // Regresión: el hijo llevaba `SENTINELA_ESTADO=1` y `dir_estado()` devolvía `./1`.
+        assert_ne!(MARCA_ENVOLTORIO, "SENTINELA_ESTADO");
+        let caja = std::env::temp_dir().join(format!("sentinela-env-{}", std::process::id()));
+        std::fs::create_dir_all(&caja).ok();
+        let original = std::env::var_os("SENTINELA_ESTADO");
+        std::env::set_var("SENTINELA_ESTADO", "1");
+        let dir = crate::estado::dir_estado();
+        match original {
+            Some(v) => std::env::set_var("SENTINELA_ESTADO", v),
+            None => std::env::remove_var("SENTINELA_ESTADO"),
+        }
+        assert_eq!(dir, std::path::PathBuf::from("1"), "la variable sí mueve la carpeta");
+        let _ = std::fs::remove_dir_all(&caja);
     }
 
     #[test]
