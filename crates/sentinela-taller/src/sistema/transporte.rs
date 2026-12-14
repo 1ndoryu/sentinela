@@ -1,13 +1,16 @@
-/*! Puente portátil → 89: `ssh.exe` directo, con lista blanca de host y la config al día.
+/*! Puente portátil → taller: `ssh.exe` directo, con lista blanca de host y la config al día.
 
 [por que `Command::new` y no `pwsh`/`cmd`] Un proceso intermedio interpreta comillas, expande
 variables y puede ir a buscar credenciales a otro sitio; además el Guard de SSH ve otro proceso
 padre y pide confirmación. Con la ruta absoluta de `ssh.exe` y una lista de argumentos no hay
 nada que interpretar (§3.6).
 
-[por que lista blanca y negra] La config declara un host y este módulo no acepta otro. La VPS 66
-es producción: ni de paso, ni por una variable de entorno puesta a mano. Un error que mande una
-orden de build a la 66 es el fallo más caro que puede tener este binario.
+[por que lista blanca por alias y usuario, sin lista negra por IP] La config declara un solo
+host y este módulo no acepta otro. Desde la mudanza del taller a la VPS principal (66) la
+máquina de producción y la del taller son la misma, con modos distintos: lo que separa un rol
+de otro no es la dirección, es el usuario. Prohibir una IP fija rompía el modo `cohospedado`
+y no protegía nada (un alias distinto a la misma máquina pasaba). La regla es de rol: solo el
+alias configurado, y nunca con usuario efectivo `root` (verificado con `ssh -G`, §3.6).
 
 [por que `BatchMode=yes`] Nadie está en la terminal para escribir una contraseña: si falta la
 clave, `ssh` falla en diez segundos y se dice. Un gate colgado es peor que un gate fallido. */
@@ -19,9 +22,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::cita::cita;
 use crate::config::Ajustes;
-
-/// Dirección de producción. Nunca se acepta como destino, ni como alias.
-const NUNCA_HOSTS: [&str; 2] = ["203.0.113.10", "vps66"]; // privacidad:ignorar — es la dirección que hay que rechazar, no un dato de nadie
 
 /// Resultado de una orden remota, con su código de salida y sus dos flujos.
 pub struct Salida {
@@ -41,19 +41,65 @@ pub fn cliente() -> PathBuf {
     PathBuf::from("ssh")
 }
 
-/// ¿Es la dirección de producción, o su alias? Ni en una comparación ni por accidente.
-pub fn es_produccion(host: &str) -> bool {
-    NUNCA_HOSTS.iter().any(|n| host.trim().eq_ignore_ascii_case(n))
-}
-
-/// ¿Se puede usar este host? Solo el de la config, nunca `root@` y nunca uno de producción.
+/// ¿Se puede usar este host? Solo el de la config y nunca entrando como `root`.
 ///
-/// [por que el usuario y no la IP] El taller puede mudarse de VPS y correr co-hospedado bajo un
-/// usuario sin privilegios (§3.12): prohibir una IP fija no sirve en el destino nuevo. Lo que no
-/// cambia es el rol: `root@` cuenta la máquina entera y §3.5 prohíbe ese salto.
+/// [por que el usuario resuelto y no la IP] El taller puede mudar de VPS y correr co-hospedado
+/// bajo un usuario sin privilegios en la máquina de producción (§3.12): prohibir una IP fija no
+/// sirve en el destino nuevo y además impide ese modo. Lo que define el rol es el usuario:
+/// `root` cuenta la máquina entera y §3.5 prohíbe ese salto. El usuario efectivo se pregunta a
+/// `ssh -G` ([`usuario_efectivo`]), porque el alias puede traer `User root` en `~/.ssh/config`
+/// sin que el texto del alias lo diga.
 pub fn host_permitido(host: &str, configurado: &str) -> bool {
     let host = host.trim();
-    !host.is_empty() && host == configurado.trim() && !es_produccion(host) && !es_usuario_root(host)
+    !host.is_empty() && host == configurado.trim() && !es_usuario_root(host)
+}
+
+/// Pregunta a `ssh -G <host>` con qué usuario entra de verdad ese alias.
+///
+/// Devuelve `None` si `ssh -G` falla, no trae la línea o resuelve el host como el propio alias
+/// (un alias que no está en `~/.ssh/config` se resuelve como «host = alias, user = usuario
+/// actual», y eso no es un destino del taller). Sin alias declarado no hay permiso: delegar la
+/// decisión en «no se supo» es justo el hueco que esta función cierra.
+///
+/// [por que no se cachea] `ssh -G` lee `~/.ssh/config` en el acto y cuesta milisegundos; guardar
+/// el resultado obligaría a invalidarlo cuando alguien edite su config de SSH a mano.
+pub fn usuario_efectivo(host: &str) -> Option<String> {
+    let salida = Command::new(cliente())
+        .args(["-G", host])
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    if !salida.status.success() { return None; }
+    let texto = String::from_utf8_lossy(&salida.stdout);
+    if resuelve_como_si_mismo(host, &texto) { return None; }
+    usuarios_en_salida_g(&texto)
+}
+
+/// ¿`ssh -G` resolvió el host como el propio alias? Es el caso del alias no declarado.
+fn resuelve_como_si_mismo(host: &str, texto: &str) -> bool {
+    let destino = host.split('@').next_back().unwrap_or(host).trim();
+    texto.lines().any(|linea| {
+        linea.trim().strip_prefix("hostname ")
+            .is_some_and(|h| h.trim().eq_ignore_ascii_case(destino))
+    })
+}
+
+/// La línea `user <nombre>` de una salida de `ssh -G` (la primera, como la lee `ssh`).
+fn usuarios_en_salida_g(texto: &str) -> Option<String> {
+    texto
+        .lines()
+        .filter_map(|linea| linea.trim().strip_prefix("user "))
+        .next()
+        .map(|nombre| nombre.trim().to_owned())
+}
+
+/// ¿Entra como `root` según lo que `ssh -G` resuelve para el alias?
+///
+/// Acepta el alias tal cual (`dev66`) y la forma `usuario@host`: en este último caso manda el
+/// `usuario@` escrito, porque `ssh -G usuario@host` ya lo refleja, pero no hace falta preguntar.
+pub fn entra_como_root(host: &str) -> bool {
+    if es_usuario_root(host) { return true; }
+    usuario_efectivo(host).is_some_and(|u| u.eq_ignore_ascii_case("root"))
 }
 
 /// ¿El destino pide `root`? Vale `root@host` y `ssh://root@host`.
@@ -93,7 +139,7 @@ fn home() -> PathBuf {
 
 /// Sube la config al taller si su contenido cambió desde la última vez (`S0-auto-sync`).
 ///
-/// [por que en `correr`] Es el único camino a la 89: si el sync vive aquí, ninguna orden remota
+/// [por que en `correr`] Es el único camino al taller: si el sync vive aquí, ninguna orden remota
 /// puede olvidarlo. La marca local hace que el caso normal (config sin tocar) no abra una sesión
 /// de más para comparar.
 pub fn sincronizar_config_si_cambio(ajustes: &Ajustes) -> anyhow::Result<bool> {
@@ -113,7 +159,7 @@ pub fn sincronizar_config_si_cambio(ajustes: &Ajustes) -> anyhow::Result<bool> {
 pub fn correr(host: &str, orden: &str, entrada: &[u8], ajustes: &Ajustes) -> anyhow::Result<Salida> {
     // La config viaja antes de la orden. Si el sync falla, la orden sigue: un gate no se cae por
     // una copia de configuración, pero el aviso queda en pantalla.
-    // En la 89 no hay a quién subir la config: la fuente es el portátil. Intentarlo allí solo
+    // En el taller no hay a quién subir la config: la fuente es el portátil. Intentarlo allí solo
     // gasta un `ssh` que no resuelve y ensucia la salida.
     if !cfg!(target_os = "linux") && !SYNC_EN_CURSO.swap(true, Ordering::SeqCst) {
         if let Err(e) = sincronizar_config_si_cambio(ajustes) {
@@ -123,8 +169,15 @@ pub fn correr(host: &str, orden: &str, entrada: &[u8], ajustes: &Ajustes) -> any
     }
     if !host_permitido(host, &ajustes.host) {
         anyhow::bail!(
-            "host '{host}' fuera de la lista blanca (config: '{}'); la VPS 66 es producción",
+            "host '{host}' fuera de la lista blanca (config: '{}'): el taller es un solo alias,
+             y no puede ser root",
             ajustes.host,
+        );
+    }
+    if entra_como_root(host) {
+        anyhow::bail!(
+            "'{host}' entra como root (lo dice `ssh -G`): el taller corre como usuario sin
+             privilegios; producción se toca solo con coolify-manager (§3.5)"
         );
     }
     let mut hijo = Command::new(cliente())
@@ -150,9 +203,12 @@ pub fn correr(host: &str, orden: &str, entrada: &[u8], ajustes: &Ajustes) -> any
 /// no se vería nada hasta el final y una compilación colgada parecería un `ssh` muerto. El código de
 /// salida se devuelve igual; lo que se pierde es poder leer el texto, y aquí no hace falta.
 pub fn correr_heredando(ajustes: &Ajustes, orden: &str) -> anyhow::Result<i32> {
-    // Aquí el destino es el de la config (no hay otro parámetro): lo que queda es la lista negra.
-    if ajustes.host.trim().is_empty() || es_produccion(&ajustes.host) {
-        anyhow::bail!("host '{}' fuera de la lista blanca; la VPS 66 es producción", ajustes.host);
+    // Aquí el destino es el de la config (no hay otro parámetro): se valida el alias y el rol.
+    if ajustes.host.trim().is_empty() || !host_permitido(&ajustes.host, &ajustes.host) || entra_como_root(&ajustes.host) {
+        anyhow::bail!(
+            "host '{}' fuera de la lista blanca o entra como root: el taller es un usuario sin privilegios",
+            ajustes.host
+        );
     }
     let estado = Command::new(cliente())
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", &ajustes.host, orden])
@@ -175,7 +231,7 @@ pub fn hash(texto: &[u8]) -> u64 {
     h
 }
 
-/// Deja la config en la 89 si su hash cambió. `escritura` es una ruta local ya validada.
+/// Deja la config en el taller si su hash cambió. `escritura` es una ruta local ya validada.
 ///
 /// La copia se escribe con permisos `0600` en el remoto: contiene el host y los túneles, y un
 /// archivo legible por todo el equipo es una fuga silenciosa.
@@ -212,7 +268,7 @@ pub fn escribir_archivo(ajustes: &Ajustes, ruta: &str, contenido: &str) -> anyho
     Ok(())
 }
 
-/// Trae un archivo de la 89 a `destino`.
+/// Trae un archivo del taller a `destino`.
 ///
 /// [por que `cat` y no `scp`] `scp` es un segundo camino a la misma máquina con su propia
 /// autenticación y su propio modo de fallo; el `ssh` con `cat` ya tiene lista blanca de host,
@@ -246,7 +302,7 @@ fn correr_bytes(host: &str, orden: &str, ajustes: &Ajustes) -> anyhow::Result<Ve
     Ok(salida.stdout)
 }
 
-/// sha256 de un archivo en la 89, en hexadecimal minúscula.
+/// sha256 de un archivo en el taller, en hexadecimal minúscula.
 ///
 /// [por que `sha256sum`] Es el mismo dato que el tablero compara en `artefactos`; comparar un hash
 /// local de otro algoritmo sería comparar dos opiniones.
@@ -267,7 +323,7 @@ pub fn sha256_local(ruta: &Path) -> anyhow::Result<String> {
 
 /// SHA-256 de un bloque de bytes (FIPS 180-4).
 ///
-/// [por que propio y no un crate] Es para comparar un `.exe` con el de la 89, no una firma de
+/// [por que propio y no un crate] Es para comparar un `.exe` con el del taller, no una firma de
 /// seguridad: 60 líneas evitables de árbol de dependencias. Lo que sí tiene que ser es el mismo
 /// algoritmo que el `sha256sum` remoto, y por eso está probado contra sus vectores conocidos.
 pub fn sha256(datos: &[u8]) -> [u8; 32] {
@@ -322,7 +378,7 @@ pub fn bytes_a_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// ¿Existe esta ruta en la 89?
+/// ¿Existe esta ruta en el taller?
 pub fn existe(ajustes: &Ajustes, ruta: &str) -> anyhow::Result<bool> {
     let r = correr(&ajustes.host, &format!("test -e {} && echo si || echo no", crate::cita::cita(ruta)), &[], ajustes)?;
     if r.codigo != 0 { anyhow::bail!("no se pudo preguntar por {ruta} en {}: {}", ajustes.host, r.stderr.trim()); }
@@ -335,7 +391,7 @@ mod pruebas {
 
     fn ajustes(host: &str) -> Ajustes {
         Ajustes {
-            lugar: "taller".into(), host: host.into(), dir_remoto: "~/taller".into(),
+            lugar: "taller".into(), host: host.into(), modo: "dedicado".into(), dir_remoto: "~/taller".into(),
             target_base: "/var/tmp/glory-target".into(), lock: "cm-heavy".into(),
         }
     }
@@ -343,10 +399,12 @@ mod pruebas {
     /// Un host que entra como `root` no pasa, aunque sea el de la config.
     #[test]
     fn root_no_es_un_host_del_taller() {
-        assert!(!host_permitido("root@dev89", "root@dev89"));
-        assert!(es_usuario_root("ssh://root@203.0.113.10"));
-        assert!(!es_usuario_root("dev@dev89"));
-        assert!(host_permitido("dev@dev89", "dev@dev89"));
+        assert!(!host_permitido("root@dev66", "root@dev66"));
+        assert!(es_usuario_root("ssh://root@ejemplo"));
+        assert!(!es_usuario_root("dev@dev66"));
+        assert!(host_permitido("dev@dev66", "dev@dev66"));
+        // `ssh -G` sobre un alias inexistente no debe dar permiso por omisión.
+        assert!(usuario_efectivo("alias-que-no-existe-xyz").is_none());
     }
 
     /// La config se sube solo si su hash cambió desde la última vez.
@@ -366,18 +424,36 @@ mod pruebas {
 
     #[test]
     fn solo_el_host_configurado_pasa() {
-        let a = ajustes("dev89");
-        assert!(host_permitido("dev89", &a.host));
+        let a = ajustes("dev66");
+        assert!(host_permitido("dev66", &a.host));
         assert!(!host_permitido("otro", &a.host));
-        assert!(!host_permitido("dev89 ", "otro"));
+        assert!(!host_permitido("dev66 ", "otro"));
         assert!(!host_permitido("", &a.host));
     }
 
     #[test]
-    fn produccion_no_pasa_ni_configurada() {
-        // Si alguien pone la 66 en la config, el transporte se niega igual.
-        let a = ajustes("203.0.113.10"); // privacidad:ignorar — la prueba necesita la dirección real
-        assert!(!host_permitido("203.0.113.10", &a.host)); // privacidad:ignorar — la que debe negarse
+    fn un_alias_con_usuario_root_en_la_config_de_ssh_no_pasa() {
+        // La salida de `ssh -G` es la fuente: si el alias trae `User root` en ~/.ssh/config,
+        // el texto del alias no lo dice y esta es la única forma de verlo.
+        let salida = "user root\nhostname ejemplo\n";
+        assert_eq!(usuarios_en_salida_g(salida).as_deref(), Some("root"));
+        let salida_dev = "user dev\nhostname 203.0.113.10\n";
+        assert_eq!(usuarios_en_salida_g(salida_dev).as_deref(), Some("dev"));
+        assert_eq!(usuarios_en_salida_g("sin user aqui\n"), None);
+    }
+
+    #[test]
+    fn la_direccion_de_la_principal_si_pasa_como_usuario_del_taller() {
+        // Desde la mudanza, el taller es producción y taller a la vez: como `dev` entra al taller;
+        // lo que se rechaza es entrar como root, no la dirección.
+        let a = Ajustes {
+            lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(),
+            dir_remoto: "/home/dev/taller".into(), target_base: "/var/tmp/glory-target".into(),
+            lock: "cm-heavy".into(),
+        };
+        assert!(host_permitido("dev66", &a.host));
+        assert!(a.modo == "cohospedado");
+        assert!(!host_permitido("root@dev66", &a.host));
     }
 
     #[test]
@@ -389,7 +465,7 @@ mod pruebas {
 
     #[test]
     fn sha256_coincide_con_los_vectores_conocidos() {
-        // Vectores FIPS/`sha256sum`: si el local no da estos, la comparación con la 89 mentiría.
+        // Vectores FIPS/`sha256sum`: si el local no da estos, la comparación con el taller mentiría.
         assert_eq!(bytes_a_hex(&sha256(b"")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
         assert_eq!(bytes_a_hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         assert_eq!(

@@ -1,12 +1,12 @@
 //! Configuración global de sentinela (`~/.config/sentinela/config.toml`).
 //!
-//! [por que] Hay una sola fuente (el laptop) y la 89 recibe una copia por hash. Un agente no
+//! [por que] Hay una sola fuente (el laptop) y el taller recibe una copia por hash. Un agente no
 //! debe poder ejecutar contra un host que no sea el del taller: el archivo declara el host y el
 //! mando se niega con cualquier otro.
 
 use std::path::PathBuf;
 
-/// Ruta de la config en el laptop. La 89 usa la misma ruta bajo `$HOME` del usuario `dev`.
+/// Ruta de la config en el laptop. El taller usa la misma ruta bajo `$HOME` del usuario `dev`.
 pub fn ruta_config() -> PathBuf {
     match std::env::var_os("SENTINELA_CONFIG") {
         Some(ruta) => PathBuf::from(ruta),
@@ -29,6 +29,10 @@ fn base_config() -> PathBuf {
 pub struct Ajustes {
     pub lugar: String,
     pub host: String,
+    /// `dedicado` (máquina solo para el taller) o `cohospedado` (comparte máquina con
+    /// producción, p. ej. la VPS principal 66): decide cuotas y si el barrido puede tocar
+    /// Docker (`§3.12` del plan). Sin la clave, `dedicado`.
+    pub modo: String,
     pub dir_remoto: String,
     pub target_base: String,
     pub lock: String,
@@ -52,6 +56,7 @@ pub fn ajustes() -> anyhow::Result<Ajustes> {
     Ok(Ajustes {
         lugar: texto_de("analisis", "lugar").unwrap_or_else(|| "taller".to_owned()),
         host,
+        modo: texto_de("taller", "modo").unwrap_or_else(|| "dedicado".to_owned()),
         dir_remoto: texto_de("taller", "dir_remoto").unwrap_or_else(|| "~/taller".to_owned()),
         target_base: texto_de("taller", "target_base").unwrap_or_else(|| "/var/tmp/glory-target".to_owned()),
         lock: texto_de("taller", "lock").unwrap_or_else(|| "cm-heavy".to_owned()),
