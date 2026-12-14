@@ -60,6 +60,22 @@ impl Regla for HtmlSinSanitizar {
     }
 }
 
+/// ¿Alguna de las líneas de la expresión pasa el valor por una función de escape?
+fn sanea(lineas: &[&str]) -> bool {
+    lineas.iter().any(|l| SANEA.as_ref().is_some_and(|r| r.is_match(l)))
+}
+
+/// ¿El valor inyectado es dinámico? Un literal de cadena a la derecha del `=` es estático y seguro.
+fn es_dinamica(linea: &str, peligroso: &Regex) -> bool {
+    match linea.split_once('=') {
+        Some((_, derecha)) => {
+            let d = derecha.trim_start();
+            !(d.starts_with('"') || d.starts_with('\'') || d.starts_with('`'))
+        }
+        None => peligroso.is_match(linea),
+    }
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -78,18 +94,3 @@ mod pruebas {
     }
 }
 
-/// ¿Alguna de las líneas de la expresión pasa el valor por una función de escape?
-fn sanea(lineas: &[&str]) -> bool {
-    lineas.iter().any(|l| SANEA.as_ref().is_some_and(|r| r.is_match(l)))
-}
-
-/// ¿El valor inyectado es dinámico? Un literal de cadena a la derecha del `=` es estático y seguro.
-fn es_dinamica(linea: &str, peligroso: &Regex) -> bool {
-    match linea.split_once('=') {
-        Some((_, derecha)) => {
-            let d = derecha.trim_start();
-            !(d.starts_with('"') || d.starts_with('\'') || d.starts_with('`'))
-        }
-        None => peligroso.is_match(linea),
-    }
-}
