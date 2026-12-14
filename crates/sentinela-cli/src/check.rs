@@ -100,7 +100,7 @@ fn analisis_local(opciones: &Opciones) -> i32 {
 ///
 /// [por que se sube a la raíz de git] Un agente suele estar en `src/` o en una subcarpeta: calcular
 /// la huella desde ahí daría un alcance que no es el del proyecto.
-fn auto_alcance(opciones: &Opciones) -> i32 {
+pub(crate) fn auto_alcance(opciones: &Opciones) -> i32 {
     let Some(raiz) = raiz_git(&opciones.raiz) else {
         eprintln!("sentinela: {} no es un repositorio git", opciones.raiz.display());
         return 2;
@@ -147,7 +147,7 @@ fn auto_alcance(opciones: &Opciones) -> i32 {
 }
 
 /// ¿La ruta ya es la réplica del taller? Entonces no hay a quién delegar.
-fn en_replica(raiz: &std::path::Path) -> bool {
+pub(crate) fn en_replica(raiz: &std::path::Path) -> bool {
     let Ok(ajustes) = sentinela_taller::config::ajustes() else { return false };
     let base = sentinela_taller::ruta::con_tilde(std::path::Path::new(&ajustes.dir_remoto));
     dentro_de(&base, raiz)
@@ -160,7 +160,7 @@ fn dentro_de(base: &std::path::Path, raiz: &std::path::Path) -> bool {
 }
 
 /// Raíz del repositorio desde cualquier subcarpeta; si no hay git, la carpeta tal cual.
-fn raiz_git(desde: &std::path::Path) -> Option<PathBuf> {
+pub(crate) fn raiz_git(desde: &std::path::Path) -> Option<PathBuf> {
     let salida = std::process::Command::new("git")
         .arg("-C").arg(desde).args(["rev-parse", "--show-toplevel"])
         .output().ok()?;
@@ -171,7 +171,7 @@ fn raiz_git(desde: &std::path::Path) -> Option<PathBuf> {
 }
 
 /// Dónde deja el portátil el manifiesto que acaba de calcular: uno por corrida, fuera del repo.
-fn manifiesto_local(proyecto: &str) -> PathBuf {
+pub(crate) fn manifiesto_local(proyecto: &str) -> PathBuf {
     let base = match std::env::var_os("XDG_DATA_HOME") {
         Some(datos) => PathBuf::from(datos),
         None => match std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
@@ -281,12 +281,12 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     let replicas = format!("{}/{}", ajustes.dir_remoto.trim_end_matches('/'), manifiesto.proyecto);
     let destino = crate::remoto::ruta_remota(&manifiesto.proyecto);
     // La réplica se cita: `PROYECTO TASKS` tiene espacio y `--raiz` es un solo argumento.
-    let orden = format!(
-        "mkdir -p ~/.local/share/sentinela/alcance && cat > {destino} && \
-         sentinela check --en-taller --alcance {destino} --raiz {}{json}",
+    let sub = format!(
+        "check --en-taller --alcance {destino} --raiz {}{json}",
         sentinela_taller::cita::cita(&replicas),
         json = if opciones.json { " --json" } else { "" },
     );
+    let orden = crate::remoto::orden_con_manifiesto(&destino, &sub);
     // La config del portátil viaja antes de la orden (`S0-auto-sync`): si cambió, el taller la recibe
     // ahora; si no cambió, la marca local evita la sesión de más.
     if let Err(e) = sentinela_taller::transporte::sincronizar_config_si_cambio(&ajustes) {

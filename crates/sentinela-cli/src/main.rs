@@ -186,6 +186,7 @@ fn preparar_prueba(
         host: ajustes.host,
         dir_remoto: format!("{}/{}", ajustes.dir_remoto.trim_end_matches('/'), nombre),
         target: format!("{}/{}_{}", ajustes.target_base.trim_end_matches('/'), nombre, rama),
+        target_base: ajustes.target_base.clone(),
         // `cm-heavy` vive en `/usr/local/bin`, que el PATH no interactivo de ssh puede no traer
         // (y el `preludio` del taller mete el node por delante). Ruta absoluta, sin adivinar.
         lock: format!("/usr/local/bin/{}", ajustes.lock),

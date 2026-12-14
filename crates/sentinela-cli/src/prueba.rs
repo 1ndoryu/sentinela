@@ -29,6 +29,9 @@ pub struct Opciones {
     pub dir_remoto: String,
     /// `CARGO_TARGET_DIR` del proyecto en el taller.
     pub target: String,
+    /// Raíz de los targets del taller (`/var/tmp/glory-target`): con la rama real del manifiesto
+    /// se arma aquí el mismo target que calcula el taller.
+    pub target_base: String,
     /// Envoltorio de carga pesada (`cm-heavy`).
     pub lock: String,
     /// Ejecutarse aquí mismo: es el taller, ya con la réplica delante.
@@ -37,7 +40,96 @@ pub struct Opciones {
 
 pub fn ejecutar(opciones: &Opciones) -> i32 {
     if opciones.en_taller { return local(opciones); }
+    // Sin manifiesto y desde un repo del portátil: se calcula aquí y se delega, igual que `check`.
+    // Antes fallaba pidiendo `--alcance`, un paso que el agente se olvidaba.
+    if opciones.alcance.is_none() && !crate::check::en_replica(&opciones.raiz) {
+        if let Some(raiz) = crate::check::raiz_git(&opciones.raiz) {
+            return auto_alcance(opciones, &raiz);
+        }
+    }
     delegar(opciones)
+}
+
+/// Alcance + delegación en un paso desde el repo del portátil (mismo contrato que `check`).
+fn auto_alcance(opciones: &Opciones, raiz: &Path) -> i32 {
+    let version = env!("CARGO_PKG_VERSION");
+    let proyecto = raiz.canonicalize().ok()
+        .and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "proyecto".to_owned());
+    let plan = match plan::calcular(raiz, &proyecto, version, false, None) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("sentinela: {e}");
+            return 2;
+        }
+    };
+    if plan.sin_etapas() {
+        println!("{}", plan.resumen());
+        return 0;
+    }
+    if plan.pruebas_pendientes().is_empty() { return sin_pruebas(&plan); }
+    let manifiesto = Manifiesto {
+        huella: plan.huella.valor.clone(),
+        commit: plan.huella.commit.clone(),
+        rama: plan.huella.rama.clone(),
+        proyecto: proyecto.clone(),
+        nivel: plan.nivel,
+        version: version.to_owned(),
+        rutas: plan.huella.rutas.clone(),
+    };
+    let ruta = crate::check::manifiesto_local(&proyecto);
+    if let Err(e) = manifiesto.escribir(&ruta) {
+        eprintln!("sentinela: {e}");
+        return 2;
+    }
+    let mut delegadas = Opciones {
+        alcance: Some(ruta), raiz: raiz.to_path_buf(), proyecto: Some(proyecto), filtro: opciones.filtro.clone(),
+        host: opciones.host.clone(), dir_remoto: opciones.dir_remoto.clone(),
+        target: opciones.target.clone(), target_base: opciones.target_base.clone(),
+        lock: opciones.lock.clone(), en_taller: false,
+    };
+    // La rama del manifiesto decide el target del taller; se recalcula con ella (el padre de
+    // `target` es el `target_base` de la config, que `preparar_prueba` ya resolvió).
+    delegadas.target = format!(
+        "{}/{}_{}",
+        delegadas.target_base.trim_end_matches('/'),
+        delegadas.proyecto.clone().unwrap_or_default(),
+        sentinela_taller::rutas::slug_rama(&manifiesto.rama),
+    );
+    // `dir_remoto` en Opciones ya es la carpeta del proyecto: se reconstruye el target con la raíz base.
+    delegar_desde(&delegadas, &manifiesto)
+}
+
+/// `delegar` con un manifiesto ya calculado (evita leerlo del disco otra vez).
+fn delegar_desde(opciones: &Opciones, manifiesto: &Manifiesto) -> i32 {
+    let version = env!("CARGO_PKG_VERSION");
+    let proyecto = opciones.proyecto.clone().unwrap_or_else(|| manifiesto.proyecto.clone());
+    let plan = plan::desde_manifiesto(manifiesto, &opciones.raiz, version);
+    if plan.sin_etapas() {
+        println!("{}", plan.resumen());
+        return 0;
+    }
+    let pendientes = plan.pruebas_pendientes();
+    if pendientes.is_empty() { return sin_pruebas(&plan); }
+    // `dir_remoto` ya es la carpeta del proyecto en la réplica (lo resuelve `preparar_prueba`).
+    let remoto = opciones.dir_remoto.trim_end_matches('/').to_owned();
+    let destino = crate::remoto::ruta_remota(&proyecto);
+    let filtro = opciones.filtro.as_ref().map(|f| format!(" {}", cita(f))).unwrap_or_default();
+    let sub = format!(
+        "test --en-taller --alcance {destino} --raiz {} --proyecto {}{filtro}",
+        cita(&remoto), cita(&proyecto),
+    );
+    let orden = crate::remoto::orden_con_manifiesto(&destino, &sub);
+    let codigo = crate::remoto::delegar_manifiesto(&opciones.host, &orden, manifiesto);
+    if codigo == 0 {
+        if let Err(e) = cache::anotar(
+            &proyecto, &manifiesto.huella, &manifiesto.commit, &manifiesto.rama,
+            manifiesto.nivel, &pendientes, version,
+        ) {
+            eprintln!("sentinela: sello no guardado: {e}");
+        }
+    }
+    codigo
 }
 
 /// Ejecuta las etapas que falten, aquí. Devuelve el código de salida del gate.
@@ -76,7 +168,6 @@ fn local(opciones: &Opciones) -> i32 {
 /// entrada estándar el manifiesto viaja en la misma conexión que la orden y no queda un archivo
 /// suelto que limpiar. `BatchMode=yes` impide que ssh se quede pidiendo contraseña.
 fn delegar(opciones: &Opciones) -> i32 {
-    let version = env!("CARGO_PKG_VERSION");
     let manifiesto = match &opciones.alcance {
         Some(ruta) => match Manifiesto::leer(ruta) {
             Ok(m) => m,
@@ -90,40 +181,7 @@ fn delegar(opciones: &Opciones) -> i32 {
             return 2;
         }
     };
-    let proyecto = opciones.proyecto.clone().unwrap_or_else(|| manifiesto.proyecto.clone());
-    // Antes de abrir la conexión: si el sello del portátil ya cubre las pruebas, se responde aquí.
-    // El portátil firma su copia tras cada pasada verde remota, así que este es el cache hit real.
-    let plan = plan::desde_manifiesto(&manifiesto, &opciones.raiz, version);
-    if plan.sin_etapas() {
-        println!("{}", plan.resumen());
-        return 0;
-    }
-    let pendientes = plan.pruebas_pendientes();
-    if pendientes.is_empty() { return sin_pruebas(&plan); }
-    let remoto = format!("{}/{}", opciones.dir_remoto.trim_end_matches('/'), proyecto);
-    let destino = crate::remoto::ruta_remota(&proyecto);
-    // Un filtro es un argumento suelto, no una bandera: ` --{f}` rompía `cargo test <filtro>`.
-    let filtro = opciones.filtro.as_ref().map(|f| format!(" {}", cita(f))).unwrap_or_default();
-    // El manifiesto entra por stdin y se escribe con `cat`: sin comillas en el JSON, sin escapes.
-    // La réplica y el id se citan: `PROYECTO TASKS` tiene espacio.
-    let orden = format!(
-        "mkdir -p ~/.local/share/sentinela/alcance && cat > {destino} && \
-         sentinela test --en-taller --alcance {destino} --raiz {} --proyecto {}{filtro}",
-        cita(&remoto), cita(&proyecto),
-    );
-    // La salida del remoto va a la consola del agente tal cual: es la evidencia que se lee.
-    let codigo = crate::remoto::delegar_manifiesto(&opciones.host, &orden, &manifiesto);
-    // Verde remoto = sello también en el portátil: el taller ya lo escribió, esta copia evita el ssh
-    // de la próxima vez. Si el guardado falla, la corrida sigue siendo válida; se avisa y se sigue.
-    if codigo == 0 {
-        if let Err(e) = cache::anotar(
-            &proyecto, &manifiesto.huella, &manifiesto.commit, &manifiesto.rama,
-            manifiesto.nivel, &pendientes, version,
-        ) {
-            eprintln!("sentinela: sello no guardado: {e}");
-        }
-    }
-    codigo
+    delegar_desde(opciones, &manifiesto)
 }
 
 /// Aviso cuando una etapa de pruebas pasa de 30 s: el presupuesto del taller es 60 s.
