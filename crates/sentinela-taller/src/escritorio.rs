@@ -67,7 +67,7 @@ fn intentar(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
 
     let mut notas = vec![format!("rama {}", ctx.rama(ficha))];
     if front.join("package.json").is_file() {
-        construir_front(ctx, &src_tauri, front_rel, &rutas, &raiz, id)?;
+        construir_front(ctx, &src_tauri, front_rel, &front, &rutas, &raiz, id)?;
         notas.push("front compilado en el taller".to_owned());
     } else {
         // Una app que empotra el `dist` de otro proyecto no construye front propio.
@@ -95,9 +95,15 @@ fn instalado_de(app: &AppEscritorio) -> anyhow::Result<PathBuf> {
 
 /// Construye el front en el taller y comprueba que dejó lo que `tauri.conf.json` empotra.
 fn construir_front(
-    ctx: &Contexto, src_tauri: &Path, front_rel: &str, rutas: &Rutas, raiz: &Path, id: &str,
+    ctx: &Contexto, src_tauri: &Path, front_rel: &str, front: &Path, rutas: &Rutas, raiz: &Path, id: &str,
 ) -> anyhow::Result<()> {
     let dir_front = en_remoto(&rutas.dir_remoto, front_rel);
+    // `node_modules` no viaja por Mutagen: sin `npm ci` en el taller, `vite build` falla con
+    // `vite: not found` en un front que en el portátil compila. Idempotente por el sha256 del lock.
+    if front.join("package-lock.json").is_file() {
+        let orden = crate::comandos::orden_npm_ci(&rutas.dir_remoto, &rutas.dir_logs, front_rel, id);
+        preparar::correr_largo(ctx, &orden, &format!("npm ci ({front_rel})"))?;
+    }
     let paso = vec!["npm".to_owned(), "run".to_owned(), "build".to_owned()];
     let orden = crate::comandos::orden_construir_front(&dir_front, &rutas.dir_logs, id, &paso, "front");
     preparar::correr_largo(ctx, &orden, "el front")?;
