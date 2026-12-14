@@ -143,9 +143,9 @@ fn abrir_tunel(ctx: &Contexto, ficha: &Ficha, modo: Modo) -> anyhow::Result<Opti
     Ok(Some(t.pid))
 }
 
-/// El binario de Mutagen que declara `taller.json`.
+/// El binario de Mutagen que declara `[sync] binario` en `config.toml`.
 fn ajustes_mutagen(ctx: &Contexto) -> anyhow::Result<String> {
-    ctx.taller.mutagen.clone().ok_or_else(|| anyhow::anyhow!("taller.json no declara sync.binario (Mutagen)"))
+    ctx.taller.mutagen.clone().ok_or_else(|| anyhow::anyhow!("config.toml no declara [sync] binario (Mutagen)"))
 }
 
 /// Orden manual del túnel (expuesta para `up --solo-tunel`).

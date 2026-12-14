@@ -169,7 +169,7 @@ fn desvio(ajustes: &Ajustes, bd: &BaseDatos, nombre: &str, tablas: &[String], lo
 /// Sincroniza la base del taller desde el portátil. `forzar` ignora el desvío de filas.
 pub fn sincronizar(ajustes: &Ajustes, taller: &Taller, nombre: &str, raiz: &Path, tablas: &[String], forzar: bool) -> anyhow::Result<String> {
     let pg = taller.bd.pg_dump_local.clone()
-        .ok_or_else(|| anyhow::anyhow!("taller.json sin bd.pgDumpLocal"))?;
+        .ok_or_else(|| anyhow::anyhow!("config.toml sin [bd] pgDumpLocal"))?;
     let pg = PathBuf::from(pg);
     let texto = std::fs::read_to_string(raiz.join(".env"))
         .map_err(|e| anyhow::anyhow!("no se pudo leer {}/.env: {e}", raiz.display()))?;

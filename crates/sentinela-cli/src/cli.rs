@@ -130,7 +130,7 @@ pub enum Comando {
         #[arg(long)]
         area: Option<String>,
     },
-    /// Da de alta un proyecto en `registro.json` (plan; escribe con `--aplicar`).
+    /// Da de alta un proyecto en `[[registro.proyectos]]` de `config.toml` (plan; escribe con `--aplicar`).
     Alta {
         /// Carpeta o id del proyecto; por defecto, el directorio actual.
         objetivo: Option<String>,
@@ -324,7 +324,7 @@ pub enum Comando {
         /// Cambia el destino de un host ya publicado.
         #[arg(long)]
         repuntar: bool,
-        /// Escribe en Cloudflare y en `registro.json` (por defecto solo enseña el plan).
+        /// Escribe en Cloudflare y en `config.toml` (por defecto solo enseña el plan).
         #[arg(long)]
         aplicar: bool,
         #[arg(long)]

@@ -99,10 +99,14 @@ pub fn generar(raiz: &Path) -> Result<String> {
         "lock".into(),
         toml::Value::String(taller.get("lockWrapper").and_then(|v| v.as_str()).unwrap_or("cm-heavy").to_owned()),
     );
-    t.insert(
-        "modo".into(),
-        toml::Value::String(taller.get("modoPorDefecto").and_then(|v| v.as_str()).unwrap_or("remoto").to_owned()),
-    );
+    // `modoPorDefecto` del tablero es `remoto`/`local` (dónde corre el comando), no el modo de
+    // hospedaje que valida `cambiar-host` (`dedicado`/`cohospedado`): sin traducción, la config
+    // migrada nace con un valor que el propio taller rechaza.
+    let modo = match taller.get("modoPorDefecto").and_then(|v| v.as_str()) {
+        Some(m @ ("dedicado" | "cohospedado")) => m.to_owned(),
+        _ => "cohospedado".to_owned(),
+    };
+    t.insert("modo".into(), toml::Value::String(modo));
     if let Some(nodo) = taller.get("hostnameTaller").and_then(|v| v.as_str()) {
         t.insert("hostname".into(), toml::Value::String(nodo.to_owned()));
     }
@@ -230,6 +234,7 @@ mod pruebas {
         let Ok(texto) = generar(&raiz) else { return };
         let Ok(valor) = toml::from_str::<toml::Value>(&texto) else { return };
         assert_eq!(valor["taller"]["host"].as_str(), Some("dev66"));
+        assert_eq!(valor["taller"]["modo"].as_str(), Some("cohospedado"), "modoPorDefecto=remoto no es modo de hospedaje");
         assert_eq!(valor["taller"]["dir_remoto"].as_str(), Some("/home/dev/taller"));
         assert_eq!(valor["taller"]["lock"].as_str(), Some("cm-heavy"));
         assert_eq!(valor["sync"]["ignorar"][1].as_str(), Some("target"));

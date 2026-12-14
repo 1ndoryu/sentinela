@@ -1,31 +1,31 @@
-/*! Lo que el tablero sabe del taller y `sentinela` necesita: Mutagen, ignores, base de datos.
+/*! Lo que `sentinela` toma de `config.toml`: Mutagen, ignores, base de datos y proyectos.
 
-[por que se lee `taller.json` y no la config de sentinela] Ese archivo es la ficha privada del
-taller que el tablero ya usa (`dirRemotoBase`, `sync.ignorar`, `bd`...). Copiarla en la config de
-sentinela sería una segunda verdad que se separa al primer cambio; aquí se toma prestada.
+[por que todo de `config.toml`] Desde `S7` la config es la única fuente del taller: `sentinela` no
+lee nada de `workspace-manager/config/`. Lo que el tablero declaraba en `taller.json` se migró a las
+tablas `[taller]`, `[sync]`, `[bd]` y `[taller_proyectos]`.
 
 [por que `sync.ignorar` importa tanto] Es lo que impide que `.env`, `config/settings.json` y las
 claves acaben en la VPS principal. Si se pierde, Mutagen replica todo y una fuga no da ningún error. */
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Deserialize;
 
 use crate::config::Ajustes;
 
-/// La base de datos del taller, tal como la declara `taller.json`.
+/// La base de datos del taller, tal como la declara `[bd]` de la config.
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct BaseDatos {
     #[serde(default)]
     pub usuario: String,
     #[serde(default)]
     pub socket: String,
-    #[serde(default)]
+    #[serde(default, rename = "pgDumpLocal")]
     pub pg_dump_local: Option<String>,
 }
 
-/// Lo que un proyecto declara de sí mismo en `taller.json`.
+/// Lo que un proyecto declara de sí mismo en `[taller_proyectos.proyectos.<id>]`.
 #[derive(Debug, Clone, Default)]
 pub struct ProyectoTaller {
     /// Nombre de la base de trabajo cuando no se puede sacar del `[package].name` del manifiesto
@@ -35,7 +35,7 @@ pub struct ProyectoTaller {
     pub semilla: Option<String>,
 }
 
-/// Lo que `sentinela` toma de `taller.json`.
+/// Lo que `sentinela` toma de `config.toml` además de los ajustes globales.
 #[derive(Debug, Clone, Default)]
 pub struct Taller {
     pub dir_remoto_base: String,
@@ -50,23 +50,17 @@ pub struct Taller {
     pub proyectos: BTreeMap<String, ProyectoTaller>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct Crudo {
-    #[serde(default, rename = "dirRemotoBase")]
-    dir_remoto_base: Option<String>,
-    #[serde(default, rename = "targetBase")]
-    target_base: Option<String>,
-    #[serde(default, rename = "lockWrapper")]
-    lock_wrapper: Option<String>,
     #[serde(default)]
-    sync: Option<CrudoSync>,
+    sync: CrudoSync,
     #[serde(default)]
-    bd: Option<CrudoBd>,
+    bd: CrudoBd,
     #[serde(default)]
-    proyectos: BTreeMap<String, CrudoProyecto>,
+    taller_proyectos: CrudoTallerProyectos,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct CrudoSync {
     #[serde(default)]
     binario: Option<String>,
@@ -88,7 +82,13 @@ struct CrudoBd {
     subcomandos: Vec<String>,
 }
 
-/// `proyectos.<id>` del `taller.json`: solo lo que `sentinela cargo` necesita.
+#[derive(Deserialize, Default)]
+struct CrudoTallerProyectos {
+    #[serde(default)]
+    proyectos: BTreeMap<String, CrudoProyecto>,
+}
+
+/// `proyectos.<id>` de `[taller_proyectos]`: solo lo que `sentinela cargo` necesita.
 #[derive(Deserialize, Default)]
 struct CrudoProyecto {
     #[serde(default)]
@@ -103,36 +103,36 @@ struct CrudoBdRama {
     semilla: Option<String>,
 }
 
-/// Ruta de `workspace-manager/config/taller.json` en el área.
-pub fn ruta_taller(area: &Path) -> PathBuf {
-    std::env::var_os("WS_CONFIG_ROOT")
-        .map_or_else(|| area.join("workspace-manager").join("config").join("taller.json"),
-                     |d| PathBuf::from(d).join("taller.json"))
+/// Lee `config.toml` (la ruta de `SENTINELA_CONFIG` o la del usuario) y completa lo que falte
+/// con los ajustes globales ya resueltos.
+pub fn leer(ajustes: &Ajustes) -> anyhow::Result<Taller> {
+    leer_de(&crate::config::ruta_config(), ajustes)
 }
 
-/// Lee `taller.json` y completa lo que falte con los ajustes globales.
-pub fn leer(area: &Path, ajustes: &Ajustes) -> anyhow::Result<Taller> {
-    let ruta = ruta_taller(area);
-    let texto = std::fs::read_to_string(&ruta)
+/// Igual que [`leer`], desde una ruta explícita (pruebas sin tocar la config real).
+pub fn leer_de(ruta: &Path, ajustes: &Ajustes) -> anyhow::Result<Taller> {
+    let texto = std::fs::read_to_string(ruta)
         .map_err(|e| anyhow::anyhow!("no se pudo leer {}: {e}", ruta.display()))?;
-    let crudo: Crudo = serde_json::from_str(&texto)
-        .map_err(|e| anyhow::anyhow!("{} no es válido: {e}", ruta.display()))?;
-    let sync = crudo.sync.unwrap_or(CrudoSync { binario: None, ignorar: Vec::new(), ignorar_por_proyecto: BTreeMap::new() });
-    let bd = crudo.bd.unwrap_or_default();
+    desde_texto(&texto, ajustes).map_err(|e| anyhow::anyhow!("{} no es válido: {e}", ruta.display()))
+}
+
+/// Parsea el texto de la config. Puro: las pruebas no necesitan archivos.
+pub fn desde_texto(texto: &str, ajustes: &Ajustes) -> anyhow::Result<Taller> {
+    let crudo: Crudo = toml::from_str(texto)?;
     Ok(Taller {
-        dir_remoto_base: crudo.dir_remoto_base.unwrap_or_else(|| ajustes.dir_remoto.clone()),
-        target_base: crudo.target_base.unwrap_or_else(|| ajustes.target_base.clone()),
-        lock_url: format!("/usr/local/bin/{}", crudo.lock_wrapper.unwrap_or_else(|| ajustes.lock.clone())),
-        mutagen: sync.binario,
-        ignorar: sync.ignorar,
-        ignorar_por_proyecto: sync.ignorar_por_proyecto,
+        dir_remoto_base: ajustes.dir_remoto.clone(),
+        target_base: ajustes.target_base.clone(),
+        lock_url: format!("/usr/local/bin/{}", ajustes.lock),
+        mutagen: crudo.sync.binario,
+        ignorar: crudo.sync.ignorar,
+        ignorar_por_proyecto: crudo.sync.ignorar_por_proyecto,
         bd: BaseDatos {
-            usuario: bd.usuario.unwrap_or_else(|| "dev".to_owned()),
-            socket: bd.socket.unwrap_or_else(|| "/var/run/postgresql".to_owned()),
-            pg_dump_local: bd.pg_dump_local.or(None),
+            usuario: crudo.bd.usuario.unwrap_or_else(|| "dev".to_owned()),
+            socket: crudo.bd.socket.unwrap_or_else(|| "/var/run/postgresql".to_owned()),
+            pg_dump_local: crudo.bd.pg_dump_local,
         },
-        bd_subcomandos: bd.subcomandos,
-        proyectos: crudo.proyectos.into_iter().map(|(id, p)| (id, ProyectoTaller {
+        bd_subcomandos: crudo.bd.subcomandos,
+        proyectos: crudo.taller_proyectos.proyectos.into_iter().map(|(id, p)| (id, ProyectoTaller {
             basedatos: p.basedatos,
             semilla: p.bd_rama.and_then(|b| b.semilla),
         })).collect(),
@@ -149,7 +149,7 @@ impl Taller {
         salida
     }
 
-    /// Ajustes del taller con las rutas de ESTE archivo (no las de la config de sentinela).
+    /// Ajustes del taller con las rutas ya resueltas (lock como ruta absoluta del taller).
     pub fn ajustes(&self, base: &Ajustes) -> Ajustes {
         Ajustes {
             lugar: base.lugar.clone(),
@@ -166,6 +166,14 @@ impl Taller {
 mod pruebas {
     use super::*;
 
+    fn ajustes() -> Ajustes {
+        Ajustes {
+            lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(),
+            dir_remoto: "/home/dev/taller".into(), target_base: "/var/tmp/glory-target".into(),
+            lock: "cm-heavy".into(),
+        }
+    }
+
     #[test]
     fn los_ignores_suman_los_del_proyecto() {
         let mut por = BTreeMap::new();
@@ -173,5 +181,45 @@ mod pruebas {
         let t = Taller { ignorar: vec![".env".into(), ".git".into()], ignorar_por_proyecto: por, ..Taller::default() };
         assert_eq!(t.ignores("otro"), vec![".env".to_owned(), ".git".to_owned()]);
         assert_eq!(t.ignores("limpiador-pc"), vec![".env".to_owned(), ".git".to_owned(), "/data".to_owned()]);
+    }
+
+    #[test]
+    fn la_config_da_sync_bd_y_proyectos() {
+        let texto = r#"
+[taller]
+host = "dev66"
+dir_remoto = "/home/dev/taller"
+target_base = "/var/tmp/glory-target"
+lock = "cm-heavy"
+
+[sync]
+binario = "C:/bin/mutagen.exe"
+ignorar = [".git", ".env"]
+
+[sync.ignorarPorProyecto]
+limpiador-pc = ["/data"]
+
+[bd]
+usuario = "dev"
+socket = "/var/run/postgresql"
+pgDumpLocal = "C:/pg_dump.exe"
+subcomandos = ["test", "run"]
+
+[taller_proyectos.proyectos."PROYECTO TASKS"]
+basedatos = "tasks"
+
+[taller_proyectos.proyectos."PROYECTO TASKS".bdRama]
+semilla = "seed.sql"
+"#;
+        let t = desde_texto(texto, &ajustes()).unwrap_or_default();
+        assert_eq!(t.mutagen.as_deref(), Some("C:/bin/mutagen.exe"));
+        assert_eq!(t.ignores("limpiador-pc"), vec![".git".to_owned(), ".env".to_owned(), "/data".to_owned()]);
+        assert_eq!(t.bd.usuario, "dev");
+        assert_eq!(t.bd.pg_dump_local.as_deref(), Some("C:/pg_dump.exe"));
+        assert_eq!(t.bd_subcomandos, vec!["test".to_owned(), "run".to_owned()]);
+        let p = t.proyectos.get("PROYECTO TASKS").cloned().unwrap_or_default();
+        assert_eq!(p.basedatos.as_deref(), Some("tasks"));
+        assert_eq!(p.semilla.as_deref(), Some("seed.sql"));
+        assert_eq!(t.lock_url, "/usr/local/bin/cm-heavy");
     }
 }

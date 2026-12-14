@@ -2,7 +2,7 @@
 
 [por que el orden es Access → ingress → DNS → registro] Una app de Access sin política deniega todo,
 así que el host queda cerrado pero no abierto; el ingress antes del DNS evita que el nombre resuelva
-hacia un túnel que no lo conoce; y `registro.json` va al final porque es lo que lee el tablero: si se
+hacia un túnel que no lo conoce; y la sección `[[registro.proyectos]]` de `config.toml` va al final: si se
 escribe antes y un paso falla, el tablero anuncia un host que no existe.
 
 [por que los planificadores son puros] Decidir «crear / ya / repuntar» es donde se rompió una vez: un

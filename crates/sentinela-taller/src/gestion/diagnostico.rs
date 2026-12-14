@@ -20,7 +20,8 @@ pub struct Comprobacion {
 }
 
 /// Secciones permitidas en `roadmap.md` (protocolo §9).
-const SECCIONES: &[&str] = &["Contexto", "Siguiente bloque ejecutable", "Pendientes", "Bloqueos", "Planes activos"];
+// `Siguiente bloque` es el nombre del protocolo; el alias con `ejecutable` sale en roadmaps antiguos.
+const SECCIONES: &[&str] = &["Contexto", "Siguiente bloque", "Siguiente bloque ejecutable", "Pendientes", "Bloqueos", "Planes activos"];
 
 /// `sentinela doctor [--json]`: `0` todo bien, `1` algo falla, `2` no se pudo comprobar.
 pub fn doctor(json: bool) -> i32 {
@@ -135,8 +136,8 @@ fn raiz_de(proyecto: Option<&str>, area: Option<&str>) -> Result<PathBuf> {
         Some(a) => PathBuf::from(a),
         None => subir_a_area(&actual)?,
     };
-    let registro = crate::ficha::Registro::leer(&area)?;
-    let ficha = registro.por_id(id).ok_or_else(|| anyhow::anyhow!("{id} no está en registro.json"))?;
+    let registro = crate::ficha::Registro::leer()?;
+    let ficha = registro.por_id(id).ok_or_else(|| anyhow::anyhow!("{id} no está en [[registro.proyectos]] de config.toml"))?;
     if ficha.ruta.is_empty() { bail!("la ficha de {id} no declara ruta"); }
     Ok(crate::ruta::dentro(&area, &ficha.ruta))
 }
@@ -144,7 +145,7 @@ fn raiz_de(proyecto: Option<&str>, area: Option<&str>) -> Result<PathBuf> {
 fn subir_a_area(desde: &Path) -> Result<PathBuf> {
     let mut dir = desde.to_path_buf();
     loop {
-        if dir.join("workspace-manager").join("config").join("registro.json").is_file() { return Ok(dir); }
+        if crate::contexto::es_area(&dir) { return Ok(dir); }
         if !dir.pop() { bail!("no se encontró el área; pasa --area <carpeta>"); }
     }
 }
@@ -244,6 +245,16 @@ mod pruebas {
         assert!(problemas.iter().any(|(_, d)| d.contains("Historial")), "{problemas:?}");
         assert!(problemas.iter().any(|(_, d)| d.contains("sin formato")), "{problemas:?}");
         assert!(!problemas.iter().any(|(_, d)| d.contains("**Bien.**")), "{problemas:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn la_seccion_siguiente_bloque_del_protocolo_es_valida() {
+        let dir = caja("roadmap-protocolo");
+        std::fs::write(dir.join("roadmap.md"),
+            "# x\n\n## Contexto\n\n## Siguiente bloque\n\n- [ ] `S1` — **Algo.**\n\n## Pendientes\n\n## Bloqueos\n\n## Planes activos\n").ok();
+        let problemas = revisar_roadmap(&dir);
+        assert!(problemas.is_empty(), "{problemas:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

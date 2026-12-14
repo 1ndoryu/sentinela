@@ -70,7 +70,7 @@ fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i3
     let plan = planificar(ctx, op, args)?;
     // Réplica al día: compilar sobre un árbol viejo da un verde que no corresponde a este código.
     let mutagen = ctx.taller.mutagen.as_deref()
-        .ok_or_else(|| anyhow::anyhow!("taller.json no declara sync.binario (Mutagen)"))?;
+        .ok_or_else(|| anyhow::anyhow!("config.toml no declara [sync] binario (Mutagen)"))?;
     sync::asegurar(mutagen, &plan.id, &plan.raiz, &ctx.taller.ignores(&plan.id), &ctx.ajustes)?;
 
     let orden = orden_remota(&plan, &ctx.ajustes, &ctx.taller.bd, es_sqlx_offline(&plan.raiz));

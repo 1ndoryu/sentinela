@@ -1,8 +1,7 @@
-/*! Ficha de un proyecto tal como la declara `workspace-manager/config/registro.json`.
+/*! Ficha de un proyecto tal como la declara la tabla `[registro]` de `config.toml`.
 
-[por que se lee el registro y no un archivo nuevo] El tablero sigue siendo la fuente de qué
-proyectos existen, cómo se arrancan y en qué puertos; `sentinela` es otra puerta al mismo dato, no
-una copia. Duplicarlo obligaría a mantener dos listas que se separarían al primer proyecto nuevo.
+[por que se lee de la config] Desde `S7` `config.toml` es la única fuente de qué proyectos existen,
+cómo se arrancan y en qué puertos; `sentinela` no lee nada de `workspace-manager/config/`.
 
 [por que `deny_unknown_fields` fuera] El registro lleva claves que `sentinela` no usa hoy
 (`tokenPulse`, `despliegue`, `higieneRust`…). Rechazarlas convertiría una mejora del tablero en un
@@ -13,7 +12,6 @@ healths del bloque `build`; el resto del ciclo trabaja sobre la ficha ya resuelt
 decisión en cada paso. */
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
 
 use serde::Deserialize;
 
@@ -189,17 +187,21 @@ pub struct Registro {
     pub proyectos: Vec<Ficha>,
 }
 
+/// La config entera lleva `[registro]` entre otras tablas: se deserializa solo esa sección.
+#[derive(Deserialize)]
+struct ConRegistro {
+    registro: Registro,
+}
+
 impl Registro {
-    /// Lee el registro. La ruta sale de `WS_CONFIG_ROOT` (como el tablero) o de la carpeta del área.
-    pub fn leer(area: &std::path::Path) -> anyhow::Result<Self> {
-        let ruta = std::env::var_os("WS_CONFIG_ROOT")
-            .map(PathBuf::from)
-            .map_or_else(|| area.join("workspace-manager").join("config").join("registro.json"), |d| d.join("registro.json"));
+    /// Lee `[[registro.proyectos]]` de `config.toml` (la ruta de `SENTINELA_CONFIG` o la del usuario).
+    pub fn leer() -> anyhow::Result<Self> {
+        let ruta = crate::config::ruta_config();
         let texto = std::fs::read_to_string(&ruta)
             .map_err(|e| anyhow::anyhow!("no se pudo leer {}: {e}", ruta.display()))?;
-        let registro: Self = serde_json::from_str(&texto)
-            .map_err(|e| anyhow::anyhow!("{} no es un registro válido: {e}", ruta.display()))?;
-        Ok(registro)
+        let con: ConRegistro = toml::from_str(&texto)
+            .map_err(|e| anyhow::anyhow!("{} no tiene un [registro] válido: {e}", ruta.display()))?;
+        Ok(con.registro)
     }
 
     /// Busca por id exacto. El registro no promete orden, así que no se asume.

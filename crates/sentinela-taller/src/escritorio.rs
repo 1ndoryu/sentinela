@@ -61,7 +61,7 @@ fn intentar(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
     let rutas = ctx.rutas(ficha, &ctx.rama(ficha));
 
     let mutagen = ctx.taller.mutagen.clone()
-        .ok_or_else(|| anyhow::anyhow!("taller.json no declara sync.binario (Mutagen)"))?;
+        .ok_or_else(|| anyhow::anyhow!("config.toml no declara [sync] binario (Mutagen)"))?;
     // Sin la réplica al día, el front y el `.exe` se construyen sobre un árbol viejo.
     crate::mutagen::asegurar(&mutagen, &ficha.id, &raiz, &ctx.taller.ignores(&ficha.id), &ctx.ajustes)?;
 

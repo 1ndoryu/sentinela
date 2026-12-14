@@ -23,7 +23,7 @@ use super::Informe;
 /// Base de la API; fija para que ninguna config pueda apuntar a otro sitio.
 const API: &str = "https://api.cloudflare.com/client/v4";
 
-/// Zona, cuenta y túnel que declara `taller.json` en `devPublico`.
+/// Zona, cuenta y túnel que declara `[dev_publico]` en `config.toml`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DevPublico { pub zona: String, pub cuenta: String, pub tunel: String }
 
@@ -185,7 +185,7 @@ fn intentar(ctx: &Contexto, op: &Opciones) -> anyhow::Result<Informe> {
         None => "omitido (sin --proyecto)".to_owned(),
         Some(id) => format!("{} en {id}", plan_registro(ctx, id, &host, puerto)?.0.como_texto()),
     };
-    lineas.push(format!("  4. registro.json   : {registro}"));
+    lineas.push(format!("  4. config.toml     : {registro}"));
 
     let pendiente = acc != Accion::Ya || ing.accion != Accion::Ya || plan_dns == PlanDns::Crear
         || op.proyecto.as_deref().is_some_and(|id| plan_registro(ctx, id, &host, puerto).is_ok_and(|(a, _)| a != Accion::Ya));
@@ -226,16 +226,16 @@ fn intentar(ctx: &Contexto, op: &Opciones) -> anyhow::Result<Informe> {
         if let Ok((accion_reg, nuevo)) = plan_registro(ctx, id, &host, puerto) {
             if accion_reg != Accion::Ya {
                 escribir_registro(ctx, &nuevo)?;
-                lineas.push(format!("✓ registro.json: {host} → puerto {puerto} en {id}"));
+                lineas.push(format!("✓ config.toml: {host} → puerto {puerto} en {id}"));
             }
         }
     }
     Ok(Informe::ok(lineas.join("\n")))
 }
 
-/// Plan para `registro.json`: qué acción y el texto nuevo, sin escribir.
-fn plan_registro(ctx: &Contexto, id: &str, host: &str, puerto: u16) -> anyhow::Result<(Accion, String)> {
-    let ruta = crate::taller::ruta_taller(&ctx.area);
+/// Plan para `[[registro.proyectos]]` de `config.toml`: qué acción y el texto nuevo, sin escribir.
+fn plan_registro(_ctx: &Contexto, id: &str, host: &str, puerto: u16) -> anyhow::Result<(Accion, String)> {
+    let ruta = crate::config::ruta_config();
     let texto = std::fs::read_to_string(&ruta)
         .map_err(|e| anyhow::anyhow!("no se pudo leer {}: {e}", ruta.display()))?;
     let nuevo = fijar_host_publico(&texto, id, host, puerto)?;
@@ -243,70 +243,73 @@ fn plan_registro(ctx: &Contexto, id: &str, host: &str, puerto: u16) -> anyhow::R
     Ok((accion, nuevo))
 }
 
-/// Escribe el registro con tmp+rename, como el tablero.
-fn escribir_registro(ctx: &Contexto, texto: &str) -> anyhow::Result<()> {
-    let ruta = crate::taller::ruta_taller(&ctx.area);
-    let tmp = ruta.with_extension("json.tmp");
+/// Escribe la config con tmp+rename.
+fn escribir_registro(_ctx: &Contexto, texto: &str) -> anyhow::Result<()> {
+    let ruta = crate::config::ruta_config();
+    let tmp = ruta.with_extension("toml.tmp");
     std::fs::write(&tmp, texto)?;
     std::fs::rename(&tmp, &ruta)?;
     Ok(())
 }
 
-/// Mete `host`/`puerto` en el proyecto `id` conservando el formato del archivo.
+/// Mete `host`/`puerto` en el proyecto `id` de `[[registro.proyectos]]` conservando comentarios
+/// y el formato del resto del archivo (`toml_edit`).
 ///
-/// [por que reescribe el bloque y no el JSON entero] El registro se lee a mano y se diffea; volver
-/// a serializarlo entero cambiaría todas las sangrías y el diff dejaría de ser legible.
+/// [por que toml_edit y no reescribir todo] La config se lee y se diffea a mano; reserializarla
+/// entera cambiaría comentarios y sangrías. `hostsPublicos` y `puertosPublicos` van por índice: un
+/// host ya declarado conserva su posición.
 pub fn fijar_host_publico(texto: &str, id: &str, host: &str, puerto: u16) -> anyhow::Result<String> {
-    let marca = format!("\"id\": \"{id}\"");
-    let inicio = texto.find(&marca).ok_or_else(|| anyhow::anyhow!("proyecto \"{id}\" no está en registro.json"))?;
-    let fin = texto[inicio + 1..].find("\"id\": \"").map_or(texto.len(), |i| inicio + 1 + i);
-    let bloque = &texto[inicio..fin];
-    let nuevo_bloque = fijar_puerto(bloque, host, puerto)?;
-    let nuevo = format!("{}{}{}", &texto[..inicio], nuevo_bloque, &texto[fin..]);
-    serde_json::from_str::<Value>(&nuevo).map_err(|e| anyhow::anyhow!("el registro quedaría inválido: {e}"))?;
+    let mut doc: toml_edit::DocumentMut = texto.parse()
+        .map_err(|e| anyhow::anyhow!("la config no es TOML válido: {e}"))?;
+    let proyectos = doc.get_mut("registro").and_then(|r| r.get_mut("proyectos"))
+        .and_then(toml_edit::Item::as_array_of_tables_mut)
+        .ok_or_else(|| anyhow::anyhow!("la config no tiene [[registro.proyectos]]"))?;
+    let tabla = proyectos.iter_mut()
+        .find(|t| t.get("id").and_then(toml_edit::Item::as_str) == Some(id))
+        .ok_or_else(|| anyhow::anyhow!("proyecto \"{id}\" no está en [[registro.proyectos]] de config.toml"))?;
+    let hosts = tabla.get("hostsPublicos").and_then(toml_edit::Item::as_array)
+        .ok_or_else(|| anyhow::anyhow!("falta hostsPublicos en el proyecto {id} de config.toml; añádelo a mano"))?;
+    let puertos = tabla.get("puertosPublicos").and_then(toml_edit::Item::as_array)
+        .ok_or_else(|| anyhow::anyhow!("falta puertosPublicos en el proyecto {id} de config.toml; añádelo a mano"))?;
+    let indice = hosts.iter().position(|h| h.as_str() == Some(host));
+    let mut nuevos_hosts: Vec<String> = hosts.iter().filter_map(|h| h.as_str().map(str::to_owned)).collect();
+    let mut nuevos_puertos: Vec<i64> = puertos.iter().filter_map(|p| p.as_integer()).collect();
+    match indice {
+        Some(i) => {
+            if i < nuevos_puertos.len() { nuevos_puertos[i] = i64::from(puerto); } else { nuevos_puertos.push(i64::from(puerto)); }
+        }
+        None => {
+            if !nuevos_hosts.contains(&host.to_owned()) {
+                nuevos_hosts.push(host.to_owned());
+                nuevos_puertos.push(i64::from(puerto));
+            }
+        }
+    }
+    let tabla = proyectos.iter_mut()
+        .find(|t| t.get("id").and_then(toml_edit::Item::as_str) == Some(id))
+        .ok_or_else(|| anyhow::anyhow!("proyecto \"{id}\" no está en config.toml"))?;
+    tabla["hostsPublicos"] = toml_edit::value(nuevos_hosts.iter().map(String::as_str).collect::<toml_edit::Array>());
+    tabla["puertosPublicos"] = toml_edit::value(nuevos_puertos.iter().copied().collect::<toml_edit::Array>());
+    let nuevo = doc.to_string();
+    // Se valida lo que se va a escribir: un error aquí no debe dejar la config rota.
+    toml::from_str::<toml::Value>(&nuevo)
+        .map_err(|e| anyhow::anyhow!("la config quedaría inválida: {e}"))?;
     Ok(nuevo)
 }
 
-/// `hostsPublicos` y `puertosPublicos` se leen en paralelo: un host ya declarado conserva su índice.
-fn fijar_puerto(bloque: &str, host: &str, puerto: u16) -> anyhow::Result<String> {
-    let hosts_txt = entre_corchetes(bloque, "hostsPublicos")
-        .ok_or_else(|| anyhow::anyhow!("falta \"hostsPublicos\" en el proyecto del registro; añádelo a mano"))?;
-    let puertos_txt = entre_corchetes(bloque, "puertosPublicos")
-        .ok_or_else(|| anyhow::anyhow!("falta \"puertosPublicos\" en el proyecto del registro; añádelo a mano"))?;
-    let items = |t: &str| t.split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect::<Vec<_>>();
-    let hosts = items(hosts_txt);
-    let indice = hosts.iter().position(|h| h == &format!("\"{host}\""));
-    let nuevos_hosts = match indice {
-        Some(_) => hosts_txt.to_owned(),
-        None => { let mut v = hosts; v.push(format!("\"{host}\"")); v.join(", ") }
-    };
-    let mut puertos = items(puertos_txt);
-    match indice {
-        Some(i) if i < puertos.len() => puertos[i] = puerto.to_string(),
-        _ => puertos.push(puerto.to_string()),
-    }
-    let texto = bloque
-        .replacen(&format!("\"hostsPublicos\": [{hosts_txt}]"), &format!("\"hostsPublicos\": [{nuevos_hosts}]"), 1)
-        .replacen(&format!("\"puertosPublicos\": [{puertos_txt}]"), &format!("\"puertosPublicos\": [{}]", puertos.join(", ")), 1);
-    Ok(texto)
+/// Zona, cuenta y túnel de la tabla `[dev_publico]` de `config.toml`.
+pub fn dev_publico(_ctx: &Contexto) -> anyhow::Result<DevPublico> {
+    dev_publico_de(&crate::config::ruta_config())
 }
 
-/// Contenido de `"clave": [ ... ]` dentro del bloque, tal cual está escrito.
-fn entre_corchetes<'a>(bloque: &'a str, clave: &str) -> Option<&'a str> {
-    let marca = format!("\"{clave}\": [");
-    let inicio = bloque.find(&marca)? + marca.len();
-    let fin = bloque[inicio..].find(']')? + inicio;
-    Some(&bloque[inicio..fin])
-}
-
-/// Zona, cuenta y túnel del bloque `devPublico` de `taller.json`.
-pub fn dev_publico(ctx: &Contexto) -> anyhow::Result<DevPublico> {
-    let ruta = crate::taller::ruta_taller(&ctx.area);
-    let texto = std::fs::read_to_string(&ruta).map_err(|e| anyhow::anyhow!("no se pudo leer {}: {e}", ruta.display()))?;
-    let valor: Value = serde_json::from_str(&texto)?;
-    let d = valor.get("devPublico").ok_or_else(|| anyhow::anyhow!("taller.json: falta el bloque 'devPublico'"))?;
-    let campo = |k: &str| d.get(k).and_then(Value::as_str).map(str::to_owned)
-        .ok_or_else(|| anyhow::anyhow!("taller.json: devPublico.{k} vacío"));
+/// Igual que [`dev_publico`], desde una ruta explícita.
+pub fn dev_publico_de(ruta: &std::path::Path) -> anyhow::Result<DevPublico> {
+    let texto = std::fs::read_to_string(ruta).map_err(|e| anyhow::anyhow!("no se pudo leer {}: {e}", ruta.display()))?;
+    let valor: toml::Value = toml::from_str(&texto)
+        .map_err(|e| anyhow::anyhow!("la config no es TOML válido: {e}"))?;
+    let d = valor.get("dev_publico").ok_or_else(|| anyhow::anyhow!("config.toml: falta la tabla [dev_publico]"))?;
+    let campo = |k: &str| d.get(k).and_then(toml::Value::as_str).map(str::to_owned)
+        .ok_or_else(|| anyhow::anyhow!("config.toml: dev_publico.{k} vacío"));
     Ok(DevPublico { zona: campo("zona")?, cuenta: campo("cuenta")?, tunel: campo("tunel")? })
 }
 
@@ -319,50 +322,81 @@ pub fn puerto_de(ficha: &Ficha) -> Option<u16> {
 mod pruebas {
     use super::*;
 
-    fn registro() -> String {
-        r#"{
-  "proyectos": [
-    {
-      "id": "mn",
-      "hostsPublicos": ["mn-dev.z.dev"],
-      "puertosPublicos": [3110],
-      "otros": 1
-    },
-    {
-      "id": "otro"
-    }
-  ]
-}
+    fn config() -> String {
+        r#"# config
+[dev_publico]
+zona = "z.dev"
+cuenta = "c1"
+tunel = "t"
+
+[[registro.externosPropios]]
+exe = "x.exe"
+
+[[registro.proyectos]]
+id = "mn"
+hostsPublicos = ["mn-dev.z.dev"]
+puertosPublicos = [3110]
+otros = 1
+
+[[registro.proyectos]]
+id = "otro"
+
+[[registro.proyectos]]
+id = "tercero"
+hostsPublicos = ["o-dev.z.dev"]
+puertosPublicos = [3000]
 "#.to_string()
+    }
+
+    fn valor(texto: &str) -> Vec<(Vec<String>, Vec<i64>)> {
+        let Ok(v) = toml::from_str::<toml::Value>(texto) else { return Vec::new() };
+        let Some(lista) = v.get("registro").and_then(|r| r.get("proyectos")).and_then(toml::Value::as_array) else { return Vec::new() };
+        lista.iter().map(|p| {
+            let hosts = p.get("hostsPublicos").and_then(toml::Value::as_array)
+                .map(|a| a.iter().filter_map(|h| h.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+            let puertos = p.get("puertosPublicos").and_then(toml::Value::as_array)
+                .map(|a| a.iter().filter_map(toml::Value::as_integer).collect()).unwrap_or_default();
+            (hosts, puertos)
+        }).collect()
     }
 
     #[test]
     fn un_host_nuevo_se_anade_y_el_viejo_conserva_su_indice() {
-        let base = registro();
-        let nuevo = fijar_host_publico(&base, "mn", "dos-dev.z.dev", 3199).unwrap_or_default();
-        assert!(nuevo.contains("\"hostsPublicos\": [\"mn-dev.z.dev\", \"dos-dev.z.dev\"]"), "{nuevo}");
-        assert!(nuevo.contains("\"puertosPublicos\": [3110, 3199]"), "{nuevo}");
+        let nuevo = fijar_host_publico(&config(), "mn", "dos-dev.z.dev", 3199).unwrap_or_default();
+        assert!(nuevo.contains("# config"), "conserva comentarios: {nuevo}");
+        let v = valor(&nuevo);
+        assert_eq!(v[0], (vec!["mn-dev.z.dev".to_owned(), "dos-dev.z.dev".to_owned()], vec![3110, 3199]), "{nuevo}");
         let repunto = fijar_host_publico(&nuevo, "mn", "mn-dev.z.dev", 3111).unwrap_or_default();
-        assert!(repunto.contains("\"puertosPublicos\": [3111, 3199]"), "{repunto}");
-        assert!(repunto.contains("\"otros\": 1"), "{repunto}");
-        assert!(serde_json::from_str::<Value>(&repunto).is_ok());
+        assert_eq!(valor(&repunto)[0], (vec!["mn-dev.z.dev".to_owned(), "dos-dev.z.dev".to_owned()], vec![3111, 3199]), "{repunto}");
+        assert!(repunto.contains("otros = 1"), "{repunto}");
     }
 
     #[test]
     fn un_proyecto_sin_listas_no_se_inventa() {
-        assert!(fijar_host_publico(&registro(), "otro", "x-dev.z.dev", 3110).is_err());
+        assert!(fijar_host_publico(&config(), "otro", "x-dev.z.dev", 3110).is_err());
     }
 
     #[test]
     fn un_id_que_no_existe_falla_antes_de_tocar_nada() {
-        assert!(fijar_host_publico(&registro(), "fantasma", "x-dev.z.dev", 3110).is_err());
+        assert!(fijar_host_publico(&config(), "fantasma", "x-dev.z.dev", 3110).is_err());
     }
 
     #[test]
     fn dos_proyectos_uno_al_lado_del_otro_no_se_pisan() {
-        let base = registro().replace("\"id\": \"otro\"", "\"id\": \"otro\", \"hostsPublicos\": [\"o-dev.z.dev\"], \"puertosPublicos\": [3000]");
-        let nuevo = fijar_host_publico(&base, "mn", "mn-dev.z.dev", 3110).unwrap_or_default();
-        assert!(nuevo.contains("\"o-dev.z.dev\""), "{nuevo}");
-        assert_eq!(nuevo.matches("3110").count(), 1, "{nuevo}");
+        let nuevo = fijar_host_publico(&config(), "mn", "mn-dev.z.dev", 3110).unwrap_or_default();
+        assert_eq!(nuevo, config(), "si ya está, el texto no cambia");
+        let v = valor(&nuevo);
+        assert_eq!(v[2], (vec!["o-dev.z.dev".to_owned()], vec![3000]));
+    }
+
+    #[test]
+    fn dev_publico_sale_de_la_tabla() {
+        let caja = std::env::temp_dir().join(format!("sentinela-devpub-{}", std::process::id()));
+        std::fs::create_dir_all(&caja).ok();
+        let ruta = caja.join("config.toml");
+        std::fs::write(&ruta, config()).ok();
+        let d = dev_publico_de(&ruta).unwrap_or(DevPublico { zona: String::new(), cuenta: String::new(), tunel: String::new() });
+        assert_eq!((d.zona.as_str(), d.cuenta.as_str(), d.tunel.as_str()), ("z.dev", "c1", "t"));
+        let _ = std::fs::remove_dir_all(&caja);
     }
 }

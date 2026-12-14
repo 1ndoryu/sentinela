@@ -4,11 +4,11 @@
 que se perderían al reescribirlo. Los ignorados cambian con cada alta, así que viven en
 `~/.config/sentinela/ignorados.json`, que `sentinela` reescribe sin tocar la config.
 
-[por que el alta escribe en `registro.json`] El tablero sigue siendo la fuente de qué proyectos
-existen (§3.9: puente de transición); duplicar la lista en otro archivo la separaría al primer alta.
+[por que el alta escribe en `config.toml`] Desde `S7` la config es la única fuente de qué proyectos
+existen (`[[registro.proyectos]]`); `sentinela` no lee nada de `workspace-manager/config/`.
 
-[por que el alta pide `--aplicar`] Escribir en el registro del tablero desde un comando es una
-acción con efecto duradero: por defecto solo se enseña el plan. */
+[por que el alta pide `--aplicar`] Escribir en la config desde un comando es una acción con efecto
+duradero: por defecto solo se enseña el plan. */
 
 use std::path::{Path, PathBuf};
 
@@ -96,19 +96,19 @@ pub fn plan_de_alta(entrada: &Path, area: &Path) -> Result<PlanAlta> {
     if !roadmap.is_file() {
         avisos.push("sin roadmap.md: añádelo antes del primer cierre (el protocolo lo exige)".to_owned());
     }
-    if let Some(registro) = ruta_registro(area) {
-        if let Ok(texto) = std::fs::read_to_string(&registro) {
-            if texto.contains(&format!("\"{id}\"")) { bail!("{id} ya está en registro.json"); }
-        }
+    if let Ok(registro) = crate::ficha::Registro::leer() {
+        if registro.por_id(&id).is_some() { bail!("{id} ya está en [[registro.proyectos]] de config.toml"); }
     }
+    let _ = area;
     Ok(PlanAlta { id, ruta, avisos })
 }
 
-/// `sentinela alta <id|carpeta>`: enseña el plan y, con `--aplicar`, añade la ficha.
+/// `sentinela alta <id|carpeta>`: enseña el plan y, con `--aplicar`, añade la ficha a
+/// `[[registro.proyectos]]` de `config.toml`.
 pub fn alta(entrada: Option<&str>, area: Option<&str>, aplicar: bool) -> Result<()> {
     let area = match area {
         Some(a) => PathBuf::from(a),
-        None => area_por_defecto()?,
+        None => crate::contexto::area_por_defecto()?,
     };
     let entrada = match entrada {
         Some(e) => PathBuf::from(e),
@@ -116,46 +116,40 @@ pub fn alta(entrada: Option<&str>, area: Option<&str>, aplicar: bool) -> Result<
     };
     let plan = plan_de_alta(&entrada, &area)?;
     for aviso in &plan.avisos { eprintln!("sentinela: {aviso}"); }
-    let Some(registro) = ruta_registro(&area) else {
-        bail!("no se encontró registro.json del tablero bajo {}", area.display());
-    };
+    let config = crate::config::ruta_config();
+    // `ruta` es relativa a la raíz del área (la carpeta con AGENTS.md).
     let relativa = plan.ruta.strip_prefix(&area).unwrap_or(&plan.ruta).to_string_lossy().replace('\\', "/");
-    let ficha = serde_json::json!({ "id": plan.id, "ruta": relativa, "boton": [], "puertos": [], "healths": [] });
+    let ficha_txt = format!("id = {:?}\nruta = {:?}\nboton = []\npuertos = []\nhealths = []", plan.id, relativa);
     if !aplicar {
-        println!("plan: añadir a {} → {}", registro.display(), serde_json::to_string(&ficha)?);
+        println!("plan: añadir a {} →\n[[registro.proyectos]]\n{ficha_txt}", config.display());
         println!("OK (alta {id} lista; repite con --aplicar para escribir)", id = plan.id);
         return Ok(());
     }
-    let texto = std::fs::read_to_string(&registro)
-        .with_context(|| format!("no se pudo leer {}", registro.display()))?;
-    let mut valor: serde_json::Value = serde_json::from_str(&texto)?;
-    let proyectos = valor.get_mut("proyectos").and_then(serde_json::Value::as_array_mut)
-        .ok_or_else(|| anyhow::anyhow!("registro.json no tiene la lista `proyectos`"))?;
-    proyectos.push(ficha);
-    let respaldo = registro.with_extension("json.pre-alta.bak");
-    std::fs::copy(&registro, &respaldo)?;
-    std::fs::write(&registro, serde_json::to_string_pretty(&valor)?)?;
-    println!("OK (alta {} en {}, respaldo {})", plan.id, registro.display(), respaldo.display());
+    let texto = std::fs::read_to_string(&config)
+        .with_context(|| format!("no se pudo leer {}", config.display()))?;
+    let mut doc: toml_edit::DocumentMut = texto.parse()
+        .map_err(|e| anyhow::anyhow!("{} no es TOML válido: {e}", config.display()))?;
+    let tabla = doc["registro"]["proyectos"].as_array_of_tables_mut()
+        .ok_or_else(|| anyhow::anyhow!("config.toml no tiene [[registro.proyectos]]"))?;
+    let mut nueva = toml_edit::Table::new();
+    nueva["id"] = toml_edit::value(plan.id.as_str());
+    nueva["ruta"] = toml_edit::value(relativa.as_str());
+    nueva["boton"] = toml_edit::value(toml_edit::Array::new());
+    nueva["puertos"] = toml_edit::value(toml_edit::Array::new());
+    nueva["healths"] = toml_edit::value(toml_edit::Array::new());
+    tabla.push(nueva);
+    let respaldo = config.with_extension("toml.pre-alta.bak");
+    std::fs::copy(&config, &respaldo)?;
+    let tmp = config.with_extension("toml.tmp");
+    std::fs::write(&tmp, doc.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, &config)?;
+    println!("OK (alta {} en {}, respaldo {})", plan.id, config.display(), respaldo.display());
     Ok(())
-}
-
-/// Sube desde el directorio actual hasta la carpeta del área (la que tiene `registro.json`).
-fn area_por_defecto() -> Result<PathBuf> {
-    let mut dir = std::env::current_dir()?;
-    loop {
-        if dir.join("workspace-manager").join("config").join("registro.json").is_file() {
-            return Ok(dir);
-        }
-        if !dir.pop() { bail!("no se encontró el área; pasa --area <carpeta>"); }
-    }
-}
-
-fn ruta_registro(area: &Path) -> Option<PathBuf> {
-    if let Some(raiz) = std::env::var_os("WS_CONFIG_ROOT") {
-        return Some(PathBuf::from(raiz).join("registro.json"));
-    }
-    let ruta = area.join("workspace-manager").join("config").join("registro.json");
-    ruta.is_file().then_some(ruta)
 }
 
 fn es_repo(ruta: &Path) -> bool {

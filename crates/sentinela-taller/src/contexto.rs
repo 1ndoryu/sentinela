@@ -23,16 +23,17 @@ pub struct Contexto {
 }
 
 impl Contexto {
-    /// Carga todo desde el área. `None` busca `workspace-manager/config` hacia arriba.
+    /// Carga todo desde `config.toml`. `None` busca el área (la carpeta con `AGENTS.md` y
+    /// `AGENTS-detalle.md`) hacia arriba.
     pub fn nuevo(area: Option<&Path>) -> anyhow::Result<Self> {
         let area = match area {
             Some(a) => a.to_path_buf(),
             None => area_por_defecto()?,
         };
         let base = config::ajustes()?;
-        let taller = taller::leer(&area, &base)?;
-        let registro = Registro::leer(&area)?;
-        // Las rutas del taller ganan: `taller.json` es la ficha que usa el tablero.
+        let taller = taller::leer(&base)?;
+        let registro = Registro::leer()?;
+        // Las rutas del taller ganan: `[taller]` manda sobre los defaults de `ajustes()`.
         let ajustes = taller.ajustes(&base);
         Ok(Self { area, ajustes, taller, registro })
     }
@@ -45,11 +46,11 @@ impl Contexto {
         ))
     }
 
-    /// Raíz local del proyecto: `ruta` de la ficha, relativa al área si lo es.
+    /// Raíz local del proyecto: `ruta` de la ficha, relativa al área. `dentro` quita `..` y
+    /// rutas absolutas, así que una ficha no puede sacar un comando fuera del área.
     pub fn raiz(&self, ficha: &Ficha) -> PathBuf {
-        let ruta = if ficha.ruta.is_empty() { &ficha.id } else { &ficha.ruta };
-        let ruta = Path::new(ruta);
-        let absoluta = if ruta.is_absolute() { ruta.to_path_buf() } else { self.area.join(ruta) };
+        let ruta = if ficha.ruta.is_empty() { ficha.id.as_str() } else { ficha.ruta.as_str() };
+        let absoluta = crate::ruta::dentro(&self.area, ruta);
         absoluta.canonicalize().unwrap_or(absoluta)
     }
 
@@ -72,19 +73,23 @@ impl Contexto {
     }
 }
 
-/// Busca el área: `SENTINELA_AREA`, el padre de `WS_CONFIG_ROOT`, o `workspace-manager` hacia arriba.
-fn area_por_defecto() -> anyhow::Result<PathBuf> {
+/// ¿Es esta carpeta la raíz del área? Lleva los tres documentos del protocolo juntos.
+pub fn es_area(dir: &Path) -> bool {
+    dir.join("AGENTS.md").is_file() && dir.join("AGENTS-detalle.md").is_file()
+}
+
+/// Busca el área: `SENTINELA_AREA`, el padre de `WS_CONFIG_ROOT` (compatibilidad), o un ancestro
+/// con los documentos del protocolo.
+pub fn area_por_defecto() -> anyhow::Result<PathBuf> {
     if let Some(area) = std::env::var_os("SENTINELA_AREA") { return Ok(PathBuf::from(area)); }
     if let Some(config) = std::env::var_os("WS_CONFIG_ROOT") {
         if let Some(padre) = Path::new(&config).parent() { return Ok(padre.to_path_buf()); }
     }
     let inicio = std::env::current_dir()?;
     for candidata in inicio.ancestors() {
-        if candidata.join("workspace-manager").join("config").join("registro.json").is_file() {
-            return Ok(candidata.to_path_buf());
-        }
+        if es_area(candidata) { return Ok(candidata.to_path_buf()); }
     }
-    anyhow::bail!("no encuentro el área de trabajo (ningún 'workspace-manager/config/registro.json' hacia arriba); pásala con --area")
+    anyhow::bail!("no encuentro el área de trabajo (ningún ancestro con AGENTS.md y AGENTS-detalle.md); pásala con --area o SENTINELA_AREA")
 }
 
 #[cfg(test)]
@@ -105,5 +110,21 @@ mod pruebas {
         let ficha = serde_json::from_str::<Ficha>(r#"{"id":"x","ruta":"./otro"}"#).ok();
         assert!(ficha.is_some(), "una ficha mínima debe parsear");
         assert!(ficha.is_some_and(|f| ctx.raiz(&f).ends_with("otro")));
+    }
+
+    #[test]
+    fn la_ruta_con_dos_puntos_queda_dentro_del_area() {
+        let caja = std::env::temp_dir().join("sentinela-contexto-dos-puntos");
+        std::fs::create_dir_all(caja.join("app")).ok();
+        let ctx = Contexto {
+            area: caja.clone(),
+            ajustes: Ajustes { lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(), dir_remoto: "/home/dev/taller".into(),
+                               target_base: "/var/tmp/glory-target".into(), lock: "cm-heavy".into() },
+            taller: Taller::default(),
+            registro: Registro { proyectos: Vec::new() },
+        };
+        let ficha = serde_json::from_str::<Ficha>(r#"{"id":"app","ruta":"../app"}"#).ok();
+        // `../app` relativa a workspace-manager equivale a `app` en la raíz del área.
+        assert!(ficha.is_some_and(|f| ctx.raiz(&f).ends_with("app") && ctx.raiz(&f).starts_with(&caja)));
     }
 }

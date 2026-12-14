@@ -40,35 +40,30 @@ pub fn fijar_host(texto: &str, alias: &str, modo: &str) -> anyhow::Result<String
     if !matches!(modo, "dedicado" | "cohospedado") {
         anyhow::bail!("modo '{modo}': usa dedicado o cohospedado");
     }
-    // [por que se parsea y se vuelve a escribir] Editar el TOML línea a línea ya produjo un
-    // `host` duplicado en `[taller]` (el archivo migrado trae la clave en varios sitios): tocar
-    // el árbol de valores y serializarlo no puede duplicar una clave.
-    let mut doc: toml::Value = toml::from_str(texto)
+    // [por que toml_edit] El archivo tiene comentarios y un orden que se lee a mano; tocar el
+    // documento conserva ambos y no puede duplicar una clave.
+    let mut doc: toml_edit::DocumentMut = texto.parse()
         .map_err(|e| anyhow::anyhow!("la config no es TOML válido: {e}"))?;
     {
-        let tabla = doc.get_mut("taller").and_then(toml::Value::as_table_mut)
+        let tabla = doc.get_mut("taller").and_then(toml_edit::Item::as_table_mut)
             .ok_or_else(|| anyhow::anyhow!("la config no tiene [taller]: cópiala de config.global.ejemplo.toml"))?;
-        tabla.insert("host".to_owned(), toml::Value::String(alias.to_owned()));
-        tabla.insert("modo".to_owned(), toml::Value::String(modo.to_owned()));
+        tabla["host"] = toml_edit::value(alias);
+        tabla["modo"] = toml_edit::value(modo);
     }
     mudar_hosts_de_proyectos(&mut doc, alias);
-    let serie = toml::to_string(&doc).map_err(|e| anyhow::anyhow!("no se pudo serializar: {e}"))?;
-    // La cabecera de comentarios del archivo se conserva: explica de dónde sale.
-    let cabecera: String = texto.lines().take_while(|l| l.trim_start().starts_with('#')).map(|l| format!("{l}\n")).collect();
-    Ok(format!("{cabecera}{serie}"))
+    Ok(doc.to_string())
 }
 
 /// Los proyectos declaran el host donde corren: si el taller se muda, ellos se mudan con él.
-fn mudar_hosts_de_proyectos(doc: &mut toml::Value, alias: &str) {
+fn mudar_hosts_de_proyectos(doc: &mut toml_edit::DocumentMut, alias: &str) {
     let Some(proyectos) = doc
         .get_mut("registro")
         .and_then(|r| r.get_mut("proyectos"))
-        .and_then(toml::Value::as_array_mut)
+        .and_then(toml_edit::Item::as_array_of_tables_mut)
     else { return };
-    for proyecto in proyectos {
-        let Some(tabla) = proyecto.as_table_mut() else { continue };
+    for tabla in proyectos.iter_mut() {
         if tabla.contains_key("host") {
-            tabla.insert("host".to_owned(), toml::Value::String(alias.to_owned()));
+            tabla["host"] = toml_edit::value(alias);
         }
     }
 }
@@ -107,7 +102,7 @@ fn rehacer_mutagen(area: &Path) -> Vec<String> {
     let binario = crate::mutagen::binario();
     // Los ajustes no cambian entre proyectos: leerlos una vez evita repetir el análisis del TOML.
     let Ok(ajustes) = config::ajustes() else { return vec!["no se pudieron leer los ajustes".to_owned()] };
-    let ignores = vec![".git".to_owned(), "target".to_owned(), "node_modules".to_owned()];
+    let Ok(taller) = crate::taller::leer(&ajustes) else { return vec!["no se pudo leer [sync] de la config".to_owned()] };
     let mut avisos = Vec::new();
     for proyecto in proyectos_locales(area) {
         let id = proyecto.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -116,7 +111,7 @@ fn rehacer_mutagen(area: &Path) -> Vec<String> {
         let _ = std::process::Command::new(&binario)
             .args(["sync", "terminate", &sesion])
             .output();
-        if let Err(e) = crate::mutagen::asegurar(&binario, &id, &proyecto, &ignores, &ajustes) {
+        if let Err(e) = crate::mutagen::asegurar(&binario, &id, &proyecto, &taller.ignores(&id), &ajustes) {
             avisos.push(format!("{id}: {e}"));
         }
     }

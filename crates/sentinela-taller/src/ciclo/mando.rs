@@ -209,34 +209,37 @@ pub fn permanente(ctx: &Contexto, id: &str, valor: Option<bool>) -> Informe {
     let Some(valor) = valor else {
         return Informe::ok(format!("permanente {id}: {}", if ficha.es_permanente() { "sí" } else { "no" }));
     };
-    match fijar_permanente(&crate::taller::ruta_taller(&ctx.area), id, valor) {
+    match fijar_permanente(&crate::config::ruta_config(), id, valor) {
         Ok(true) => Informe::ok(format!("permanente {id}: {}", if valor { "sí" } else { "no" })),
         Ok(false) => Informe::ok(format!("permanente {id}: ya estaba en {}", if valor { "sí" } else { "no" })),
         Err(e) => Informe::mal(format!("permanente {id}: {e}")),
     }
 }
 
-/// Deja la entrada `id` en `permanente: valor`; `false` si no había nada que cambiar.
+/// Deja la entrada `id` de `[[registro.proyectos]]` en `permanente: valor`; `false` si no había
+/// nada que cambiar.
 ///
-/// [por que tmp + rename] El registro lo leen el tablero y el doctor a la vez: un truncado a medias
+/// [por que tmp + rename] La config la lee el doctor y los comandos a la vez: un truncado a medias
 /// los dejaría sin ficha. [por que se borra `supervisar`] Dos claves para lo mismo son dos verdades.
+/// [por que toml_edit] Conserva comentarios y formato del resto de la config.
 pub fn fijar_permanente(ruta: &Path, id: &str, valor: bool) -> anyhow::Result<bool> {
     let texto = std::fs::read_to_string(ruta)
-        .map_err(|e| anyhow::anyhow!("registro no legible ({}): {e}", ruta.display()))?;
-    let mut crudo: serde_json::Value = serde_json::from_str(&texto)
-        .map_err(|e| anyhow::anyhow!("registro no legible ({}): {e}", ruta.display()))?;
-    let entradas = crudo.get_mut("proyectos").and_then(serde_json::Value::as_array_mut)
-        .ok_or_else(|| anyhow::anyhow!("registro sin 'proyectos'"))?;
+        .map_err(|e| anyhow::anyhow!("config no legible ({}): {e}", ruta.display()))?;
+    let mut doc: toml_edit::DocumentMut = texto.parse()
+        .map_err(|e| anyhow::anyhow!("config no legible ({}): {e}", ruta.display()))?;
+    let entradas = doc.get_mut("registro").and_then(|r| r.get_mut("proyectos"))
+        .and_then(toml_edit::Item::as_array_of_tables_mut)
+        .ok_or_else(|| anyhow::anyhow!("config sin [[registro.proyectos]]"))?;
     let entrada = entradas.iter_mut()
-        .find(|p| p.get("id").and_then(serde_json::Value::as_str) == Some(id))
-        .ok_or_else(|| anyhow::anyhow!("sin entrada '{id}' en el registro"))?;
-    let ya = entrada.get("permanente").and_then(serde_json::Value::as_bool).unwrap_or(false) == valor
-        && entrada.get("supervisar").is_none();
+        .find(|p| p.get("id").and_then(toml_edit::Item::as_str) == Some(id))
+        .ok_or_else(|| anyhow::anyhow!("sin entrada '{id}' en config.toml"))?;
+    let ya = entrada.get("permanente").and_then(toml_edit::Item::as_bool).unwrap_or(false) == valor
+        && !entrada.contains_key("supervisar");
     if ya { return Ok(false); }
-    entrada["permanente"] = serde_json::Value::Bool(valor);
-    if let Some(obj) = entrada.as_object_mut() { obj.remove("supervisar"); }
-    let tmp = ruta.with_extension("json.tmp");
-    std::fs::write(&tmp, format!("{}\n", serde_json::to_string_pretty(&crudo)?))?;
+    entrada["permanente"] = toml_edit::value(valor);
+    entrada.remove("supervisar");
+    let tmp = ruta.with_extension("toml.tmp");
+    std::fs::write(&tmp, doc.to_string())?;
     std::fs::rename(&tmp, ruta)?;
     Ok(true)
 }
@@ -249,15 +252,16 @@ mod pruebas {
     fn el_registro_queda_con_permanente_y_sin_el_alias() {
         let caja = std::env::temp_dir().join("sentinela-mando-permanente");
         std::fs::create_dir_all(&caja).ok();
-        let ruta = caja.join("registro.json");
-        std::fs::write(&ruta, r#"{"proyectos":[{"id":"x","supervisar":true},{"id":"y"}]}"#).ok();
+        let ruta = caja.join("config.toml");
+        std::fs::write(&ruta, "# config\n[registro]\nversion = 1\n\n[[registro.proyectos]]\nid = \"x\"\nsupervisar = true\n\n[[registro.proyectos]]\nid = \"y\"\n").ok();
         // `true` ya era el valor efectivo (por el alias), pero el alias tiene que salir igual.
         assert_eq!(fijar_permanente(&ruta, "x", true).ok(), Some(true));
         assert_eq!(fijar_permanente(&ruta, "x", true).ok(), Some(false));
         let texto = std::fs::read_to_string(&ruta).unwrap_or_default();
-        assert!(texto.contains("\"permanente\": true"), "{texto}");
+        assert!(texto.contains("permanente = true"), "{texto}");
         assert!(!texto.contains("supervisar"), "{texto}");
-        assert!(texto.contains("\"id\": \"y\""), "{texto}");
+        assert!(texto.contains("id = \"y\""), "{texto}");
+        assert!(texto.contains("# config"), "conserva comentarios: {texto}");
         assert!(fijar_permanente(&ruta, "z", true).is_err());
     }
 
@@ -265,10 +269,10 @@ mod pruebas {
     fn un_registro_ilegible_no_se_pisa() {
         let caja = std::env::temp_dir().join("sentinela-mando-permanente-roto");
         std::fs::create_dir_all(&caja).ok();
-        let ruta = caja.join("registro.json");
-        std::fs::write(&ruta, "{ no json").ok();
+        let ruta = caja.join("config.toml");
+        std::fs::write(&ruta, "[ no toml").ok();
         assert!(fijar_permanente(&ruta, "x", true).is_err());
-        assert_eq!(std::fs::read_to_string(&ruta).unwrap_or_default(), "{ no json");
+        assert_eq!(std::fs::read_to_string(&ruta).unwrap_or_default(), "[ no toml");
     }
 
     #[test]
