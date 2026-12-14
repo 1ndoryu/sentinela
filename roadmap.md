@@ -1,7 +1,8 @@
 # Roadmap — sentinela
 
-Binario único que sustituye a `workspace-manager` + `glory-sentinel` + `varsense`. Construcción
-aislada por el plan `02CA-1` (Bloque B); hasta el corte (`S7`) la autoridad es la de siempre.
+Binario único que sustituye a `workspace-manager` + `glory-sentinel` + `varsense`. Corte hecho
+el 2026-12-14 por decisión de la usuaria («haz el corto»): `sentinela` es el gate oficial en
+beta y Sentinel/VarSense son legacy sin uso (ver `AGENTS.md` §7 del área).
 
 ## Contexto
 
@@ -22,18 +23,17 @@ mutación, §11 filtro y tiempos).
 
 ## Siguiente bloque ejecutable
 
-- [ ] `S6` — **Piloto real, convivencia 48–72 h y Go/No-Go `v1.0.0`.** Criterio de hecho: cuatro
-  tareas reales (Rust, fullstack, TS y solo-docs) cerradas con `sentinela check` + `close`, cero
-  escapes críticos frente a `Arranque gate`, `self-install` y `hook` probados en real, y la puerta
-  cuantitativa del plan en verde. Bloqueado por el calendario: necesita días de uso, no código.
-  Piloto corto hecho el 2026-12-14 con `prueba-daw` (ver `Agente/completados/tareas-2026-12-14.md`):
-  no sustituye a esta puerta ni autoriza el corte.
+- [x] `S6/S7-corto` — **Corte corto a `sentinela` en beta (2026-12-14).** Hecho: la usuaria
+  ordenó «haz el corto», sin convivencia de 48–72 h ni puerta `v1.0.0`. `sentinela` es el gate
+  oficial; Sentinel/VarSense son legacy. Piloto corto con `prueba-daw` (ver
+  `Agente/completados/tareas-2026-12-14.md`). Beta: todo error o falso positivo en uso real se
+  corrige aquí en la misma tarea o se anota abajo con evidencia.
 - [ ] `S4-resto` — **Cerrar los huecos que queden de `S4`.** Ya hecho (2026-12-14): `taller
   cambiar-host`, `config migrar --aplicar`, intercepto del guard (`guardia comprobar` +
   `scripts/guardia.bash`), primera línea `OK`/`FAIL`/`BLOQUEADO(75)`, resto de `close`, `app`
   CLI Windows y `ssh -G` en `host_permitido` (sin lista negra por IP; usuario efectivo
   `root` rechazado). Evidencia en `Agente/completados/tareas-2026-12-14.md`.
-  Queda solo lo que `S6`/`S7` exigen en real. Dueño: este repo.
+  Queda solo deuda beta que aparezca en uso real. Dueño: este repo.
 - [x] `S0-auto-sync` — **Sincronizar `~/.config/sentinela/config.toml` portátil → taller por hash.**
   Hecho el 2026-12-14: `transporte::sincronizar_config_si_cambio` corre al principio de `correr` y
   antes de delegar `check`; la marca `config-sync.hash` evita la sesión cuando no cambió nada.
@@ -46,9 +46,9 @@ mutación, §11 filtro y tiempos).
 
 ## Pendientes
 
-- [ ] `S7` — **Corte global a `sentinela`.** Bloqueado: necesita autorización explícita de la
-  usuaria, una ventana sin otros agentes y el lote `root` (instalación de `cm-heavy`/`cm-sweep`,
-  `tmpfiles.d`, crontab), que aplica ella. Prohibido por el plan antes del Go/No-Go de `S6`.
+- [ ] `S7` — **Corte global a `sentinela`.** Hecho en protocolo el 2026-12-14 (ver `S6/S7-corto`
+  arriba): `sentinela` beta es el gate oficial y Sentinel/VarSense son legacy. Queda fuera de este
+  repo el lote `root` de la 66 (`M1`).
 - [ ] `M1` — **Provisionar el taller aislado en la VPS principal (66).** El taller ya vive en
   la 66 como `dev` (alias `dev66`, `cohospedado`); falta el lote `root` de aislamiento
   (`taller.slice`, `tmpfiles.d`, cuotas de `cm-heavy`/`cm-sweep` solo-taller), que aplica la
@@ -57,11 +57,10 @@ mutación, §11 filtro y tiempos).
 
 ## Bloqueos
 
-- `S6` no se puede adelantar: exige 48–72 h de convivencia con el gate viejo y 4 tareas reales.
-- `S7` y `M1` dependen de una decisión de la usuaria (autorización + lote `root`); el resto de su
-  trabajo ya está escrito y probado en este repo.
-- `.exe` de Windows: **resuelto el 2026-12-14**; el taller tiene `cargo-xwin` y `lld-link`, y el
-  `.exe` corre en el portátil. Lo que falta es solo el reemplazo atómico en vivo (`S6`).
+- El lote `root` de aislamiento en la 66 (`cm-sweep`, `taller.slice`, `tmpfiles.d`) lo aplica la
+  usuaria; sin él no se toca producción. `cm-heavy` ya corre en la 66.
+- `.exe` de Windows: el binario viejo (`0.1.0`, 2026-12-13) corre en el portátil. El nuevo no se
+  pudo construir en la 66 el 2026-12-14: no hay `cargo-xwin`, `clang` ni `lld-link` (verificado).
 - La VPS 89 está fuera de servicio desde el 2026-12-14; el taller vive en la principal (66).
   No se reabre sin decisión de la usuaria.
 - `F2` (`replica-sonido`): **hecho el 2026-12-14** (commit `844744e`). Ese repo no tiene `origin`:

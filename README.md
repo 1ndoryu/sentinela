@@ -2,11 +2,14 @@
 
 Gate y mando del taller en un solo binario Rust: análisis léxico de reglas, clasificación de
 alcance por `git diff`, cola `heavy` y limpieza `sweep-dev` de la VPS principal, y el mando operativo
-(`up`, `stop`, `status`, `app`, `close`…) que hoy vive en `workspace-manager` y `rcargo.mjs`.
+(`up`, `stop`, `status`, `app`, `close`…).
 
-Es un repo aislado mientras se construye (fases `S0`–`S6` del plan `02CA-1`). Hasta el corte
-oficial (`S7`) la autoridad sigue siendo `glory-sentinel` + `varsense` + `workspace-manager`:
-sentinela solo se prueba en modo sombra.
+**Estado: beta (`0.1.0`), gate oficial desde el 2026-12-14 por decisión de la usuaria.**
+Sentinel y VarSense son **legacy: no se usan**. `sentinela` puede tener errores y falsos
+positivos; cuando aparecen se corrigen en este repo (regla o código, con prueba) y se reinstala
+con `self-install`. No hay convivencia de 48–72 h ni puerta `v1.0.0` pendiente: el «corte» ya
+está hecho en protocolo (`AGENTS.md` §7). Lo que queda fuera de este repo es el lote `root`
+de aislamiento en la 66 (`M1`), que aplica la usuaria.
 
 ## Crates
 
