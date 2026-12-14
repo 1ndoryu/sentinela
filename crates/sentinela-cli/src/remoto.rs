@@ -9,6 +9,20 @@ llega ninguno.
 
 use std::io::Write as _;
 
+/// Binario de `sentinela` en el taller, con ruta absoluta bajo `$HOME`.
+///
+/// [por que no va el nombre a secas] El ssh no interactivo no trae `~/.local/bin` en el PATH: un
+/// `sentinela` pelado salía con 127 («command not found») aunque el taller lo tuviera instalado.
+/// `"$HOME"` entre comillas dobles lo expande el shell remoto y aguanta rutas con espacios.
+pub const SENTINELA_REMOTO: &str = "\"$HOME/.local/bin/sentinela\"";
+
+/// Orden remota común: deja el manifiesto por stdin y ejecuta `sentinela <sub>` en el taller.
+pub fn orden_con_manifiesto(destino: &str, sub: &str) -> String {
+    format!(
+        "mkdir -p ~/.local/share/sentinela/alcance && cat > {destino} && {SENTINELA_REMOTO} {sub}"
+    )
+}
+
 /// Ejecuta `orden` en `host` con `entrada` en su stdin. Devuelve el código de salida del remoto.
 pub fn delegar(host: &str, orden: &str, entrada: &[u8]) -> i32 {
     let mut hijo = match std::process::Command::new("ssh")
@@ -116,7 +130,7 @@ pub fn ruta_remota(proyecto: &str) -> String {
 
 #[cfg(test)]
 mod pruebas {
-    use super::codigo_de_salida;
+    use super::{codigo_de_salida, orden_con_manifiesto};
 
     /// `75` y `2` cruzan el ssh intactos: aplastarlos a `1` convertiría «taller ocupado» en
     /// «hay hallazgos», y el agente reintentaría contra un gate que nunca corrió.
@@ -126,5 +140,13 @@ mod pruebas {
         assert_eq!(codigo_de_salida(Some(2)), 2);
         assert_eq!(codigo_de_salida(Some(1)), 1);
         assert_eq!(codigo_de_salida(None), 1);
+    }
+
+    /// La orden remota llama al binario con ruta absoluta bajo `$HOME`, no a uno del PATH.
+    #[test]
+    fn la_orden_remota_usa_el_binario_del_taller() {
+        let orden = orden_con_manifiesto("~/.local/share/sentinela/alcance/x.json", "check --en-taller");
+        assert!(orden.contains("\"$HOME/.local/bin/sentinela\" check --en-taller"), "{orden}");
+        assert!(!orden.contains(" sentinela check"), "{orden}");
     }
 }
