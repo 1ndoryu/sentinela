@@ -21,8 +21,21 @@ const DIRS_TECNICOS: &[&str] = &[
     ".freebuff",
 ];
 
-/// Archivo generado o de datos que jamás se lee.
-fn es_tecnico(ruta: &Path) -> bool {
+/// Copias de terceros y material archivado dentro de un proyecto: tampoco son código propio.
+///
+/// [por que se filtran] Antes sumaban **13 540 de los 20 218 hallazgos** del barrido del taller
+/// (13 111 en `glory-harness/data/referencias-cli/`, que son fuentes de `vscode`, `opencode` y
+/// similares) y 11 de los 25 segundos que tardaba el barrido completo. Ninguna regla puede
+/// arreglar ese código: solo infla el total y esconde el ruido propio.
+const DIRS_AJENOS: &[&str] = &[
+    "referencias-cli", ".quality-tools", "_archivo", "_archivado", "third_party", "third-party",
+];
+
+/// Archivo generado, de datos o de terceros que jamás se lee.
+///
+/// Público para que las reglas que recorren el árbol por su cuenta (por ejemplo `higiene-cargo`
+/// con los `Cargo.toml`) apliquen la misma lista y no analicen copias ajenas.
+pub fn es_tecnico(ruta: &Path) -> bool {
     let nombre = ruta.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if matches!(nombre, "package-lock.json" | "Cargo.lock" | "pnpm-lock.yaml" | "yarn.lock" | "bun.lockb") {
         return true;
@@ -36,7 +49,7 @@ fn es_tecnico(ruta: &Path) -> bool {
     // `tools/<herramienta>/fixtures/equivalence`): su código es malo a propósito.
     if partes.contains(&"fixtures") { return true; }
     ruta.components().any(|c| {
-        c.as_os_str().to_str().is_some_and(|s| DIRS_TECNICOS.contains(&s))
+        c.as_os_str().to_str().is_some_and(|s| DIRS_TECNICOS.contains(&s) || DIRS_AJENOS.contains(&s))
     })
 }
 
@@ -109,6 +122,16 @@ mod pruebas {
         assert!(es_tecnico(Path::new("a/node_modules/x.js")));
         assert!(es_tecnico(Path::new("a/target/debug/x.rs")));
         assert!(!es_tecnico(Path::new("src/main.rs")));
+    }
+
+    /// Las copias de terceros y el archivo no entran al análisis; el código propio, sí.
+    #[test]
+    fn las_copias_de_terceros_no_se_analizan() {
+        assert!(es_tecnico(Path::new("data/referencias-cli/vscode/src/a.ts")));
+        assert!(es_tecnico(Path::new(".quality-tools/sentinel/src/a.ts")));
+        assert!(es_tecnico(Path::new("_archivo/viejo/a.rs")));
+        assert!(!es_tecnico(Path::new("src/archivo/a.rs")));
+        assert!(!es_tecnico(Path::new("data/pagos.json")));
     }
 
     #[test]

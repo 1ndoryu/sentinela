@@ -9,12 +9,14 @@ Las etapas `S0`–`S7` del plan `area-trabajo/Agente/planes/plan-disco-cola-y-ga
 se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --all` en 0) desde
 `S1a`. Todo el cómputo va a la VPS 89 con `scripts/run-cargo.mjs`.
 
-**Estado del gate (2026-12-14, árbol `main` empujado):** `cargo test` **298 tests en verde**,
+**Estado del gate (2026-12-14, árbol `main` empujado):** `cargo test` **300 tests en verde**,
 `clippy --all-targets -D warnings` limpio, `check --all` sobre `sentinela` **exit 0**
 (`escaneados: rs=158 ts=0 js=2 css=0`), barrido del taller **23 de 23 proyectos con `rc=1`** (hay
-hallazgos, ninguno falló) y códigos `0/1/2/75` confirmados contra el binario instalado. Medición de
-falsos positivos: **2 de 60 = 3,3 %**. Evidencia en
-`Agente/completados/validacion-sombra-2026-12-13.md` (§7 muestra, §9 batería, §10 mutación).
+hallazgos, ninguno falló) y códigos `0/1/2/75` confirmados contra el binario instalado. El barrido
+completo de los 23 proyectos da **6 541 hallazgos, todos de código propio, en 9,8 s** (antes 20 218
+en 24,8 s: 13 540 eran copias de terceros). Medición de falsos positivos: **2 de 60 = 3,3 %**.
+Evidencia en `Agente/completados/validacion-sombra-2026-12-13.md` (§7 muestra, §9 batería, §10
+mutación, §11 filtro y tiempos).
 
 ## Siguiente bloque ejecutable
 
@@ -27,7 +29,7 @@ falsos positivos: **2 de 60 = 3,3 %**. Evidencia en
   `config migrar --aplicar`, `run`/`guardia`, primera línea estándar `OK`/`FAIL`/`BLOQUEADO(75)` y
   el resto de `close` (privacidad `--staged`, supresiones del diff, ramas sueltas, procesos
   propios). Dueño: este repo. Límite actual: sin toolchain MSVC en el portátil (ver «Bloqueos»).
-- [ ] `S0-auto-sync` — **Sincronizar `~/.config/sentinela/config.toml` laptop → 89 por hash.**
+- [ ] `S0-auto-sync` — **Sincronizar `~/.config/sentinela/config.toml` portátil → 89 por hash.**
   Criterio de hecho: cambiar la config en el portátil y que la 89 reciba la copia (`0600`) antes del
   siguiente comando remoto. Dueño: `sentinela-taller` (`sincronizar_config` ya existe, falta
   invocarlo al arrancar los comandos remotos).

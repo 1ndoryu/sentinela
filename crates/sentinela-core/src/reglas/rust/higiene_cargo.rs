@@ -21,7 +21,12 @@ pub struct HigieneCargo;
 pub fn hallazgos(raiz: &Path) -> Vec<Hallazgo> {
     let mut salida = Vec::new();
     let mut rutas: Vec<std::path::PathBuf> = Vec::new();
-    for entrada in WalkBuilder::new(raiz).hidden(false).git_ignore(true).build().flatten() {
+    // Misma lista de exclusiones que `descubrir`: un manifiesto de una copia de terceros no es
+    // deuda propia (marcaba `data/referencias-cli/claurst/src-rust/Cargo.toml`).
+    let caminata = WalkBuilder::new(raiz).hidden(false).git_ignore(true)
+        .filter_entry(|e| e.depth() == 0 || !crate::descubrir::es_tecnico(e.path()))
+        .build();
+    for entrada in caminata.flatten() {
         if entrada.file_name() == "Cargo.toml" && entrada.file_type().is_some_and(|t| t.is_file()) {
             rutas.push(entrada.path().to_path_buf());
         }
@@ -124,6 +129,19 @@ mod pruebas {
         std::fs::create_dir_all(&dir).ok();
         std::fs::write(dir.join("Cargo.toml"), contenido).ok();
         dir
+    }
+
+    /// El manifiesto de una copia de terceros no se revisa: no es deuda propia.
+    #[test]
+    fn el_manifiesto_de_una_copia_ajena_no_entra() {
+        let dir = temporal("ajeno", "[package]\nname = \"x\"\nversion = \"0.1.0\"\n[dependencies]\na = { version = \"*\" }\n");
+        let ajeno = dir.join("data").join("referencias-cli").join("lib");
+        std::fs::create_dir_all(&ajeno).ok();
+        std::fs::write(ajeno.join("Cargo.toml"), "[package]\nname = \"a\"\nversion = \"*\"\n").ok();
+        let encontrados = hallazgos(&dir);
+        assert_eq!(encontrados.len(), 1, "solo el propio: {encontrados:?}");
+        assert!(encontrados[0].ruta == "Cargo.toml", "{:?}", encontrados[0].ruta);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
