@@ -72,11 +72,15 @@ pub struct BdDesdeLocal {
     pub verificar: Vec<String>,
 }
 
-/// Lo que la ficha declara de su aplicación de escritorio.
+/// Lo que la ficha declara de su aplicación de escritorio (`appEscritorio` en `config.toml`: `srcTauri`, `front`, `instalado`).
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppEscritorio {
+    #[serde(default)]
     pub src_tauri: Option<String>,
+    #[serde(default)]
     pub front: Option<String>,
+    #[serde(default)]
     pub instalado: Option<String>,
 }
 
@@ -344,6 +348,21 @@ mod pruebas {
         assert_eq!(f.pares_tunel(Modo::Dev), vec![(3100, 3100), (5000, 5000)]);
         let sin = ficha(r#"{"id":"v","puertos":[3100],"boton":[],"tunelSsh":false}"#)?;
         assert!(sin.pares_tunel(Modo::Dev).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn app_escritorio_lee_src_tauri_en_camel_case() -> anyhow::Result<()> {
+        // La config usa `[registro.proyectos.appEscritorio]` con `srcTauri`; sin camelCase se caía
+        // al valor por defecto `src-tauri` y `sentinela app` decía que no era app de escritorio.
+        let con: ConRegistro = toml::from_str(
+            "[[registro.proyectos]]\nid = \"x\"\n[registro.proyectos.appEscritorio]\nfront = \"clients/desktop\"\nsrcTauri = \"clients/desktop/src-tauri\"\ninstalado = \"C:/x/x.exe\"\n",
+        )?;
+        let app = con.registro.proyectos[0].app_escritorio.as_ref()
+            .ok_or_else(|| anyhow::anyhow!("falta appEscritorio"))?;
+        assert_eq!(app.src_tauri.as_deref(), Some("clients/desktop/src-tauri"));
+        assert_eq!(app.front.as_deref(), Some("clients/desktop"));
+        assert_eq!(app.instalado.as_deref(), Some("C:/x/x.exe"));
         Ok(())
     }
 
