@@ -194,4 +194,21 @@ mod pruebas {
     fn un_texto_cualquiera_no_nombra_clases() {
         assert!(consumidores("const motivo = \"sin clases aquí\";\n").is_empty());
     }
+
+    /// Un mapa de tamaños o una función `claseX` transportan clases aunque el nombre no lo diga.
+    #[test]
+    fn el_portador_se_reconoce_por_su_nombre() {
+        assert!(abre_portador("const mapaTamano = { sm: 'avatarSm' };"));
+        assert!(abre_portador("const clasesBoton = 'x';"));
+        assert!(abre_portador("function claseEstado(x) {"));
+        assert!(!abre_portador("const total = 3;"));
+    }
+
+    /// `closest(…)` y `querySelector(…)` consumen la clase que llevan en la cadena.
+    #[test]
+    fn el_selector_por_closest_y_query_cuenta_como_consumo() {
+        assert!(es_consumo("const fila = e.closest('.fila');"));
+        assert!(es_consumo("const x = document.querySelector('.chip');"));
+        assert!(!es_consumo("const y = 3;"));
+    }
 }
