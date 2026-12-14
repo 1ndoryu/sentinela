@@ -35,6 +35,8 @@ se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --
 
 ## Hecho recientemente
 
+- `S1a-remoto` (2026-12-13): `main` empujado a `origin` (`github.com/1ndoryu/sentinela`); el respaldo
+  que faltaba antes de `S6`/`S7` ya existe.
 - `S5-cierre` (2026-12-13): muestra final de 60 hallazgos (semilla 1414) sobre el binario con las
   24 reglas afinadas → **2 falsos positivos = 3,3 %** (`< 5 %` del plan), con 20 226 hallazgos
   totales y **6 678 propios** (−19 % desde la primera pasada, sin perder detecciones: los tests de
