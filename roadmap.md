@@ -27,13 +27,20 @@ se ejecutan aquí, en orden, con autovigilancia obligatoria (`sentinela check --
   falsos positivos = 3,3 %** (umbral `< 5 %`), `n-plus-1-query` sin marcar `<select` en
   expresiones regulares, y comparación con `varsense` sustituida por cobertura de reglas (su
   binario no tiene build en la 89). Detalle en `Agente/completados/validacion-sombra-2026-12-13.md`
-  §7; códigos `0/1/2/75` verificados en §8.
+  §7; códigos `0/1/2/75` verificados en §9 y la mutación de cada test en §10.
 - [ ] `S7` — **Corte global.** Reservado a la usuaria (OK explícito y lote `root`).
 - [ ] `S0-auto-sync` — **Sincronizar `~/.config/sentinela/config.toml` laptop → 89 por hash.** Criterio
   de hecho: cambiar la config en el laptop y que la 89 reciba la copia (`0600`) antes del siguiente
   comando remoto.
 
 ## Hecho recientemente
+
+- `S5-auditoría` (2026-12-14): barrido del taller de punta a punta (23/23 proyectos con `rc=1` y su
+  línea `escaneados:`, 0 errores), 20 218 hallazgos (6 678 propios), **298 tests**, `clippy
+  --all-targets -D warnings` en 0 y `check --all` sobre `sentinela` en 0. Los 24 tests de reglas
+  corregidas se mutaron uno a uno: fallan sin el arreglo y pasan con él. Ocho de esos tests no
+  distinguían el cambio (no llegaban a la rama nueva) y se reforzaron. `build-release.mjs` ahora
+  pasa `--target x86_64-pc-windows-msvc` y falla si falta el `.exe`.
 
 - `S1a-remoto` (2026-12-13): `main` empujado a `origin` (`github.com/1ndoryu/sentinela`); el respaldo
   que faltaba antes de `S6`/`S7` ya existe.
