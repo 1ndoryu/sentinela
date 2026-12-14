@@ -1,6 +1,6 @@
 # Cómo trabaja un agente en `sentinela`
 
-1. `hostname; whoami` antes de nada: se edita en el portátil, se compila en la VPS 89.
+1. `hostname; whoami` antes de nada: se edita en el portátil, se compila en la VPS principal.
 2. Nada de `cargo` a mano: `node scripts/run-cargo.mjs <args>`. El target, la sesión de Mutagen y
    el `cm-heavy` los pone `rcargo.mjs`.
 3. Una regla = un archivo `crates/sentinela-core/src/reglas/<regla>.rs` de menos de 150 líneas, más

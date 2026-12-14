@@ -1,12 +1,12 @@
-/*! `sentinela test [filtro]`: compila y prueba en la 89 solo las etapas que el alcance pide.
+/*! `sentinela test [filtro]`: compila y prueba en el taller solo las etapas que el alcance pide.
 
-[por que el plan se calcula en la 89] El sello verde y el `cm-heavy` viven allí: quien corre las
+[por que el plan se calcula en el taller] El sello verde y el `cm-heavy` viven allí: quien corre las
 etapas es quien sabe qué ya está medido. El portátil solo calcula la huella (necesita `.git`) y
-manda el manifiesto; este comando corre en la 89 con `--en-taller` y no crea nada propio.
+manda el manifiesto; este comando corre en el taller con `--en-taller` y no crea nada propio.
 
 [por que no hay `cargo` invocado por fuera de `cm-heavy`] AGENTS §2: el lock, el target y
 `RUSTC_WRAPPER=` son del wrapper. Aquí se compone exactamente esa línea (`rcargo` la genera igual)
-porque el binario ya está en la 89 y no puede volver a pasar por Node. */
+porque el binario ya está en el taller y no puede volver a pasar por Node. */
 
 use std::path::{Path, PathBuf};
 
@@ -23,15 +23,15 @@ pub struct Opciones {
     pub proyecto: Option<String>,
     /// Filtro de `cargo test`.
     pub filtro: Option<String>,
-    /// Host SSH del taller (`dev89`).
+    /// Host SSH del taller (`dev66`).
     pub host: String,
-    /// Réplica del proyecto en la 89 (`/home/dev/taller/<id>`).
+    /// Réplica del proyecto en el taller (`/home/dev/taller/<id>`).
     pub dir_remoto: String,
-    /// `CARGO_TARGET_DIR` del proyecto en la 89.
+    /// `CARGO_TARGET_DIR` del proyecto en el taller.
     pub target: String,
     /// Envoltorio de carga pesada (`cm-heavy`).
     pub lock: String,
-    /// Ejecutarse aquí mismo: es la 89, ya con la réplica delante.
+    /// Ejecutarse aquí mismo: es el taller, ya con la réplica delante.
     pub en_taller: bool,
 }
 
@@ -70,7 +70,7 @@ fn local(opciones: &Opciones) -> i32 {
     0
 }
 
-/// Lleva el manifiesto a la 89 y corre allí el mismo binario en modo `--en-taller`.
+/// Lleva el manifiesto al taller y corre allí el mismo binario en modo `--en-taller`.
 ///
 /// [por que por stdin y no por `scp`] Un `scp` es un segundo camino a la misma máquina; con la
 /// entrada estándar el manifiesto viaja en la misma conexión que la orden y no queda un archivo
@@ -113,7 +113,7 @@ fn delegar(opciones: &Opciones) -> i32 {
     );
     // La salida del remoto va a la consola del agente tal cual: es la evidencia que se lee.
     let codigo = crate::remoto::delegar_manifiesto(&opciones.host, &orden, &manifiesto);
-    // Verde remoto = sello también en el portátil: la 89 ya lo escribió, esta copia evita el ssh
+    // Verde remoto = sello también en el portátil: el taller ya lo escribió, esta copia evita el ssh
     // de la próxima vez. Si el guardado falla, la corrida sigue siendo válida; se avisa y se sigue.
     if codigo == 0 {
         if let Err(e) = cache::anotar(
@@ -161,7 +161,7 @@ fn calcular(opciones: &Opciones, version: &str) -> anyhow::Result<Plan> {
 fn correr(opciones: &Opciones, plan: &Plan, etapa: Etapa) -> Result<(), i32> {
     if etapa == Etapa::Tsc { return correr_tsc(opciones, plan); }
     let args = argumentos(opciones, plan, etapa);
-    eprintln!("sentinela: {etapa} en la 89…", etapa = etapa.etiqueta());
+    eprintln!("sentinela: {etapa} en el taller…", etapa = etapa.etiqueta());
     // `cm-heavy` es el envoltorio del taller: sin él, dos builds pisan el mismo target. Se pasa por
     // `bash -lc` para tener el PATH del login (cargo vive en `~/.cargo/bin`, node en `~/.local/bin`),
     // que el ssh no interactivo no trae.

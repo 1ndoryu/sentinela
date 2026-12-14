@@ -2,7 +2,7 @@
 
 [por que dos niveles] `doctor` responde «¿puede el taller trabajar?» (config, ssh, cola, disco);
 `problemas` responde «¿qué le falta a este proyecto para cumplir el protocolo?» (roadmap, git,
-excepciones). Mezclarlos obligaría a mirar la 89 para revisar un roadmap.
+excepciones). Mezclarlos obligaría a mirar el taller para revisar un roadmap.
 
 [por que el doctor sale con 2] Un `doctor` que no puede comprobar (sin ssh) no es lo mismo que un
 taller con un fallo: `1` es «hay algo mal», `2` es «no pude mirar». */

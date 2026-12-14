@@ -5,7 +5,7 @@
 `--version` (abre una ventana), un CLI sí. Separarlos en dos comandos obligaría a recordar cuál es
 cuál.
 
-[por que se compila en la 89] El portátil no tiene toolchain MSVC; la 89 sí tiene `cargo-xwin` y
+[por que se compila en el taller] El portátil no tiene toolchain MSVC; el taller sí tiene `cargo-xwin` y
 `lld-link`. El `.exe` viaja de vuelta por el mismo `ssh` de `traer`, no por `scp`.
 
 [por que se instala y luego se prueba] Copiar el archivo no es entregar: si el binario nuevo no
@@ -76,7 +76,7 @@ fn intentar(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
 
 /// `cargo xwin build --release` con el paquete, el binario, el target y el cache de xwin.
 ///
-/// [por que `--prepath`] En la 89 `lld-link` vive en `/usr/lib/llvm-18/bin`, que no está en el
+/// [por que `--prepath`] En el taller `lld-link` vive en `/usr/lib/llvm-18/bin`, que no está en el
 /// `PATH` de una sesión no interactiva; sin él `cargo-xwin` falla al enlazar.
 fn orden_build(cli: &AppCli, target_dir: &str) -> String {
     let mut partes: Vec<String> = vec![

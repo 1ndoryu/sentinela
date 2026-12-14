@@ -1,4 +1,4 @@
-/*! ¿Está el proyecto arriba en la 89, a medias, o parado?
+/*! ¿Está el proyecto arriba en el taller, a medias, o parado?
 
 [por que no basta mirar `tmux`] Una sesión viva con el proceso muerto pasa el `has-session`; un
 puerto que responde 200 puede serlo de otro proceso; y un túnel cerrado deja un servicio sano que el
@@ -21,7 +21,7 @@ use crate::rutas::Rutas;
 use crate::sondas;
 use crate::transporte;
 
-/// Foto del proyecto en la 89, con lo que la sostiene.
+/// Foto del proyecto en el taller, con lo que la sostiene.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Situacion {
     Arriba { sesiones: usize, tunel: Option<u32> },
@@ -57,7 +57,7 @@ pub fn situacion(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas) -> Si
     }
     // Con sesiones vivas hay algo que sondear; sin ellas, el puerto que responda es de otro.
     let responden = if vivas > 0 {
-        // Con túnel se sondea el extremo del portátil (es lo que verá el navegador); sin él, la 89.
+        // Con túnel se sondea el extremo del portátil (es lo que verá el navegador); sin él, el taller.
         remotos.iter().zip(locales.iter()).all(|(p, l)| {
             let (ruta, marcador) = ficha.ruta_sonda(modo, *p);
             if ficha.usa_tunel() && tunel.is_some() {

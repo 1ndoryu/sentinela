@@ -8,7 +8,7 @@ usuario mantiene con su propio git. La librería añadiría minutos de compilaci
 con espacios, así que esto no es teórico.
 
 [por que `--relative`] El comando puede correrse desde una subcarpeta: las rutas se piden siempre
-relativas a esa raíz, que es la misma que verá la 89 en su réplica del proyecto. */
+relativas a esa raíz, que es la misma que verá el taller en su réplica del proyecto. */
 
 use std::path::Path;
 use std::process::Command;

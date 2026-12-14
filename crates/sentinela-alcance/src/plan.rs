@@ -96,7 +96,7 @@ pub fn calcular(
     Ok(con_sello(huella, nivel, stack, proyecto, version))
 }
 
-/// Plan para la 89: los datos vienen del manifiesto, que calculó la huella en el portátil.
+/// Plan paral taller: los datos vienen del manifiesto, que calculó la huella en el portátil.
 ///
 /// [por que no recalcula nada] La réplica no tiene `.git`: si se recalculara aquí, «sin cambios»
 /// sería siempre la verdad y la caché nunca acertaría. El manifiesto es la única fuente.
@@ -112,7 +112,7 @@ pub fn desde_manifiesto(manifiesto: &Manifiesto, raiz: &Path, version: &str) -> 
     con_sello(huella, manifiesto.nivel, stack, &manifiesto.proyecto, version)
 }
 
-/// Plan sin manifiesto: huella del árbol entero y nivel completo. Es el camino de la 89 suelta.
+/// Plan sin manifiesto: huella del árbol entero y nivel completo. Es el camino del taller suelta.
 pub fn desde_arbol(raiz: &Path, proyecto: &str, version: &str, nivel: Nivel) -> Result<Plan> {
     let huella = crate::huella::de_arbol(raiz, version)?;
     Ok(con_sello(

@@ -29,7 +29,7 @@ pub struct Opciones {
     pub rutas: Vec<String>,
     /// Manifiesto de alcance del portátil: aporta huella, proyecto y rutas.
     pub alcance: Option<PathBuf>,
-    /// Ya estamos en la 89 con la réplica delante: analizar aquí y no delegar.
+    /// Ya estamos en el taller con la réplica delante: analizar aquí y no delegar.
     pub en_taller: bool,
 }
 
@@ -48,12 +48,12 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
     // aquí el alcance y se delega en una sola conexión; el agente no tiene que correr `alcance`
     // antes, que es justo el paso que se olvidaba.
     // `--en-taller` lo pone el portátil al delegar; pero un repo con su propio `.git` dentro de la
-    // réplica (clon suelto, no Mutagen) parecía portátil y se delegaba a sí mismo: `ssh dev89`
-    // desde la 89 falla. Si la carpeta ya está bajo `dir_remoto`, se analiza aquí.
+    // réplica (clon suelto, no Mutagen) parecía portátil y se delegaba a sí mismo: `ssh dev66`
+    // desdel taller falla. Si la carpeta ya está bajo `dir_remoto`, se analiza aquí.
     if !opciones.en_taller && !opciones.tocados_stdin && opciones.rutas.is_empty()
         && !en_replica(&opciones.raiz)
     {
-        // Sin git no hay alcance que calcular (réplica de la 89): se analiza el árbol aquí.
+        // Sin git no hay alcance que calcular (réplica del taller): se analiza el árbol aquí.
         if let Some(raiz) = raiz_git(&opciones.raiz) {
             let mut local = opciones.clone();
             local.raiz = raiz;
@@ -63,7 +63,7 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
     analisis_local(opciones)
 }
 
-/// Pasada sobre el árbol de este equipo: la de la 89 y la de un portátil sin git.
+/// Pasada sobre el árbol de este equipo: la del taller y la de un portátil sin git.
 fn analisis_local(opciones: &Opciones) -> i32 {
     let archivos = if opciones.tocados_stdin {
         let entrada = std::io::stdin().lock().lines().map_while(Result::ok);
@@ -131,7 +131,7 @@ fn auto_alcance(opciones: &Opciones) -> i32 {
         version: version.to_owned(),
         rutas: plan.huella.rutas.clone(),
     };
-    // `--all` es el árbol entero, no el cambio: sin rutas, la 89 descubre todo con `descubrir`.
+    // `--all` es el árbol entero, no el cambio: sin rutas, el taller descubre todo con `descubrir`.
     // Antes se colaba la lista de `git diff` y `check --all` desde el portátil solo miraba lo
     // tocado: un verde que no era el de la autovigilancia.
     let mut manifiesto = manifiesto;
@@ -187,10 +187,10 @@ fn manifiesto_local(proyecto: &str) -> PathBuf {
 /// Pasada con manifiesto: la huella y el nivel vienen del portátil, y el sello manda.
 ///
 /// [por que se guarda el sello aquí y no en el portátil] El sello dice «esta huella ya pasó el
-/// análisis», y el análisis corrió en la 89. Quien mide es quien firma; el portátil solo transporta
+/// análisis», y el análisis corrió en el taller. Quien mide es quien firma; el portátil solo transporta
 /// el manifiesto y lo consulta por esta misma carpeta de caché.
 fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
-    // En la 89 se analiza; en el portátil solo se calcula el alcance y se delega.
+    // En el taller se analiza; en el portátil solo se calcula el alcance y se delega.
     if !opciones.en_taller { return delegar_alcance(opciones, ruta); }
     let manifiesto = match Manifiesto::leer(ruta) {
         Ok(m) => m,
@@ -249,7 +249,7 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     0
 }
 
-/// Calcula en el portátil, deja el manifiesto en la 89 y corre allí `check --alcance`.
+/// Calcula en el portátil, deja el manifiesto en el taller y corre allí `check --alcance`.
 fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     let manifiesto = match Manifiesto::leer(ruta) {
         Ok(m) => m,
@@ -287,7 +287,7 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         sentinela_taller::cita::cita(&replicas),
         json = if opciones.json { " --json" } else { "" },
     );
-    // La config del portátil viaja antes de la orden (`S0-auto-sync`): si cambió, la 89 la recibe
+    // La config del portátil viaja antes de la orden (`S0-auto-sync`): si cambió, el taller la recibe
     // ahora; si no cambió, la marca local evita la sesión de más.
     if let Err(e) = sentinela_taller::transporte::sincronizar_config_si_cambio(&ajustes) {
         eprintln!("sentinela: config sin sincronizar: {e}");

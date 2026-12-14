@@ -1,4 +1,4 @@
-/*! Réplica laptop → 89 por Mutagen, antes de cualquier orden remota.
+/*! Réplica laptop → taller por Mutagen, antes de cualquier orden remota.
 
 [por que aquí y no en un script aparte] `Arranque`/`rcargo.mjs` son la única vía del taller
 (AGENTS §2): un `sentinela cargo` que sincronizara por su cuenta sería una segunda vía con sus
@@ -11,7 +11,7 @@ patrones que los declarados, se recrea.
 viajar (`.env`, `target`, datos locales). Comparar la lista tal cual la devuelve el CLI daría
 falsos desalineados en cada arranque.
 
-[por que la réplica va en un solo sentido] La 89 nunca escribe de vuelta: lo que se compila allí
+[por que la réplica va en un solo sentido] El taller nunca escribe de vuelta: lo que se compila allí
 se copia por `scp`, no por sync. Un modo bidireccional convertiría cualquier artefacto de build en
 un cambio del portátil. */
 
@@ -249,11 +249,11 @@ mod pruebas {
     #[test]
     fn el_destino_remoto_conserva_el_nombre_real() {
         let a = Ajustes {
-            lugar: "taller".into(), host: "dev89".into(), dir_remoto: "~/taller".into(),
+            lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(), dir_remoto: "/home/dev/taller".into(),
             target_base: "/var/tmp/glory-target".into(), lock: "cm-heavy".into(),
         };
         let args = args_crear("PROYECTO TASKS", Path::new("C:/area/PROYECTO TASKS"), &["target".into()], &a);
-        assert_eq!(args[args.len() - 1], "dev89:~/taller/PROYECTO TASKS");
+        assert_eq!(args[args.len() - 1], "dev66:/home/dev/taller/PROYECTO TASKS");
         assert!(args.contains(&"taller-PROYECTO-TASKS".to_owned()));
         assert!(args.windows(2).any(|p| p == ["--ignore", "target"]));
     }

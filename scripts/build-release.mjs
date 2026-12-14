@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
-/* Construye `sentinela` para Linux y Windows en la 89.
+/* Construye `sentinela` para Linux y Windows en el taller.
  *
- * [por que] El `.exe` se genera con `cargo xwin` y solo desde la 89 (AGENTS §1): el portátil no
+ * [por que] El `.exe` se genera con `cargo xwin` y solo desdel taller (AGENTS §1): el portátil no
  * compila. Todo pasa por `run-cargo.mjs`, que a su vez delega en `rcargo.mjs`.
  */
 

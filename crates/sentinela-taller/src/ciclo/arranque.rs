@@ -1,4 +1,4 @@
-/*! `up`: deja el proyecto sirviendo en la 89 y visible desde el portátil.
+/*! `up`: deja el proyecto sirviendo en el taller y visible desde el portátil.
 
 [por que el orden importa y está escrito aquí] Sincronizar antes de tocar nada; comprobar dueños
 antes de arrancar (un puerto ajeno no es «ya arriba»); parar el otro modo antes de mirar el estado;
@@ -93,7 +93,7 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
         super::remoto(&ctx.ajustes, &orden)?;
     }
     if let Err(m) = estado_arranque::esperar_escucha(ctx, &remotos, Duration::from_millis(ficha.arranque_ms())) {
-        // Un puerto público en la 89 queda expuesto sin firewall: se paran las sesiones propias.
+        // Un puerto público en el taller queda expuesto sin firewall: se paran las sesiones propias.
         super::parar_sesiones(ctx, &ficha.id, &remotos)?;
         anyhow::bail!("{m}");
     }
@@ -115,7 +115,7 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
         };
         if !ok {
             anyhow::bail!("probe sin respuesta {} (puerto {p})",
-                if ficha.usa_tunel() { "por el túnel" } else { "en la 89" });
+                if ficha.usa_tunel() { "por el túnel" } else { "en el taller" });
         }
     }
     estado::escribir(&ficha.id, &Estado {

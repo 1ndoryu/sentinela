@@ -67,7 +67,7 @@ pub struct BloqueBuild {
     pub autologin_dev: bool,
 }
 
-/// `bdDesdeLocal`: el proyecto refresca su base de la 89 desde el portátil y estas tablas se contean.
+/// `bdDesdeLocal`: el proyecto refresca su base del taller desde el portátil y estas tablas se contean.
 #[derive(Debug, Clone, Deserialize)]
 pub struct BdDesdeLocal {
     #[serde(default)]
@@ -154,7 +154,7 @@ pub struct AppCli {
     /// Paquete del workspace, si el binario no está en el paquete raíz.
     #[serde(default)]
     pub paquete: Option<String>,
-    /// Carpeta de `lld-link` en la 89 (`/usr/lib/llvm-18/bin`), si no está en el PATH.
+    /// Carpeta de `lld-link` en el taller (`/usr/lib/llvm-18/bin`), si no está en el PATH.
     #[serde(default)]
     pub prepath: Option<String>,
     /// Variables `K=V` para el build (una por elemento).
@@ -162,7 +162,7 @@ pub struct AppCli {
     pub env: Vec<String>,
 }
 
-/// `"todo"` o la lista de claves que viajan a la 89.
+/// `"todo"` o la lista de claves que viajan al taller.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum EnvRemoto {
@@ -211,13 +211,13 @@ impl Registro {
 impl Ficha {
     /// Modo a usar: el pedido por la línea de órdenes, el declarado, o `build` si hay bloque.
     ///
-    /// [por que `build` por defecto] En la 89 se sirve el front compilado; `dev` es lo excepcional
+    /// [por que `build` por defecto] En el taller se sirve el front compilado; `dev` es lo excepcional
     /// y se pide a propósito (AGENTS §2).
     pub fn modo_efectivo(&self, pedido: Option<Modo>) -> Modo {
         pedido.or(self.modo).unwrap_or(if self.build.is_some() { Modo::Build } else { Modo::Dev })
     }
 
-    /// Puertos que escucha la 89 en este modo.
+    /// Puertos que escuchal taller en este modo.
     pub fn puertos_remotos(&self, modo: Modo) -> Vec<u16> {
         match (modo, &self.build) {
             (Modo::Build, Some(b)) => b.puertos.clone(),
@@ -237,7 +237,7 @@ impl Ficha {
             .collect()
     }
 
-    /// Botones que la 89 ejecuta en este modo.
+    /// Botones que el taller ejecuta en este modo.
     pub fn botones(&self, modo: Modo) -> Vec<Argv> {
         match (modo, &self.build) {
             (Modo::Build, Some(b)) if b.boton.is_some() => b.boton.clone().unwrap_or_default(),
@@ -254,7 +254,7 @@ impl Ficha {
     }
 
     /// El túnel se usa por defecto: `tunelSsh: false` es la excepción de un proyecto que se expone
-    /// por Cloudflare desde la 89 y no necesita reenvíos al portátil.
+    /// por Cloudflare desdel taller y no necesita reenvíos al portátil.
     pub fn usa_tunel(&self) -> bool { self.tunel_ssh.unwrap_or(true) }
 
     pub fn es_permanente(&self) -> bool { self.permanente || self.supervisar }
@@ -294,7 +294,7 @@ impl Ficha {
         pares
     }
 
-    /// Pares `[puerto 89, puerto portátil]` del túnel inverso (`-R`).
+    /// Pares `[puerto del taller, puerto portátil]` del túnel inverso (`-R`).
     pub fn pares_inversos(&self) -> Vec<(u16, u16)> {
         let mut vistos = BTreeSet::new();
         self.tunel_inverso.iter().map(|[a, b]| (*a, *b)).filter(|p| vistos.insert(*p)).collect()

@@ -5,7 +5,7 @@
 `rename` sobre el mismo sistema de archivos. El orden de llamadas es distinto y está probado por
 separado, porque el fallo de uno no dice nada del otro.
 
-[por que `self-install` nunca pide `root`] En la 89 el binario es de `dev` y vive en
+[por que `self-install` nunca pide `root`] En el taller el binario es de `dev` y vive en
 `~/.local/bin`: lo que `root` ejecuta es un script pequeño de su propiedad que delega (§3.5). Si
 este módulo necesitara privilegios, la escalada `dev → root` sería trivial.
 

@@ -1,4 +1,4 @@
-/*! Puente portátil → 89: el manifiesto viaja por la entrada estándar de la misma conexión.
+/*! Puente portátil → taller: el manifiesto viaja por la entrada estándar de la misma conexión.
 
 [por que stdin y no `scp`] Un `scp` es una segunda vía a la misma máquina y deja un archivo suelto
 si el comando falla. Con stdin, el manifiesto y la orden son un solo paso: o llegan los dos, o no
@@ -43,7 +43,7 @@ fn codigo_de_salida(codigo: Option<i32>) -> i32 {
 }
 
 
-/// Deja el manifiesto en la 89 y ejecuta allí el mismo binario. `orden` ya lleva la ruta de destino.
+/// Deja el manifiesto en el taller y ejecuta allí el mismo binario. `orden` ya lleva la ruta de destino.
 pub fn delegar_manifiesto(host: &str, orden: &str, manifiesto: &sentinela_alcance::Manifiesto) -> i32 {
     match serde_json::to_string_pretty(manifiesto) {
         Ok(texto) => delegar(host, orden, texto.as_bytes()),
@@ -54,7 +54,7 @@ pub fn delegar_manifiesto(host: &str, orden: &str, manifiesto: &sentinela_alcanc
     }
 }
 
-/// `self-install`: compila en la 89 desde la réplica y cambia el binario dejando `.prev`.
+/// `self-install`: compila en el taller desde la réplica y cambia el binario dejando `.prev`.
 ///
 /// [por que no se copia el binario del portátil] El portátil es Windows: su `.exe` no corre en
 /// Linux. La fuente ya está en la réplica, así que se compila allí, dentro de `cm-heavy`.
@@ -106,7 +106,7 @@ fn ruta_remota_citada(dir: &str) -> String {
     }
 }
 
-/// Ruta del manifiesto en la 89, una por proyecto.
+/// Ruta del manifiesto en el taller, una por proyecto.
 pub fn ruta_remota(proyecto: &str) -> String {
     format!(
         "~/.local/share/sentinela/alcance/{}.json",

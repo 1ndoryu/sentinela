@@ -1,6 +1,6 @@
 /*! Lock local por proyecto en el portátil: dos agentes sobre el mismo repo se esperan.
 
-[por que hace falta] `cm-heavy` serializa los builds de la 89, pero `cargo`, `up` y `app` pausan
+[por que hace falta] `cm-heavy` serializa los builds del taller, pero `cargo`, `up` y `app` pausan
 Mutagen y mueven el mismo `Cargo.lock` antes de llegar allí: dos agentes en el mismo proyecto pueden
 dejar la réplica a medias aunque la compilación esté en cola.
 

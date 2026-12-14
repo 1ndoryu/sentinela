@@ -104,7 +104,7 @@ mod pruebas {
     #[test]
     fn el_estado_da_la_vuelta_completo() -> anyhow::Result<()> {
         let r = caja("ida").join("x.json");
-        let e = Estado { host: "dev89".into(), tunel_pid: Some(123), puertos: vec![3100], creado_en: "2026-12-03".into() };
+        let e = Estado { host: "dev66".into(), tunel_pid: Some(123), puertos: vec![3100], creado_en: "2026-12-03".into() };
         escribir_en(&r, &e)?;
         let leido: Estado = leer_de(&r).ok_or_else(|| anyhow::anyhow!("no se pudo leer el estado"))?;
         assert_eq!(leido.tunel_pid, Some(123));

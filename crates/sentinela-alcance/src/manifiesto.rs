@@ -1,8 +1,8 @@
-/*! El papel que viaja del portátil a la 89: qué se tocó y qué nivel hay que verificar.
+/*! El papel que viaja del portátil al taller: qué se tocó y qué nivel hay que verificar.
 
 [por que un archivo y no flags] Son seis datos que van juntos y que se escriben una vez para
 leerlos otra: un JSON se inspecciona, se guarda en un log y no obliga a inventar un flag por campo.
-La 89 lo recibe con `--alcance <ruta>` y nunca consulta git.
+El taller lo recibe con `--alcance <ruta>` y nunca consulta git.
 
 [por que lleva también las rutas] Es lo que `check --touched-stdin` ya sabía hacer; con el
 manifiesto van en la misma pieza y no se pueden desincronizar. */

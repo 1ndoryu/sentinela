@@ -58,12 +58,12 @@ impl Contexto {
         rutas::rama_local(&self.raiz(ficha))
     }
 
-    /// Rutas de la 89 para esa ficha en su rama.
+    /// Rutas del taller para esa ficha en su rama.
     pub fn rutas(&self, ficha: &Ficha, rama: &str) -> Rutas {
         rutas::de(&self.ajustes, &ficha.id, rama)
     }
 
-    /// Cabecera del ciclo remoto: la 89 es la única que compila y arranca.
+    /// Cabecera del ciclo remoto: el taller es la única que compila y arranca.
     pub fn exigir_taller(&self) -> anyhow::Result<()> {
         if self.ajustes.lugar != "taller" {
             anyhow::bail!("[analisis] lugar = '{}': esto solo corre con el taller como destino", self.ajustes.lugar);
@@ -97,7 +97,7 @@ mod pruebas {
         std::fs::create_dir_all(caja.join("otro")).ok();
         let ctx = Contexto {
             area: caja.clone(),
-            ajustes: Ajustes { lugar: "taller".into(), host: "dev89".into(), dir_remoto: "~/taller".into(),
+            ajustes: Ajustes { lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(), dir_remoto: "/home/dev/taller".into(),
                                target_base: "/var/tmp/glory-target".into(), lock: "cm-heavy".into() },
             taller: Taller::default(),
             registro: Registro { proyectos: Vec::new() },

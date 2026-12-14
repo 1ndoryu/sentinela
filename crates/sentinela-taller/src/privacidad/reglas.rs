@@ -64,7 +64,7 @@ pub fn ocultar(fragmento: &str) -> String {
 /// ¿El nombre no identifica a una persona?
 ///
 /// [por que las cuentas de servicio cuentan como no personales] `/home/dev` es la cuenta del taller
-/// en la 89 y `ubuntu` la del sistema: no son datos de una persona. Lo que se busca es una cuenta
+/// en el taller y `ubuntu` la del sistema: no son datos de una persona. Lo que se busca es una cuenta
 /// propia, y `root` o `dev` aparecen en cualquier documentación de servidor.
 fn usuario_ejemplo(nombre: &str) -> bool {
     matches!(
@@ -233,7 +233,7 @@ mod pruebas {
         assert_eq!(h[0].fragmento, "C:…[14 car.]", "el informe no repite la cuenta");
         let nada = hallazgos_en_texto("/home/usuario/proyecto", "a.md", &todas());
         assert!(nada.is_empty(), "{nada:?}");
-        // La cuenta del taller en la 89 no es una persona; una cuenta propia sí.
+        // La cuenta del taller en el taller no es una persona; una cuenta propia sí.
         assert!(hallazgos_en_texto("/home/dev/taller/x", "a.md", &todas()).is_empty());
         assert_eq!(hallazgos_en_texto("/home/persona/x", "a.md", &todas()).len(), 1); // privacidad:ignorar
     }
@@ -265,11 +265,11 @@ mod pruebas {
 
     #[test]
     fn un_termino_privado_no_casa_dentro_de_otra_palabra() -> anyhow::Result<()> {
-        let r = vec![termino("dev89")?];
-        assert_eq!(hallazgos_en_texto("host dev89.", "a.md", &r).len(), 1);
-        assert!(hallazgos_en_texto("xdev89y", "a.md", &r).is_empty(), "no es una palabra suelta");
-        // El guion forma parte de la palabra: `dev89-backup` no es el host `dev89`.
-        assert!(hallazgos_en_texto("dev89-backup", "a.md", &r).is_empty());
+        let r = vec![termino("dev66")?];
+        assert_eq!(hallazgos_en_texto("host dev66.", "a.md", &r).len(), 1);
+        assert!(hallazgos_en_texto("xdev66y", "a.md", &r).is_empty(), "no es una palabra suelta");
+        // El guion forma parte de la palabra: `dev66-backup` no es el host `dev66`.
+        assert!(hallazgos_en_texto("dev66-backup", "a.md", &r).is_empty());
         Ok(())
     }
 }

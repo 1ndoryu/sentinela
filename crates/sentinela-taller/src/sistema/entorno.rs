@@ -8,7 +8,7 @@ una clave que no debe salir del portátil no debe estar en la réplica. Lo que e
 arrancaría con la base que hubiera y el verde sería de otro. Un `faltan` no vacío aborta el `up`.
 
 [por que la base por rama lleva prefijo del paquete] Dos proyectos del mismo template comparten
-`[package].name`; sin el nombre del paquete colisionarían en la misma base de la 89. */
+`[package].name`; sin el nombre del paquete colisionarían en la misma base del taller. */
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -82,14 +82,14 @@ pub fn clave_de(linea: &str) -> Option<&str> {
     valida.then_some(clave)
 }
 
-/// Lo que hay que escribir en el `.env` de la 89.
+/// Lo que hay que escribir en el `.env` del taller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnvRemotoListo {
     pub contenido: String,
     pub faltan: Vec<String>,
 }
 
-/// Filtra el `.env` local según `envRemoto`, sustituyendo `DATABASE_URL` por la de la 89.
+/// Filtra el `.env` local según `envRemoto`, sustituyendo `DATABASE_URL` por la del taller.
 pub fn filtrar_env(texto: &str, pedido: &EnvRemoto, url_base_datos: Option<&str>) -> EnvRemotoListo {
     let reemplazar = |linea: &str| match (url_base_datos, clave_de(linea)) {
         (Some(url), Some("DATABASE_URL")) => format!("DATABASE_URL={url}"),
@@ -120,7 +120,7 @@ pub fn filtrar_env(texto: &str, pedido: &EnvRemoto, url_base_datos: Option<&str>
 /// Solo las claves `VITE_*`: es lo que Vite lee desde `frontend/.env.local`.
 ///
 /// [por que se copian aparte] El `envDir` de Vite es la raíz del front, no la del proyecto: las
-/// `VITE_*` del `.env` de la 89 nunca llegarían a `import.meta.env`.
+/// `VITE_*` del `.env` del taller nunca llegarían a `import.meta.env`.
 /// [por que `autologinDev`] En modo build no existe `import.meta.env.DEV`; la bandera es lo que
 /// enciende la auto-entrada del dev público. La pone este archivo, así que se descarta si ya venía.
 pub fn filtrar_env_front(contenido: &str, autologin_dev: bool) -> Option<String> {

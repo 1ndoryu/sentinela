@@ -1,7 +1,7 @@
-/*! `sentinela app <id>`: el `.exe` de Windows de una app de escritorio, compilado en la 89.
+/*! `sentinela app <id>`: el `.exe` de Windows de una app de escritorio, compilado en el taller.
 
-[por que el front se compila primero, en la 89] Tauri empotra el front compilado dentro del `.exe`,
-y `dist/` no viaja por Mutagen (está en `sync.ignorar`): en la 89 solo existe si se construye allí.
+[por que el front se compila primero, en el taller] Tauri empotra el front compilado dentro del `.exe`,
+y `dist/` no viaja por Mutagen (está en `sync.ignorar`): en el taller solo existe si se construye allí.
 Un `.exe` armado con un `dist` viejo se ve igual de bien y sirve la versión anterior.
 
 [por que el paquete se saca de `src-tauri/Cargo.toml`] En un workspace, `cargo build` sin `-p`
@@ -34,7 +34,7 @@ const TARGET_WINDOWS: &str = "x86_64-pc-windows-msvc";
 /// Caché del SDK de cargo-xwin, fuera de `~/.cache` (que `cm-sweep` barre a los 7 días).
 ///
 /// [por que `~` y no `$HOME`] La orden interna viaja entre comillas simples: un `$HOME` llegaría
-/// literal a la 89. En una asignación bash la tilde sí expande.
+/// literal al taller. En una asignación bash la tilde sí expande.
 const XWIN_CACHE: &str = "XWIN_CACHE_DIR=~/.local/share/cargo-xwin";
 
 /// `sentinela app <id>`.
@@ -68,7 +68,7 @@ fn intentar(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
     let mut notas = vec![format!("rama {}", ctx.rama(ficha))];
     if front.join("package.json").is_file() {
         construir_front(ctx, &src_tauri, front_rel, &rutas, &raiz, id)?;
-        notas.push("front compilado en la 89".to_owned());
+        notas.push("front compilado en el taller".to_owned());
     } else {
         // Una app que empotra el `dist` de otro proyecto no construye front propio.
         notas.push("sin front propio: empotra el artefacto de su proyecto consumido".to_owned());
@@ -93,7 +93,7 @@ fn instalado_de(app: &AppEscritorio) -> anyhow::Result<PathBuf> {
     Ok(PathBuf::from(ruta))
 }
 
-/// Construye el front en la 89 y comprueba que dejó lo que `tauri.conf.json` empotra.
+/// Construye el front en el taller y comprueba que dejó lo que `tauri.conf.json` empotra.
 fn construir_front(
     ctx: &Contexto, src_tauri: &Path, front_rel: &str, rutas: &Rutas, raiz: &Path, id: &str,
 ) -> anyhow::Result<()> {
@@ -126,7 +126,7 @@ pub fn frontend_dist(conf: &str, src_tauri: &Path, raiz: &Path, dir_remoto: &str
     Some(en_remoto(dir_remoto, &en_slash(dentro)))
 }
 
-/// Compila el `.exe` con `cargo xwin` bajo el candado de carga pesada. Devuelve su ruta en la 89.
+/// Compila el `.exe` con `cargo xwin` bajo el candado de carga pesada. Devuelve su ruta en el taller.
 fn compilar_exe(ctx: &Contexto, raiz: &Path, src_tauri: &Path, rutas: &Rutas, id: &str) -> anyhow::Result<String> {
     let manifiesto = src_tauri.join("Cargo.toml");
     let toml = std::fs::read_to_string(&manifiesto)
@@ -148,7 +148,7 @@ fn compilar_exe(ctx: &Contexto, raiz: &Path, src_tauri: &Path, rutas: &Rutas, id
         argv.push(format!("{}/Cargo.toml", en_slash(rel)));
     }
 
-    // Cargo corre en el árbol de la 89; `--manifest-path` va relativo por eso mismo.
+    // Cargo corre en el árbol del taller; `--manifest-path` va relativo por eso mismo.
     let interno = format!(
         "cd {} && {}{} CARGO_TARGET_DIR={} {} {}",
         cita(&rutas.dir_remoto), crate::comandos::SIN_RUSTC_WRAPPER, XWIN_CACHE,
@@ -186,7 +186,7 @@ fn instalar(copia: &Path, instalado: &Path, exe: &str, ctx: &Contexto) -> anyhow
     let esperado = transporte::sha256_remoto(&ctx.ajustes, exe)?;
     let hash = transporte::sha256_local(copia)?;
     if hash != esperado {
-        anyhow::bail!("la copia bajada no coincide con el .exe de la 89 ({hash} != {esperado})");
+        anyhow::bail!("la copia bajada no coincide con el .exe del taller ({hash} != {esperado})");
     }
     instalacion::instalar(copia, instalado, |p| transporte::sha256_local(p).ok().is_some_and(|h| h == hash))?;
     Ok(())
@@ -199,13 +199,13 @@ fn en_remoto(dir_remoto: &str, rel: &str) -> String {
     else { format!("{}/{}", dir_remoto.trim_end_matches('/'), en_slash(Path::new(rel))) }
 }
 
-/// Ruta relativa con `/` (la 89 no conoce `\`).
+/// Ruta relativa con `/` (el taller no conoce `\`).
 fn en_slash(ruta: &Path) -> String {
     ruta.components().map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect::<Vec<_>>().join("/")
 }
 
-/// Normaliza `.`/`..` sin tocar el disco (el proyecto puede no existir en la 89 al calcular).
+/// Normaliza `.`/`..` sin tocar el disco (el proyecto puede no existir en el taller al calcular).
 fn normalizar(ruta: &Path) -> PathBuf {
     let mut salida = PathBuf::new();
     for c in ruta.components() {

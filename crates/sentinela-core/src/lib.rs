@@ -5,7 +5,7 @@ repo respetando `.gitignore`, pre-procesa cada archivo una sola vez y corre las 
 paralelo.
 
 [por que el motor no toca el taller] `sentinela-core` es puro: recibe una raíz y devuelve
-hallazgos. Así se prueba entero en la 89 con fixtures, sin red ni base de datos. */
+hallazgos. Así se prueba entero en el taller con fixtures, sin red ni base de datos. */
 
 pub mod descubrir;
 pub mod excepciones;

@@ -7,7 +7,7 @@ mano, y `pedir` dice con qué orden se pidió para que la prueba de deadlock lo 
 [por que `File::lock` de std] Desde Rust 1.89 `std::fs::File` tiene `lock`/`try_lock`/`unlock`
 sobre `flock(2)`. El crate prohíbe `unsafe_code`, así que `libc` o `fs2` (que lo traen) no son una
 opción: con std el candado es seguro por construcción y no añade una dependencia que pueda fallar
-en la 89 sin red.
+en el taller sin red.
 
 [por que el buzón del dueño va aparte] Un `flock` no guarda quién lo tiene. Escribir el PID en el
 mismo archivo del candado mezcla contenido y bloqueo, y truncarlo antes de tomarlo deja al siguiente

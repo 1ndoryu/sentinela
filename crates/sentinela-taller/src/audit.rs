@@ -1,6 +1,6 @@
-/*! `sentinela audit`: vulnerabilidades conocidas en las dependencias, medidas en la 89.
+/*! `sentinela audit`: vulnerabilidades conocidas en las dependencias, medidas en el taller.
 
-[por que en la 89] El reparto del área manda el análisis allí (AGENTS §1); auditar el lockfile del
+[por que en el taller] El reparto del área manda el análisis allí (AGENTS §1); auditar el lockfile del
 portátil sería medir un archivo que no es el que se compila. La réplica lleva el mismo lockfile y
 `cargo audit` / `npm audit` solo necesitan el manifiesto y el lock.
 
@@ -34,7 +34,7 @@ pub enum Gestor {
 }
 
 impl Gestor {
-    /// Orden que audita ese lock en el directorio actual de la 89.
+    /// Orden que audita ese lock en el directorio actual del taller.
     ///
     /// [por que `--package-lock-only`] Sin él, `npm audit` quiere un `node_modules` que la réplica
     /// no tiene (no viaja por Mutagen) y falla con «ENOLOCK». El lock basta para resolver el árbol.
@@ -133,7 +133,7 @@ impl Informe {
 pub struct Opciones {
     pub proyecto: Option<String>,
     pub json: bool,
-    /// Ignora la caché y vuelve a preguntar a la 89.
+    /// Ignora la caché y vuelve a preguntar al taller.
     ///
     /// [por que hace falta] La base de avisos de RUSTSEC crece sin que el lockfile cambie: una caché
     /// por hash del lock se quedaría con un «limpio» de hace semanas. `--fresco` es la salida cuando
@@ -268,7 +268,7 @@ pub fn excepciones_de(raiz: &Path) -> Excepciones {
     Excepciones::default()
 }
 
-/// Audita un lockfile: caché primero, 89 después.
+/// Audita un lockfile: caché primero, taller después.
 fn auditar(
     ctx: &Contexto, op: &Opciones, proyecto: &str, raiz: &Path, gestor: Gestor,
     relativo: &str, excepciones: &Excepciones,
@@ -295,7 +295,7 @@ fn auditar(
     Ok(auditado)
 }
 
-/// Corre el audit en la 89 sobre la réplica.
+/// Corre el audit en el taller sobre la réplica.
 fn correr_remoto(
     ctx: &Contexto, proyecto: &str, gestor: Gestor, relativo: &str, excepciones: &Excepciones,
 ) -> anyhow::Result<String> {

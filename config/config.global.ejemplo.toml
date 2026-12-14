@@ -2,13 +2,15 @@
 # repo. Esta copia es el ejemplo versionado; `sentinela config migrar` la genera desde el taller.
 
 [analisis]
-# Dónde corre el análisis de calidad: `taller` (VPS 89) o `local`. En el taller el portátil solo
+# Dónde corre el análisis de calidad: `taller` (VPS principal) o `local`. En el taller el portátil solo
 # calcula el alcance con `git diff`.
 lugar = "taller"
 
 [taller]
-host = "dev89"
-dir_remoto = "~/taller"
+host = "dev66"
+# `dedicado` (VPS solo para el taller) o `cohospedado` (comparte maquina con produccion: la VPS principal 66).
+modo = "cohospedado"
+dir_remoto = "/home/dev/taller"
 
 [guardia]
 # Guard global de comandos pesados (§3.13): `sentinela guardia on | off | estado`.
@@ -17,7 +19,7 @@ activo = true
 modo = "aviso"
 
 [disco]
-# Techo y suelo de `/var/tmp/glory-target` en la 89 (GB). El build se rechaza por debajo del suelo.
+# Techo y suelo de `/var/tmp/glory-target` en el taller (GB). El build se rechaza por debajo del suelo.
 techo_gb = 16
 suelo_gb = 15
 tenedor_min_mb = 4096

@@ -4,9 +4,9 @@ Dos piezas que solo tienen sentido juntas: el **clasificador** decide cuánto ha
 (`docs` / `front-rapido` / `rust-rapido` / `completo`) mirando las rutas tocadas, y el **sello**
 recuerda qué etapas quedaron verdes para una huella concreta, para no repetirlas.
 
-[por que esto vive en el portátil] `.git` nunca llega a la 89 (Mutagen lo ignora): la réplica no
+[por que esto vive en el portátil] `.git` nunca llega al taller (Mutagen lo ignora): la réplica no
 sabe qué rama ni qué commit está viendo. Aquí se calcula la huella y se envía la lista de rutas a
-la 89, que analiza lo que le digan y nunca asume un repo. */
+el taller, que analiza lo que le digan y nunca asume un repo. */
 
 pub mod cache;
 pub mod clasificador;

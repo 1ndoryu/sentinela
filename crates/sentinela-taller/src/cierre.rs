@@ -10,7 +10,7 @@ clasificador, y la huella del sello incluye el contenido actual, así que un cam
 sello lo invalida solo.
 
 [por que también se miran privacidad, ramas y procesos] Un cierre limpio de árbol puede dejar
-datos personales en el índice, una rama a medias o un build propio comiendo la 89. Los tres son
+datos personales en el índice, una rama a medias o un build propio comiendo el taller. Los tres son
 parte de «la tarea está terminada», no del análisis de código. */
 
 use std::path::{Path, PathBuf};

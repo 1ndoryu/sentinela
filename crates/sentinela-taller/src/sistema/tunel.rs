@@ -3,7 +3,7 @@
 [por que un ssh por conjunto de reenvíos] `ExitOnForwardFailure=yes` hace que el proceso muera si
 cualquier puerto no se puede abrir. Ese es el comportamiento que se quiere: un túnel a medias
 aceptaría conexiones que no llegan y parecería vivo. Lo que no se quiere es que un `-R` que choca
-en la 89 tumbe los `-L` que sí funcionan: por eso el inverso va en su propio ssh.
+en el taller tumbe los `-L` que sí funcionan: por eso el inverso va en su propio ssh.
 
 [por que keepalive más corto en el permanente] Es el túnel que la red del portátil tumba varias
 veces al día. Con 15 s × 3 el proceso muere en ~45 s y el supervisor lo rearma, en vez de quedarse
@@ -60,7 +60,7 @@ pub fn args_directo(ajustes: &Ajustes, pares: &[(u16, u16)], permanente: bool) -
     args
 }
 
-/// Argumentos del túnel inverso: la 89 alcanza por su loopback un servicio del portátil.
+/// Argumentos del túnel inverso: el taller alcanza por su loopback un servicio del portátil.
 pub fn args_inverso(ajustes: &Ajustes, pares: &[(u16, u16)]) -> Vec<String> {
     let mut args = args_directo(ajustes, &[], true);
     args.pop(); // el host, que se vuelve a poner al final
@@ -157,7 +157,7 @@ mod pruebas {
 
     fn ajustes() -> Ajustes {
         Ajustes {
-            lugar: "taller".into(), host: "dev89".into(), dir_remoto: "~/taller".into(),
+            lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(), dir_remoto: "/home/dev/taller".into(),
             target_base: "/var/tmp/glory-target".into(), lock: "cm-heavy".into(),
         }
     }
@@ -166,7 +166,7 @@ mod pruebas {
     fn el_directo_lleva_un_l_por_par_y_termina_en_el_host() {
         let a = args_directo(&ajustes(), &[(3100, 3100), (3101, 3102)], false);
         assert_eq!(a.iter().filter(|x| *x == "-L").count(), 2);
-        assert_eq!(a.last().map(String::as_str), Some("dev89"));
+        assert_eq!(a.last().map(String::as_str), Some("dev66"));
         assert!(a.contains(&"127.0.0.1:3101:127.0.0.1:3102".to_owned()));
         assert!(a.contains(&"ServerAliveInterval=30".to_owned()));
     }
@@ -184,12 +184,12 @@ mod pruebas {
         let a = args_inverso(&ajustes(), &[(8071, 8070)]);
         assert_eq!(a.iter().filter(|x| *x == "-R").count(), 1);
         assert_eq!(a.iter().filter(|x| *x == "-L").count(), 0);
-        assert_eq!(a.last().map(String::as_str), Some("dev89"));
+        assert_eq!(a.last().map(String::as_str), Some("dev66"));
     }
 
     #[test]
     fn contar_reenvios_no_confunde_un_control_path() {
-        let orden = "ssh -L 3100:127.0.0.1:3100 -o ControlPath=none -L 3101:127.0.0.1:3101 dev89";
+        let orden = "ssh -L 3100:127.0.0.1:3100 -o ControlPath=none -L 3101:127.0.0.1:3101 dev66";
         assert_eq!(cuenta_reenvios(orden, "-L"), 2);
         assert_eq!(cuenta_reenvios(orden, "-R"), 0);
     }

@@ -7,7 +7,7 @@ caso evita que un TOML incompleto deje el detector sin reglas privadas sin avisa
 Formato aceptado:
 ```toml
 terminos = [
-  "dev89",
+  "dev66",
   "productora-x",  # comentario
 ]
 ```
@@ -77,8 +77,8 @@ mod pruebas {
 
     #[test]
     fn una_lista_en_varias_lineas_con_comentarios() {
-        let texto = "# hosts del área\nterminos = [\n  \"dev89\",  # la 89\n  'productora-x',\n]\n";
-        assert_eq!(terminos_de_texto(texto), vec!["dev89", "productora-x"]);
+        let texto = "# hosts del área\nterminos = [\n  \"dev66\",  # el taller\n  'productora-x',\n]\n";
+        assert_eq!(terminos_de_texto(texto), vec!["dev66", "productora-x"]);
     }
 
     #[test]

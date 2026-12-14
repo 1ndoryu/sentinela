@@ -1,4 +1,4 @@
-/*! `publicar-host`: llevar un dev de la 89 a `<nombre>-dev.<zona>` por el túnel de Cloudflare.
+/*! `publicar-host`: llevar un dev del taller a `<nombre>-dev.<zona>` por el túnel de Cloudflare.
 
 [por que el orden es Access → ingress → DNS → registro] Una app de Access sin política deniega todo,
 así que el host queda cerrado pero no abierto; el ingress antes del DNS evita que el nombre resuelva
@@ -109,9 +109,9 @@ pub fn validar_host(host: &str, zona: &str) -> anyhow::Result<String> {
     Ok(host.to_owned())
 }
 
-/// Puerto publicable: por debajo de 1024 hace falta `root` en la 89, que no existe.
+/// Puerto publicable: por debajo de 1024 hace falta `root` en el taller, que no existe.
 pub fn validar_puerto(puerto: u16) -> anyhow::Result<u16> {
-    if puerto < 1024 { anyhow::bail!("el puerto {puerto} es privilegiado (<1024) y en la 89 no hay root"); }
+    if puerto < 1024 { anyhow::bail!("el puerto {puerto} es privilegiado (<1024) y en el taller no hay root"); }
     Ok(puerto)
 }
 

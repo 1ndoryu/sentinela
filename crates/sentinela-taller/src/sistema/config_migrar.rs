@@ -11,7 +11,7 @@ ilegible y difícil de comparar; convertirlo tabla a tabla mantiene la misma inf
 sintaxis de la casa.
 
 [por que idempotente] El auto-sync compara el hash del archivo: dos migraciones seguidas del mismo
-origen tienen que dar el mismo texto, o cada `--aplicar` subiría la config a la 89 sin motivo. El
+origen tienen que dar el mismo texto, o cada `--aplicar` subiría la config al taller sin motivo. El
 serializador escribe las claves ordenadas y no incluye fechas ni rutas temporales. */
 
 use std::path::{Path, PathBuf};
@@ -85,7 +85,7 @@ pub fn generar(raiz: &Path) -> Result<String> {
     doc.insert("analisis".into(), toml::Value::Table(analisis));
 
     let mut t = toml::map::Map::new();
-    let host = taller.get("host").and_then(|v| v.as_str()).unwrap_or("dev89");
+    let host = taller.get("host").and_then(|v| v.as_str()).unwrap_or("dev66");
     t.insert("host".into(), toml::Value::String(host.to_owned()));
     t.insert(
         "dir_remoto".into(),
@@ -141,7 +141,7 @@ pub fn generar(raiz: &Path) -> Result<String> {
 
     let mut texto = String::from(
         "# Generado por `sentinela config migrar` desde workspace-manager/config/*.json.\n\
-         # Es la fuente única del taller: se edita a mano y se sincroniza a la 89 por hash.\n\n",
+         # Es la fuente única del taller: se edita a mano y se sincroniza al taller por hash.\n\n",
     );
     texto.push_str(&toml::to_string(&doc).context("no se pudo serializar el TOML")?);
     Ok(texto)
@@ -170,7 +170,7 @@ pub fn conservar_secciones(texto: String, previa: &Path) -> String {
     let Ok(serie) = toml::to_string(&doc) else { return texto };
     format!(
         "# Generado por `sentinela config migrar` desde workspace-manager/config/*.json.\n\
-         # Es la fuente única del taller: se edita a mano y se sincroniza a la 89 por hash.\n\n{serie}"
+         # Es la fuente única del taller: se edita a mano y se sincroniza al taller por hash.\n\n{serie}"
     )
 }
 
@@ -211,14 +211,14 @@ mod pruebas {
         let cfg = raiz.join("workspace-manager").join("config");
         let _ = std::fs::remove_dir_all(&raiz);
         if std::fs::create_dir_all(&cfg).is_err() { return raiz; }
-        let taller = r#"{"version":1,"modoPorDefecto":"remoto","host":"dev89",
+        let taller = r#"{"version":1,"modoPorDefecto":"remoto","host":"dev66",
             "dirRemotoBase":"/home/dev/taller","targetBase":"/var/tmp/glory-target",
             "lockWrapper":"cm-heavy","sync":{"ignorar":[".git","target"]},
             "devPublico":{"zona":"wandori.us"},"proyectos":{"KAMPLES":{"basedatos":"kamples"}}}"#;
         let registro = r#"{"version":1,"proyectos":[
             {"id":"KAMPLES","puertos":[3001],"permanente":true,"healths":[{"puerto":3001,"ruta":"/"}],
              "env":{"PORT":"3001"},"boton":[["npm","run","dev"]],"comandos":{"build":null}}],
-            "vps":[{"id":"89","alias":"dev89"}],"noAplica":{"limpiador-pc":"sin-servicio"}}"#;
+            "vps":[{"id":"89","alias":"dev66"}],"noAplica":{"limpiador-pc":"sin-servicio"}}"#;
         let _ = std::fs::write(cfg.join("taller.json"), taller);
         let _ = std::fs::write(cfg.join("registro.json"), registro);
         raiz
@@ -229,7 +229,7 @@ mod pruebas {
         let raiz = area_de_prueba("todo");
         let Ok(texto) = generar(&raiz) else { return };
         let Ok(valor) = toml::from_str::<toml::Value>(&texto) else { return };
-        assert_eq!(valor["taller"]["host"].as_str(), Some("dev89"));
+        assert_eq!(valor["taller"]["host"].as_str(), Some("dev66"));
         assert_eq!(valor["taller"]["dir_remoto"].as_str(), Some("/home/dev/taller"));
         assert_eq!(valor["taller"]["lock"].as_str(), Some("cm-heavy"));
         assert_eq!(valor["sync"]["ignorar"][1].as_str(), Some("target"));

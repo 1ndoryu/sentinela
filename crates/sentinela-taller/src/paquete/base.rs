@@ -1,4 +1,4 @@
-/*! Base de datos por rama en la 89: crearla si falta y clonarle el esquema.
+/*! Base de datos por rama en el taller: crearla si falta y clonarle el esquema.
 
 [por que por rama] Dos ramas del mismo paquete comparten nombre y se pisarían las tablas; el
 sufijo de rama las separa sin tocar la base de trabajo de `main` (decisión 2026-10-14).

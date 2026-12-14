@@ -1,6 +1,6 @@
 /*! Huella BLAKE3 del árbol de **código**, calculada en el portátil.
 
-[por que en el portátil] La 89 no tiene `.git` (Mutagen lo ignora, invariante §3.1): la réplica no
+[por que en el portátil] El taller no tiene `.git` (Mutagen lo ignora, invariante §3.1): la réplica no
 sabe qué rama ni qué commit está viendo. El portátil sí, y calcular aquí cuesta milisegundos.
 
 [por que el árbol de blobs y no el commit] El sello tiene que sobrevivir a `git commit` y a los
@@ -72,7 +72,7 @@ fn componer(version: &str, raiz: &Path, rutas: &[String]) -> String {
     blake3::hash(texto.as_bytes()).to_hex().to_string()
 }
 
-/// Huella de un árbol sin git (la 89 cuando se invoca sin `--alcance`).
+/// Huella de un árbol sin git (el taller cuando se invoca sin `--alcance`).
 ///
 /// [por que recorre el disco] Allí no hay `ls-tree`; el coste se paga una vez y el resultado solo
 /// se usa para sellar una corrida completa, no en el camino rápido.

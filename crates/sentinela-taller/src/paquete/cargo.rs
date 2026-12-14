@@ -1,21 +1,21 @@
-/*! `sentinela cargo <args…>`: cargo remoto en la 89, con lo que el taller exige.
+/*! `sentinela cargo <args…>`: cargo remoto en el taller, con lo que el taller exige.
 
 [por que un verbo y no solo `node scripts/run-cargo.mjs`] Ese script es la vía temporal hasta que
 `sentinela` sustituya al tablero; aquí la orden vive en el binario que ya se va a quedar, con las
-mismas garantías: réplica al día antes de compilar, candado de carga pesada en la 89, target por
+mismas garantías: réplica al día antes de compilar, candado de carga pesada en el taller, target por
 proyecto y rama, y base de datos de la rama (`paquete_rama`) preparada cuando el subcomando la usa.
 
 [por que la base se crea en la misma orden] Si `cargo test` arrancara antes de existir la base,
 los tests que la tocan fallarían por «database does not exist» y el error parecería del código. La
 creación es idempotente y va delante; la clonación del esquema solo si la base de rama está vacía.
 
-[por que `Cargo.lock` tiene su ruta] La réplica es one-way: la 89 devuelve el árbol a la copia del
+[por que `Cargo.lock` tiene su ruta] La réplica es one-way: el taller devuelve el árbol a la copia del
 portátil en segundos. Un lock generado por `cargo update` desaparecería antes de poder copiarlo, así
 que se pausa Mutagen, se corre cargo, se trae el lock y se reanuda (siempre, también al fallar).
 
 [por que `SQLX_OFFLINE` solo si hay `.sqlx`] Forzarlo sin caché de consultas hace que `sqlx` no
 compile (`no cached data`); sin él, `sqlx` intenta conectarse a la base en tiempo de compilación y
-en la 89 puede no haber ninguna. Cada caso pide lo suyo, y el proyecto dice cuál es con su carpeta. */
+en el taller puede no haber ninguna. Cada caso pide lo suyo, y el proyecto dice cuál es con su carpeta. */
 
 use std::path::{Path, PathBuf};
 
@@ -39,7 +39,7 @@ pub struct Opciones {
     pub proyecto: Option<String>,
 }
 
-/// Ejecuta cargo en la 89 y devuelve su código, sin traducirlo: quien llama decide.
+/// Ejecuta cargo en el taller y devuelve su código, sin traducirlo: quien llama decide.
 pub fn ejecutar(ctx: &Contexto, op: &Opciones, args: &[String]) -> i32 {
     if args.is_empty() {
         eprintln!("sentinela cargo: falta el subcomando (p. ej. check, test, build)");
@@ -78,7 +78,7 @@ fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i3
     if escribe_lock(&plan.args) { return con_lock_pausado(ctx, mutagen, &plan, &orden); }
     let codigo = transporte::correr_heredando(&ctx.ajustes, &orden)?;
     if codigo == 255 {
-        eprintln!("cargo: no se pudo conectar a la 89 ({}); reintenta cuando responda", ctx.ajustes.host);
+        eprintln!("cargo: no se pudo conectar al taller ({}); reintenta cuando responda", ctx.ajustes.host);
     }
     Ok(codigo)
 }
@@ -148,7 +148,7 @@ pub fn es_sqlx_offline(raiz: &Path) -> bool {
     raiz.join(".sqlx").is_dir()
 }
 
-/// ¿`cargo update` o `generate-lockfile`: los que escriben `Cargo.lock` en la 89?
+/// ¿`cargo update` o `generate-lockfile`: los que escriben `Cargo.lock` en el taller?
 pub fn escribe_lock(args: &[String]) -> bool {
     matches!(args.first().map(String::as_str), Some("update" | "generate-lockfile"))
 }
@@ -171,7 +171,7 @@ pub fn carpeta_del_lock(args: &[String]) -> String {
     }
 }
 
-/// La orden que corre la 89: base de datos de la rama, entorno del taller y `cm-heavy` delante.
+/// La orden que corre en el taller: base de datos de la rama, entorno del taller y `cm-heavy` delante.
 fn orden_remota(plan: &Plan, ajustes: &Ajustes, bd: &BaseDatos, sqlx_offline: bool) -> String {
     let mut pasos = vec![format!("cd {}", cita(&plan.rutas.dir_remoto))];
     let mut entorno = vec![
@@ -212,7 +212,7 @@ fn traer_lock(ctx: &Contexto, plan: &Plan) {
     let remoto = if carpeta == "." { format!("{dir}/Cargo.lock") } else { format!("{dir}/{carpeta}/Cargo.lock") };
     let destino = crate::ruta::dentro(&crate::ruta::dentro(&plan.raiz, &carpeta), "Cargo.lock");
     if let Err(e) = transporte::traer(&ctx.ajustes, &remoto, &destino) {
-        eprintln!("cargo: no se pudo traer Cargo.lock de la 89: {e}");
+        eprintln!("cargo: no se pudo traer Cargo.lock del taller: {e}");
     }
 }
 
@@ -292,7 +292,7 @@ members = []
         p.base_bd = Some("app".into());
         p.semilla = Some("scripts/s.sql".into());
         let ajustes = Ajustes {
-            lugar: "taller".into(), host: "dev89".into(), dir_remoto: "~/taller".into(),
+            lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(), dir_remoto: "/home/dev/taller".into(),
             target_base: "/var/tmp/glory-target".into(), lock: "/usr/local/bin/cm-heavy".into(),
         };
         let orden = orden_remota(&p, &ajustes, &bd(), true);
@@ -316,7 +316,7 @@ members = []
     #[test]
     fn sin_base_de_datos_la_orden_no_lleva_sqlx_ni_url() {
         let ajustes = Ajustes {
-            lugar: "taller".into(), host: "dev89".into(), dir_remoto: "~/taller".into(),
+            lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(), dir_remoto: "/home/dev/taller".into(),
             target_base: "/var/tmp/glory-target".into(), lock: "/usr/local/bin/cm-heavy".into(),
         };
         let orden = orden_remota(&plan(&["check"]), &ajustes, &bd(), false);

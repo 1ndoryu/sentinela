@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-/* Compila y prueba `sentinela` en la VPS 89 (taller remoto).
+/* Compila y prueba `sentinela` en la VPS principal (taller remoto).
  *
  * [por que delega] `rcargo.mjs` es el único camino a cargo del área: pone la sesión de Mutagen,
  * el `cm-heavy`, el target del taller y la BD por rama. Un `ssh … cargo` propio perdería las tres

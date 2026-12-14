@@ -1,7 +1,7 @@
-/*! Base de trabajo de la 89: volcado del portátil, copia previa y restauración en la 89.
+/*! Base de trabajo del taller: volcado del portátil, copia previa y restauración en el taller.
 
-[por que la 89 es la base de trabajo] Decidido el 2026-10-14: dos bases como máximo, la del
-portátil y la de la 89; la de producción no se toca desde aquí. Si la 89 tiene MÁS filas que el
+[por que el taller es la base de trabajo] Decidido el 2026-10-14: dos bases como máximo, la del
+portátil y la del taller; la de producción no se toca desde aquí. Si el taller tiene MÁS filas que el
 portátil, alguien escribió allí (el panel, subir fotos): restaurar destruiría ese trabajo, así que
 se rehúsa salvo `--bd` explícito. Que tenga menos es lo normal.
 
@@ -9,7 +9,7 @@ se rehúsa salvo `--bd` explícito. Que tenga menos es lo normal.
 órdenes y en los logs quedaría escrita para siempre.
 
 [por que se filtran tres líneas del SQL] `pg_dump` 18 (portátil) emite `SET transaction_timeout`,
-`\restrict` y `\unrestrict`, que el `psql` 16 de la 89 rechaza. Se quitan línea a línea, no se
+`\restrict` y `\unrestrict`, que el `psql` 16 del taller rechaza. Se quitan línea a línea, no se
 reescribe el volcado. */
 
 use std::collections::BTreeMap;
@@ -67,7 +67,7 @@ pub fn leer_url_local(url: &str) -> anyhow::Result<Local> {
     })
 }
 
-/// Quita las líneas que el `psql` 16 de la 89 no entiende. Conserva los finales de línea.
+/// Quita las líneas que el `psql` 16 del taller no entiende. Conserva los finales de línea.
 pub fn filtrar_sql_pg16(texto: &str) -> String {
     texto.split_inclusive('\n')
         .filter(|l| !(l.starts_with("SET transaction_timeout") || l.starts_with("\\restrict") || l.starts_with("\\unrestrict")))
@@ -85,13 +85,13 @@ fn numero(v: Option<&String>) -> Option<u64> {
     v.filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit())).and_then(|t| t.parse().ok())
 }
 
-/// Tablas donde la 89 tiene MÁS filas que el portátil: escritura hecha allí que se perdería.
+/// Tablas dondel taller tiene MÁS filas que el portátil: escritura hecha allí que se perdería.
 ///
 /// Sin número fiable en un lado no hay desvío: no se rehúsa por un conteo que no se pudo leer.
 pub fn desvios_de_conteos(local: &BTreeMap<String, String>, remoto: &BTreeMap<String, String>, tablas: &[String]) -> Vec<String> {
     tablas.iter().filter_map(|t| {
         let (l, r) = (numero(local.get(t)), numero(remoto.get(t)));
-        (r? > l?).then(|| format!("{t}: 89={} > portátil={}", r.unwrap_or(0), l.unwrap_or(0)))
+        (r? > l?).then(|| format!("{t}: taller={} > portátil={}", r.unwrap_or(0), l.unwrap_or(0)))
     }).collect()
 }
 
@@ -101,7 +101,7 @@ pub fn diferencias_de_conteos(local: &BTreeMap<String, String>, remoto: &BTreeMa
         let (l, r) = (local.get(t).and_then(|v| numero(Some(v))), remoto.get(t).and_then(|v| numero(Some(v))));
         match (l, r) {
             (Some(a), Some(b)) if a == b => None,
-            (a, b) => Some(format!("{t}: portátil={}, 89={}", a.map_or_else(|| "sin conteo".to_owned(), |n| n.to_string()),
+            (a, b) => Some(format!("{t}: portátil={}, taller={}", a.map_or_else(|| "sin conteo".to_owned(), |n| n.to_string()),
                 b.map_or_else(|| "sin conteo".to_owned(), |n| n.to_string()))),
         }
     }).collect()
@@ -132,7 +132,7 @@ fn orden_conteos(nombre: &str, tablas: &[String]) -> String {
     partes.join("; ")
 }
 
-/// ¿La 89 tiene tablas de trabajo que el portátil no tiene? Solo lectura.
+/// ¿El taller tiene tablas de trabajo que el portátil no tiene? Solo lectura.
 fn desvio(ajustes: &Ajustes, bd: &BaseDatos, nombre: &str, tablas: &[String], local: &Local, pg: &Path) -> anyhow::Result<Vec<String>> {
     if tablas.is_empty() { return Ok(Vec::new()); }
     // sentinela-ok(sql-interpolado): `datname` va como literal y la comilla se quita del nombre antes.
@@ -166,7 +166,7 @@ fn desvio(ajustes: &Ajustes, bd: &BaseDatos, nombre: &str, tablas: &[String], lo
     Ok(desvios_de_conteos(&locales, &remoto, tablas))
 }
 
-/// Sincroniza la base de la 89 desde el portátil. `forzar` ignora el desvío de filas.
+/// Sincroniza la base del taller desde el portátil. `forzar` ignora el desvío de filas.
 pub fn sincronizar(ajustes: &Ajustes, taller: &Taller, nombre: &str, raiz: &Path, tablas: &[String], forzar: bool) -> anyhow::Result<String> {
     let pg = taller.bd.pg_dump_local.clone()
         .ok_or_else(|| anyhow::anyhow!("taller.json sin bd.pgDumpLocal"))?;
@@ -180,7 +180,7 @@ pub fn sincronizar(ajustes: &Ajustes, taller: &Taller, nombre: &str, raiz: &Path
     if !perdida.is_empty() && !forzar {
         anyhow::bail!(
             "la base de {} tiene datos que el portátil no tiene ({}); no se restaura. Sigue con --sin-bd \
-             (conserva la de la 89) o fuerza con --bd (vuelve a la del portátil)", ajustes.host, perdida.join("; "));
+             (conserva la del taller) o fuerza con --bd (vuelve a la del portátil)", ajustes.host, perdida.join("; "));
     }
 
     std::fs::create_dir_all(dir_volcados())?;
@@ -240,7 +240,7 @@ fn subir(ajustes: &Ajustes, ruta: &str, sql: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Copia de la base actual de la 89 antes de restaurar; conserva las tres últimas.
+/// Copia de la base actual del taller antes de restaurar; conserva las tres últimas.
 fn copia_previa(ajustes: &Ajustes, dir_datos: &str, nombre: &str) -> anyhow::Result<Option<String>> {
     let dir = format!("{dir_datos}/copias");
     let marca = format!("{nombre}-previo-{}", marca_tiempo());
@@ -319,7 +319,7 @@ mod pruebas {
         remoto.insert("c".to_owned(), "7".to_owned());
         assert!(desvios_de_conteos(&local, &remoto, &["a".to_owned(), "b".to_owned(), "c".to_owned()]).is_empty());
         remoto.insert("a".to_owned(), "6".to_owned());
-        assert_eq!(desvios_de_conteos(&local, &remoto, &["a".to_owned()]), vec!["a: 89=6 > portátil=5".to_owned()]);
+        assert_eq!(desvios_de_conteos(&local, &remoto, &["a".to_owned()]), vec!["a: taller=6 > portátil=5".to_owned()]);
     }
 
     #[test]

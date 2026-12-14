@@ -1,11 +1,11 @@
-/*! Disco de la 89: cuánto queda, qué está en uso y la poda que ambos comandos comparten.
+/*! Disco del taller: cuánto queda, qué está en uso y la poda que ambos comandos comparten.
 
 [por que un módulo y no dos copias] `heavy` poda para poder compilar y `sweep-dev` poda para llegar
 al objetivo; si cada uno tuviera su versión de «está en uso», la más laxa sería la que borra. Aquí
 hay una sola: el mapa sale de `/proc` y, si no se puede leer, **no se borra nada** (fail-closed).
 
 [por que `df`/`du`/`find` y no `statvfs`/`nix`] El crate prohíbe `unsafe_code`, y `statvfs` exige
-`libc`, que lo trae. Las tres herramientas son de coreutils/findutils y están en la 89 desde el
+`libc`, que lo trae. Las tres herramientas son de coreutils/findutils y están en el taller desde el
 primer arranque; se invocan una vez por corrida, no una por archivo, así que el coste no se nota.
 
 [por que no se borra un target a mano] Lo vacía `cm-sweep`; un borrado manual compite con un build

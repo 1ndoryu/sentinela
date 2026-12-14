@@ -7,7 +7,7 @@ lo que se vigila es **olvidarse de recompilar**.
 
 [por que sin sello en disco] Un sello hay que escribirlo justo cuando se olvida lo demás. Se
 comparan hechos que ya existen, todo lectura:
-  1. mtime del consumido contra mtime del producto, los dos en la 89: misma máquina, sin desfase de
+  1. mtime del consumido contra mtime del producto, los dos en el taller: misma máquina, sin desfase de
      reloj. Del consumido se toma el archivo MÁS NUEVO del árbol, no el directorio: Vite reescribe
      `index.html` en su sitio y no toca el mtime de `dist/` (medido: 19,6 h de desfase), así que un
      `stat` del directorio diría «al día» justo en el caso que esto existe para evitar.
@@ -43,7 +43,7 @@ impl Veredicto {
         }
     }
 
-    /// ¿Pide actuar? `sin-dato` no es culpa del proyecto (la 89 puede estar caída).
+    /// ¿Pide actuar? `sin-dato` no es culpa del proyecto (el taller puede estar caída).
     pub fn exige_accion(self) -> bool { !matches!(self, Veredicto::AlDia | Veredicto::SinDato) }
 }
 
@@ -74,7 +74,7 @@ pub struct Hechos {
 pub fn veredicto(h: &Hechos) -> (Veredicto, String) {
     if let Some(motivo) = &h.error { return (Veredicto::SinDato, motivo.clone()); }
     let Some(consumido) = h.consumido_en else {
-        return (Veredicto::SinDato, "no existe lo consumido en la 89 (¿falta compilar ese proyecto?)".to_owned());
+        return (Veredicto::SinDato, "no existe lo consumido en el taller (¿falta compilar ese proyecto?)".to_owned());
     };
     let Some(producto) = h.producto_en else {
         return (Veredicto::SinProducto, "el producto no está compilado".to_owned());
@@ -119,9 +119,9 @@ fn civil_de_dias(dias: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// Un viaje a la 89 que mide los cuatro hechos de un artefacto.
+/// Un viaje al taller que mide los cuatro hechos de un artefacto.
 ///
-/// [`find -printf '%T@'`] es GNU find (la 89 es Linux); del árbol interesa el archivo más nuevo.
+/// [`find -printf '%T@'`] es GNU find (el taller es Linux); del árbol interesa el archivo más nuevo.
 pub fn sonda(consumido: &str, producto: &str) -> String {
     let c = cita(consumido);
     let p = cita(producto);
@@ -156,7 +156,7 @@ pub fn leer_hechos(salida: &str, tiene_instalado: bool, hash_instalado: Option<S
 /// ¿Es una ruta relativa que no se escapa del proyecto?
 ///
 /// [por que se rechaza cualquier `..`, también el que no se sale] `ruta` y `producto` se resuelven
-/// contra el `dirRemotoBase` y el target de la 89: normalizar `a/../b` a `b` antes de mirar dejaría
+/// contra el `dirRemotoBase` y el target del taller: normalizar `a/../b` a `b` antes de mirar dejaría
 /// pasar `../otro/dist` como si estuviera dentro.
 pub fn relativa_dentro(valor: &str) -> bool {
     let valor = valor.trim();
@@ -170,7 +170,7 @@ pub fn relativa_dentro(valor: &str) -> bool {
 
 /// Ruta absoluta en Windows o en Linux.
 ///
-/// [por que no `Path::is_absolute`] Las pruebas y el análisis corren en la 89 (Linux), donde
+/// [por que no `Path::is_absolute`] Las pruebas y el análisis corren en el taller (Linux), donde
 /// `C:/apps/x.exe` no es absoluta; la ficha la escribe el portátil, donde sí lo es. La forma se
 /// valida por texto para que el veredicto no cambie según la máquina que la mire.
 pub fn es_absoluta(valor: &str) -> bool {
@@ -202,7 +202,7 @@ pub fn validar(ficha: &Ficha, a: &ConsumoArtefacto) -> Result<(), String> {
     Ok(())
 }
 
-/// Rutas de la 89 de un consumo: lo consumido y el producto compilado.
+/// Rutas del taller de un consumo: lo consumido y el producto compilado.
 pub fn rutas(ctx: &Contexto, ficha: &Ficha, a: &ConsumoArtefacto) -> (String, String) {
     let base = ctx.ajustes.dir_remoto.trim_end_matches('/');
     let consumido = format!("{base}/{}/{}", a.proyecto, a.ruta.as_deref().unwrap_or_default().trim_end_matches('/'));

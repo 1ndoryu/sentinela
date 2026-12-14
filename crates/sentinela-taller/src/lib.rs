@@ -1,4 +1,4 @@
-/*! Mando del taller: transporte a la 89, arranques, artefactos y cierre.
+/*! Mando del taller: transporte al taller, arranques, artefactos y cierre.
 //!
 //! [por que hay tres carpetas y re-exports] `sistema`, `paquete` y `mapa` separan por responsabilidad
 //! (la regla `directorio-abarrotado` pide 12 archivos por carpeta como máximo). Los `pub use` de

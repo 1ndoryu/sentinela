@@ -1,4 +1,4 @@
-/*! Infraestructura de la VPS 89: `heavy`, `sweep-dev`, `sonda` y `vigilar`.
+/*! Infraestructura de la VPS principal: `heavy`, `sweep-dev`, `sonda` y `vigilar`.
 
 [por que vive en Rust y no sigue siendo bash] Los scripts actuales funcionan, pero su contrato no
 está probado: `cm-sweep.sh` tiene 753 líneas de `find`/`awk` y sus reglas de seguridad dependen de

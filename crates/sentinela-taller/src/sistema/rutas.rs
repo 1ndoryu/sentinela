@@ -1,6 +1,6 @@
 /*! Rutas remotas de un proyecto: réplica, logs y target.
 
-[por que los logs viven fuera de la réplica] Mutagen es `one-way-replica`: borra en la 89 todo lo
+[por que los logs viven fuera de la réplica] Mutagen es `one-way-replica`: borra en la VPS principal todo lo
 que no exista en el portátil. Un log escrito allí desaparece en la siguiente sincronización, y con
 él la única prueba de por qué falló un arranque. `~/taller/_logs/<id>` está fuera y no viaja.
 
@@ -46,7 +46,7 @@ pub fn log_local(proyecto: &str, etiqueta: &str) -> std::path::PathBuf {
 
 /// Rama actual del proyecto local, si hay repositorio. Sin git (o sin rama) se usa `main`.
 ///
-/// [por que no se pregunta a la 89] La réplica no lleva `.git` (§3.1): allí no hay rama que leer.
+/// [por que no se pregunta al taller] La réplica no lleva `.git` (§3.1): allí no hay rama que leer.
 pub fn rama_local(raiz: &std::path::Path) -> String {
     let salida = std::process::Command::new("git")
         .args(["-C", &raiz.display().to_string(), "rev-parse", "--abbrev-ref", "HEAD"])
@@ -64,7 +64,7 @@ mod pruebas {
 
     fn ajustes() -> Ajustes {
         Ajustes {
-            lugar: "taller".into(), host: "dev89".into(), dir_remoto: "~/taller/".into(),
+            lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(), dir_remoto: "/home/dev/taller/".into(),
             target_base: "/var/tmp/glory-target/".into(), lock: "cm-heavy".into(),
         }
     }
@@ -72,8 +72,8 @@ mod pruebas {
     #[test]
     fn el_target_lleva_proyecto_y_rama() {
         let r = de(&ajustes(), "MN-Inmobiliaria", "feat/Tarifas 2");
-        assert_eq!(r.dir_remoto, "~/taller/MN-Inmobiliaria");
-        assert_eq!(r.dir_logs, "~/taller/_logs/MN-Inmobiliaria");
+        assert_eq!(r.dir_remoto, "/home/dev/taller/MN-Inmobiliaria");
+        assert_eq!(r.dir_logs, "/home/dev/taller/_logs/MN-Inmobiliaria");
         assert_eq!(r.target, "/var/tmp/glory-target/MN-Inmobiliaria_feat-tarifas-2");
     }
 

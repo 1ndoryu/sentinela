@@ -1,7 +1,7 @@
 /*! `sentinela privacidad [--staged|--todo|--historial]`: datos personales antes de publicar.
 
 Todo corre en el portátil: el detector mira la copia que se va a comitear y el historial de su
-repo, y la réplica de la 89 no tiene `.git`. Es de las pocas cosas que NO se delega allí.
+repo, y la réplica del taller no tiene `.git`. Es de las pocas cosas que NO se delega allí.
 
 [por que tres modos] `--staged` es el gate de pre-commit (lo que entraría en este commit);
 `--todo`, la foto del árbol rastreado; `--historial`, lo que ya está escrito y solo se retira

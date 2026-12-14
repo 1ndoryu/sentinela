@@ -1,4 +1,4 @@
-/*! Comillas de shell para las órdenes que viajan a la 89.
+/*! Comillas de shell para las órdenes que viajan al taller.
 
 [por que un módulo propio] Una orden remota se arma concatenando textos, y ahí un nombre con
 espacio (`PROYECTO TASKS`), una comilla o un `$` deja de ser un dato y pasa a ser sintaxis. Todo
@@ -32,7 +32,7 @@ pub fn unir(argumentos: &[String]) -> String {
     argumentos.iter().map(|a| cita_si_hace_falta(a)).collect::<Vec<_>>().join(" ")
 }
 
-/// Cita una ruta remota permitiendo que `$HOME` lo expanda la 89.
+/// Cita una ruta remota permitiendo que `$HOME` lo expandal taller.
 ///
 /// [por que] `'$HOME/taller/_bin'` llegaría literal y el binario se publicaría en `./$HOME/...`.
 /// Solo se acepta ese prefijo: cualquier otro `$` sería una inyección y se rechaza en vez de

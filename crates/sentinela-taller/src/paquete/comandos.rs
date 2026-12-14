@@ -1,14 +1,14 @@
 /*! Órdenes remotas del ciclo de arranque: tmux, precompilado, front, npm ci y sondas.
 
 [por que se arman como texto y no como argv] `ssh` acepta un solo argumento de orden: todo lo que
-se quiere ejecutar en la 89 llega como una cadena que bash interpretará. Separar «argv remoto» en
+se quiere ejecutar en el taller llega como una cadena que bash interpretará. Separar «argv remoto» en
 el portátil no serviría de nada; lo que sí protege es citar cada dato con [`crate::cita`].
 
 [por que `bash -lc` en las órdenes largas] El PATH de un ssh no interactivo no trae el node de fnm
 (`.bashrc` corta antes de activarlo) ni `~/.local/bin`, y `npm`/`cargo` darían 127. Se antepone
 el alias de fnm explícitamente en vez de confiar en el perfil.
 
-[por que hay un `$HOME` sin citar] Es el único que debe expandir la 89: `~/taller` no es una ruta
+[por que hay un `$HOME` sin citar] Es el único que debe expandir el taller: `~/taller` no es una ruta
 relativa, y citado llegaría literal. [`crate::cita::cita_remota`] es el único que lo permite. */
 
 use crate::cita::{cita, cita_remota};
@@ -17,7 +17,7 @@ use crate::ficha::Argv;
 /// Prefijo que pone el node de fnm por delante del PATH no interactivo.
 pub const PATH_NODE: &str = "export PATH=\"$HOME/.local/share/fnm/aliases/default/bin:$PATH\"; ";
 
-/// `sqlx` compila contra la caché `.sqlx/`, no contra la base de la 89 (que puede estar vacía).
+/// `sqlx` compila contra la caché `.sqlx/`, no contra la base del taller (que puede estar vacía).
 pub const SQLX_OFFLINE: &str = "SQLX_OFFLINE=true ";
 
 /// El `rustc` del taller no lleva wrapper: `sccache` ya está en la cola de `cm-heavy`.
@@ -74,7 +74,7 @@ pub fn publicar_binarios(target: &str, proyecto: &str, bins: &[String]) -> anyho
 
 /// Bucle de reinicio de la sesión supervisada: espera creciente 10…60 s tras fallos seguidos.
 ///
-/// [por que no gira en caliente] Un build roto reintentado sin pausa consume la 89 y llena el log;
+/// [por que no gira en caliente] Un build roto reintentado sin pausa consume el taller y llena el log;
 /// si el proceso llegó a durar un minuto, el fallo es nuevo y vuelve a la espera corta.
 pub fn bucle_supervisado(base: &str, log: &str) -> String {
     [
@@ -229,7 +229,7 @@ pub fn orden_npm_ci(dir_remoto: &str, dir_logs: &str, sub: &str, proyecto: &str)
     )
 }
 
-/// Sonda HTTP a un puerto de la 89: código 200 (y el marcador, si lo hay).
+/// Sonda HTTP a un puerto del taller: código 200 (y el marcador, si lo hay).
 ///
 /// [por que se baja el cuerpo cuando hay marcador] Un 200 puede ser la API o una SPA vacía; sin el
 /// marcador, el `up` daría verde con la página equivocada.

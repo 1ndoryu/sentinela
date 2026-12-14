@@ -1,4 +1,4 @@
-/*! Dueño de cada puerto en la 89: ¿lo escucha nuestro proyecto o alguien más?
+/*! Dueño de cada puerto en el taller: ¿lo escucha nuestro proyecto o alguien más?
 
 [por que existe] Un puerto ocupado por otro proceso no es «ya arriba» ni un arranque: nuestro
 servidor fallaría al escuchar y la sonda respondería con la página ajena. El `up` lo pregunta antes
@@ -47,7 +47,7 @@ pub fn analizar_duenos(salida: &str) -> Vec<Dueno> {
     }).collect()
 }
 
-/// Pregunta a la 89 quién ocupa esos puertos. `Err` si la respuesta no cubre todos.
+/// Pregunta al taller quién ocupa esos puertos. `Err` si la respuesta no cubre todos.
 pub fn duenos(ajustes: &Ajustes, proyecto: &str, puertos: &[u16], dir_remoto: &str) -> anyhow::Result<Vec<Dueno>> {
     if puertos.is_empty() { return Ok(Vec::new()); }
     let salida = transporte::correr(&ajustes.host, &comandos::orden_duenos(proyecto, puertos, dir_remoto), &[], ajustes)?;

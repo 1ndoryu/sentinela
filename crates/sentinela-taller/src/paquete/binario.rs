@@ -4,7 +4,7 @@
 mantiene vivo ese directorio y `cm-sweep` no puede podar. Copiado a `~/taller/_bin/<id>/` (fuera de
 la réplica de Mutagen y en la lista NUNCA del barrido), el target queda libre en cuanto compila.
 
-[por que todo esto es puro] Cada función de aquí se puede probar sin la 89 y sin procesos: quien
+[por que todo esto es puro] Cada función de aquí se puede probar sin el taller y sin procesos: quien
 quiere el `Cargo.toml` se lo pasa. Un fallo de lectura devuelve `None`/error, nunca un botón distinto. */
 
 use std::path::Path;

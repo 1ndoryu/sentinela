@@ -75,7 +75,7 @@ mod pruebas {
         assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Ts, "it.skip(\"x\", () => {});\n"), 1);
         assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Ts, "describe(\"x\", () => {\n  test(\"y\", () => {});\n});\n"), 0);
         assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Rust, "#[ignore]\n#[test]\nfn t() { assert!(true); }\n"), 1);
-        assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Rust, "#[ignore = \"necesita la 89\"]\n#[test]\nfn t() { assert!(true); }\n"), 0);
+        assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Rust, "#[ignore = \"necesital taller\"]\n#[test]\nfn t() { assert!(true); }\n"), 0);
     }
 
     #[test]

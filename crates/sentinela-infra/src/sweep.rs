@@ -535,7 +535,7 @@ mod pruebas {
     fn el_umbral_de_una_rama_de_trabajo_es_menor() {
         // `proyecto_feature` caduca antes que `proyecto_main`: nadie la va a usar mañana.
         // El nivel se fija a mano: `Barrido::nuevo` lo saca del disco libre de la máquina y la
-        // prueba pasaría o fallaría según lo llena que esté la 89.
+        // prueba pasaría o fallaría según lo llena que esté el taller.
         let c = config();
         assert_eq!(umbral_target(Nivel::Mantenimiento, Path::new("/t/proyecto_main"), &c), 48);
         assert_eq!(umbral_target(Nivel::Mantenimiento, Path::new("/t/proyecto_feature"), &c), 12);

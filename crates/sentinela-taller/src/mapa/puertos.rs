@@ -13,7 +13,7 @@ contra él. Nada de eso se ve mirando una ficha suelta; aquí se ven juntos y si
 puertos de `dev` de un proyecto con los de `build` de otro daría colisiones que nunca coinciden en
 la realidad. Se juzga por lo que cada ficha sirve de verdad con su modo por defecto.
 
-[por que una sola consulta remota] `ssh` tarda ~2,7 s por viaje: los puertos de la 89 caben en una
+[por que una sola consulta remota] `ssh` tarda ~2,7 s por viaje: los puertos del taller caben en una
 `ss -ltnpH` y se cruzan aquí. El portátil usa un solo `netstat` y se cruza igual. */
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -66,7 +66,7 @@ pub struct DerivaEnv {
 pub struct Informe {
     pub colisiones: Vec<Colision>,
     pub deriva_env: Vec<DerivaEnv>,
-    /// Lo que escucha en la 89 en un puerto declarado por el área (o por otro, si se pidió).
+    /// Lo que escucha en el taller en un puerto declarado por el área (o por otro, si se pidió).
     pub ocupantes: Vec<Ocupante>,
     /// Túneles del taller vivos en el portátil, uno por puerto local.
     pub tuneles: Vec<Ocupante>,
@@ -222,7 +222,7 @@ pub fn revisar(ctx: &Contexto) -> Informe {
         informe.deriva_env.extend(deriva_de_ficha(ficha, &ctx.raiz(ficha), &declarados, &reclamo));
     }
 
-    // La 89: los puertos remotos que reclama el área, en una sola consulta.
+    // El taller: los puertos remotos que reclama el área, en una sola consulta.
     let remotos: Vec<u16> = mapa.keys().filter(|(d, _)| d != "laptop").map(|(_, p)| *p).collect();
     match transporte::correr(&ctx.ajustes.host, "ss -ltnpH", &[], &ctx.ajustes) {
         Ok(s) if s.codigo == 0 => {
@@ -264,7 +264,7 @@ pub fn revisar(ctx: &Contexto) -> Informe {
     informe
 }
 
-/// Cruza la `ss -ltnpH` de la 89 con los puertos reclamados: ocupantes, avisos y libres.
+/// Cruza la `ss -ltnpH` del taller con los puertos reclamados: ocupantes, avisos y libres.
 ///
 /// Devuelve las tres listas para que quien llama no anide el `match` dentro del `for`.
 fn cruzar_remotos(
@@ -354,16 +354,16 @@ mod pruebas {
 
     #[test]
     fn dos_fichas_en_el_mismo_puerto_son_colision() {
-        let m = mapa(&[("dev89", 3110, "mn"), ("dev89", 3110, "web"), ("laptop", 3000, "mn")]);
+        let m = mapa(&[("dev66", 3110, "mn"), ("dev66", 3110, "web"), ("laptop", 3000, "mn")]);
         let c = colisiones(&m);
         assert_eq!(c.len(), 1);
-        assert_eq!(c[0], Colision { puerto: 3110, donde: "dev89".to_owned(), ids: vec!["mn".to_owned(), "web".to_owned()] });
+        assert_eq!(c[0], Colision { puerto: 3110, donde: "dev66".to_owned(), ids: vec!["mn".to_owned(), "web".to_owned()] });
     }
 
     #[test]
     fn el_mismo_puerto_en_dos_maquinas_no_es_colision() {
-        // 3110 en la 89 y 3110 en el portátil son procesos distintos.
-        let m = mapa(&[("dev89", 3110, "mn"), ("laptop", 3110, "web")]);
+        // 3110 en el taller y 3110 en el portátil son procesos distintos.
+        let m = mapa(&[("dev66", 3110, "mn"), ("laptop", 3110, "web")]);
         assert!(colisiones(&m).is_empty());
     }
 
@@ -377,10 +377,10 @@ mod pruebas {
     #[test]
     fn la_linea_de_ss_se_lee_con_y_sin_pid() {
         let con = "LISTEN 0 4096 127.0.0.1:3110 0.0.0.0:* users:((\"glory-backend\",pid=4242,fd=3))";
-        let o = ocupante_de_ss("dev89", con).unwrap_or_default();
+        let o = ocupante_de_ss("dev66", con).unwrap_or_default();
         assert_eq!((o.puerto, o.pid, o.orden.as_str()), (3110, Some(4242), "glory-backend"));
         let sin = "LISTEN 0 4096 0.0.0.0:3105 0.0.0.0:*";
-        let o = ocupante_de_ss("dev89", sin).unwrap_or_default();
+        let o = ocupante_de_ss("dev66", sin).unwrap_or_default();
         assert_eq!((o.puerto, o.pid, o.orden.as_str()), (3105, None, ""));
         assert!(sondas::es_publica(&o.direccion));
     }

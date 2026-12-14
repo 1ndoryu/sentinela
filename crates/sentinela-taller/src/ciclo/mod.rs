@@ -1,4 +1,4 @@
-/*! Ciclo de vida de un proyecto en la 89: arranque, parada, estado, logs y túneles.
+/*! Ciclo de vida de un proyecto en el taller: arranque, parada, estado, logs y túneles.
 
 [por que un solo módulo y no un `impl` del contexto] Lo que hay que coordinar no es un dato sino un
 orden: sincronizar, comprobar dueños, parar el otro modo, preparar, arrancar en `tmux`, esperar,

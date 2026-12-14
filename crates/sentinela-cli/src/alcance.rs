@@ -1,8 +1,8 @@
 /*! `sentinela alcance`: el cerebro del portátil. Calcula qué hay que verificar y lo deja en un papel.
 
-[por que este comando vive separado de `check`] `check` corre en la 89, donde no hay `.git`. Este
+[por que este comando vive separado de `check`] `check` corre en el taller, donde no hay `.git`. Este
 corre en el portátil, donde sí, y no analiza nada: solo mira `git diff`, decide el nivel y escribe
-el manifiesto que el wrapper manda a la 89 junto con las rutas tocadas.
+el manifiesto que el wrapper manda al taller junto con las rutas tocadas.
 
 [por que también informa del sello] Un agente que pregunta «¿qué toca?» necesita la misma respuesta
 que usará el cierre: si ya hay cache hit, se le dice aquí y no se compila nada. */

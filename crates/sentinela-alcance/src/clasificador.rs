@@ -1,7 +1,7 @@
 /*! Qué nivel de verificación merece un cambio, mirando solo sus rutas.
 
 [por que el clasificador es puro] Recibe rutas y no toca el disco ni git: así se prueba con listas
-fijas y la misma entrada da siempre la misma salida, en el portátil y en la 89.
+fijas y la misma entrada da siempre la misma salida, en el portátil y en el taller.
 
 [por que el default es `completo`] Un clasificador que se equivoca por abajo deja pasar un fallo;
 uno que se equivoca por arriba cuesta minutos. Cualquier ruta que no se reconozca cae en `completo`.
@@ -122,7 +122,7 @@ fn crate_compartido(ruta: &str) -> bool {
 
 /// Crates tocados por las rutas: `crates/<nombre>/…` o `src/` del paquete raíz.
 ///
-/// [por que se deduce de las rutas] Es lo único que la 89 tiene: la réplica no incluye `.git`, así que
+/// [por que se deduce de las rutas] Es lo único que el taller tiene: la réplica no incluye `.git`, así que
 /// no hay forma de preguntar por el diff. Y solo se prueban los crates que el cambio toca.
 pub fn crates_tocados(rutas: &[String]) -> Vec<String> {
     let mut salida: Vec<String> = rutas.iter().filter_map(|r| match r.split('/').collect::<Vec<_>>().as_slice() {

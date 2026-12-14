@@ -1,4 +1,4 @@
-/*! Lo que hay que dejar listo en la 89 antes de arrancar un solo proceso.
+/*! Lo que hay que dejar listo en el taller antes de arrancar un solo proceso.
 
 [por que este orden y no otro] Decidido el 2026-10-14 y conservado aquí: `.env` y base primero (el
 proceso lee su entorno al nacer), luego dependencias y precompilado, luego el front, y solo al final
@@ -30,7 +30,7 @@ pub struct Preparado {
     pub botones: Vec<Argv>,
 }
 
-/// Prepara la 89. `modo` decide si se construye el front y a dónde va el `.env` del front.
+/// Preparal taller. `modo` decide si se construye el front y a dónde va el `.env` del front.
 pub fn preparar(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas, rama: &str, modo: Modo) -> anyhow::Result<Preparado> {
     let raiz = ctx.raiz(ficha);
     let toml = entorno::cargo_toml(&raiz);
@@ -84,7 +84,7 @@ fn leer_env(ficha: &Ficha, raiz: &Path, url_bd: Option<&str>) -> anyhow::Result<
 /// `frontend/.env.local` con las `VITE_*`.
 ///
 /// [por que en build solo con `autologinDev`] Ese archivo lleva credenciales de dev y `vite build`
-/// las hornearía en el bundle. La excepción es el dev público de la 89, que las necesita para la
+/// las hornearía en el bundle. La excepción es el dev público del taller, que las necesita para la
 /// auto-entrada; la ficha la declara.
 fn escribir_env_front(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas, raiz: &Path, contenido: &str, modo: Modo) -> anyhow::Result<()> {
     let autologin = ficha.build.as_ref().is_some_and(|b| b.autologin_dev);
@@ -156,7 +156,7 @@ fn construir_front(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas, raiz: &Path) ->
         anyhow::bail!("modo build sin build.construirFront en la ficha de {}: no hay nada que construya el front", ficha.id);
     }
     // [por que se borra el `.env.local` del `up` anterior] Mutagen ignora `.env*`: un archivo de dev
-    // escrito antes sobrevive en la 89 y `vite build` hornearía sus credenciales. Con `autologinDev`
+    // escrito antes sobrevive en el taller y `vite build` hornearía sus credenciales. Con `autologinDev`
     // es justo lo que se busca, así que se conserva.
     if !build.autologin_dev && raiz.join(FRONT).is_dir() {
         let _ = transporte::correr(&ctx.ajustes.host,
@@ -172,7 +172,7 @@ fn construir_front(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas, raiz: &Path) ->
     Ok(())
 }
 
-/// Corre una orden cuyo log vive en la 89; el error dice dónde está ese log.
+/// Corre una orden cuyo log vive en el taller; el error dice dónde está ese log.
 ///
 /// [por que el 75 tiene frase propia] `cm-heavy` responde 75 tanto por candado como por falta de
 /// RAM o disco. Decir «otro build pesado» cuando falta memoria manda a esperar algo que no cambia.

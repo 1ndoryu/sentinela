@@ -141,7 +141,7 @@ pub fn cambiar(op: &Opciones) -> anyhow::Result<String> {
         Err(e) => { let _ = escribir(&previo); return Err(e); }
     };
     let nodo = if cfg!(target_os = "linux") && op.alias.trim() == ajustes.host.trim() {
-        // En la 89 el alias SSH del portátil no resuelve: si no hay cambio de host, la prueba es
+        // En el taller el alias SSH del portátil no resuelve: si no hay cambio de host, la prueba es
         // local. En el portátil (el caso que importa) sí se abre el ssh y se comprueba de verdad.
         std::process::Command::new("hostname").output().ok()
             .map(|s| String::from_utf8_lossy(&s.stdout).trim().to_owned())
@@ -180,7 +180,7 @@ pub fn cambiar(op: &Opciones) -> anyhow::Result<String> {
 mod pruebas {
     use super::*;
 
-    const CONFIG: &str = "# config\n[analisis]\nlugar = \"taller\"\n\n[taller]\nhost = \"dev89\"\ndir_remoto = \"~/taller\"\n\n[disco]\ntecho_gb = 16\n";
+    const CONFIG: &str = "# config\n[analisis]\nlugar = \"taller\"\n\n[taller]\nhost = \"dev66\"\ndir_remoto = \"~/taller\"\n\n[disco]\ntecho_gb = 16\n";
 
     #[test]
     fn cambia_el_host_y_deja_el_resto() {
@@ -189,7 +189,7 @@ mod pruebas {
         assert!(nuevo.contains("modo = \"cohospedado\""), "{nuevo}");
         assert!(nuevo.contains("dir_remoto = \"~/taller\""));
         assert!(nuevo.contains("techo_gb = 16"));
-        assert!(!nuevo.contains("dev89"));
+        assert!(!nuevo.contains("dev66"));
     }
 
     #[test]

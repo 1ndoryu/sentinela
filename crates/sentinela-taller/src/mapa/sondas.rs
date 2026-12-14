@@ -51,7 +51,7 @@ pub fn esperar_sonda(puerto: u16, ruta: &str, limite: Duration, marcador: Option
     }
 }
 
-/// Igual, pero la sonda corre en la 89 (proyecto sin túnel: su loopback es el que sirve).
+/// Igual, pero la sonda corre en el taller (proyecto sin túnel: su loopback es el que sirve).
 pub fn esperar_sonda_remota(ajustes: &Ajustes, puerto: u16, ruta: &str, limite: Duration, marcador: Option<&str>) -> bool {
     let orden = comandos::orden_sonda(puerto, ruta, marcador);
     let fin = Instant::now() + limite;
@@ -77,13 +77,13 @@ pub fn es_publica(direccion: &str) -> bool {
 
 /// ¿Alguna de estas direcciones es una escucha pública (no loopback)?
 ///
-/// [por que cuenta] Un backend que escucha en `0.0.0.0` queda expuesto en la 89 sin firewall: el
+/// [por que cuenta] Un backend que escucha en `0.0.0.0` queda expuesto en el taller sin firewall: el
 /// `up` lo dice antes de dar verde, no después de que alguien lo encuentre.
 pub fn hay_publica(salida_ss: &str) -> bool {
     salida_ss.lines().filter_map(direccion_de_ss).any(|d| es_publica(&d))
 }
 
-/// ¿Escucha ESTE puerto fuera de loopback? Solo el puerto del proyecto cuenta: la 89 sirve otros.
+/// ¿Escucha ESTE puerto fuera de loopback? Solo el puerto del proyecto cuenta: el taller sirve otros.
 pub fn publica_en(salida_ss: &str, puerto: u16) -> bool {
     salida_ss.lines().filter_map(direccion_de_ss)
         .any(|d| d.ends_with(&format!(":{puerto}")) && es_publica(&d))

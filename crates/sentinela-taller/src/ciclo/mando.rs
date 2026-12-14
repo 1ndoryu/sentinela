@@ -43,7 +43,7 @@ pub fn solo_tunel(ctx: &Contexto, ficha: &Ficha, _modo: Modo) -> anyhow::Result<
         hechos.push(format!("túnel {} (pid {})", pares.iter().map(|(l, r)| format!("{l}->{r}")).collect::<Vec<_>>().join(", "), t.pid));
     }
     if !inversos.is_empty() {
-        // Dos `-R` al mismo puerto de la 89 se pisan; el viejo se cierra antes.
+        // Dos `-R` al mismo puerto del taller se pisan; el viejo se cierra antes.
         for p in procesos::ssh_vivos() {
             if procesos::es_tunel(&p, &ctx.ajustes.host, &inversos) { tunel::matar(p.pid); }
         }
@@ -52,7 +52,7 @@ pub fn solo_tunel(ctx: &Contexto, ficha: &Ficha, _modo: Modo) -> anyhow::Result<
         let Some(t) = tunel::abrir(&ctx.ajustes, &args, &log, std::time::Duration::from_secs(8))? else {
             return Ok(Informe::mal(format!("up {} --solo-tunel: el túnel inverso no levantó (log {})", ficha.id, log.display())));
         };
-        hechos.push(format!("inverso {} (pid {})", inversos.iter().map(|(r, l)| format!("89:{r}<-{l}")).collect::<Vec<_>>().join(", "), t.pid));
+        hechos.push(format!("inverso {} (pid {})", inversos.iter().map(|(r, l)| format!("taller:{r}<-{l}")).collect::<Vec<_>>().join(", "), t.pid));
     }
     Ok(Informe::ok(format!("up {} --solo-tunel: {}", ficha.id, hechos.join("; "))))
 }
@@ -185,8 +185,8 @@ fn intentar_logs(ctx: &Contexto, id: &str, lineas: usize) -> anyhow::Result<Info
 
 /// `open`: las URLs que el navegador del portátil alcanza, una por puerto remoto.
 ///
-/// [por que los locales y no los de la 89] Un proyecto con túnel se sirve en el laptop por el puerto
-/// local; imprimir el de la 89 daría una URL que no existe desde aquí.
+/// [por que los locales y no los del taller] Un proyecto con túnel se sirve en el laptop por el puerto
+/// local; imprimir el del taller daría una URL que no existe desde aquí.
 pub fn open(ctx: &Contexto, id: &str) -> Informe {
     let ficha = match ctx.ficha(id) { Ok(f) => f, Err(e) => return Informe::mal(format!("open {id}: {e}")) };
     let modo = ficha.modo_efectivo(None);
@@ -197,7 +197,7 @@ pub fn open(ctx: &Contexto, id: &str) -> Informe {
     let locales = ficha.puertos_locales(modo);
     let urls: Vec<String> = remotos.iter().enumerate().map(|(i, p)| {
         let puerto = if ficha.usa_tunel() { locales.get(i).copied().unwrap_or(*p) } else { *p };
-        // Sin túnel, el servicio vive en la 89; la URL usa el host del taller.
+        // Sin túnel, el servicio vive en el taller; la URL usa el host del taller.
         if ficha.usa_tunel() { format!("http://localhost:{puerto}") } else { format!("http://{}:{puerto}", ctx.ajustes.host) }
     }).collect();
     Informe::ok(urls.join("\n"))
@@ -275,9 +275,9 @@ mod pruebas {
     fn stop_solo_cierra_tuneles_del_host_del_taller() {
         let locales = [3100u16];
         let otro = procesos::Proceso { pid: 1, imagen: "ssh.exe".into(), orden: "ssh -L 3100:127.0.0.1:3100 otro".into() };
-        assert!(!procesos::ocupa_puertos(&otro, "dev89", &locales));
-        let nuestro = procesos::Proceso { pid: 2, imagen: "ssh.exe".into(), orden: "ssh -L 3100:127.0.0.1:3100 dev89".into() };
-        assert!(procesos::ocupa_puertos(&nuestro, "dev89", &locales));
+        assert!(!procesos::ocupa_puertos(&otro, "dev66", &locales));
+        let nuestro = procesos::Proceso { pid: 2, imagen: "ssh.exe".into(), orden: "ssh -L 3100:127.0.0.1:3100 dev66".into() };
+        assert!(procesos::ocupa_puertos(&nuestro, "dev66", &locales));
     }
 
     #[test]

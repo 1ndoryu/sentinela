@@ -1,4 +1,4 @@
-//! Pruebas de la infraestructura de la 89, en caja aislada.
+//! Pruebas de la infraestructura del taller, en caja aislada.
 //!
 //! [por que se miden por el binario real] El candado, la cola y el barrido son contratos de proceso:
 //! el código de salida, el buzón del dueño y lo que sobrevive al borrado. Llamar a las funciones
@@ -6,7 +6,7 @@
 //!
 //! [por que la caja mueve todas las variables] Cada prueba tiene su candado, su base de targets y su
 //! `/tmp`: sin eso, dos pruebas en paralelo se pisan y una mide lo que la otra vacía. Además nunca se
-//! toca el candado real de la 89: un `sentinela heavy` de prueba no debe bloquear un build de verdad.
+//! toca el candado real del taller: un `sentinela heavy` de prueba no debe bloquear un build de verdad.
 //!
 //! [por que se saltan fuera de Linux] Aquí no hay `flock` de `std`, ni `/proc`, ni `systemd-run`. En
 //! Windows la prueba dice «omitida» en vez de dar un falso verde.

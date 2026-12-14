@@ -132,29 +132,29 @@ mod pruebas {
 
     #[test]
     fn reconoce_el_tunel_con_su_forma_exacta() {
-        let p = proc("ssh -N -L 127.0.0.1:3110:127.0.0.1:3100 dev89");
-        assert!(es_tunel(&p, "dev89", &[(3110, 3100)]));
+        let p = proc("ssh -N -L 127.0.0.1:3110:127.0.0.1:3100 dev66");
+        assert!(es_tunel(&p, "dev66", &[(3110, 3100)]));
         // Un reenvío de más es de otra versión: no es nuestro.
-        let q = proc("ssh -N -L 127.0.0.1:3110:127.0.0.1:3100 -L 3202:127.0.0.1:3102 dev89");
-        assert!(!es_tunel(&q, "dev89", &[(3110, 3100)]));
+        let q = proc("ssh -N -L 127.0.0.1:3110:127.0.0.1:3100 -L 3202:127.0.0.1:3102 dev66");
+        assert!(!es_tunel(&q, "dev66", &[(3110, 3100)]));
         // Otro host no es nuestro.
         assert!(!es_tunel(&p, "otro", &[(3110, 3100)]));
         // Ni otro programa.
-        assert!(!es_tunel(&Proceso { imagen: "plink.exe".into(), ..p.clone() }, "dev89", &[(3110, 3100)]));
+        assert!(!es_tunel(&Proceso { imagen: "plink.exe".into(), ..p.clone() }, "dev66", &[(3110, 3100)]));
     }
 
     #[test]
     fn reconoce_el_huerfano_por_sus_puertos_locales() {
-        let q = proc("ssh -N -L 3210:127.0.0.1:3100 -L 3211:127.0.0.1:3101 dev89");
-        assert!(ocupa_puertos(&q, "dev89", &[3210, 3211]));
-        assert!(!ocupa_puertos(&q, "dev89", &[3212]));
+        let q = proc("ssh -N -L 3210:127.0.0.1:3100 -L 3211:127.0.0.1:3101 dev66");
+        assert!(ocupa_puertos(&q, "dev66", &[3210, 3211]));
+        assert!(!ocupa_puertos(&q, "dev66", &[3212]));
         // El inverso no ocupa puertos del portátil.
-        assert!(!ocupa_puertos(&proc("ssh -N -R 8071:127.0.0.1:8070 dev89"), "dev89", &[8071]));
+        assert!(!ocupa_puertos(&proc("ssh -N -R 8071:127.0.0.1:8070 dev66"), "dev66", &[8071]));
     }
 
     #[test]
     fn el_json_se_lee_con_una_o_varias_filas() {
-        let uno = r#"[{"ProcessId":42,"CommandLine":"ssh -N -L 1:127.0.0.1:2 dev89"}]"#;
+        let uno = r#"[{"ProcessId":42,"CommandLine":"ssh -N -L 1:127.0.0.1:2 dev66"}]"#;
         assert_eq!(de_json_cim(uno).len(), 1);
         let muchos = r#"[{"ProcessId":42,"CommandLine":"a"},{"ProcessId":43,"CommandLine":"b"}]"#;
         assert_eq!(de_json_cim(muchos).len(), 2);

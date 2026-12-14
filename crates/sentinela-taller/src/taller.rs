@@ -5,7 +5,7 @@ taller que el tablero ya usa (`dirRemotoBase`, `sync.ignorar`, `bd`...). Copiarl
 sentinela sería una segunda verdad que se separa al primer cambio; aquí se toma prestada.
 
 [por que `sync.ignorar` importa tanto] Es lo que impide que `.env`, `config/settings.json` y las
-claves acaben en la 89. Si se pierde, Mutagen replica todo y una fuga no da ningún error. */
+claves acaben en la VPS principal. Si se pierde, Mutagen replica todo y una fuga no da ningún error. */
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ pub struct BaseDatos {
 #[derive(Debug, Clone, Default)]
 pub struct ProyectoTaller {
     /// Nombre de la base de trabajo cuando no se puede sacar del `[package].name` del manifiesto
-    /// (dos proyectos del mismo template comparten nombre y, sin esto, colisionan en la 89).
+    /// (dos proyectos del mismo template comparten nombre y, sin esto, colisionan en el taller).
     pub basedatos: Option<String>,
     /// Semilla que se aplica a la base de rama recién clonada.
     pub semilla: Option<String>,
@@ -154,6 +154,7 @@ impl Taller {
         Ajustes {
             lugar: base.lugar.clone(),
             host: base.host.clone(),
+            modo: base.modo.clone(),
             dir_remoto: self.dir_remoto_base.clone(),
             target_base: self.target_base.clone(),
             lock: self.lock_url.clone(),

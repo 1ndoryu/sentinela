@@ -1,7 +1,7 @@
 /*! Cliente de la API de Cloudflare con `curl`, y la aplicación del plan de `publicar-host`.
 
 [por que `curl` y no un cliente HTTP] El binario no debe arrastrar un árbol TLS para cuatro
-peticiones JSON; `curl` está en Windows 11 y en la 89, y el token va por `--config -` en su entrada
+peticiones JSON; `curl` está en Windows 11 y en el taller, y el token va por `--config -` en su entrada
 estándar para que no aparezca en la lista de procesos.
 
 [por que aquí y no en un script aparte] §2: nada llama a Cloudflare por su cuenta. El orden
