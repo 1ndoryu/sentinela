@@ -54,7 +54,9 @@ pub fn envolver() -> Option<i32> {
     }
     let Ok(ejecutable) = std::env::current_exe() else { return None };
     let base = std::env::temp_dir();
+    // sentinela-ok(path-join-sin-canonicalize): el segmento solo lleva el pid propio, no entrada externa
     let out_path = base.join(format!("sentinela-envoltorio-{}.out", std::process::id()));
+    // sentinela-ok(path-join-sin-canonicalize): el segmento solo lleva el pid propio, no entrada externa
     let err_path = base.join(format!("sentinela-envoltorio-{}.err", std::process::id()));
     let Ok(out_f) = std::fs::File::create(&out_path) else { return None };
     let Ok(err_f) = std::fs::File::create(&err_path) else {
