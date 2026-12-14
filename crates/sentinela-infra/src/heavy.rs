@@ -20,6 +20,14 @@ use std::time::{Duration, Instant};
 use crate::candado::{self, Nombre, Resultado};
 use crate::{cola, disco};
 
+/// Valores del contrato sin variables de entorno. El script `cm-heavy` los exporta a veces con
+/// otro valor (p. ej. `CM_HEAVY_MIN_DISK_GB=25` en la 66); por eso las pruebas miran estas
+/// constantes y no `Config::default()`, que depende del entorno de quien lanza el test.
+pub const MIN_MB_POR_DEFECTO: u64 = 4096;
+pub const MIN_DISCO_POR_DEFECTO: u64 = 15;
+pub const ESPERA_POR_DEFECTO_S: u64 = 900;
+pub const OBJETIVO_LIMPIEZA_POR_DEFECTO: u64 = 22;
+
 /// Parámetros del contrato, todos con el valor del script y su variable de entorno.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -53,13 +61,13 @@ impl Default for Config {
     fn default() -> Self {
         let casa = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/home/dev"));
         Self {
-            espera: Duration::from_secs(numero("CM_HEAVY_ESPERA", 900)),
+            espera: Duration::from_secs(numero("CM_HEAVY_ESPERA", ESPERA_POR_DEFECTO_S)),
             mem_max: std::env::var("CM_HEAVY_MEM_MAX").unwrap_or_else(|_| "3G".to_owned()),
-            min_mb: numero("CM_HEAVY_MIN_MB", 4096),
-            min_disco_gb: numero("CM_HEAVY_MIN_DISK_GB", 15),
+            min_mb: numero("CM_HEAVY_MIN_MB", MIN_MB_POR_DEFECTO),
+            min_disco_gb: numero("CM_HEAVY_MIN_DISK_GB", MIN_DISCO_POR_DEFECTO),
             target_base: ruta("CM_TARGET_BASE", "/var/tmp/glory-target"),
             limpiar_bajo_gb: numero("CM_HEAVY_LIMPIAR_BAJO_GB", 20),
-            objetivo_limpieza_gb: numero("CM_HEAVY_OBJETIVO_LIMPIEZA_GB", 22),
+            objetivo_limpieza_gb: numero("CM_HEAVY_OBJETIVO_LIMPIEZA_GB", OBJETIVO_LIMPIEZA_POR_DEFECTO),
             candado: ruta("CM_HEAVY_LOCK", Nombre::Heavy.ruta_por_defecto()),
             log_esperas: std::env::var_os("CM_HEAVY_LOG").map(PathBuf::from).unwrap_or_else(|| {
                 casa.join(".local/share/cm-heavy/esperas.log")
@@ -264,6 +272,8 @@ fn orden_de_lanzamiento(comando: &[String], config: &Config, scope: bool) -> (St
         format!("CPUQuota={}", config.cpu_quota),
         "-p".to_owned(),
         format!("CPUWeight={}", config.cpu_weight),
+        // Sin esto systemd-run avisa en cada build: el envoltorio lleva `$@` y lo lee como variable.
+        "--expand-environment=no".to_owned(),
         "--".to_owned(),
     ];
     if config.aislar {
@@ -327,13 +337,13 @@ mod pruebas {
 
     #[test]
     fn el_contrato_usa_los_valores_del_script() {
-        // Sin variables en el entorno, los valores son los de producción. Si alguien los cambia,
-        // esta prueba lo dice: un 4096 que pasa a 6144 deja fuera builds que sí caben.
-        let config = Config::default();
-        assert_eq!(config.min_mb, 4096);
-        assert_eq!(config.min_disco_gb, 15);
-        assert_eq!(config.espera, Duration::from_secs(900));
-        assert_eq!(config.objetivo_limpieza_gb, 22);
+        // Los valores por defecto son los de producción. Si alguien los cambia, esta prueba lo
+        // dice: un 4096 que pasa a 6144 deja fuera builds que sí caben. Se miran las constantes
+        // porque en la 66 cm-heavy exporta CM_HEAVY_MIN_DISK_GB=25 antes de lanzar el test.
+        assert_eq!(MIN_MB_POR_DEFECTO, 4096);
+        assert_eq!(MIN_DISCO_POR_DEFECTO, 15);
+        assert_eq!(ESPERA_POR_DEFECTO_S, 900);
+        assert_eq!(OBJETIVO_LIMPIEZA_POR_DEFECTO, 22);
     }
 
     #[test]
