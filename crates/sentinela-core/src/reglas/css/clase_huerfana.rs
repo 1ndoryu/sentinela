@@ -53,6 +53,7 @@ pub fn hallazgos(indice: &Indice) -> Vec<Hallazgo> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use crate::vista::Vista;
 
     /// La clase que una librería pone en runtime no es huérfana; una parecida escrita a mano, sí.
     #[test]
@@ -61,5 +62,16 @@ mod pruebas {
         assert!(de_libreria("cm-editor"));
         assert!(!de_libreria("tiptapear"));
         assert!(!de_libreria("editorial"));
+    }
+
+    /// El filtro vive en `hallazgos`, no solo en el ayudante: la clase de librería no se reporta.
+    #[test]
+    fn la_regla_no_reporta_la_clase_de_la_libreria() {
+        let mut i = Indice::default();
+        i.sumar("a.css", &Vista::nueva(crate::lenguaje::Lenguaje::Css,
+            ".tiptap { outline: none; }\n.propia { color: red; }\n".to_owned()));
+        let hallados: Vec<String> = hallazgos(&i).into_iter().map(|h| h.mensaje).collect();
+        assert_eq!(hallados.len(), 1, "{hallados:?}");
+        assert!(hallados[0].contains("propia"), "{hallados:?}");
     }
 }

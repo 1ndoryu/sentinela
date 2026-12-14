@@ -40,6 +40,7 @@ pub fn hallazgos(indice: &Indice) -> Vec<Hallazgo> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use crate::vista::Vista;
 
     /// `--spacing` y `--tw-*` los define Tailwind v4 al compilar; un token propio sin declarar sí avisa.
     #[test]
@@ -48,5 +49,16 @@ mod pruebas {
         assert!(del_framework("--tw-ring-offset"));
         assert!(!del_framework("--spacing-lg"));
         assert!(!del_framework("--colorPeligro"));
+    }
+
+    /// El filtro está en `hallazgos`: `--spacing` no se reporta y un token propio sin declarar sí.
+    #[test]
+    fn la_regla_no_reporta_el_token_del_framework() {
+        let mut i = Indice::default();
+        i.sumar("a.css", &Vista::nueva(crate::lenguaje::Lenguaje::Css,
+            ".a { gap: var(--spacing); color: var(--mio); }\n".to_owned()));
+        let hallados: Vec<String> = hallazgos(&i).into_iter().map(|h| h.mensaje).collect();
+        assert_eq!(hallados.len(), 1, "{hallados:?}");
+        assert!(hallados[0].contains("--mio"), "{hallados:?}");
     }
 }
