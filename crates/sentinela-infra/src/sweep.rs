@@ -497,8 +497,8 @@ mod pruebas {
             base_calidad: PathBuf::from("/var/tmp/glory-quality"),
             var_tmp: PathBuf::from("/var/tmp"), tmp: PathBuf::from("/tmp"),
             casa: PathBuf::from("/home/dev"),
-            candado_propio: PathBuf::from("/run/lock/cm-sweep.lock"),
-            candado_heavy: PathBuf::from("/run/lock/cm-heavy.lock"),
+            candado_propio: PathBuf::from("/run/sentinela/cm-sweep.lock"),
+            candado_heavy: PathBuf::from("/run/sentinela/cm-heavy.lock"),
             espera_propia_s: 30, espera_heavy_s: 180,
             log: PathBuf::from("/tmp/sweep-test.log"), estado: PathBuf::from("/tmp/sweep-test.estado"),
         }

@@ -30,8 +30,10 @@ pub enum Nombre {
 impl Nombre {
     pub fn ruta_por_defecto(self) -> &'static str {
         match self {
-            Self::Sweep => "/run/lock/cm-sweep.lock",
-            Self::Heavy => "/run/lock/cm-heavy.lock",
+            // `/run/sentinela` (0755 dev:dev, sin sticky) lo crea tmpfiles.d en S7.2: en
+            // `/run/lock` (sticky) un `.owner` de root deja a dev con EACCES por protected_regular=2.
+            Self::Sweep => "/run/sentinela/cm-sweep.lock",
+            Self::Heavy => "/run/sentinela/cm-heavy.lock",
         }
     }
 }

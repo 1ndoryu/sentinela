@@ -35,6 +35,18 @@ pub struct Config {
     /// `systemd-run --user --scope` alrededor del comando. La caja de pruebas lo apaga: mide la
     /// cola, y un scope dentro de `cargo test` no aporta nada.
     pub scope: bool,
+    // Aislamiento cohospedado (plan §3.12): el build corre en `taller.slice` para que, si falta
+    // memoria global, el OOM mate al taller y no a un contenedor de producción.
+    pub slice: String,
+    pub mem_swap_max: String,
+    pub cpu_quota: String,
+    pub cpu_weight: u64,
+    pub nice: i32,
+    pub oom_score_adj: i32,
+    pub cargo_jobs: String,
+    /// `false` (o `CM_HEAVY_SIN_AISLAMIENTO`) quita `oom_score_adj` e `ionice` del envoltorio:
+    /// la caja de pruebas no necesita tocar el kernel; producción lo deja puesto.
+    pub aislar: bool,
 }
 
 impl Default for Config {
@@ -42,7 +54,7 @@ impl Default for Config {
         let casa = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/home/dev"));
         Self {
             espera: Duration::from_secs(numero("CM_HEAVY_ESPERA", 900)),
-            mem_max: std::env::var("CM_HEAVY_MEM_MAX").unwrap_or_else(|_| "4G".to_owned()),
+            mem_max: std::env::var("CM_HEAVY_MEM_MAX").unwrap_or_else(|_| "3G".to_owned()),
             min_mb: numero("CM_HEAVY_MIN_MB", 4096),
             min_disco_gb: numero("CM_HEAVY_MIN_DISK_GB", 15),
             target_base: ruta("CM_TARGET_BASE", "/var/tmp/glory-target"),
@@ -53,8 +65,21 @@ impl Default for Config {
                 casa.join(".local/share/cm-heavy/esperas.log")
             }),
             scope: std::env::var("CM_HEAVY_SIN_SCOPE").is_err(),
+            slice: std::env::var("CM_HEAVY_SLICE").unwrap_or_else(|_| "taller.slice".to_owned()),
+            mem_swap_max: std::env::var("CM_HEAVY_MEM_SWAP_MAX").unwrap_or_else(|_| "1G".to_owned()),
+            cpu_quota: std::env::var("CM_HEAVY_CPU_QUOTA").unwrap_or_else(|_| "50%".to_owned()),
+            cpu_weight: numero("CM_HEAVY_CPU_WEIGHT", 20),
+            nice: entero("CM_HEAVY_NICE", 15),
+            oom_score_adj: entero("CM_HEAVY_OOM_SCORE_ADJ", 500),
+            cargo_jobs: std::env::var("CM_HEAVY_CARGO_JOBS").unwrap_or_else(|_| "2".to_owned()),
+            aislar: std::env::var("CM_HEAVY_SIN_AISLAMIENTO").is_err(),
         }
     }
+}
+
+/// Entero con signo desde el entorno: `nice` y `oom_score_adj` lo admiten negativo/positivo.
+fn entero(variable: &str, defecto: i32) -> i32 {
+    std::env::var(variable).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(defecto)
 }
 
 fn numero(variable: &str, defecto: u64) -> u64 {
@@ -208,26 +233,66 @@ fn marca_valida(valor: &str) -> bool {
     !valor.is_empty()
 }
 
-/// Lanza el comando con techo de memoria. Con `scope`, `systemd-run` lo acota y la máquina sigue
-/// viva si el build se pasa; sin él (reentrante) el scope del ancestro ya lo acota.
+/// Envoltorio que corre dentro del scope: fija `oom_score_adj` (el build se deja matar antes que
+/// producción) y pasa el proceso a `ionice` clase idle. Las dos propiedades no se pueden dar en
+/// `systemd-run --user --scope` (el gestor de usuario rechaza `OOMScoreAdjust` e
+/// `IOSchedulingClass`), pero sí heredan a los hijos, que es donde importa.
+fn envoltorio(config: &Config) -> String {
+    format!(
+        "echo {} > /proc/self/oom_score_adj 2>/dev/null; \
+         if command -v ionice >/dev/null 2>&1; then exec ionice -c 3 \"$@\"; else exec \"$@\"; fi",
+        config.oom_score_adj,
+    )
+}
+
+/// Programa y argumentos del lanzamiento. Separado de `lanzar` para poder probar el contrato sin
+/// arrancar systemd.
+fn orden_de_lanzamiento(comando: &[String], config: &Config, scope: bool) -> (String, Vec<String>) {
+    if !scope {
+        return (comando[0].clone(), comando[1..].to_vec());
+    }
+    let mut args = vec![
+        "--user".to_owned(),
+        "--scope".to_owned(),
+        format!("--slice={}", config.slice),
+        format!("--nice={}", config.nice),
+        "-p".to_owned(),
+        format!("MemoryMax={}", config.mem_max),
+        "-p".to_owned(),
+        format!("MemorySwapMax={}", config.mem_swap_max),
+        "-p".to_owned(),
+        format!("CPUQuota={}", config.cpu_quota),
+        "-p".to_owned(),
+        format!("CPUWeight={}", config.cpu_weight),
+        "--".to_owned(),
+    ];
+    if config.aislar {
+        args.extend(["sh".to_owned(), "-c".to_owned(), envoltorio(config), "sh".to_owned()]);
+    }
+    args.extend(comando.iter().cloned());
+    ("systemd-run".to_owned(), args)
+}
+
+/// Lanza el comando con techo de memoria y aislamiento de `taller.slice`. Con `scope`, `systemd-run`
+/// lo acota y la máquina sigue viva si el build se pasa; sin él (reentrante) el scope del ancestro
+/// ya lo acota.
 fn lanzar(comando: &[String], config: &Config, cubierto: bool) -> i32 {
     // Con `scope = false` en la configuración (o un ancestro ya cubierto) no se envuelve: el scope
     // del ancestro acota la memoria, y pedir dos anidados multiplica los procesos de systemd.
     let scope = config.scope && !cubierto;
-    let mut orden = std::process::Command::new(if scope { "systemd-run" } else { &comando[0] });
-    if scope {
-        orden.args(["--user", "--scope", "-p"]).arg(format!("MemoryMax={}", config.mem_max)).arg("--");
-        orden.args(comando);
-    } else {
-        orden.args(&comando[1..]);
-    }
+    let (programa, args) = orden_de_lanzamiento(comando, config, scope);
+    let mut orden = std::process::Command::new(programa);
+    orden.args(&args);
     // La marca viaja con el scope para que los `cm-heavy` de dentro sepan que ya están cubiertos.
     //
     // [por que el fd 9 no viaja más allá] std solo deja colocar un `File` en los descriptores 0–2;
     // ponerlo en el 9 exige `pre_exec`, que es `unsafe` y el crate lo prohíbe. La cadena queda
     // cubierta igual: quien entra por `cm-heavy` (bash) trae el fd 9 y aquí se lee; quien entra por
     // `sentinela heavy` deja la marca en el entorno, y los procesos de dentro la heredan.
-    orden.env("CM_HEAVY_HELD", "1").env("SENTINELA_HEAVY_HELD", "1");
+    orden.env("CM_HEAVY_HELD", "1")
+        .env("SENTINELA_HEAVY_HELD", "1")
+        // En la VPS compartida dos jobs de cargo basta para no ahogar a producción.
+        .env("CARGO_BUILD_JOBS", &config.cargo_jobs);
     match orden.status() {
         Ok(estado) => estado.code().unwrap_or(1),
         Err(e) => {
@@ -269,6 +334,37 @@ mod pruebas {
         assert_eq!(config.min_disco_gb, 15);
         assert_eq!(config.espera, Duration::from_secs(900));
         assert_eq!(config.objetivo_limpieza_gb, 22);
+    }
+
+    #[test]
+    fn el_scope_entra_en_taller_slice_con_su_aislamiento() {
+        let config = Config::default();
+        let comando: Vec<String> = ["cargo", "check"].iter().map(|s| (*s).to_owned()).collect();
+        let (programa, args) = orden_de_lanzamiento(&comando, &config, true);
+        assert_eq!(programa, "systemd-run");
+        for esperado in [
+            "--slice=taller.slice", "--nice=15", "MemoryMax=3G", "MemorySwapMax=1G",
+            "CPUQuota=50%", "CPUWeight=20",
+        ] {
+            assert!(args.iter().any(|a| a == esperado), "falta {esperado}: {args:?}");
+        }
+        let wrapper = args.iter().find(|a| a.contains("oom_score_adj"));
+        assert!(wrapper.is_some(), "sin envoltorio");
+        if let Some(w) = wrapper {
+            assert!(w.contains("500"), "oom_score_adj ausente");
+            assert!(w.contains("ionice -c 3"));
+        }
+        let cola: Vec<&str> = args.iter().skip_while(|a| *a != "--").skip(1).map(String::as_str).collect();
+        assert_eq!(cola.last().copied(), Some("check"));
+    }
+
+    #[test]
+    fn sin_scope_el_comando_va_directo() {
+        let config = Config::default();
+        let comando: Vec<String> = ["true"].iter().map(|s| (*s).to_owned()).collect();
+        let (programa, args) = orden_de_lanzamiento(&comando, &config, false);
+        assert_eq!(programa, "true");
+        assert!(args.is_empty());
     }
 
     #[test]
