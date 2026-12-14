@@ -25,8 +25,9 @@ mutación, §11 filtro y tiempos).
 
 - [x] `S6/S7-corto` — **Corte corto a `sentinela` en beta (2026-12-14).** Hecho: la usuaria
   ordenó «haz el corto», sin convivencia de 48–72 h ni puerta `v1.0.0`. `sentinela` es el gate
-  oficial; Sentinel/VarSense son legacy. Piloto corto con `prueba-daw` (ver
-  `Agente/completados/tareas-2026-12-14.md`). Beta: todo error o falso positivo en uso real se
+  oficial; Sentinel/VarSense son legacy. Piloto cerrado con `prueba-daw` (docs-only y código con
+  sello), estrés 5/5 y `close` corregido para rama base: evidencia y tabla Go/No-Go en
+  `Agente/completados/piloto-v1-2026-12-14.md`. Beta: todo error o falso positivo en uso real se
   corrige aquí en la misma tarea o se anota abajo con evidencia.
 - [ ] `S4-resto` — **Cerrar los huecos que queden de `S4`.** Ya hecho (2026-12-14): `taller
   cambiar-host`, `config migrar --aplicar`, intercepto del guard (`guardia comprobar` +
@@ -59,8 +60,6 @@ mutación, §11 filtro y tiempos).
 
 - El lote `root` de aislamiento en la 66 (`cm-sweep`, `taller.slice`, `tmpfiles.d`) lo aplica la
   usuaria; sin él no se toca producción. `cm-heavy` ya corre en la 66.
-- `.exe` de Windows: el binario viejo (`0.1.0`, 2026-12-13) corre en el portátil. El nuevo no se
-  pudo construir en la 66 el 2026-12-14: no hay `cargo-xwin`, `clang` ni `lld-link` (verificado).
 - La VPS 89 está fuera de servicio desde el 2026-12-14; el taller vive en la principal (66).
   No se reabre sin decisión de la usuaria.
 - `F2` (`replica-sonido`): **hecho el 2026-12-14** (commit `844744e`). Ese repo no tiene `origin`:
