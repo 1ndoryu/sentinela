@@ -54,3 +54,21 @@ impl Regla for FetchSinTimeout {
         salida
     }
 }
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn cuenta(texto: &str) -> usize {
+        FetchSinTimeout.analizar("a.ts", &Vista::nueva(crate::lenguaje::Lenguaje::Ts, texto.to_owned())).len()
+    }
+
+    /// La propiedad abreviada `signal` (sin `:`) también acota la espera.
+    #[test]
+    fn el_signal_abreviado_calla() {
+        assert_eq!(cuenta("const r = await fetch(url, { headers, signal });\n"), 0);
+        assert_eq!(cuenta("await fetch(url, { signal: AbortSignal.timeout(5000) });\n"), 0);
+        // Sin nada que acote la espera, sí avisa.
+        assert_eq!(cuenta("await fetch(url, { headers });\n"), 1);
+    }
+}

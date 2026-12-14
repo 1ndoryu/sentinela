@@ -241,4 +241,21 @@ mod pruebas {
         let v2 = Vista::nueva(crate::lenguaje::Lenguaje::Rust, "x // sentinela-ok(a)\ny\n".into());
         assert!(!suprimida("r.rs", &v2, "a", 1));
     }
+
+    /// La sintaxis vieja de glory-sentinel y el alias del nombre silencian igual que la propia.
+    #[test]
+    fn la_sintaxis_vieja_y_el_alias_silencian() {
+        let regla = "path-join-sin-canonicalize";
+        let misma = Vista::nueva(crate::lenguaje::Lenguaje::Rust,
+            "x(); // sentinel-disable path-join-sin-canonicalize\ny\n".into());
+        assert!(suprimida("r.rs", &misma, regla, 1));
+        let anterior = Vista::nueva(crate::lenguaje::Lenguaje::Rust,
+            "// sentinel-disable-next-line path-join-sin-canonicalize\nx();\ny\n".into());
+        assert!(suprimida("r.rs", &anterior, regla, 2));
+        let alias = Vista::nueva(crate::lenguaje::Lenguaje::Css,
+            "a { color: red } // sentinel-disable inline-style-prohibido\n".into());
+        assert!(suprimida("a.css", &alias, "css-inline-prohibido", 1));
+        // La supresión de otra regla no calla esta.
+        assert!(!suprimida("r.rs", &misma, "n-plus-1-query", 1));
+    }
 }
