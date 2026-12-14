@@ -30,6 +30,12 @@ pub fn solo_tunel(ctx: &Contexto, ficha: &Ficha, _modo: Modo) -> anyhow::Result<
     }
     let mut hechos = Vec::new();
     if !pares.is_empty() {
+        // Un túnel con la misma forma ya abierto se adopta: abrir otro duplicaba el ssh y en
+        // Windows los dos `-L` convivían en el mismo puerto local.
+        if let Some(pid) = pid_de_tunel(&procesos::ssh_vivos(), &ctx.ajustes.host, &pares) {
+            estado::escribir_tunel(&ficha.id, &EstadoTunel { pid, pares: pares.clone(), en: crate::bd::marca_tiempo() })?;
+            return Ok(Informe::ok(format!("up {} --solo-tunel: túnel ya abierto (pid {pid})", ficha.id)));
+        }
         // Con `ExitOnForwardFailure` un puerto local tomado hace fallar el túnel nuevo.
         cerrar_en_puertos(ctx, &pares, &inversos);
         let args = tunel::args_directo(&ctx.ajustes, &pares, ficha.es_permanente());
@@ -55,6 +61,11 @@ pub fn solo_tunel(ctx: &Contexto, ficha: &Ficha, _modo: Modo) -> anyhow::Result<
         hechos.push(format!("inverso {} (pid {})", inversos.iter().map(|(r, l)| format!("taller:{r}<-{l}")).collect::<Vec<_>>().join(", "), t.pid));
     }
     Ok(Informe::ok(format!("up {} --solo-tunel: {}", ficha.id, hechos.join("; "))))
+}
+
+/// PID de un ssh vivo que ya es exactamente este túnel (mismos pares y mismo host).
+pub fn pid_de_tunel(vivos: &[procesos::Proceso], host: &str, pares: &[(u16, u16)]) -> Option<u32> {
+    vivos.iter().find(|p| procesos::es_tunel(p, host, pares)).map(|p| p.pid)
 }
 
 /// Cierra los ssh nuestros que ocupan los puertos locales del proyecto con otra forma.
@@ -273,6 +284,18 @@ mod pruebas {
         std::fs::write(&ruta, "[ no toml").ok();
         assert!(fijar_permanente(&ruta, "x", true).is_err());
         assert_eq!(std::fs::read_to_string(&ruta).unwrap_or_default(), "[ no toml");
+    }
+
+    #[test]
+    fn adoptar_el_tunel_ya_abierto_no_abre_otro() {
+        let p = |pid, orden: &str| procesos::Proceso { pid, imagen: "ssh.exe".into(), orden: orden.into() };
+        let vivos = vec![
+            p(1, "ssh -N -L 127.0.0.1:3100:127.0.0.1:3100 otro"),
+            p(2, "ssh -N -L 127.0.0.1:5184:127.0.0.1:5184 dev66"),
+        ];
+        assert_eq!(pid_de_tunel(&vivos, "dev66", &[(5184, 5184)]), Some(2));
+        assert_eq!(pid_de_tunel(&vivos, "dev66", &[(5184, 5185)]), None, "otros pares no se adoptan");
+        assert_eq!(pid_de_tunel(&vivos, "dev66", &[(5184, 5184), (5185, 5185)]), None, "un reenvío de más no vale");
     }
 
     #[test]
