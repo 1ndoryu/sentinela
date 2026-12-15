@@ -140,9 +140,13 @@ fn intentar_status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool) -> any
     };
     let mut lineas = Vec::new();
     let mut deriva = false;
+    // Un ignorado (p. ej. una herramienta retirada) no sale en el listado general; `status <id>`
+    // y `--con-ignorados` lo siguen enseñando.
+    let ignorados = crate::gestion::proyectos::leer_ignorados(&crate::gestion::proyectos::ruta_ignorados());
     for ficha in fichas {
         // Un proyecto sin servicio no tiene nada que sondear: se dice y se sigue.
         if ficha.sin_servicio && id.is_none() && !con_ignorados { continue; }
+        if id.is_none() && !con_ignorados && ignorados.contains_key(&ficha.id) { continue; }
         let modo = ficha.modo_efectivo(None);
         let rutas = ctx.rutas(ficha, &ctx.rama(ficha));
         let s = estado_arranque::situacion(ctx, ficha, modo, &rutas);
@@ -158,6 +162,9 @@ fn intentar_status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool) -> any
 /// Texto de una situación, con lo que la sostiene.
 fn describir(s: &Situacion) -> String {
     match s {
+        // Sin puertos ni túnel (`sesiones: 0, tunel: None`) no hay nada que sostener: decirlo
+        // como «túnel caído» era una falsa alarma en cada proyecto sin servicio.
+        Situacion::Arriba { sesiones: 0, tunel: None } => "arriba (sin servicio)".to_owned(),
         Situacion::Arriba { sesiones, tunel } => format!(
             "arriba ({sesiones} tmux, túnel {})",
             tunel.map_or_else(|| "caído".to_owned(), |p| format!("pid {p}")),
@@ -312,6 +319,7 @@ mod pruebas {
         assert_eq!(describir(&Situacion::Parado), "parado");
         assert_eq!(describir(&Situacion::Arriba { sesiones: 1, tunel: Some(7) }), "arriba (1 tmux, túnel pid 7)");
         assert_eq!(describir(&Situacion::Arriba { sesiones: 2, tunel: None }), "arriba (2 tmux, túnel caído)");
+        assert_eq!(describir(&Situacion::Arriba { sesiones: 0, tunel: None }), "arriba (sin servicio)");
         assert!(describir(&Situacion::Deriva("x".into())).starts_with("deriva:"));
     }
 }

@@ -240,7 +240,9 @@ pub fn informar(ctx: &Contexto, json: bool) -> (String, i32) {
 /// de una entrada es `sin-dato`, nunca un `panic` (el doctor no puede caerse por esto).
 pub fn revisar(ctx: &Contexto) -> Vec<Aviso> {
     let mut salida = Vec::new();
+    let ignorados = crate::gestion::proyectos::ids_ignorados();
     for ficha in &ctx.registro.proyectos {
+        if ignorados.contains(&ficha.id) { continue; }
         let Some(a) = &ficha.consume_artefacto else { continue; };
         if ficha.ruta.trim().is_empty() { continue; }
         if let Err(motivo) = validar(ficha, a) {

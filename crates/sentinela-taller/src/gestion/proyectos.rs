@@ -71,6 +71,11 @@ pub fn ignorado(id: &str) -> bool {
     leer_ignorados(&ruta_ignorados()).contains_key(id)
 }
 
+/// Ids ignorados en una sola lectura: un comando que recorre todos filtra una vez, no por ficha.
+pub fn ids_ignorados() -> std::collections::BTreeSet<String> {
+    leer_ignorados(&ruta_ignorados()).into_keys().collect()
+}
+
 /// Comprobaciones del alta, todas observables.
 pub struct PlanAlta {
     pub id: String,

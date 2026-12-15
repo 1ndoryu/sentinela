@@ -85,10 +85,15 @@ impl Informe {
     }
 }
 
+/// Fichas que participan en el mapa: todas menos las ignoradas (`sentinela ignore`).
+fn activas<'a>(registro: &'a Registro, ignorados: &BTreeSet<String>) -> Vec<&'a Ficha> {
+    registro.proyectos.iter().filter(|f| !ignorados.contains(&f.id)).collect()
+}
+
 /// Reclamos del registro por puerto y máquina, en el modo efectivo de cada ficha.
-fn reclamos(registro: &Registro, host: &str) -> BTreeMap<(String, u16), BTreeSet<String>> {
+fn reclamos(registro: &Registro, host: &str, ignorados: &BTreeSet<String>) -> BTreeMap<(String, u16), BTreeSet<String>> {
     let mut mapa: BTreeMap<(String, u16), BTreeSet<String>> = BTreeMap::new();
-    for ficha in &registro.proyectos {
+    for ficha in activas(registro, ignorados) {
         let modo = ficha.modo_efectivo(None);
         for p in ficha.puertos_remotos(modo) {
             mapa.entry((host.to_owned(), p)).or_default().insert(ficha.id.clone());
@@ -175,6 +180,11 @@ pub fn ocupantes_laptop(netstat: &str) -> Vec<Ocupante> {
 /// en un puerto que la ficha no conoce y choca contra lo que ahí hubiera.
 fn deriva_de_ficha(ficha: &Ficha, raiz: &Path, declarados: &BTreeSet<u16>, reclamo: &BTreeMap<u16, Vec<String>>) -> Vec<DerivaEnv> {
     let mut salida = Vec::new();
+    // `env.PORT` de la ficha se exporta antes del botón y pisa lo que diga el `.env` (dotenvy no
+    // sobrescribe): si ya manda un puerto declarado, la línea del `.env` no cambia el arranque.
+    if let Some(p) = ficha.env.get("PORT").and_then(|v| v.trim().parse::<u16>().ok()) {
+        if declarados.contains(&p) { return salida; }
+    }
     for archivo in [".env", ".env.example"] {
         let Ok(texto) = std::fs::read_to_string(crate::ruta::dentro(raiz, archivo)) else { continue; };
         for linea in texto.lines() {
@@ -203,9 +213,10 @@ fn es_tunel_del_taller(ctx: &Contexto, ficha: &Ficha, p: &procesos::Proceso) -> 
 /// Levanta el mapa completo. Ninguna máquina caída impide ver la otra: se anota y se sigue.
 pub fn revisar(ctx: &Contexto) -> Informe {
     let mut informe = Informe::default();
-    let mapa = reclamos(&ctx.registro, &ctx.ajustes.host);
+    let ignorados = crate::gestion::proyectos::ids_ignorados();
+    let mapa = reclamos(&ctx.registro, &ctx.ajustes.host, &ignorados);
     informe.colisiones = colisiones(&mapa);
-    for ficha in &ctx.registro.proyectos {
+    for ficha in activas(&ctx.registro, &ignorados) {
         for p in protegidos_de(ficha, ficha.modo_efectivo(None)) {
             informe.errores.push(format!("{}: declara el puerto protegido {p}; no se reenvía ni se le cede", ficha.id));
         }
@@ -213,7 +224,7 @@ pub fn revisar(ctx: &Contexto) -> Informe {
 
     // Deriva de `.env`: el árbol editable vive en el portátil, donde está el `.env`.
     let mut reclamo: BTreeMap<u16, Vec<String>> = BTreeMap::new();
-    for ficha in &ctx.registro.proyectos {
+    for ficha in activas(&ctx.registro, &ignorados) {
         let modo = ficha.modo_efectivo(None);
         let mut declarados: BTreeSet<u16> = ficha.puertos_remotos(modo).into_iter().collect();
         declarados.extend(ficha.puertos_locales(modo));
@@ -239,7 +250,7 @@ pub fn revisar(ctx: &Contexto) -> Informe {
     let locales: Vec<u16> = mapa.keys().filter(|(d, _)| d == "laptop").map(|(_, p)| *p).collect();
     // Qué proceso es túnel de qué ficha, por PID: un `ssh` con exactamente los reenvíos de su modo.
     let mut tunel_por_pid: BTreeMap<u32, String> = BTreeMap::new();
-    for ficha in &ctx.registro.proyectos {
+    for ficha in activas(&ctx.registro, &ignorados) {
         for p in &procesos::ssh_vivos() {
             if es_tunel_del_taller(ctx, ficha, p) { tunel_por_pid.insert(p.pid, ficha.id.clone()); }
         }
@@ -410,6 +421,9 @@ mod pruebas {
         assert_eq!(avisos[0].puerto, 3200);
         // `PORTX=5` no es `PORT`: un prefijo no basta.
         assert!(avisos[0].motivo.contains("otro"));
+        // Con `env.PORT` que pisa al `.env`, la línea vieja del archivo no deriva.
+        let Some(con_env) = serde_json::from_str::<Ficha>(r#"{"id":"app","ruta":"app","env":{"PORT":"3110"}}"#).ok() else { return; };
+        assert!(deriva_de_ficha(&con_env, &dir, &BTreeSet::from([3110]), &reclamo).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

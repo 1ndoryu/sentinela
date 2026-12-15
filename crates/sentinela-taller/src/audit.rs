@@ -251,7 +251,10 @@ fn objetivos_auditables<'a>(ctx: &'a Contexto, id: Option<&str>) -> Result<Vec<&
         Some(id) => ctx.registro.por_id(id).map(|f| vec![f]).ok_or_else(|| Fallo {
             proyecto: id.to_owned(), lockfile: "-".to_owned(), motivo: "no está en el registro".to_owned(),
         }),
-        None => Ok(ctx.registro.proyectos.iter().filter(|f| !f.sin_servicio).collect()),
+        None => {
+            let ignorados = crate::gestion::proyectos::ids_ignorados();
+            Ok(ctx.registro.proyectos.iter().filter(|f| !f.sin_servicio && !ignorados.contains(&f.id)).collect())
+        }
     }
 }
 
