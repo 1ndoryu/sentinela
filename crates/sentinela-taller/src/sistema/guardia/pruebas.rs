@@ -1,0 +1,133 @@
+use super::*;
+
+fn vec_tokens(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| (*s).to_owned()).collect()
+}
+
+#[test]
+fn la_seccion_se_quita_sin_tocar_el_resto() {
+    let texto = "[taller]\nhost = \"dev66\"\n\n[guardia]\nactivo = true\nmodo = \"aviso\"\n\n[disco]\ntecho_gb = 16\n";
+    let limpio = sin_seccion(texto);
+    assert!(!limpio.contains("guardia"), "{limpio}");
+    assert!(limpio.contains("host = \"dev66\""));
+    assert!(limpio.contains("techo_gb = 16"));
+    assert!(limpio.ends_with('\n'));
+}
+
+#[test]
+fn un_archivo_sin_guardia_queda_igual() {
+    let texto = "[taller]\nhost = \"dev66\"\n";
+    assert_eq!(sin_seccion(texto), texto);
+}
+
+#[test]
+fn la_marca_lleva_el_modo() {
+    assert_eq!(Estado { activo: true, modo: "bloqueo".into() }.etiqueta(), "bloqueo");
+    assert_eq!(Estado { activo: false, modo: "aviso".into() }.etiqueta(), "off");
+}
+
+#[test]
+fn un_pesado_fuera_de_run_se_reconoce() {
+    let c = |v: &[&str]| es_pesado(&vec_tokens(v));
+    assert!(c(&["cargo", "test"]));
+    assert!(c(&["C:/Users/usuario/.cargo/bin/cargo.exe", "build"]));
+    assert!(c(&["npm", "test"]));
+    assert!(c(&["npm", "run", "build"]));
+    assert!(c(&["npm", "install"]));
+    assert!(c(&["npx", "vitest", "run"]));
+    assert!(c(&["pnpm", "test"]));
+    assert!(c(&["pnpm"]));
+    assert!(c(&["yarn", "run", "build"]));
+    assert!(c(&["vite", "build"]));
+    assert!(c(&["./node_modules/.bin/vite", "build"]));
+    assert!(!c(&["npm", "--version"]));
+    assert!(!c(&["node", "script.js"]));
+    assert!(!c(&["git", "status"]));
+    assert!(!c(&["ls", "-la"]));
+    assert!(!c(&[]));
+}
+
+#[test]
+fn ssh_vscp_sftp_se_bloquean_y_coolify_pasa() {
+    let c = |v: &[&str]| clasificar(&vec_tokens(v));
+    assert!(c(&["ssh", "dev66", "ls"]).is_some());
+    assert!(c(&["C:\\Windows\\System32\\OpenSSH\\ssh.exe", "dev66", "whoami"]).is_some());
+    assert!(c(&["scp", "a", "dev66:/tmp"]).is_some());
+    assert!(c(&["sftp", "dev66"]).is_some());
+    assert_eq!(c(&["ssh", "dev66", "cargo", "check"]).map(|b| b.sugerencia).as_deref(), Some("sentinela cargo check"));
+    assert!(c(&["coolify-manager", "health", "--name", "x"]).is_none());
+    assert!(c(&["coolify-manager-rs", "logs"]).is_none());
+}
+
+#[test]
+fn git_destructivo_se_bloquea_con_alternativa() {
+    let c = |v: &[&str]| clasificar(&vec_tokens(v));
+    for malo in [
+        vec!["git", "push", "--force"], vec!["git", "push", "-f"], vec!["git", "push", "--force-with-lease"],
+        vec!["git", "reset", "--hard"], vec!["git", "clean", "-fd"], vec!["git", "add", "."],
+        vec!["git", "add", "-A"], vec!["git", "push", "--no-verify"],
+    ] {
+        assert!(c(&malo).is_some(), "{malo:?}");
+    }
+    assert_eq!(c(&["git", "add", "."]).map(|b| b.sugerencia).as_deref(), Some("git add <archivo1> <archivo2>"));
+    assert!(c(&["git", "status"]).is_none());
+    assert!(c(&["git", "add", "archivo.rs"]).is_none());
+    assert!(c(&["git", "push", "origin", "main"]).is_none());
+}
+
+#[test]
+fn legacy_se_redirige_a_sentinela() {
+    let c = |v: &[&str]| clasificar(&vec_tokens(v));
+    assert_eq!(c(&["workspace-manager", "status"]).map(|b| b.sugerencia).as_deref(), Some("sentinela status"));
+    assert_eq!(c(&["glory-sentinel"]).map(|b| b.sugerencia).as_deref(), Some("sentinela check"));
+    assert_eq!(c(&["varsense"]).map(|b| b.sugerencia).as_deref(), Some("sentinela check"));
+    assert_eq!(c(&["Arranque"]).map(|b| b.sugerencia).as_deref(), Some("sentinela up <id>"));
+}
+
+#[test]
+fn la_sugerencia_es_el_comando_exacto() {
+    assert_eq!(sugerencia(&vec_tokens(&["cargo", "test", "foo"])), "sentinela test foo");
+    assert_eq!(sugerencia(&vec_tokens(&["cargo", "check"])), "sentinela cargo check");
+    assert_eq!(sugerencia(&vec_tokens(&["npm", "run", "build"])), "sentinela run -- npm run build");
+    assert_eq!(sugerencia(&vec_tokens(&["npm", "test"])), "sentinela test");
+}
+
+#[test]
+fn el_hook_no_se_dispara_con_texto_entre_comillas() {
+    let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };
+    for cmd in [
+        "git commit -m \"bloquear ssh y git push --force\"",
+        "rg \"ssh\" src/",
+        "echo \"usa cargo test\"",
+        "node -e \"require('child_process').execSync('ssh root@192.0.2.10 ls')\"",
+        "git status && git diff",
+        "coolify-manager health --name x",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 0, "falso positivo en: {cmd}");
+    }
+}
+
+#[test]
+fn el_hook_bloquea_ejecutables_reales_y_shells() {
+    let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };
+    for cmd in [
+        "echo ok && ssh root@192.0.2.10 ls",
+        "C:\\Windows\\System32\\OpenSSH\\ssh.exe dev66 whoami",
+        "npm run build",
+        "pnpm test",
+        "git push --force",
+        "git add .",
+        "workspace-manager status",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 2, "debió bloquear: {cmd}");
+    }
+    let aviso = Estado { activo: true, modo: "aviso".to_owned() };
+    assert_eq!(hook_claude_con("npm run build", &aviso), 0);
+}
+
+#[test]
+fn el_hook_respeta_el_escape_inline() {
+    let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };
+    assert_eq!(hook_claude_con("FOO=1 SENTINELA_PASAR=1 npm run build", &bloqueo), 0);
+    assert_eq!(hook_claude("no es json"), 0);
+}

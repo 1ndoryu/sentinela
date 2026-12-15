@@ -155,6 +155,25 @@ pub fn sincronizar_config_si_cambio(ajustes: &Ajustes) -> anyhow::Result<bool> {
     Ok(subido)
 }
 
+/// Sube `ignorados.json` al taller si cambió, para que el barrido global excluya los mismos.
+///
+/// [por que no va dentro de la config] `ignorados.json` es otro archivo con su propia marca;
+/// cuando no cambia no abre sesión, y cuando cambia viaja antes del barrido.
+pub fn sincronizar_ignorados_si_cambio(ajustes: &Ajustes) -> anyhow::Result<bool> {
+    let local = ruta_config_local().with_file_name("ignorados.json");
+    let Ok(bytes) = std::fs::read(&local) else { return Ok(false) };
+    let actual = hash(&bytes);
+    let marca = ruta_marca_config().with_file_name("ignorados-sync.hash");
+    let previo = std::fs::read_to_string(&marca).ok().and_then(|t| t.trim().parse::<u64>().ok());
+    if !necesita_sync(actual, previo) { return Ok(false); }
+    let subir = "mkdir -p ~/.config/sentinela && install -m 600 /dev/stdin ~/.config/sentinela/ignorados.json";
+    let salida = correr(&ajustes.host, subir, &bytes, ajustes)?;
+    if salida.codigo != 0 { anyhow::bail!("no se pudo sincronizar ignorados.json: {}", salida.stderr.trim()); }
+    if let Some(padre) = marca.parent() { let _ = std::fs::create_dir_all(padre); }
+    let _ = std::fs::write(&marca, actual.to_string());
+    Ok(true)
+}
+
 /// Ejecuta `orden` en `host`. `entrada` va por stdin; el manifiesto y la orden son un solo paso.
 pub fn correr(host: &str, orden: &str, entrada: &[u8], ajustes: &Ajustes) -> anyhow::Result<Salida> {
     // La config viaja antes de la orden. Si el sync falla, la orden sigue: un gate no se cae por
@@ -437,7 +456,7 @@ mod pruebas {
         // el texto del alias no lo dice y esta es la única forma de verlo.
         let salida = "user root\nhostname ejemplo\n";
         assert_eq!(usuarios_en_salida_g(salida).as_deref(), Some("root"));
-        let salida_dev = "user dev\nhostname 203.0.113.10\n";
+        let salida_dev = "user dev\nhostname 192.0.2.1\n";
         assert_eq!(usuarios_en_salida_g(salida_dev).as_deref(), Some("dev"));
         assert_eq!(usuarios_en_salida_g("sin user aqui\n"), None);
     }

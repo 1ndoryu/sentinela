@@ -91,6 +91,9 @@ pub struct Ficha {
     pub id: String,
     #[serde(default)]
     pub ruta: String,
+    /// `activo` (por defecto), `ignorado` o `legacy`: los dos últimos quedan fuera de los barridos.
+    #[serde(default)]
+    pub estado: Option<String>,
     #[serde(default)]
     pub host: Option<String>,
     #[serde(default)]

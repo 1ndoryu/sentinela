@@ -76,6 +76,50 @@ pub fn ids_ignorados() -> std::collections::BTreeSet<String> {
     leer_ignorados(&ruta_ignorados()).into_keys().collect()
 }
 
+/// Ids de proyectos activos para el barrido global, en orden de registro.
+///
+/// Excluye `ignorados.json`, la tabla/lista `proyectos_ignorados` de la config y los estados
+/// `ignorado`/`legacy`. No duplica ids y garantiza que `sentinela` esté al final aunque falte.
+pub fn activos() -> anyhow::Result<Vec<String>> {
+    let registro = crate::ficha::Registro::leer()?;
+    let ignorados = ids_ignorados();
+    let cfg = ignorados_de_config(&crate::config::ruta_config());
+    Ok(activos_de(&registro, &ignorados, &cfg))
+}
+
+/// Parte pura de [`activos`], para probar el filtrado sin tocar archivos del usuario.
+fn activos_de(
+    registro: &crate::ficha::Registro,
+    ignorados: &std::collections::BTreeSet<String>,
+    ignorados_cfg: &std::collections::BTreeSet<String>,
+) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for f in &registro.proyectos {
+        if ignorados.contains(&f.id) || ignorados_cfg.contains(&f.id) { continue; }
+        if matches!(f.estado.as_deref(), Some("ignorado" | "legacy")) { continue; }
+        if ids.contains(&f.id) { continue; }
+        ids.push(f.id.clone());
+    }
+    if !ids.iter().any(|id| id == "sentinela") { ids.push("sentinela".to_owned()); }
+    ids
+}
+
+/// Ids de `[proyectos_ignorados]` (tabla o lista) en la config global.
+fn ignorados_de_config(ruta: &Path) -> std::collections::BTreeSet<String> {
+    let mut set = std::collections::BTreeSet::new();
+    let Ok(texto) = std::fs::read_to_string(ruta) else { return set };
+    let Ok(valor) = toml::from_str::<toml::Value>(&texto) else { return set };
+    if let Some(tabla) = valor.get("proyectos_ignorados") {
+        if let Some(t) = tabla.as_table() {
+            for k in t.keys() { set.insert(k.clone()); }
+        }
+        if let Some(a) = tabla.as_array() {
+            for v in a { if let Some(s) = v.as_str() { set.insert(s.to_owned()); } }
+        }
+    }
+    set
+}
+
 /// Comprobaciones del alta, todas observables.
 pub struct PlanAlta {
     pub id: String,
@@ -86,8 +130,11 @@ pub struct PlanAlta {
 /// Valida la carpeta para darla de alta. `Err` = no se puede.
 pub fn plan_de_alta(entrada: &Path, area: &Path) -> Result<PlanAlta> {
     let ruta = entrada.canonicalize().with_context(|| format!("no existe {}", entrada.display()))?;
+    // En Windows `canonicalize` devuelve `\\?\C:\...`: si el área no se canonicaliza igual,
+    // la comparación falla y `sentinela alta` rechaza carpetas que sí están dentro.
+    let area = area.canonicalize().unwrap_or_else(|_| area.to_path_buf());
     if !ruta.is_dir() { bail!("{} no es una carpeta", ruta.display()); }
-    if !ruta.starts_with(area) {
+    if !ruta.starts_with(&area) {
         bail!("{} está fuera del área {}", ruta.display(), area.display());
     }
     let id = ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -104,7 +151,7 @@ pub fn plan_de_alta(entrada: &Path, area: &Path) -> Result<PlanAlta> {
     if let Ok(registro) = crate::ficha::Registro::leer() {
         if registro.por_id(&id).is_some() { bail!("{id} ya está en [[registro.proyectos]] de config.toml"); }
     }
-    let _ = area;
+    let _ = &area;
     Ok(PlanAlta { id, ruta, avisos })
 }
 
@@ -115,6 +162,8 @@ pub fn alta(entrada: Option<&str>, area: Option<&str>, aplicar: bool) -> Result<
         Some(a) => PathBuf::from(a),
         None => crate::contexto::area_por_defecto()?,
     };
+    // Misma forma canónica que `plan_de_alta` para que la ruta relativa salga bien en Windows.
+    let area = area.canonicalize().unwrap_or(area);
     let entrada = match entrada {
         Some(e) => PathBuf::from(e),
         None => std::env::current_dir()?,
@@ -184,6 +233,33 @@ mod pruebas {
             None => std::env::remove_var("SENTINELA_CONFIG"),
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// El barrido global deja fuera ignorados, legacy y duplicados; `sentinela` nunca falta.
+    #[test]
+    fn activos_filtra_y_no_duplica() {
+        let ficha = |id: &str, estado: Option<&str>| crate::ficha::Ficha {
+            id: id.to_owned(), ruta: String::new(), estado: estado.map(str::to_owned),
+            host: None, boton: vec![], boton_remoto: None, puertos: vec![],
+            puertos_remotos: None, puertos_locales: None, healths: vec![], modo: None,
+            build: None, tunel_ssh: None, tuneles_extra: vec![], tunel_portatil: vec![],
+            tunel_inverso: vec![], env: Default::default(), env_remoto: None, precompilar: vec![],
+            dependencias: vec![], arranque_ms: None, permanente: false, supervisar: false,
+            sin_servicio: false, bd_desde_local: None, consume_artefacto: None,
+            app_escritorio: None, app_cli: None,
+        };
+        let registro = crate::ficha::Registro { proyectos: vec![
+            ficha("A", None), ficha("A", None), ficha("ign", None), ficha("leg", Some("legacy")),
+            ficha("cfg", None), ficha("B", Some("ignorado")), ficha("C", Some("activo")),
+        ] };
+        let ignorados: std::collections::BTreeSet<String> = ["ign".to_owned()].into();
+        let cfg: std::collections::BTreeSet<String> = ["cfg".to_owned()].into();
+        assert_eq!(
+            activos_de(&registro, &ignorados, &cfg),
+            vec!["A".to_owned(), "C".to_owned(), "sentinela".to_owned()]
+        );
+        let con_sentinela = crate::ficha::Registro { proyectos: vec![ficha("sentinela", None), ficha("A", None)] };
+        assert_eq!(activos_de(&con_sentinela, &Default::default(), &Default::default()), vec!["sentinela".to_owned(), "A".to_owned()]);
     }
 
     #[test]

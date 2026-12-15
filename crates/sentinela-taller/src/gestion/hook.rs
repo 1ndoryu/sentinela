@@ -42,6 +42,116 @@ pub fn instalar(raiz: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Carpeta de los hooks globales: `~/.config/sentinela/git-hooks`.
+fn dir_hooks_globales() -> Result<std::path::PathBuf> {
+    let casa = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| anyhow::anyhow!("sin HOME/USERPROFILE no sé dónde poner los hooks"))?;
+    Ok(casa.join(".config").join("sentinela").join("git-hooks"))
+}
+
+/// `sentinela hook install --global`: cables `pre-commit` y `pre-push` en la config del usuario.
+///
+/// Los hooks salen `0` al instante fuera de `area-trabajo` (no hay ancestro con `AGENTS.md` y
+/// `AGENTS-detalle.md`) y llevan `SENTINELA_PASAR=1` como escape humano.
+pub fn instalar_global() -> Result<()> {
+    let dir = dir_hooks_globales()?;
+    escribir_hooks_globales(&dir)?;
+    let ruta_git = dir.to_string_lossy().replace('\\', "/");
+    let estado = std::process::Command::new("git")
+        .args(["config", "--global", "core.hooksPath", &ruta_git])
+        .status()
+        .context("no se pudo ejecutar git config")?;
+    if !estado.success() { bail!("git config --global core.hooksPath falló"); }
+    println!("OK (hooks globales en {}; core.hooksPath = {})", dir.display(), ruta_git);
+    Ok(())
+}
+
+/// Escribe `pre-commit` y `pre-push` en `dir` (sin tocar la config global de git).
+fn escribir_hooks_globales(dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let bin = std::env::current_exe().context("no se pudo saber la ruta del binario")?;
+    let cita = crate::cita::cita(&bin.display().to_string());
+    // Solo repos bajo area-trabajo: un ancestro con los dos documentos del protocolo.
+    let filtro = "raiz=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0\n\
+                  d=$raiz; dentro=0\n\
+                  while [ -n \"$d\" ]; do\n\
+                    if [ -f \"$d/AGENTS.md\" ] && [ -f \"$d/AGENTS-detalle.md\" ]; then dentro=1; break; fi\n\
+                    [ \"$d\" = \"/\" ] && break\n\
+                    p=$(dirname \"$d\"); [ \"$p\" = \"$d\" ] && break; d=$p\n\
+                  done\n\
+                  [ \"$dentro\" = \"1\" ] || exit 0\n";
+    let pre_commit = format!(
+        "#!/bin/sh\n\
+         # Instalado por `sentinela hook install --global`. Bloquea secretos evidentes y datos personales.\n\
+         # Emergencia humana: SENTINELA_PASAR=1 git commit\n\
+         [ -n \"$SENTINELA_PASAR\" ] && exit 0\n\
+         {filtro}\
+\
+         archivos=$(git -C \"$raiz\" diff --cached --name-only --diff-filter=ACMR 2>/dev/null)\n\
+         if [ -n \"$archivos\" ]; then\n\
+           env_malos=$(printf '%s\\n' \"$archivos\" | grep -E '(^|/)\\.env(\\.[^/]*)?$' | grep -vE '(^|/)\\.env\\.example$')\n\
+           clave_malos=$(printf '%s\\n' \"$archivos\" | grep -E '\\.(pem|key)$|(^|/)config/settings\\.json$')\n\
+           malos=$(printf '%s\\n%s\\n' \"$env_malos\" \"$clave_malos\" | sed '/^$/d')\n\
+           if [ -n \"$malos\" ]; then\n\
+             echo 'sentinela hook: archivo prohibido en staged:' >&2\n\
+             printf '%s\\n' \"$malos\" >&2\n\
+             exit 1\n\
+           fi\n\
+         fi\n\
+         exec {cita} privacidad --staged --raiz \"$raiz\"\n",
+    );
+    let pre_push = format!(
+        "#!/bin/sh\n\
+         # Instalado por `sentinela hook install --global`. Bloquea `git push` si el código no tiene sello.\n\
+         # Emergencia humana: SENTINELA_PASAR=1 git push\n\
+         [ -n \"$SENTINELA_PASAR\" ] && exit 0\n\
+         {filtro}\
+\
+         exec {cita} hook verificar --raiz \"$raiz\"\n",
+    );
+    for (nombre, contenido) in [("pre-commit", pre_commit), ("pre-push", pre_push)] {
+        let destino = crate::ruta::dentro(dir, nombre);
+        std::fs::write(&destino, contenido)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&destino, std::fs::Permissions::from_mode(0o755))?;
+        }
+    }
+    Ok(())
+}
+
+/// `sentinela hook verificar --global`: comprueba `core.hooksPath` y los dos archivos.
+/// Devuelve `0` si están, `1` si falta algo.
+pub fn verificar_global() -> i32 {
+    let dir = match dir_hooks_globales() {
+        Ok(d) => d,
+        Err(e) => { eprintln!("sentinela: {e}"); return 2; }
+    };
+    let esperado = dir.to_string_lossy().replace('\\', "/");
+    let salida = std::process::Command::new("git")
+        .args(["config", "--global", "--get", "core.hooksPath"])
+        .output();
+    let actual = salida.ok().filter(|s| s.status.success())
+        .map(|s| String::from_utf8_lossy(&s.stdout).trim().replace('\\', "/"));
+    let coincide = actual.as_deref() == Some(esperado.trim_end_matches('/'));
+    let faltan: Vec<&str> = ["pre-commit", "pre-push"]
+        .into_iter()
+        .filter(|n| !crate::ruta::dentro(&dir, n).is_file())
+        .collect();
+    if coincide && faltan.is_empty() {
+        println!("OK (hooks globales activos en {esperado})");
+        0
+    } else {
+        if !coincide {
+            eprintln!("sentinela: core.hooksPath = {:?} (esperado {esperado})", actual);
+        }
+        for n in faltan { eprintln!("sentinela: falta {n} en {}", dir.display()); }
+        1
+    }
+}
+
 /// `sentinela hook verificar`: `0` si el estado actual tiene sello (o solo hay docs), `1` si no.
 pub fn verificar(raiz: &Path) -> i32 {
     let version = env!("CARGO_PKG_VERSION");
@@ -110,6 +220,24 @@ mod pruebas {
         assert!(texto.contains("hook verificar"));
         assert!(texto.contains(&std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()));
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn los_hooks_globales_filtran_por_area_y_bloquean_secretos() {
+        let dir = std::env::temp_dir().join(format!("sentinela-hooks-globales-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        if escribir_hooks_globales(&dir).is_err() { return; }
+        let commit = std::fs::read_to_string(dir.join("pre-commit")).unwrap_or_default();
+        let push = std::fs::read_to_string(dir.join("pre-push")).unwrap_or_default();
+        for texto in [&commit, &push] {
+            assert!(texto.contains("SENTINELA_PASAR=1"), "sin escape humano");
+            assert!(texto.contains("AGENTS-detalle.md"), "sin filtro de área");
+            assert!(texto.contains(&std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()));
+        }
+        assert!(commit.contains("privacidad --staged"));
+        assert!(commit.contains("config/settings\\.json"));
+        assert!(push.contains("hook verificar --raiz"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

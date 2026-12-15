@@ -226,10 +226,22 @@ pub fn run(comando: &[String], proyecto: &Option<String>, area: &Option<String>)
     }
 }
 
-/// `sentinela guardia on | off | estado | comprobar -- <cmd...>`.
+/// `sentinela guardia on | off | estado | comprobar -- <cmd...> | modo <aviso|bloqueo> | hook-claude`.
 pub fn guardia(accion: &str, comando: &[String]) -> i32 {
     if accion == "estado" { return sentinela_taller::guardia::estado(); }
     if accion == "comprobar" { return sentinela_taller::guardia::comprobar(comando); }
+    if accion == "modo" {
+        return match sentinela_taller::guardia::fijar_modo(comando.first().map(String::as_str)) {
+            Ok(()) => 0,
+            Err(e) => { eprintln!("sentinela: {e}"); 2 }
+        };
+    }
+    if accion == "hook-claude" {
+        use std::io::Read as _;
+        let mut entrada = String::new();
+        if std::io::stdin().read_to_string(&mut entrada).is_err() { return 0; }
+        return sentinela_taller::guardia::hook_claude(&entrada);
+    }
     match sentinela_taller::guardia::fijar(accion) {
         Ok(()) => 0,
         Err(e) => { eprintln!("sentinela: {e}"); 2 }

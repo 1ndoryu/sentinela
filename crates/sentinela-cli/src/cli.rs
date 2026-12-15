@@ -19,6 +19,9 @@ pub enum Comando {
         /// Exige cero hallazgos en todo el árbol (autovigilancia).
         #[arg(long)]
         all: bool,
+        /// Barrido global de todos los proyectos activos en 1 sola sesión SSH.
+        #[arg(long)]
+        todos: bool,
         /// Lee las rutas tocadas de la entrada estándar, una por línea.
         #[arg(long = "touched-stdin")]
         tocados_stdin: bool,
@@ -367,16 +370,22 @@ pub enum Comando {
 
 #[derive(Subcommand)]
 pub enum HookComando {
-    /// Instala `.git/hooks/pre-push` (idempotente).
+    /// Instala `.git/hooks/pre-push` (idempotente), o los hooks globales con `--global`.
     Install {
         /// Repo; por defecto, el directorio actual.
         #[arg(long)]
         raiz: Option<String>,
+        /// Instala `pre-commit` y `pre-push` en `~/.config/sentinela/git-hooks` y fija `core.hooksPath`.
+        #[arg(long)]
+        global: bool,
     },
-    /// Comprueba el sello del estado actual (lo llama el hook).
+    /// Comprueba el sello del estado actual (lo llama el hook), o valida los hooks globales.
     Verificar {
         #[arg(long)]
         raiz: Option<String>,
+        /// Comprueba que `core.hooksPath` apunta a los hooks globales y que ambos existen.
+        #[arg(long)]
+        global: bool,
     },
 }
 

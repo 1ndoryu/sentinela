@@ -24,7 +24,8 @@ fn excluido(args: &[String]) -> bool {
     if args.iter().any(|a| a == "--json") { return true; }
     matches!(
         args.first().map(String::as_str),
-        Some("run" | "heavy" | "sweep-dev" | "hook" | "vigilar" | "sonda" | "help")
+        // `guardia` lee el JSON de `PreToolUse` por stdin: el envoltorio lo tapaba con /dev/null.
+        Some("run" | "heavy" | "sweep-dev" | "hook" | "vigilar" | "sonda" | "help" | "guardia")
             | Some("--help" | "-h" | "--version" | "-V")
             | None
     )
@@ -118,5 +119,12 @@ mod pruebas {
         assert!(excluido(&["--version".into()]));
         assert!(!excluido(&["check".into(), "--all".into()]));
         assert!(!excluido(&["close".into(), "--tarea".into(), "S9".into()]));
+    }
+
+    #[test]
+    fn guardia_no_pasa_por_el_envoltorio() {
+        // `hook-claude` necesita el stdin del `PreToolUse` y devolver 2 tal cual, sin línea `OK`.
+        assert!(excluido(&["guardia".into(), "hook-claude".into()]));
+        assert!(excluido(&["guardia".into(), "comprobar".into(), "--".into(), "ssh".into()]));
     }
 }

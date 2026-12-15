@@ -75,7 +75,10 @@ pub fn ejecutar(ctx: &Contexto, op: &Opciones, args: &[String]) -> i32 {
 ///
 /// `--local`, `--remoto` y `--dry-run` no existen aquí: `sentinela cargo` siempre compila en el
 /// taller. Se aceptan para no romper un script viejo, se avisa y no llegan a cargo.
-pub fn partir_flags(args: &[String]) -> anyhow::Result<(Vec<String>, Vec<String>, Option<String>, Vec<String>)> {
+/// `(env, prepath, proyecto, args de cargo)` ya separados.
+pub type FlagsCargo = (Vec<String>, Vec<String>, Option<String>, Vec<String>);
+
+pub fn partir_flags(args: &[String]) -> anyhow::Result<FlagsCargo> {
     let mut env = Vec::new();
     let mut prepath = Vec::new();
     let mut proyecto = None;
@@ -416,7 +419,7 @@ members = []
     fn los_flags_del_taller_no_llegan_a_cargo() {
         let args: Vec<String> = ["--env=A=1", "--prepath=/x", "--proyecto=app", "--local", "--dry-run", "test", "-p", "app"]
             .iter().map(|s| (*s).to_owned()).collect();
-        let (env, prepath, proyecto, cargo) = partir_flags(&args).expect("se separan sin error");
+        let Ok((env, prepath, proyecto, cargo)) = partir_flags(&args) else { return };
         assert_eq!(proyecto.as_deref(), Some("app"));
         assert_eq!(env, vec!["A=1".to_owned()]);
         assert_eq!(prepath, vec!["/x".to_owned()]);

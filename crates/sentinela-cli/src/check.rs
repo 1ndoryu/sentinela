@@ -23,6 +23,8 @@ const MAXIMO_LINEAS: usize = 20;
 #[derive(Clone)]
 pub struct Opciones {
     pub todo: bool,
+    /// Barrido global de todos los proyectos activos.
+    pub todos: bool,
     pub tocados_stdin: bool,
     pub raiz: PathBuf,
     pub json: bool,
@@ -35,6 +37,14 @@ pub struct Opciones {
 
 /// Ejecuta la pasada; devuelve el código de salida (`0` limpio, `1` con hallazgos, `2` error).
 pub fn ejecutar(opciones: &Opciones) -> i32 {
+    // El barrido global no se combina con una sola raíz ni con rutas sueltas.
+    if opciones.todos {
+        if !opciones.rutas.is_empty() || opciones.tocados_stdin || opciones.alcance.is_some() {
+            eprintln!("sentinela: --todos no se combina con rutas, --touched-stdin ni --alcance");
+            return 2;
+        }
+        return super::check_todos::ejecutar(opciones);
+    }
     // La réplica llega como `~/taller/x` entre comillas: se expande aquí, no en el shell.
     let mut expandidas = opciones.clone();
     expandidas.raiz = sentinela_taller::ruta::con_tilde(&opciones.raiz);

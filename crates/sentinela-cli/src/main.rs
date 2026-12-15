@@ -12,6 +12,7 @@ use cli::{Cli, Comando, ConfigComando, HookComando, TallerComando};
 
 mod alcance;
 mod check;
+mod check_todos;
 mod mando;
 mod prueba;
 mod remoto;
@@ -32,8 +33,8 @@ fn main() {
 /// `main` de cien líneas esconde el despacho entre la lógica de cada rama.
 fn comando(cli: Cli) -> i32 {
     match cli.comando {
-        Comando::Check { all, tocados_stdin, raiz: r, json, rutas, alcance, en_taller } => check::ejecutar(
-            &check::Opciones { todo: all, tocados_stdin, raiz: ruta(r), json, rutas,
+        Comando::Check { all, todos, tocados_stdin, raiz: r, json, rutas, alcance, en_taller } => check::ejecutar(
+            &check::Opciones { todo: all, todos, tocados_stdin, raiz: ruta(r), json, rutas,
                 alcance: alcance.map(PathBuf::from), en_taller }),
         Comando::Alcance { raiz: r, proyecto, completo, nivel, salida } => {
             let r = ruta(r);
@@ -58,10 +59,10 @@ fn comando(cli: Cli) -> i32 {
             uno(sentinela_taller::proyectos::alta(objetivo.as_deref(), area.as_deref(), aplicar))
         }
         Comando::Bloqueo { id, espera, mantener } => bloquear(&id, espera, mantener),
-        Comando::Hook(HookComando::Install { raiz: r }) => {
-            match sentinela_taller::hook::instalar(&ruta(r)) { Ok(()) => 0, Err(e) => { eprintln!("sentinela: {e}"); 2 } }
+        Comando::Hook(HookComando::Install { raiz: r, global }) => hook_instalar(r, global),
+        Comando::Hook(HookComando::Verificar { raiz: r, global }) => {
+            if global { sentinela_taller::hook::verificar_global() } else { sentinela_taller::hook::verificar(&ruta(r)) }
         }
-        Comando::Hook(HookComando::Verificar { raiz: r }) => sentinela_taller::hook::verificar(&ruta(r)),
         Comando::Heavy { comando } => {
             // Un `heavy` de fuera del taller es casi siempre un error de dedo: el contrato del taller
             // dice que nada compila fuera de `cm-heavy`, y aquí estamos dentro de él.
@@ -124,6 +125,19 @@ fn comando(cli: Cli) -> i32 {
 /// `--raiz` opcional: sin valor, el directorio actual.
 fn ruta(r: Option<String>) -> PathBuf {
     r.map_or_else(|| PathBuf::from("."), PathBuf::from)
+}
+
+/// `sentinela hook install`: global o del repo; `2` si falla (no es hallazgo de gate).
+fn hook_instalar(raiz: Option<String>, global: bool) -> i32 {
+    let resultado = if global {
+        sentinela_taller::hook::instalar_global()
+    } else {
+        sentinela_taller::hook::instalar(&ruta(raiz))
+    };
+    match resultado {
+        Ok(()) => 0,
+        Err(e) => { eprintln!("sentinela: {e}"); 2 }
+    }
 }
 
 /// Error de uso o de contrato con `1`; los comandos de gestión usan este código.
