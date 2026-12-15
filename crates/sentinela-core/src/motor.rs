@@ -41,7 +41,12 @@ pub struct Resultado {
 }
 
 /// Analiza los archivos indicados (o todo lo que hay bajo `raiz`).
-pub fn correr(raiz: &Path, archivos: Vec<Descubierto>) -> Resultado {
+///
+/// `completa`: la lista abarca todo lo descubierto del árbol (`--all`, `check --todos`,
+/// `analizar_arbol`). En una pasada parcial las reglas de árbol que recorren el árbol por su
+/// cuenta (`higiene-cargo`) solo miran lo tocado: los manifiestos no son fuente y recorrerlos
+/// enteros reportaba deuda heredada en cada `check` de un cambio que no los toca.
+pub fn correr(raiz: &Path, archivos: Vec<Descubierto>, completa: bool) -> Resultado {
     let rutas: Vec<String> = archivos.iter().map(|a| a.ruta.clone()).collect();
     let avisos = std::sync::Mutex::new(Vec::new());
     let bytes = AtomicU64::new(0);
@@ -59,7 +64,7 @@ pub fn correr(raiz: &Path, archivos: Vec<Descubierto>) -> Resultado {
     let mut css = reglas::css(&resultado.indice);
     if parcial { css.retain(|h| rutas.contains(&h.ruta)); }
     resultado.hallazgos.extend(css);
-    resultado.hallazgos.extend(reglas::agregadas(raiz, &rutas));
+    resultado.hallazgos.extend(reglas::agregadas(raiz, &rutas, completa));
     let cuerpos: Vec<reglas::universal::codigo_duplicado::Cuerpo<'_>> = resultado
         .cuerpos
         .iter()
@@ -201,7 +206,7 @@ pub fn formato_escaneados(rutas: &[String]) -> String {
 
 /// Punto de entrada de una pasada completa sobre `raiz`.
 pub fn analizar_arbol(raiz: &Path) -> Resultado {
-    correr(raiz, descubrir::descubrir(raiz))
+    correr(raiz, descubrir::descubrir(raiz), true)
 }
 
 #[cfg(test)]
@@ -222,11 +227,11 @@ mod pruebas {
         let _ = std::fs::write(dir.join("boton.css"), ".b { color: var(--azul); }
 ");
         let tocados = || descubrir::filtrar_tocados(&dir, vec!["boton.css".to_owned()].into_iter());
-        let r = correr(&dir, tocados());
+        let r = correr(&dir, tocados(), false);
         assert!(r.hallazgos.iter().all(|h| h.regla != "css-var-indefinida"),
             "falso positivo con el token fuera del alcance: {:?}", r.hallazgos);
         let _ = std::fs::remove_file(dir.join("tokens.css"));
-        let r = correr(&dir, tocados());
+        let r = correr(&dir, tocados(), false);
         assert!(r.hallazgos.iter().any(|h| h.regla == "css-var-indefinida"),
             "sin el token, la variable indefinida debe salir: {:?}", r.hallazgos);
         let _ = std::fs::remove_dir_all(&dir);
@@ -242,11 +247,11 @@ mod pruebas {
         let _ = std::fs::write(dir.join("src/app.tsx"), "export const A = () => <div className=\"boton\" />;\n");
         let _ = std::fs::write(dir.join("src/boton.css"), ".boton { color: #123456; }\n");
         let tocados = || descubrir::filtrar_tocados(&dir, vec!["src/boton.css".to_owned()].into_iter());
-        let r = correr(&dir, tocados());
+        let r = correr(&dir, tocados(), false);
         assert!(r.hallazgos.iter().all(|h| h.regla != "css-clase-huerfana"),
             "falso positivo con el consumidor fuera del alcance: {:?}", r.hallazgos);
         let _ = std::fs::remove_file(dir.join("src/app.tsx"));
-        let r = correr(&dir, tocados());
+        let r = correr(&dir, tocados(), false);
         assert!(r.hallazgos.iter().any(|h| h.regla == "css-clase-huerfana"),
             "sin consumidor, la clase huérfana debe salir: {:?}", r.hallazgos);
         let _ = std::fs::remove_dir_all(&dir);
@@ -274,7 +279,7 @@ mod pruebas {
             Descubierto { ruta: "b.rs".into(), absoluta: dir.join("b.rs"), bytes: 3 },
         ];
         let _ = std::fs::write(dir.join("b.rs"), [0xff, 0xfe, 0xfd]);
-        let resultado = correr(&dir, archivos);
+        let resultado = correr(&dir, archivos, false);
         assert_eq!(resultado.avisos.len(), 2, "{:?}", resultado.avisos);
         assert!(resultado.avisos.iter().any(|a| a.contains("rechazada")));
         assert!(resultado.avisos.iter().any(|a| a.contains("no se pudo leer")));

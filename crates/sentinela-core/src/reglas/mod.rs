@@ -72,9 +72,12 @@ pub const TODAS: &[&dyn Regla] = &[
 ];
 
 /// Las que necesitan el árbol entero; el motor las llama una vez con la raíz y las rutas.
-pub fn agregadas(raiz: &std::path::Path, rutas: &[String]) -> Vec<crate::hallazgo::Hallazgo> {
+///
+/// `completa`: la pasada es sobre todo el árbol (`--all`, `check --todos`, `analizar_arbol`). En
+/// parcial las reglas que recorren el árbol por su cuenta (`higiene-cargo`) se limitan a lo tocado.
+pub fn agregadas(raiz: &std::path::Path, rutas: &[String], completa: bool) -> Vec<crate::hallazgo::Hallazgo> {
     let mut salida = universal::directorio_abarrotado::hallazgos(rutas);
-    salida.extend(rust::higiene_cargo::hallazgos(raiz));
+    salida.extend(rust::higiene_cargo::hallazgos(raiz, if completa { None } else { Some(rutas) }));
     salida.extend(ts::red::api_endpoint_faltante::hallazgos(raiz, rutas));
     salida.extend(universal::estructura::import_circular::ImportCircular::hallazgos(raiz, rutas));
     // Lee el `Cargo.toml` para saber qué sintaxis entiende el `axum` del proyecto.

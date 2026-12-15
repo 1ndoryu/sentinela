@@ -53,7 +53,7 @@ fn hallazgos_de(rutas: &[String], regla: &str) -> usize {
         absoluta: raiz.join(rel),
         bytes: std::fs::metadata(raiz.join(rel)).map(|m| m.len()).unwrap_or(0),
     }).collect();
-    motor::correr(&raiz, archivos).hallazgos.iter().filter(|h| h.regla == regla).count()
+    motor::correr(&raiz, archivos, true).hallazgos.iter().filter(|h| h.regla == regla).count()
 }
 
 /// Reglas cuyo testigo se mide con la carpeta entera, como corre en producción.

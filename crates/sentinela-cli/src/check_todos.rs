@@ -120,7 +120,7 @@ fn analizar(id: &str, raiz: &Path) -> ResultadoProyecto {
     if archivos.is_empty() {
         return error("sin archivos fuente en la réplica".to_owned());
     }
-    let resultado = motor::correr(raiz, archivos);
+    let resultado = motor::correr(raiz, archivos, true);
     if resultado.archivos == 0 {
         return error("no se leyó ningún archivo de la réplica".to_owned());
     }

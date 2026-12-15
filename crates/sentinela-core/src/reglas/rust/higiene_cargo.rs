@@ -18,8 +18,32 @@ pub const NOMBRE: &str = "higiene-cargo";
 pub struct HigieneCargo;
 
 /// `Cargo.toml` del árbol, sin dependencias ni salidas de build.
-pub fn hallazgos(raiz: &Path) -> Vec<Hallazgo> {
+///
+/// [por que `filtro`] En una pasada parcial (`sentinela check` con rutas o alcance) el motor solo
+/// recibe las rutas tocadas y los manifiestos no son fuente: recorrer el árbol entero reportaba
+/// deuda heredada de manifiestos que el cambio no toca (`motor-estado/Cargo.toml:12`) en cada
+/// pasada. `None` es la pasada completa (`analizar_arbol`, `--all`, `check --todos`): todos los
+/// manifiestos. `Some(rutas)` limita a los `Cargo.toml` de esas rutas; si el cambio no toca
+/// ninguno, la regla calla y el heredado queda para la pasada sobre el árbol.
+pub fn hallazgos(raiz: &Path, filtro: Option<&[String]>) -> Vec<Hallazgo> {
     let mut salida = Vec::new();
+    if let Some(tocadas) = filtro {
+        // La lista puede venir de la CLI: se resuelve y se exige dentro de la raíz.
+        let Ok(base) = raiz.canonicalize() else { return salida };
+        let mut manifiestos: Vec<std::path::PathBuf> = Vec::new();
+        for r in tocadas.iter().filter(|r| r.rsplit('/').next() == Some("Cargo.toml")) {
+            let Ok(absoluta) = base.join(r).canonicalize() else { continue };
+            if absoluta.starts_with(&base) { manifiestos.push(absoluta); }
+        }
+        manifiestos.sort();
+        for ruta in manifiestos {
+            let Ok(texto) = std::fs::read_to_string(&ruta) else { continue };
+            let rel = ruta.strip_prefix(&base).unwrap_or(&ruta).to_string_lossy().replace('\\', "/");
+            salida.extend(revisar(&rel, &texto));
+            if texto.contains("[workspace]") { salida.extend(eficiencia(&base, &rel, &texto)); }
+        }
+        return salida;
+    }
     let mut rutas: Vec<std::path::PathBuf> = Vec::new();
     // Misma lista de exclusiones que `descubrir`: un manifiesto de una copia de terceros no es
     // deuda propia (marcaba `data/referencias-cli/claurst/src-rust/Cargo.toml`).
@@ -138,9 +162,29 @@ mod pruebas {
         let ajeno = dir.join("data").join("referencias-cli").join("lib");
         std::fs::create_dir_all(&ajeno).ok();
         std::fs::write(ajeno.join("Cargo.toml"), "[package]\nname = \"a\"\nversion = \"*\"\n").ok();
-        let encontrados = hallazgos(&dir);
+        let encontrados = hallazgos(&dir, None);
         assert_eq!(encontrados.len(), 1, "solo el propio: {encontrados:?}");
         assert!(encontrados[0].ruta == "Cargo.toml", "{:?}", encontrados[0].ruta);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// En pasada parcial solo se revisan los manifiestos tocados: la deuda heredada de otro
+    /// `Cargo.toml` no puede aparecer en cada `check` de un cambio que no lo toca.
+    #[test]
+    fn en_pasada_parcial_solo_mira_los_manifiestos_tocados() {
+        let dir = temporal("parcial", "[package]\nname = \"x\"\nversion = \"0.1.0\"\n");
+        let sub = dir.join("sub");
+        std::fs::create_dir_all(&sub).ok();
+        std::fs::write(sub.join("Cargo.toml"), "[package]\nname = \"s\"\nversion = \"*\"\n").ok();
+        let solo_raiz = vec!["Cargo.toml".to_owned()];
+        assert!(hallazgos(&dir, Some(&solo_raiz)).is_empty(), "el manifiesto tocado está limpio");
+        let nadie = vec!["src/a.rs".to_owned()];
+        assert!(hallazgos(&dir, Some(&nadie)).is_empty(), "sin Cargo.toml tocado, calla: {nadie:?}");
+        let ambos = vec!["Cargo.toml".to_owned(), "sub/Cargo.toml".to_owned()];
+        let h = hallazgos(&dir, Some(&ambos));
+        assert_eq!(h.len(), 1, "solo el tocado con `*`: {h:?}");
+        assert_eq!(h[0].ruta, "sub/Cargo.toml");
+        assert_eq!(hallazgos(&dir, None).len(), 1, "la pasada completa sigue viendo el árbol");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

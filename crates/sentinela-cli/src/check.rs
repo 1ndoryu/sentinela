@@ -75,10 +75,11 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
 
 /// Pasada sobre el árbol de este equipo: la del taller y la de un portátil sin git.
 fn analisis_local(opciones: &Opciones) -> i32 {
+    let completa = !opciones.tocados_stdin && (opciones.rutas.is_empty() || opciones.todo);
     let archivos = if opciones.tocados_stdin {
         let entrada = std::io::stdin().lock().lines().map_while(Result::ok);
         descubrir::filtrar_tocados(&opciones.raiz, entrada)
-    } else if opciones.rutas.is_empty() || opciones.todo {
+    } else if completa {
         descubrir::descubrir(&opciones.raiz)
     } else {
         descubrir::filtrar_tocados(&opciones.raiz, opciones.rutas.iter().cloned())
@@ -89,7 +90,7 @@ fn analisis_local(opciones: &Opciones) -> i32 {
         return 2;
     }
 
-    let resultado = motor::correr(&opciones.raiz, archivos);
+    let resultado = motor::correr(&opciones.raiz, archivos, completa);
     for aviso in &resultado.avisos {
         eprintln!("sentinela: {aviso}");
     }
@@ -223,7 +224,9 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         eprintln!("sentinela: la réplica {} no existe: sincroniza el proyecto antes de analizar", opciones.raiz.display());
         return 2;
     }
-    let archivos = if manifiesto.rutas.is_empty() {
+    // Alcance sin rutas es el árbol entero (`--all`): la pasada completa.
+    let completa = manifiesto.rutas.is_empty();
+    let archivos = if completa {
         descubrir::descubrir(&opciones.raiz)
     } else {
         descubrir::filtrar_tocados(&opciones.raiz, manifiesto.rutas.iter().cloned())
@@ -235,7 +238,7 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         );
         return 2;
     }
-    let resultado = motor::correr(&opciones.raiz, archivos);
+    let resultado = motor::correr(&opciones.raiz, archivos, completa);
     for aviso in &resultado.avisos {
         eprintln!("sentinela: {aviso}");
     }
