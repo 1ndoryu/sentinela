@@ -55,7 +55,7 @@ pub fn preparar(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas, rama: &str, modo: 
         let orden = comandos::orden_precompilar(&rutas.dir_remoto, &rutas.dir_logs, &rutas.target, &ficha.id, argv, &env, &ctx.ajustes.lock);
         correr_largo(ctx, &orden, "precompilar")?;
     }
-    let botones = publicar_botones(ctx, ficha, rutas, &raiz)?;
+    let botones = publicar_botones(ctx, ficha, rutas, &raiz, modo)?;
     if modo == Modo::Build {
         construir_front(ctx, ficha, rutas, &raiz)?;
     }
@@ -106,8 +106,9 @@ fn crear_base(ctx: &Contexto, nombre: &str) -> anyhow::Result<()> {
 ///
 /// [por que se publica fuera del target] Un servidor que corre desde `/var/tmp/glory-target` impide
 /// que `cm-sweep` pode ese target: el ejecutable se protege a sí mismo para siempre.
-fn publicar_botones(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas, raiz: &Path) -> anyhow::Result<Vec<Argv>> {
-    let modo = ficha.modo_efectivo(None);
+fn publicar_botones(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas, raiz: &Path, modo: Modo) -> anyhow::Result<Vec<Argv>> {
+    // [por que el modo llega de fuera] `up --dev` en una ficha con bloque `build` debe arrancar el botón
+    // de dev; leer el modo de la ficha aquí ignoraba el `--dev` y levantaba el de build.
     let botones = ficha.botones(modo);
     let leer = |ruta: &Path| std::fs::read_to_string(ruta).ok();
     let mut resueltos: Vec<Option<(String, Argv)>> = Vec::with_capacity(botones.len());
