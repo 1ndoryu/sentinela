@@ -270,6 +270,12 @@ pub enum Comando {
         /// Subcomando y argumentos de cargo; todo lo que va detrás.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
+        /// Variable de entorno extra para cargo, en forma `NOMBRE=valor` (repetible).
+        #[arg(long, value_name = "NOMBRE=valor")]
+        env: Vec<String>,
+        /// Directorio que se antepone al `PATH` del taller (repetible).
+        #[arg(long, value_name = "DIR")]
+        prepath: Vec<String>,
         /// Id del proyecto; por defecto, el del repositorio actual.
         #[arg(long)]
         proyecto: Option<String>,

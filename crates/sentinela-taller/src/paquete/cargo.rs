@@ -37,21 +37,78 @@ const XWIN_CACHE: &str = "XWIN_CACHE_DIR=~/.local/share/cargo-xwin";
 pub struct Opciones {
     /// Proyecto del registro; sin él se toma del repositorio donde está el directorio actual.
     pub proyecto: Option<String>,
+    /// Variables extra para el taller, ya en forma `NOMBRE=valor` (`--env`).
+    pub env: Vec<String>,
+    /// Directorios que se anteponen al `PATH` del taller (`--prepath`).
+    pub prepath: Vec<String>,
 }
 
 /// Ejecuta cargo en el taller y devuelve su código, sin traducirlo: quien llama decide.
 pub fn ejecutar(ctx: &Contexto, op: &Opciones, args: &[String]) -> i32 {
-    if args.is_empty() {
+    // Los flags del taller también se aceptan dentro de `args`: los scripts viejos los metían
+    // detrás del subcomando y perderlos cambiaría el build en silencio.
+    let (env, prepath, proyecto, cargo_args) = match partir_flags(args) {
+        Ok(partes) => partes,
+        Err(e) => {
+            eprintln!("sentinela cargo: {e}");
+            return 64;
+        }
+    };
+    if cargo_args.is_empty() {
         eprintln!("sentinela cargo: falta el subcomando (p. ej. check, test, build)");
         return 64;
     }
-    match intentar(ctx, op, args) {
+    let mut op = op.clone();
+    op.env.extend(env);
+    op.prepath.extend(prepath);
+    op.proyecto = op.proyecto.clone().or(proyecto);
+    match intentar(ctx, &op, &cargo_args) {
         Ok(codigo) => codigo,
         Err(e) => {
-            eprintln!("cargo {}: {e}", args[0]);
+            eprintln!("cargo {}: {e}", cargo_args[0]);
             1
         }
     }
+}
+
+/// Separa los flags que son del taller (`--env=`, `--prepath=`, `--proyecto=`) de los de cargo.
+///
+/// `--local`, `--remoto` y `--dry-run` no existen aquí: `sentinela cargo` siempre compila en el
+/// taller. Se aceptan para no romper un script viejo, se avisa y no llegan a cargo.
+pub fn partir_flags(args: &[String]) -> anyhow::Result<(Vec<String>, Vec<String>, Option<String>, Vec<String>)> {
+    let mut env = Vec::new();
+    let mut prepath = Vec::new();
+    let mut proyecto = None;
+    let mut cargo_args = Vec::new();
+    for a in args {
+        if let Some(id) = a.strip_prefix("--proyecto=") {
+            if id.is_empty() { anyhow::bail!("--proyecto espera un id"); }
+            proyecto = Some(id.to_owned());
+        } else if let Some(par) = a.strip_prefix("--env=") {
+            if !nombre_de_variable(par) {
+                anyhow::bail!("--env espera NOMBRE=valor, no «{par}»");
+            }
+            env.push(par.to_owned());
+        } else if let Some(dir) = a.strip_prefix("--prepath=") {
+            if dir.is_empty() {
+                anyhow::bail!("--prepath espera un directorio");
+            }
+            prepath.push(dir.to_owned());
+        } else if matches!(a.as_str(), "--local" | "--remoto" | "--dry-run") {
+            eprintln!("sentinela cargo: {a} no aplica; siempre compila en el taller");
+        } else {
+            cargo_args.push(a.clone());
+        }
+    }
+    Ok((env, prepath, proyecto, cargo_args))
+}
+
+/// `true` si el texto empieza por `NOMBRE=` con un nombre de variable válido.
+pub fn nombre_de_variable(par: &str) -> bool {
+    let Some((nombre, _)) = par.split_once('=') else { return false };
+    let mut chars = nombre.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// Todo lo que hace falta para armar la orden: proyecto, árbol, rama y rutas.
@@ -61,6 +118,8 @@ struct Plan {
     raiz: PathBuf,
     rutas: Rutas,
     args: Vec<String>,
+    env: Vec<String>,
+    prepath: Vec<String>,
     nombre_bd: Option<String>,
     base_bd: Option<String>,
     semilla: Option<String>,
@@ -85,6 +144,10 @@ fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i3
 
 /// Decide proyecto, árbol, rama y base de datos antes de sincronizar nada.
 fn planificar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<Plan> {
+    // El `--env` de la CLI llega sin pasar por `partir_flags`: se valida también aquí.
+    if let Some(malo) = op.env.iter().find(|p| !nombre_de_variable(p)) {
+        anyhow::bail!("--env espera NOMBRE=valor, no «{malo}»");
+    }
     let (id, raiz) = ubicar(ctx, op)?;
     let rama = crate::rutas::rama_local(&raiz);
     let rutas = crate::rutas::de(&ctx.ajustes, &id, &rama);
@@ -107,7 +170,11 @@ fn planificar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<
             nombre_bd = Some(nombre);
         }
     }
-    Ok(Plan { id, raiz, rutas, args: con_target(args), nombre_bd, base_bd, semilla })
+    Ok(Plan {
+        id, raiz, rutas, args: con_target(args),
+        env: op.env.clone(), prepath: op.prepath.clone(),
+        nombre_bd, base_bd, semilla,
+    })
 }
 
 /// Proyecto y árbol local: el `--proyecto` del registro manda; si no, el repositorio actual.
@@ -180,6 +247,15 @@ fn orden_remota(plan: &Plan, ajustes: &Ajustes, bd: &BaseDatos, sqlx_offline: bo
     ];
     if plan.args.first().map(String::as_str) == Some("xwin") { entorno.push(XWIN_CACHE.to_owned()); }
     if sqlx_offline { entorno.push(crate::comandos::SQLX_OFFLINE.trim_end().to_owned()); }
+    // Lo que cada proyecto pide para su build: `--env` y `--prepath` son datos, así que se citan.
+    for par in &plan.env {
+        let (nombre, valor) = par.split_once('=').unwrap_or((par.as_str(), ""));
+        entorno.push(format!("{nombre}={}", cita(valor)));
+    }
+    if !plan.prepath.is_empty() {
+        let dirs: Vec<String> = plan.prepath.iter().map(|d| cita(d)).collect();
+        entorno.push(format!("PATH={}:\"$PATH\"", dirs.join(":")));
+    }
     if let Some(nombre) = &plan.nombre_bd {
         entorno.push(format!("DATABASE_URL={}", cita(&entorno::url_base(&bd.usuario, &bd.socket, nombre))));
         pasos.push(crate::base::orden_crear(bd, nombre));
@@ -243,6 +319,7 @@ mod pruebas {
                 target: "/var/tmp/glory-target/app_main".into(),
             },
             args: args.iter().map(|s| (*s).to_owned()).collect(),
+            env: Vec::new(), prepath: Vec::new(),
             nombre_bd: None, base_bd: None, semilla: None,
         }
     }
@@ -311,6 +388,44 @@ members = []
         main.nombre_bd = Some("app".into());
         main.base_bd = None;
         assert!(!orden_remota(&main, &ajustes, &bd(), false).contains("pg_dump"));
+    }
+
+    fn ajustes() -> Ajustes {
+        Ajustes {
+            lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(), dir_remoto: "/home/dev/taller".into(),
+            target_base: "/var/tmp/glory-target".into(), lock: "/usr/local/bin/cm-heavy".into(),
+        }
+    }
+
+    #[test]
+    fn el_entorno_extra_llega_al_taller_citado() {
+        // [por que] Un build cruzado necesita RUSTFLAGS y el llvm de lld-link; sin ellos cada
+        // proyecto abrió su propio `ssh … cargo` fuera de `cm-heavy` (caso 2026-10-19).
+        let mut p = plan(&["xwin", "build"]);
+        p.env = vec!["RUSTFLAGS=-C link-arg=a b".into()];
+        p.prepath = vec!["/home/dev/.local/bin".into()];
+        let orden = orden_remota(&p, &ajustes(), &bd(), false);
+        assert!(orden.contains("RUSTFLAGS=") && orden.contains("-C link-arg=a b"), "{orden}");
+        // La orden va citada para `bash -lc` y las comillas salen escapadas: se comprueba el dato.
+        assert!(orden.contains("/home/dev/.local/bin"), "{orden}");
+        assert!(orden.contains(":\"$PATH\""), "{orden}");
+        assert!(orden.contains("XWIN_CACHE_DIR=~"), "{orden}");
+    }
+
+    #[test]
+    fn los_flags_del_taller_no_llegan_a_cargo() {
+        let args: Vec<String> = ["--env=A=1", "--prepath=/x", "--proyecto=app", "--local", "--dry-run", "test", "-p", "app"]
+            .iter().map(|s| (*s).to_owned()).collect();
+        let (env, prepath, proyecto, cargo) = partir_flags(&args).expect("se separan sin error");
+        assert_eq!(proyecto.as_deref(), Some("app"));
+        assert_eq!(env, vec!["A=1".to_owned()]);
+        assert_eq!(prepath, vec!["/x".to_owned()]);
+        assert_eq!(cargo, vec!["test".to_owned(), "-p".to_owned(), "app".to_owned()]);
+        // Un `--env` sin `NOMBRE=` válido es un error, no un argumento que cargo no entiende.
+        assert!(partir_flags(&["--env=1A=x".into()]).is_err());
+        assert!(partir_flags(&["--env=SOLO".into()]).is_err());
+        assert!(nombre_de_variable("A=1"));
+        assert!(!nombre_de_variable("A"));
     }
 
     #[test]

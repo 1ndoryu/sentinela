@@ -127,13 +127,18 @@ pub fn puertos(json: bool, area: &Option<String>) -> i32 {
 }
 
 /// `cargo <args…>`: compila en el taller con el entorno del taller y devuelve su código tal cual.
-pub fn cargo(args: &[String], proyecto: &Option<String>, area: &Option<String>) -> i32 {
+pub fn cargo(args: &[String], env: &[String], prepath: &[String], proyecto: &Option<String>, area: &Option<String>) -> i32 {
     let ctx = match contexto(area) { Ok(c) => c, Err(c) => return c };
     if let Err(e) = ctx.exigir_taller() {
         eprintln!("sentinela: {e}");
         return 2;
     }
-    sentinela_taller::cargo::ejecutar(&ctx, &sentinela_taller::cargo::Opciones { proyecto: proyecto.clone() }, args)
+    let op = sentinela_taller::cargo::Opciones {
+        proyecto: proyecto.clone(),
+        env: env.to_vec(),
+        prepath: prepath.to_vec(),
+    };
+    sentinela_taller::cargo::ejecutar(&ctx, &op, args)
 }
 
 /// `audit [--proyecto <id>] [--json] [--fresco]`: vulnerabilidades de las dependencias.

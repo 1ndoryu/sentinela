@@ -8,8 +8,8 @@ alcance por `git diff`, cola `heavy` y limpieza `sweep-dev` de la VPS principal,
 Sentinel y VarSense son **legacy: no se usan**. `sentinela` puede tener errores y falsos
 positivos; cuando aparecen se corrigen en este repo (regla o código, con prueba) y se reinstala
 con `self-install`. No hay convivencia de 48–72 h ni puerta `v1.0.0` pendiente: el «corte» ya
-está hecho en protocolo (`AGENTS.md` §7). Lo que queda fuera de este repo es el lote `root`
-de aislamiento en la 66 (`M1`), que aplica la usuaria.
+está hecho en protocolo (`AGENTS.md` §7) y el lote `root` de aislamiento de la 66 (`M1`) ya está
+aplicado desde el 2026-12-14; queda la migración de los wrappers por proyecto (`S7.7`).
 
 ## Crates
 
@@ -26,11 +26,16 @@ de aislamiento en la 66 (`M1`), que aplica la usuaria.
 Todo el cómputo va a la VPS principal, nunca al portátil:
 
 ```
-node scripts/run-cargo.mjs check
-node scripts/run-cargo.mjs clippy --all-targets -- -D warnings
-node scripts/run-cargo.mjs test
+sentinela cargo check
+sentinela cargo clippy --all-targets -- -D warnings
+sentinela cargo test
 node scripts/build-release.mjs          # Linux + sentinela.exe (cargo xwin)
 ```
+
+`run-cargo.mjs` es solo un shim que delega en `sentinela cargo`. Flags del taller, antes del
+subcomando o dentro de los argumentos: `--proyecto=<id>`, `--env=NOMBRE=valor` (repetible) y
+`--prepath=<dir>` (repetible, antepone al `PATH` del taller). `--local`, `--remoto` y `--dry-run`
+no aplican —`sentinela cargo` siempre compila en el taller— y se avisan y descartan.
 
 ## Configuración
 

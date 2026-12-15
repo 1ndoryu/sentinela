@@ -98,9 +98,9 @@ fn comando(cli: Cli) -> i32 {
         Comando::App { id, area } => con_bloqueo(&id, || mando::app(&id, &area)),
         Comando::Artefactos { json, area } => mando::artefactos(json, &area),
         Comando::Puertos { json, area } => mando::puertos(json, &area),
-        Comando::Cargo { args, proyecto, area } => {
+        Comando::Cargo { args, env, prepath, proyecto, area } => {
             let id = proyecto.clone().unwrap_or_else(|| nombre_de_proyecto(&PathBuf::from(".")));
-            con_bloqueo(&id, || mando::cargo(&args, &proyecto, &area))
+            con_bloqueo(&id, || mando::cargo(&args, &env, &prepath, &proyecto, &area))
         }
         Comando::Audit { proyecto, json, fresco, area } => mando::audit(&proyecto, json, fresco, &area),
         Comando::Privacidad { staged, todo, historial, raiz: r, config } => {
