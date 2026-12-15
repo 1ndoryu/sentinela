@@ -21,7 +21,7 @@ real se corrige aquí en la misma tarea.
 
 ## Pendientes
 
-- (ninguno)
+- [ ] `SG-1` — **Corregir `sentinela cargo` lanzado dentro de la propia 66: `mutagen::asegurar` busca `C:/Users/<usuario>/bin/mutagen/mutagen.exe` y falla con `os error 2`.** Desde el portátil funciona; en la 66 no debe intentar usar Mutagen. Hecho cuando `sentinela cargo check` ejecutado dentro de la 66 complete sin error.
 
 ## Bloqueos
 
