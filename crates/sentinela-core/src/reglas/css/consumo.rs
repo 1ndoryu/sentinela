@@ -162,7 +162,7 @@ fn abre_portador(linea: &str) -> bool {
 }
 
 /// Contenidos de las cadenas de una línea, sin las comillas.
-fn literales(linea: &str) -> Vec<&str> {
+pub(crate) fn literales(linea: &str) -> Vec<&str> {
     let mut salida = Vec::new();
     let b = linea.as_bytes();
     let mut desde = 0usize;

@@ -311,6 +311,15 @@ impl Indice {
             let siguientes = &lineas_texto[i.saturating_add(1)..];
             self.anotar_estilo(ruta, ln, linea, codigo, siguientes);
         }
+        self.sumar_usos_clase(texto);
+    }
+
+    /// Suma solo los usos de clase de un texto fuente: nada de tokens, estilos ni supresiones.
+    ///
+    /// [por que solo usos] El CSS de una base compartida lo consumen proyectos hermanos. De ellos
+    /// interesa únicamente qué clases usan: sus tokens y estilos son de su propio árbol y no deben
+    /// generar hallazgos sobre la base.
+    pub fn sumar_usos_clase(&mut self, texto: &str) {
         self.usadas.extend(consumidores(texto));
         self.usadas.extend(selectores(texto));
         self.usadas.extend(clases_en_cadena(texto));

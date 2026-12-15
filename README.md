@@ -40,6 +40,12 @@ no aplican —`sentinela cargo` siempre compila en el taller— y se avisan y de
 ## Calidad, guard y bloqueos
 
 - `sentinela check --todos [--json]` audita todos los proyectos activos en 1 solo SSH a la 66.
+- **Bases de interfaz compartidas:** `css-clase-huerfana` no marca como huérfana una clase que usan
+  los proyectos *hermanos* que apuntan a la base en su propia configuración (`tsconfig.json`,
+  `vite.config.*`, `package.json` con `"file:…"`). Nadie declara nada a mano: se leen esos
+  manifiestos en el padre directo de la raíz y solo se suman los usos de clase.
+  Límite conocido: un consumidor fuera de las carpetas hermanas, o que importe el CSS por ruta
+  relativa sin declararlo en ningún manifiesto, no se detecta (pide excepción escrita con motivo).
 - `.sentinelaignore` (sintaxis `.gitignore`) excluye carpetas ajenas o legacy; una subcarpeta con `.sentinelaignore` vacío queda ignorada entera (en la raíz vacío no ignora el proyecto).
 - `sentinela guardia` (`on|off|estado|modo aviso|bloqueo|comprobar -- <cmd>|hook-claude`) bloquea `ssh`/`scp`/`sftp`, pesados locales, `git` destructivo y legacy; `coolify-manager` siempre pasa; escape `SENTINELA_PASAR=1`. Wrappers: `scripts/guardia.bash`, `scripts/guardia.ps1`.
 - `sentinela hook install --global` instala hooks de Git globales (`core.hooksPath`) acotados a `area-trabajo`: `pre-commit` (secretos + `privacidad --staged`) y `pre-push` (sello).
