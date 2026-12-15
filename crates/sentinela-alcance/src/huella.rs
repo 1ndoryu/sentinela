@@ -118,7 +118,12 @@ fn recorrer(raiz: &Path) -> Result<Vec<String>> {
 fn visitar(entrada: std::fs::DirEntry, raiz: &Path, pendientes: &mut Vec<PathBuf>) -> Option<String> {
     let ruta = entrada.path();
     let nombre = ruta.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    if nombre.starts_with('.') || matches!(nombre, "target" | "node_modules" | "dist") { return None; }
+    // `.sentinelaignore` también entra en la huella: editarlo cambia el análisis que saldría.
+    if (nombre.starts_with('.') && nombre != ".sentinelaignore")
+        || matches!(nombre, "target" | "node_modules" | "dist")
+    {
+        return None;
+    }
     match entrada.file_type().ok()? {
         t if t.is_dir() => { pendientes.push(ruta); None }
         t if t.is_file() => ruta.strip_prefix(raiz).ok().map(|rel| rel.to_string_lossy().replace('\\', "/")),
@@ -192,6 +197,17 @@ mod pruebas {
             .status();
         let despues = componer("0.1.0", &base, &["src/a.rs".to_owned()]);
         assert_eq!(antes, despues, "commitear docs no puede invalidar un sello verde");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn editar_sentinelaignore_cambia_la_huella() {
+        let Some(base) = repo("ignore") else { return };
+        std::fs::write(base.join(".sentinelaignore"), "legacy/\n").ok();
+        let antes = componer("0.1.0", &base, &[".sentinelaignore".to_owned()]);
+        std::fs::write(base.join(".sentinelaignore"), "legacy/\notro/\n").ok();
+        let despues = componer("0.1.0", &base, &[".sentinelaignore".to_owned()]);
+        assert_ne!(antes, despues, "editar una exclusión cambia el análisis y debe invalidar el sello");
         let _ = std::fs::remove_dir_all(&base);
     }
 

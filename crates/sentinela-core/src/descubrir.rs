@@ -13,6 +13,9 @@ use ignore::WalkBuilder;
 
 use crate::lenguaje::Lenguaje;
 
+/// Nombre del archivo de exclusión propia del proyecto o de una carpeta.
+pub const ARCHIVO_IGNORAR: &str = ".sentinelaignore";
+
 /// Tecnología que nunca se analiza: es salida de un build o una dependencia, no código propio.
 const DIRS_TECNICOS: &[&str] = &[
     "target", "node_modules", "dist", "dist-server", "out", "build", ".git", ".sentinel",
@@ -60,18 +63,84 @@ pub struct Descubierto {
     pub bytes: u64,
 }
 
+/// ¿El `.sentinelaignore` de `dir` existe y no declara ningún patrón (solo comentarios o blancos)?
+///
+/// [por que] Un archivo vacío en una subcarpeta es la forma corta de pedir «ignora todo esto».
+/// En la raíz esa misma regla apagaría el análisis del proyecto entero por accidente, así que
+/// allí no se aplica y `descubrir` avisa.
+fn ignorar_vacio(dir: &Path) -> bool {
+    let Ok(texto) = std::fs::read_to_string(dir.join(ARCHIVO_IGNORAR)) else { return false };
+    !texto.lines().any(|l| {
+        let t = l.trim();
+        !t.is_empty() && !t.starts_with('#')
+    })
+}
+
+/// ¿La ruta absoluta cae en una exclusión de algún `.sentinelaignore` entre `raiz` y ella?
+///
+/// [por que lo más profundo manda] Igual que `.gitignore`: el archivo de una subcarpeta gana al de
+/// la raíz. Un `.sentinelaignore` vacío o solo comentarios en una subcarpeta ignora todo su
+/// contenido; en la raíz no ignora el proyecto.
+pub fn excluido_por_sentinela(raiz: &Path, absoluta: &Path) -> bool {
+    let (Ok(base), Ok(abs)) = (raiz.canonicalize(), absoluta.canonicalize()) else { return false };
+    if !abs.starts_with(&base) || abs == base { return false; }
+    let mut dir = abs.parent();
+    while let Some(d) = dir {
+        if !d.starts_with(&base) { break; }
+        let archivo = d.join(ARCHIVO_IGNORAR);
+        if archivo.is_file() {
+            if ignorar_vacio(d) {
+                if d != base { return true; }
+            } else if let Some(ignora) = coincide_sentinela(&archivo, d, &abs) {
+                return ignora;
+            }
+        }
+        if d == base { break; }
+        dir = d.parent();
+    }
+    false
+}
+
+/// `Some(true)` si un patrón del archivo excluye la ruta, `Some(false)` si la reincluye, `None` si
+/// no la nombra.
+fn coincide_sentinela(archivo: &Path, dir: &Path, abs: &Path) -> Option<bool> {
+    use ignore::gitignore::GitignoreBuilder;
+    use ignore::Match;
+    let mut constructor = GitignoreBuilder::new(dir);
+    let _ = constructor.add(archivo);
+    let reglas = constructor.build().ok()?;
+    // `matched_path_or_any_parents`: un patrón de carpeta (`.archivado/`) excluye lo que contiene.
+    match reglas.matched_path_or_any_parents(abs, false) {
+        Match::Ignore(_) => Some(true),
+        Match::Whitelist(_) => Some(false),
+        Match::None => None,
+    }
+}
+
 /// Archivos fuente bajo `raiz`, ordenados por ruta (el orden importa: dos pasadas deben coincidir).
 pub fn descubrir(raiz: &Path) -> Vec<Descubierto> {
     let mut salida: Vec<Descubierto> = Vec::new();
     let raiz_propia = raiz.to_path_buf();
+    // Un `.sentinelaignore` vacío en la raíz no ignora el proyecto entero: se avisa una línea.
+    if raiz.join(ARCHIVO_IGNORAR).is_file() && ignorar_vacio(raiz) {
+        eprintln!("sentinela: {ARCHIVO_IGNORAR} vacío en la raíz de {}: no ignora el proyecto; añade patrones o ponlo en una subcarpeta", raiz.display());
+    }
     let caminata = WalkBuilder::new(raiz)
         .hidden(false)          // `.env` y `.github` sí importan; `.git` cae por `es_tecnico`.
         .git_ignore(true)
         .git_global(false)      // el global del usuario no debe cambiar el resultado entre máquinas
         .git_exclude(true)
+        // `.sentinelaignore` vale también fuera de un repo git (réplicas del taller y la raíz
+        // del área, que no son repos): sin esto solo se aplicaría dentro de un `.git`.
+        .require_git(false)
+        .add_custom_ignore_filename(ARCHIVO_IGNORAR)
         .filter_entry(move |e| {
             let p = e.path();
-            p != raiz_propia && !es_tecnico(p)
+            if p == raiz_propia { return true; }
+            if es_tecnico(p) { return false; }
+            // Subcarpeta con `.sentinelaignore` vacío: se ignora entera, sin recorrer su interior.
+            if p.is_dir() && ignorar_vacio(p) { return false; }
+            true
         })
         .build();
 
@@ -101,7 +170,7 @@ pub fn filtrar_tocados(raiz: &Path, lineas: impl Iterator<Item = String>) -> Vec
             let absoluta = absoluta.canonicalize().ok()?;
             absoluta.starts_with(&base).then_some(absoluta)
         })
-        .filter(|p| !es_tecnico(p) && Lenguaje::de(p).es_fuente())
+        .filter(|p| !es_tecnico(p) && !excluido_por_sentinela(&base, p) && Lenguaje::de(p).es_fuente())
         .filter_map(|absoluta| {
             let bytes = std::fs::metadata(&absoluta).ok()?.len();
             let rel = absoluta.strip_prefix(&base).unwrap_or(&absoluta).to_string_lossy().replace('\\', "/");
@@ -138,5 +207,75 @@ mod pruebas {
     fn reconoce_lockfiles_y_minificados() {
         assert!(es_tecnico(Path::new("Cargo.lock")));
         assert!(es_tecnico(Path::new("web/app.min.js")));
+    }
+
+    /// Árbol temporal con `src/a.rs`, `.archivado/viejo.rs` y `.archivado/nota.ts`.
+    fn arbol(nombre: &str) -> PathBuf {
+        let base = std::env::temp_dir().join(format!("sentinela-desc-{nombre}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("src")).ok();
+        std::fs::create_dir_all(base.join(".archivado")).ok();
+        std::fs::write(base.join("src/a.rs"), "fn a() {}\n").ok();
+        std::fs::write(base.join(".archivado/viejo.rs"), "fn v() {}\n").ok();
+        std::fs::write(base.join(".archivado/nota.ts"), "export const x = 1;\n").ok();
+        base
+    }
+
+    fn rutas(base: &Path) -> Vec<String> {
+        descubrir(base).into_iter().map(|d| d.ruta).collect()
+    }
+
+    #[test]
+    fn subcarpeta_con_ignore_vacio_se_ignora_entera() {
+        let base = arbol("vacio");
+        std::fs::write(base.join(".archivado").join(ARCHIVO_IGNORAR), "").ok();
+        let encontradas = rutas(&base);
+        assert!(encontradas.contains(&"src/a.rs".to_owned()), "{encontradas:?}");
+        assert!(encontradas.iter().all(|r| !r.starts_with(".archivado/")), "{encontradas:?}");
+        let tocadas = filtrar_tocados(&base, [".archivado/viejo.rs".to_owned()].into_iter());
+        assert!(tocadas.is_empty(), "filtrar_tocados debe aplicar la misma exclusión");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn subcarpeta_con_solo_comentarios_se_ignora_entera() {
+        let base = arbol("comentarios");
+        std::fs::write(base.join(".archivado").join(ARCHIVO_IGNORAR), "# copia vieja\n\n").ok();
+        assert!(rutas(&base).iter().all(|r| !r.starts_with(".archivado/")));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn subcarpeta_con_patrones_manda_el_patron() {
+        let base = arbol("patrones");
+        std::fs::write(base.join(".archivado").join(ARCHIVO_IGNORAR), "*.rs\n").ok();
+        let encontradas = rutas(&base);
+        assert!(!encontradas.contains(&".archivado/viejo.rs".to_owned()), "{encontradas:?}");
+        assert!(encontradas.contains(&".archivado/nota.ts".to_owned()), "{encontradas:?}");
+        let tocadas = filtrar_tocados(&base, [".archivado/viejo.rs".to_owned()].into_iter());
+        assert!(tocadas.is_empty(), "el patrón también filtra en filtrar_tocados");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn raiz_con_patrones_excluye_carpetas() {
+        let base = arbol("raiz-patrones");
+        std::fs::write(base.join(ARCHIVO_IGNORAR), ".archivado/\n").ok();
+        let encontradas = rutas(&base);
+        assert!(encontradas.contains(&"src/a.rs".to_owned()), "{encontradas:?}");
+        assert!(!encontradas.iter().any(|r| r.starts_with(".archivado/")), "{encontradas:?}");
+        let tocadas = filtrar_tocados(&base, [".archivado/viejo.rs".to_owned()].into_iter());
+        assert!(tocadas.is_empty(), "la raíz con patrones también filtra tocados");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn raiz_vacia_no_ignora_el_proyecto() {
+        let base = arbol("raiz-vacia");
+        std::fs::write(base.join(ARCHIVO_IGNORAR), "# aún sin exclusiones\n").ok();
+        let encontradas = rutas(&base);
+        assert!(encontradas.contains(&"src/a.rs".to_owned()), "{encontradas:?}");
+        assert!(encontradas.contains(&".archivado/viejo.rs".to_owned()), "{encontradas:?}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

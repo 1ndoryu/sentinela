@@ -114,6 +114,11 @@ fn cerrar(op: &Opciones) -> Result<String> {
     let supresiones = supresiones_nuevas(
         &git(&raiz, &["diff", &rango, "--", "sentinela.toml"]).unwrap_or_default(),
     );
+    // Exclusiones propias añadidas en la tarea: el cierre las enseña para que no pasen calladas.
+    let exclusiones = exclusiones_nuevas(
+        &rutas,
+        &git(&raiz, &["diff", &rango, "--", ":(glob)**/.sentinelaignore"]).unwrap_or_default(),
+    );
 
     let stack = Stack::detectar(&raiz);
     let nivel = clasificador::clasificar(&rutas, &stack, false);
@@ -148,11 +153,32 @@ fn cerrar(op: &Opciones) -> Result<String> {
         )
     };
 
-    Ok(if supresiones.is_empty() {
-        resumen_base
-    } else {
-        format!("{resumen_base}; supresiones nuevas: {}", supresiones.join(", "))
-    })
+    let mut resumen = resumen_base;
+    if !supresiones.is_empty() {
+        resumen = format!("{resumen}; supresiones nuevas: {}", supresiones.join(", "));
+    }
+    if !exclusiones.is_empty() {
+        resumen = format!("{resumen}; exclusiones nuevas: {}", exclusiones.join(", "));
+    }
+    Ok(resumen)
+}
+
+/// Archivos `.sentinelaignore` tocados y sus reglas añadidas; sin tocar ninguno, vacío.
+fn exclusiones_nuevas(rutas: &[String], diff: &str) -> Vec<String> {
+    let archivos: Vec<&String> = rutas
+        .iter()
+        .filter(|r| r.rsplit('/').next() == Some(".sentinelaignore"))
+        .collect();
+    if archivos.is_empty() { return Vec::new(); }
+    let reglas: Vec<String> = diff.lines()
+        .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
+        .map(|l| l.trim_start_matches('+').trim().to_owned())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    if reglas.is_empty() {
+        return archivos.into_iter().cloned().collect();
+    }
+    reglas
 }
 
 /// Líneas añadidas al `sentinela.toml` en el diff: la lista auditable de lo que se silenció.
@@ -244,6 +270,16 @@ mod pruebas {
         let diff = "--- a/sentinela.toml\n+++ b/sentinela.toml\n@@ -1,2 +1,3 @@\n [reglas]\n+# regla larga\n+funcion-larga = \"src/viejo.rs\"\n";
         assert_eq!(supresiones_nuevas(diff), vec!["funcion-larga = \"src/viejo.rs\"".to_owned()]);
         assert!(supresiones_nuevas("--- a/sentinela.toml\n+++ b/sentinela.toml\n").is_empty());
+    }
+
+    #[test]
+    fn las_exclusiones_nuevas_salen_del_diff() {
+        let rutas = vec!["src/a.rs".to_owned(), ".archivado/.sentinelaignore".to_owned()];
+        let diff = "+++ b/.archivado/.sentinelaignore\n+\n+# viejo\n+";
+        assert_eq!(exclusiones_nuevas(&rutas, diff), vec![".archivado/.sentinelaignore".to_owned()]);
+        let diff = "+++ b/.archivado/.sentinelaignore\n+*.rs\n+# viejo\n";
+        assert_eq!(exclusiones_nuevas(&rutas, diff), vec!["*.rs".to_owned()]);
+        assert!(exclusiones_nuevas(&["src/a.rs".to_owned()], diff).is_empty());
     }
 
     #[test]
