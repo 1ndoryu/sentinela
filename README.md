@@ -37,6 +37,13 @@ subcomando o dentro de los argumentos: `--proyecto=<id>`, `--env=NOMBRE=valor` (
 `--prepath=<dir>` (repetible, antepone al `PATH` del taller). `--local`, `--remoto` y `--dry-run`
 no aplican —`sentinela cargo` siempre compila en el taller— y se avisan y descartan.
 
+## Calidad, guard y bloqueos
+
+- `sentinela check --todos [--json]` audita todos los proyectos activos en 1 solo SSH a la 66.
+- `.sentinelaignore` (sintaxis `.gitignore`) excluye carpetas ajenas o legacy; una subcarpeta con `.sentinelaignore` vacío queda ignorada entera (en la raíz vacío no ignora el proyecto).
+- `sentinela guardia` (`on|off|estado|modo aviso|bloqueo|comprobar -- <cmd>|hook-claude`) bloquea `ssh`/`scp`/`sftp`, pesados locales, `git` destructivo y legacy; `coolify-manager` siempre pasa; escape `SENTINELA_PASAR=1`. Wrappers: `scripts/guardia.bash`, `scripts/guardia.ps1`.
+- `sentinela hook install --global` instala hooks de Git globales (`core.hooksPath`) acotados a `area-trabajo`: `pre-commit` (secretos + `privacidad --staged`) y `pre-push` (sello).
+
 ## Configuración
 
 `~/.config/sentinela/config.toml` (0600) y su ejemplo en `config/config.global.ejemplo.toml`.
