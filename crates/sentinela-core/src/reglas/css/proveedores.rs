@@ -57,7 +57,7 @@ pub fn sumar(raiz: &Path, indice: &mut Indice) -> Vec<String> {
 /// (eso ya lo analiza la pasada) y nada que sea un antepasado de él (`fs.allow: ['..']` resuelve a la
 /// carpeta padre, no a una base: indexarla metería medio disco en el gate).
 fn fuera_del_arbol(manifiesto: &Path, literal: &str, base: &Path) -> Option<PathBuf> {
-    let Some(dir) = manifiesto.parent() else { return None };
+    let dir = manifiesto.parent()?;
     let limpio = literal.trim().trim_start_matches("file:");
     let limpio = limpio.strip_suffix("/*").or_else(|| limpio.strip_suffix('*')).unwrap_or(limpio);
     if !limpio.starts_with('.') || limpio.is_empty() { return None; }

@@ -288,7 +288,9 @@ impl Indice {
         for c in declaracion.captures_iter(linea) {
             let (Some(propiedad), Some(valor)) = (c.get(1), c.get(2)) else { continue };
             // `--x: v` ya es token; `a:hover {` deja el valor vacío y no es una declaración.
-            let valor = valor.as_str().trim();
+            // `!important` no es parte del valor: `inherit !important` sigue siendo la palabra
+            // clave `inherit`, que la regla de valores permite.
+            let valor = valor.as_str().split('!').next().unwrap_or("").trim();
             if propiedad.as_str().starts_with('-') || valor.is_empty() { continue; }
             self.valores.push(Valor {
                 ruta: ruta.to_owned(),

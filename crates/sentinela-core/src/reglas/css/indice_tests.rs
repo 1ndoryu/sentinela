@@ -113,3 +113,11 @@ el.style.color = 'red';
         assert_eq!(i.inline.len(), 1, "el primero solo declara un token; el segundo pinta un color");
         assert_eq!(i.tokens.get("--alto").map(Vec::len), Some(1));
     }
+
+/// `!important` no cambia el valor: `inherit !important` es la palabra clave `inherit`.
+#[test]
+fn el_important_no_cambia_el_valor() {
+    let i = con_uno("a.css", Lenguaje::Css, ".a {\n    font-size: inherit !important;\n}\n");
+    assert_eq!(i.valores.len(), 1);
+    assert_eq!(i.valores[0].valor, "inherit");
+}
