@@ -17,6 +17,7 @@ pub mod consumidores;
 pub mod consumo;
 pub mod indice;
 pub mod inline_prohibido;
+pub mod proveedores;
 pub mod token_duplicado;
 pub mod valor_hardcoded;
 pub mod var_indefinida;

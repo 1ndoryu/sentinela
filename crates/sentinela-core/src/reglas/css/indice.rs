@@ -314,6 +314,22 @@ impl Indice {
         self.sumar_usos_clase(texto);
     }
 
+    /// Suma lo que el CSS de fuera del árbol *declara*: tokens y clases, nada más.
+    ///
+    /// [por que solo declaraciones] Un consumidor hereda el sistema de diseño de su base: los
+    /// tokens viven allí (`--tinta`) y las clases también (`perilla`). Sus usos, sus valores
+    /// literales y sus estilos en línea son de aquel árbol y generarían hallazgos sobre él. Con las
+    /// declaraciones, el consumidor deja de reportar tokens indefinidos que sí lo están.
+    pub fn sumar_declaraciones_css(&mut self, ruta: &str, texto: &str) {
+        let mut ambito = String::new();
+        for (i, linea) in texto.split('\n').enumerate() {
+            let ln = i + 1;
+            if let Some(nuevo) = apertura_de_bloque(linea) { ambito = nuevo; }
+            self.anotar_token_css(ruta, ln, &ambito, linea);
+            self.anotar_clase(ruta, ln, linea);
+        }
+    }
+
     /// Suma solo los usos de clase de un texto fuente: nada de tokens, estilos ni supresiones.
     ///
     /// [por que solo usos] El CSS de una base compartida lo consumen proyectos hermanos. De ellos

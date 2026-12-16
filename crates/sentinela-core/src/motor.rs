@@ -60,16 +60,25 @@ pub fn correr(raiz: &Path, archivos: Vec<Descubierto>, completa: bool) -> Result
     // analizar solo `boton.css` marcaría `var(--azul)` como indefinida aunque `tokens.css` la
     // declare, y `boton` como huérfana aunque un `.tsx` la use. El índice se completa con el
     // árbol y los hallazgos se filtran a lo tocado.
-    let parcial = completar_indice(raiz, &rutas, &mut resultado);
+    completar_indice(raiz, &rutas, &mut resultado);
     // [por que los hermanos] Cuando el CSS analizado es una base compartida, sus clases se usan en
     // proyectos vecinos que ya declaran la dependencia de interfaz en su configuración. Sin ellos
     // todas las clases de la base parecen huérfanas. Solo se suma lo que usan: nada de su árbol.
-    if !resultado.indice.clases.is_empty() {
+    // La dirección inversa: un producto declara su base en su propia configuración y hereda de ella
+    // tokens y clases. Sin leerla, `var(--tinta)` de un producto parecía indefinido.
+    let propias = !resultado.indice.clases.is_empty();
+    if propias {
         let avisos = reglas::css::consumidores::sumar(raiz, &mut resultado.indice);
         resultado.avisos.extend(avisos);
     }
+    if !resultado.indice.usos.is_empty() {
+        let avisos = reglas::css::proveedores::sumar(raiz, &mut resultado.indice);
+        resultado.avisos.extend(avisos);
+    }
     let mut css = reglas::css(&resultado.indice);
-    if parcial { css.retain(|h| rutas.contains(&h.ruta)); }
+    // Lo que la base declara se indexa desde su ruta real: sus hallazgos no son de este árbol.
+    // En una pasada parcial esto además deja solo lo tocado, como antes.
+    css.retain(|h| rutas.contains(&h.ruta));
     resultado.hallazgos.extend(css);
     resultado.hallazgos.extend(reglas::agregadas(raiz, &rutas, completa));
     let cuerpos: Vec<reglas::universal::codigo_duplicado::Cuerpo<'_>> = resultado

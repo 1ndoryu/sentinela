@@ -31,10 +31,10 @@ use super::consumo::literales;
 use super::indice::Indice;
 
 /// Profundidad donde se busca un manifiesto dentro de un hermano (`interfaz/tsconfig.json`).
-const PROFUNDIDAD: usize = 3;
+pub(super) const PROFUNDIDAD: usize = 3;
 
 /// Carpetas de un hermano que nunca declaran la dependencia de interfaz hacia la base.
-const SIN_MANIFIESTOS: &[&str] = &["Agente", "_bin", "scripts"];
+pub(super) const SIN_MANIFIESTOS: &[&str] = &["Agente", "_bin", "scripts"];
 
 /// Suma al índice los usos de clase de los hermanos que apuntan a `raiz`; devuelve los avisos.
 pub fn sumar(raiz: &Path, indice: &mut Indice) -> Vec<String> {
@@ -79,15 +79,23 @@ fn apunta_a_la_base(manifiesto: &Path, base: &Path) -> bool {
     // Pre-filtro: toda ruta relativa desde un hermano hacia la base lleva `..`.
     if !texto.contains("..") { return false; }
     let Some(dir) = manifiesto.parent() else { return false };
+    literales_de(manifiesto).iter().any(|c| resuelve_dentro(dir, c, base))
+}
+
+/// Las rutas declaradas en un manifiesto, según su tipo: `tsconfig`, `vite.config.*` o `package.json`.
+///
+/// [por que aquí y no en `proveedores`] La dirección inversa lee los mismos manifiestos del árbol;
+/// una sola tabla de qué es una ruta declarada evita que las dos direcciones discrepen.
+pub(super) fn literales_de(manifiesto: &Path) -> Vec<String> {
+    let Ok(texto) = std::fs::read_to_string(manifiesto) else { return Vec::new() };
     let nombre = manifiesto.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    let candidatos = if nombre.starts_with("tsconfig") {
+    if nombre.starts_with("tsconfig") {
         cadenas_tsconfig(&texto)
     } else if nombre.starts_with("vite.config.") {
         cadenas_vite(&texto, manifiesto)
     } else {
         dependencias_locales(&texto)
-    };
-    candidatos.iter().any(|c| resuelve_dentro(dir, c, base))
+    }
 }
 
 /// ¿La ruta relativa `literal`, declarada en `dir`, resuelve dentro de `base`?
@@ -105,7 +113,7 @@ fn resuelve_dentro(dir: &Path, literal: &str, base: &Path) -> bool {
 }
 
 /// Manifiestos y configuración de código de `hermano`, con profundidad acotada y ordenados.
-fn manifiestos(hermano: &Path) -> Vec<PathBuf> {
+pub(super) fn manifiestos(hermano: &Path) -> Vec<PathBuf> {
     let mut salida = Vec::new();
     recorrer(hermano, 0, &mut salida);
     salida.sort();
