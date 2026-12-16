@@ -48,6 +48,7 @@ fn raiz_health() -> String { "/".to_owned() }
 
 /// Bloque de modo `build`: puertos y botones distintos del modo dev.
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BloqueBuild {
     #[serde(default)]
     pub puertos: Vec<u16>,
@@ -366,6 +367,21 @@ mod pruebas {
         assert_eq!(app.src_tauri.as_deref(), Some("clients/desktop/src-tauri"));
         assert_eq!(app.front.as_deref(), Some("clients/desktop"));
         assert_eq!(app.instalado.as_deref(), Some("C:/x/x.exe"));
+        Ok(())
+    }
+
+    #[test]
+    fn bloque_build_lee_construir_front_y_dist_front_en_camel_case() -> anyhow::Result<()> {
+        // La config usa `[registro.proyectos.build]` con `construirFront` y `distFront`; sin
+        // camelCase el campo quedaba vacio y `sentinela up` fallaba diciendo que faltaba.
+        let con: ConRegistro = toml::from_str(
+            "[[registro.proyectos]]\nid = \"x\"\nmodo = \"build\"\n[registro.proyectos.build]\nconstruirFront = [[\"npm\", \"run\", \"build\"]]\ndistFront = \"interfaz/dist\"\npuertosLocales = [14175]\npuertos = [4175]\n",
+        )?;
+        let build = con.registro.proyectos[0].build.as_ref()
+            .ok_or_else(|| anyhow::anyhow!("falta build"))?;
+        assert_eq!(build.construir_front, vec![vec!["npm".to_owned(), "run".to_owned(), "build".to_owned()]]);
+        assert_eq!(build.dist_front.as_deref(), Some("interfaz/dist"));
+        assert_eq!(build.puertos_locales, Some(vec![14175]));
         Ok(())
     }
 
