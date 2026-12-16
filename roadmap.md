@@ -12,7 +12,7 @@ El plan `area-trabajo/Agente/planes/completados/plan-disco-cola-y-gate-taller-20
 El host del taller es la VPS principal (66); la 89 está fuera de servicio.
 
 **Estado del gate (2026-12-15, plan de consolidación cerrado):** `check --all` sobre `sentinela` exit 0
-(`rs=166`), `clippy -D warnings` verde, `cargo test --workspace` 370 en verde, binarios instalados en 66 y portátil, `check --todos` 17 proyectos con hallazgos y 0 errores en 15,5 s, guard en `bloqueo`, hooks globales y `PreToolUse` activos. Beta: todo error o falso positivo en uso
+(`rs=168`), `clippy -D warnings` verde, `cargo test --workspace` 377 en verde, binarios instalados en 66 y portátil, `check --todos` 17 proyectos con hallazgos y 0 errores en 15,5 s, guard en `bloqueo`, hooks globales y `PreToolUse` activos. Beta: todo error o falso positivo en uso
 real se corrige aquí en la misma tarea.
 
 ## Siguiente bloque
