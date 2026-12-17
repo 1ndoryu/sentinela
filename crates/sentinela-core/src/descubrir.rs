@@ -119,6 +119,17 @@ fn coincide_sentinela(archivo: &Path, dir: &Path, abs: &Path) -> Option<bool> {
 
 /// Archivos fuente bajo `raiz`, ordenados por ruta (el orden importa: dos pasadas deben coincidir).
 pub fn descubrir(raiz: &Path) -> Vec<Descubierto> {
+    descubrir_con(raiz, |ruta| Lenguaje::de(ruta).es_fuente())
+}
+
+/// HTML estático del proyecto (excluye build y dependencias): sus clases son usos reales del CSS.
+pub fn descubrir_html(raiz: &Path) -> Vec<Descubierto> {
+    descubrir_con(raiz, |ruta| {
+        ruta.extension().is_some_and(|e| e.eq_ignore_ascii_case("html"))
+    })
+}
+
+fn descubrir_con(raiz: &Path, acepta: impl Fn(&Path) -> bool) -> Vec<Descubierto> {
     let mut salida: Vec<Descubierto> = Vec::new();
     let raiz_propia = raiz.to_path_buf();
     // Un `.sentinelaignore` vacío en la raíz no ignora el proyecto entero: se avisa una línea.
@@ -147,7 +158,7 @@ pub fn descubrir(raiz: &Path) -> Vec<Descubierto> {
     for entrada in caminata.flatten() {
         let ruta = entrada.path();
         if !entrada.file_type().is_some_and(|t| t.is_file()) { continue; }
-        if !Lenguaje::de(ruta).es_fuente() { continue; }
+        if !acepta(ruta) { continue; }
         let bytes = entrada.metadata().map(|m| m.len()).unwrap_or(0);
         let rel = ruta.strip_prefix(raiz).unwrap_or(ruta).to_string_lossy().replace('\\', "/");
         salida.push(Descubierto { ruta: rel, absoluta: ruta.to_path_buf(), bytes });

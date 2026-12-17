@@ -139,6 +139,16 @@ fn completar_indice(raiz: &Path, rutas: &[String], resultado: &mut Resultado) ->
         resultado.indice.sumar(&archivo.ruta, &Vista::nueva(Lenguaje::de(&absoluta), texto));
         parcial = true;
     }
+    if fuentes_tambien {
+        for archivo in descubrir::descubrir_html(raiz) {
+            if archivo.bytes > TAMANO_MAXIMO { continue; }
+            let Ok(absoluta) = base.join(&archivo.ruta).canonicalize() else { continue };
+            if !absoluta.starts_with(&base) { continue; }
+            if let Ok(texto) = std::fs::read_to_string(&absoluta) {
+                resultado.indice.sumar_html(&archivo.ruta, &texto);
+            }
+        }
+    }
     parcial
 }
 

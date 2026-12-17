@@ -55,6 +55,20 @@ mod pruebas {
     use super::*;
     use crate::vista::Vista;
 
+    /// Una clase usada solo en HTML estático no es huérfana; una que no aparece en ningún sitio, sí.
+    #[test]
+    fn la_clase_usada_en_html_no_es_huerfana() {
+        let mut i = Indice::default();
+        i.sumar("a.css", &Vista::nueva(crate::lenguaje::Lenguaje::Css,
+            ".cabeza { display: flex; }
+.sobra { display: none; }
+".to_owned()));
+        i.sumar_html("index.html", "<div class=\"cabeza fila\">x</div>");
+        let hallados: Vec<String> = hallazgos(&i).into_iter().map(|h| h.mensaje).collect();
+        assert_eq!(hallados.len(), 1, "{hallados:?}");
+        assert!(hallados[0].contains("sobra"), "{hallados:?}");
+    }
+
     /// La clase que una librería pone en runtime no es huérfana; una parecida escrita a mano, sí.
     #[test]
     fn la_clase_de_una_libreria_no_es_huerfana() {

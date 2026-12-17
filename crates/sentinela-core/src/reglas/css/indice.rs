@@ -26,8 +26,9 @@ marcadores de código de `con_cadenas` hacía que el propio fuente de VarSense �
 `style={{` como texto— apareciera con 33 estilos en línea que no existen. Ambas vistas conservan
 los saltos de línea, así que una se indexa contra la otra por número de línea.
 
-[por que HTML no entra] `descubrir` no considera fuente al HTML, y abrirlo metería todos los `.html`
-de un `dist`. El coste es que una clase usada solo en HTML estático parece huérfana. */
+[por que HTML sí entra, pero aparte] `descubrir` no considera fuente al HTML (abriría todos los
+`.html` de un `dist`), pero el motor suma las clases de `.html` estáticos con `descubrir_html`,
+que aplica las mismas exclusiones técnicas y de `.sentinelaignore`. */
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -139,6 +140,8 @@ static AT_REGLA: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r"^\s*@[a-zA-Z-]")
 });
 static USO_VAR: LazyLock<Option<Regex>> = LazyLock::new(|| apoyo::compilar(r"var\(\s*(--[A-Za-z0-9_-]+)"));
+/// Atributo `class` de HTML estático.
+static CLASE_HTML: LazyLock<Option<Regex>> = LazyLock::new(|| apoyo::compilar(r#"(?i)\bclass\s*=\s*["']([^"']+)["']"#));
 /// Una declaración de propiedad dentro de un bloque: `font-size: 14px;`.
 static DECLARACION: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r"([a-zA-Z-]+)\s*:\s*([^;{}]+)")
@@ -202,6 +205,15 @@ impl Indice {
             self.anotar_clase(ruta, ln, linea);
             self.anotar_uso_var(ruta, ln, linea);
             self.anotar_declaraciones(ruta, ln, linea, declaracion);
+        }
+    }
+
+    /// Clases usadas en HTML estático (`class="a b"`): se suman como consumo del árbol.
+    pub fn sumar_html(&mut self, _ruta: &str, texto: &str) {
+        let Some(clase) = CLASE_HTML.as_ref() else { return };
+        for c in clase.captures_iter(texto) {
+            let Some(valor) = c.get(1) else { continue };
+            self.usadas.extend(valor.as_str().split_whitespace().map(str::to_owned));
         }
     }
 
