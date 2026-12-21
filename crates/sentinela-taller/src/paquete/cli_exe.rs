@@ -78,6 +78,70 @@ fn intentar(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
 ///
 /// [por que `--prepath`] En el taller `lld-link` vive en `/usr/lib/llvm-18/bin`, que no está en el
 /// `PATH` de una sesión no interactiva; sin él `cargo-xwin` falla al enlazar.
+/// `sentinela app <id>` cuando la ficha declara `appGui` (SG-20): como el CLI, pero sin
+/// probar con `--version` (abriria la ventana): la identidad es el tamano + el sha256.
+pub fn ejecutar_gui(ctx: &Contexto, id: &str) -> Informe {
+    match intentar_gui(ctx, id) {
+        Ok(resumen) => Informe::ok(resumen),
+        Err(e) => Informe::mal(format!("app {id}: {e}")),
+    }
+}
+
+fn intentar_gui(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
+    let ficha = ctx.ficha(id)?;
+    let gui = ficha.app_gui.as_ref()
+        .ok_or_else(|| anyhow::anyhow!("la ficha no declara appGui"))?;
+    validar(ctx, ficha)?;
+    let ajustes = config::ajustes()?;
+    let replica = format!("{}/{}", ajustes.dir_remoto.trim_end_matches('/'), id);
+    let destino = PathBuf::from(&gui.instalado);
+    let target_dir = format!("{}/{id}", ajustes.target_base);
+    // Front previo si la ficha declara comandos.build (el plugin empotra su dist).
+    if let Some(build) = ficha.comandos.get("build").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        let completo = format!("cd {} && cm-heavy bash -lc {}", cita(&replica.replace("~/", "$HOME/")), cita(build));
+        let codigo = transporte::correr_heredando(&ajustes, &completo)?;
+        if codigo != 0 {
+            anyhow::bail!("el front previo (comandos.build) salio con {codigo}");
+        }
+    }
+    let como_cli = AppCli {
+        binario: gui.binario.clone(),
+        instalado: gui.instalado.clone(),
+        paquete: Some(gui.paquete.clone()),
+        prepath: gui.prepath.clone().or_else(|| Some("/usr/lib/llvm-18/bin".to_owned())),
+        env: gui.env.clone(),
+    };
+    let orden = orden_build(&como_cli, &target_dir);
+    let completo = format!(
+        "cd {} && cm-heavy bash -lc {}",
+        cita(&replica.replace("~/", "$HOME/")),
+        cita(&orden),
+    );
+    let codigo = transporte::correr_heredando(&ajustes, &completo)?;
+    if codigo != 0 {
+        anyhow::bail!("el build del `.exe` GUI salio con {codigo} (revisa la salida de arriba)");
+    }
+    let remoto = format!("{target_dir}/{TARGET}/release/{}.exe", gui.binario);
+    if let Some(padre) = destino.parent() { std::fs::create_dir_all(padre)?; }
+    let nuevo = con_sufijo(&destino, ".nuevo");
+    let tamano = transporte::traer(&ajustes, &remoto, &nuevo)?;
+    if tamano == 0 {
+        anyhow::bail!("el `.exe` traido pesa 0 bytes: no se instala");
+    }
+    let esperado = transporte::sha256_remoto(&ajustes, &remoto)?;
+    let hash = transporte::sha256_local(&nuevo)?;
+    if hash != esperado {
+        anyhow::bail!("la copia bajada no coincide con el `.exe` del taller ({hash} != {esperado})");
+    }
+    let previo = con_sufijo(&destino, ".prev");
+    if destino.is_file() { std::fs::rename(&destino, &previo)?; }
+    std::fs::rename(&nuevo, &destino)?;
+    Ok(format!(
+        "app {id}: {} de {tamano} bytes instalado en {} (hash verificado, sin abrir la ventana)",
+        gui.binario, destino.display()
+    ))
+}
+
 fn orden_build(cli: &AppCli, target_dir: &str) -> String {
     let mut partes: Vec<String> = vec![
         XWIN_CACHE.to_owned(), "cargo".into(), "xwin".into(), "build".into(), "--release".into(),
@@ -124,7 +188,7 @@ mod pruebas {
     fn cli() -> AppCli {
         AppCli {
             binario: "coolify-manager".into(),
-            instalado: "C:/Users/persona/bin/coolify-manager.exe".into(), // privacidad:ignorar
+            instalado: "C:/Users/ejemplo/bin/coolify-manager.exe".into(),
             paquete: Some("coolify-manager".into()),
             prepath: Some("/usr/lib/llvm-18/bin".into()),
             env: vec!["SQLX_OFFLINE=true".into()],
@@ -145,8 +209,8 @@ mod pruebas {
 
     #[test]
     fn los_sufijos_conservan_el_exe() {
-        let ruta = PathBuf::from("C:/Users/persona/bin/coolify-manager.exe"); // privacidad:ignorar
-        assert_eq!(con_sufijo(&ruta, ".nuevo"), PathBuf::from("C:/Users/persona/bin/coolify-manager.exe.nuevo")); // privacidad:ignorar
-        assert_eq!(con_sufijo(&ruta, ".prev"), PathBuf::from("C:/Users/persona/bin/coolify-manager.exe.prev")); // privacidad:ignorar
+        let ruta = PathBuf::from("C:/Users/ejemplo/bin/coolify-manager.exe");
+        assert_eq!(con_sufijo(&ruta, ".nuevo"), PathBuf::from("C:/Users/ejemplo/bin/coolify-manager.exe.nuevo"));
+        assert_eq!(con_sufijo(&ruta, ".prev"), PathBuf::from("C:/Users/ejemplo/bin/coolify-manager.exe.prev"));
     }
 }

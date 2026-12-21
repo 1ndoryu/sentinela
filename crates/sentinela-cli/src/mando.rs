@@ -91,6 +91,9 @@ pub fn permanente(id: &str, valor: Option<bool>, area: &Option<String>) -> i32 {
 pub fn app(id: &str, area: &Option<String>) -> i32 {
     match contexto(area) {
         // Un `.exe` de consola se prueba con `--version`; una app Tauri, con su sha256.
+        Ok(ctx) if ctx.ficha(id).is_ok_and(|f| f.app_gui.is_some()) => {
+            imprimir(sentinela_taller::cli_exe::ejecutar_gui(&ctx, id))
+        }
         Ok(ctx) if ctx.ficha(id).is_ok_and(|f| f.app_cli.is_some()) => {
             imprimir(sentinela_taller::cli_exe::ejecutar(&ctx, id))
         }
