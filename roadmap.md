@@ -48,6 +48,6 @@ real se corrige aquí en la misma tarea.
 ## Planes activos
 
 - `Agente/planes/plan-compilacion-local-ram-2026-12-21.md` — `SG-22` — aceleración local en RAM-disk efímero (fases F0–F5, propuesta sin implementar).
-- `Agente/planes/plan-overflow-instabox-2026-12-21.md` — `SG-23` — overflow efímero en Instabox para la cola de la 66 (fases F0–F6, propuesta revisada sin implementar).
+- `Agente/planes/plan-trabajadores-efimeros-2026-12-21.md` - `SG-23` - trabajadores efímeros gratuitos como overflow de la cola (plan único: reparto, ciclo de vida, roster parte a parte, fases F0-F7).
 
 
