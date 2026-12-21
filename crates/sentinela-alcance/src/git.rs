@@ -36,6 +36,11 @@ pub fn rutas_tocadas(raiz: &Path) -> Vec<String> {
         let rango = format!("{base}...HEAD");
         rutas.extend(de_diff(raiz, &["diff", "--name-only", "-z", "--relative", &rango]));
     }
+    // SG-21: con el arbol limpio tras commitear, el alcance vigente es lo del ultimo commit;
+    // si no, check/test post-commit clasifican docs y nunca emiten el sello que close pide.
+    if rutas.is_empty() {
+        rutas = de_diff(raiz, &["diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "HEAD"]);
+    }
     rutas.sort();
     rutas.dedup();
     rutas
