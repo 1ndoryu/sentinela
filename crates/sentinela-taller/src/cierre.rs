@@ -128,7 +128,13 @@ fn cerrar(op: &Opciones) -> Result<String> {
     );
 
     let stack = Stack::detectar(&raiz);
-    let nivel = clasificador::clasificar(&rutas, &stack, false);
+    let mut nivel = clasificador::clasificar(&rutas, &stack, false);
+    // SG-3: si el ultimo commit es solo docs (rango HEAD~1..HEAD), el sello de codigo se sigue
+    // exigiendo cuando hubo commits de codigo recientes en la tarea.
+    if nivel == Nivel::Docs && rango == "HEAD~1..HEAD" {
+        let reciente = clasificador::clasificar(&rutas_recientes(&raiz, 10), &stack, false);
+        if reciente != Nivel::Docs { nivel = reciente; }
+    }
     let resumen_base = if nivel == Nivel::Docs {
         format!("OK (close {proyecto}: {} archivos de documentación, sin sello)", rutas.len())
     } else {
@@ -241,6 +247,15 @@ fn raiz_git(desde: &Path) -> Option<PathBuf> {
     let texto = String::from_utf8(salida.stdout).ok()?;
     let ruta = PathBuf::from(texto.trim());
     ruta.is_dir().then_some(ruta)
+}
+
+/// Rutas tocadas por los ultimos `n` commits (para el nivel cuando el ultimo es docs, SG-3).
+fn rutas_recientes(raiz: &Path, n: usize) -> Vec<String> {
+    let salida = git(raiz, &["log", "--name-only", "--format=", &format!("-{n}"), "HEAD"]).unwrap_or_default();
+    let mut rutas: Vec<String> = salida.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect();
+    rutas.sort();
+    rutas.dedup();
+    rutas
 }
 
 /// Diff de la tarea: `base...HEAD` si la rama tiene commits propios; si no (ya está en la
