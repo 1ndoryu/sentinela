@@ -65,7 +65,7 @@ fn profundidad_de(linea: &str) -> i32 {
 fn cadena_cubierta(lineas: &[&str], i: usize, linea: &str, maneja: &Regex) -> bool {
     if maneja.is_match(linea) { return true; }
     let mut nivel = profundidad_abierta(linea);
-    for (k, siguiente) in lineas.iter().skip(i + 1).take(8).enumerate() {
+    for (k, siguiente) in lineas.iter().skip(i + 1).take(200).enumerate() {
         if maneja.is_match(siguiente) { return true; }
         nivel += profundidad_de(siguiente);
         if nivel <= 0 {
@@ -98,7 +98,10 @@ impl Regla for PromiseSinCatch {
             if segundo_argumento(&hasta_arg) { continue; }
             // `return fetch(url).then(…)` entrega la promesa al que llama: el rechazo no se pierde
             // aquí, y reclamar un `catch` obligaría a tragarse el error en la función.
+            // Igual una flecha con retorno implícito (`load: () => import(…).then(…)`).
             if linea.trim_start().starts_with("return ") { continue; }
+            let antes_then = linea.split(".then").next().unwrap_or("");
+            if antes_then.contains("=>") && !antes_then.trim_start().starts_with("void ") { continue; }
             // Un `await` en la misma sentencia propaga el rechazo al `try` del que llama; pedir un
             // `catch` dentro de la cadena sería tragarse el error y dejar de verlo arriba.
             let hasta_then = linea.split(".then").next().unwrap_or("");
@@ -133,9 +136,25 @@ mod pruebas {
         assert_eq!(cuenta(sin_catch), 1);
         // Una promesa devuelta propaga el rechazo al que llama.
         assert_eq!(cuenta("return fetch(url).then((r) => r.blob());\n"), 0);
+        // Una flecha que devuelve la promesa implícitamente también la entrega al que llama.
+        assert_eq!(cuenta("const entry = { load: () => import('x').then((m) => m); };\n"), 0);
+        assert_eq!(cuenta("void import('x').then((m) => m);\n"), 1);
         // El manejador de rechazo en la línea siguiente también cuenta.
         let dos_argumentos = "void copiar(t).then(\n  () => ok(),\n  () => fallo(),\n);\n";
         assert_eq!(cuenta(dos_argumentos), 0);
+    }
+
+    /// Una cadena con un cuerpo largo y el `.catch` al final también está cubierta.
+    ///
+    /// Caso real de `replica-sonido/interfaz/src/useMotor.ts`: el `.then` ocupa más de ocho
+    /// líneas y el `.catch` quedaba fuera de la ventana.
+    #[test]
+    fn el_catch_al_final_de_un_cuerpo_largo_calla() {
+        let cuerpo: String = (0..30).map(|k| format!("    linea{k}();\n")).collect();
+        let cadena = format!(
+            "pedir('/estado').then((e) => {{\n{cuerpo}}}).catch(() => fallo());\n"
+        );
+        assert_eq!(cuenta(&cadena), 0);
     }
 
     /// Cadena de varias líneas con el `.catch` en la línea siguiente al `})`: no es un hallazgo.
