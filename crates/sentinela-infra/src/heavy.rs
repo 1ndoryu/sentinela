@@ -111,15 +111,20 @@ pub fn ejecutar(comando: &[String], config: &Config) -> i32 {
     let inicio = Instant::now();
     let Some(candado) = tomar_candado(config, comando, inicio) else { return 75 };
     if inicio.elapsed() >= Duration::from_secs(1) {
-        registrar(&config.log_esperas, inicio.elapsed(), "adquirido", comando);
+        registrar(&config.log_esperas, inicio.elapsed(), "adquirido", comando, "");
     }
 
     if let Some(motivo) = preflight(config) {
         eprintln!("sentinela heavy: {motivo}");
+        registrar(&config.log_esperas, Duration::ZERO, "fin", comando, "codigo=75");
         candado.soltar();
         return 75;
     }
+    // `fin` cierra el ciclo en_cola→adquirido→fin: sin él el log dice quién esperó, pero no quién corrió
+    // ni cuánto tuvo el candado. En `fin`, `espera=` es el tiempo con el candado en mano.
+    let en_candado = Instant::now();
     let codigo = lanzar(comando, config, false);
+    registrar(&config.log_esperas, en_candado.elapsed(), "fin", comando, &format!("codigo={codigo}"));
     candado.soltar();
     codigo
 }
@@ -138,7 +143,7 @@ fn tomar_candado(config: &Config, comando: &[String], inicio: Instant) -> Option
     let dueno = candado::Dueno::actual(&candado::proyecto_por_defecto(), &comando.join(" "));
     // Turno FIFO: sin él, dos esperas se adelantan entre sí según la suerte del sondeo.
     let turno = cola::anotarse(ruta);
-    let fin = Instant::now() + config.espera;
+    let mut fin = Instant::now() + config.espera;
     let mut avisado = false;
     loop {
         let primero = turno.as_ref().is_none_or(|t| cola::es_primero(ruta, t));
@@ -151,11 +156,25 @@ fn tomar_candado(config: &Config, comando: &[String], inicio: Instant) -> Option
         if !avisado {
             eprintln!("sentinela heavy: en cola hasta {} s; candado ocupado por {}",
                 config.espera.as_secs(), quien(ruta));
+            // La entrada en cola con el titular en ese momento: sin ella, reconstruir quién bloqueó a
+            // quién exige cruzar este log con el diario de systemd (medido el 2026-12-21 en la 66).
+            registrar(&config.log_esperas, inicio.elapsed(), "en_cola", comando, &format!("holder={}", quien(ruta)));
             avisado = true;
         }
         if Instant::now() >= fin {
+            // Primero en la cola: se reencola con una ventana nueva en vez de rendirse. Abandonar tras
+            // minutos de espera cuando el candado se libera segundos después era el fallo medido el
+            // 2026-12-21 en la 66 (seis trabajos abandonaron en una mañana); quien no está primero sí
+            // se rinde al agotar su ventana, para no esperar en vano detrás de los que llegaron antes.
+            let es_cabeza = turno.as_ref().is_some_and(|t| cola::es_primero(ruta, t));
+            if es_cabeza {
+                fin = Instant::now() + config.espera;
+                registrar(&config.log_esperas, inicio.elapsed(), "reencolada", comando, &format!("holder={}", quien(ruta)));
+                eprintln!("sentinela heavy: primero en la cola; ventana renovada por {} s (titular: {})", config.espera.as_secs(), quien(ruta));
+                continue;
+            }
             if let Some(t) = &turno { cola::salir(ruta, t); }
-            registrar(&config.log_esperas, inicio.elapsed(), "tiempo_agotado", comando);
+            registrar(&config.log_esperas, inicio.elapsed(), "tiempo_agotado", comando, &format!("holder={}", quien(ruta)));
             eprintln!("sentinela heavy: otro build ocupa el candado tras {} s ({})",
                 config.espera.as_secs(), quien(ruta));
             return None;
@@ -337,13 +356,16 @@ fn lanzar(comando: &[String], config: &Config, cubierto: bool) -> i32 {
 }
 
 /// Una línea por espera de 1 s o más. Nunca bloquea ni cambia el resultado.
-fn registrar(log: &Path, espera: Duration, estado: &str, comando: &[String]) {
+fn registrar(log: &Path, espera: Duration, estado: &str, comando: &[String], detalle: &str) {
     if let Some(padre) = log.parent() { let _ = std::fs::create_dir_all(padre); }
     use std::io::Write;
     let Ok(mut archivo) = std::fs::OpenOptions::new().create(true).append(true).open(log) else { return };
     let texto = comando.join(" ").replace('\n', " ");
     let recortado: String = texto.chars().take(160).collect();
-    let _ = writeln!(archivo, "{} espera={}s estado={estado} cmd={recortado}", hora(), espera.as_secs());
+    // [por que el detalle va al final] El prefijo hora/espera/estado/cmd se mantiene estable para quien
+    // ya filtra el log; el titular de la cola y el código de salida son apéndices que no lo rompen.
+    let extra = if detalle.is_empty() { String::new() } else { format!(" {detalle}") };
+    let _ = writeln!(archivo, "{} espera={}s estado={estado} cmd={recortado}{extra}", hora(), espera.as_secs());
 }
 
 /// Marca de tiempo local para el log: misma forma que `date '+%Y-%m-%d %H:%M:%S'`.
@@ -425,5 +447,58 @@ mod pruebas {
         // `CM_HEAVY_HELD=""` es lo que deja un `env -i` a medias; no debe saltarse el candado.
         assert!(!marca_valida(""));
         assert!(marca_valida("1"));
+    }
+
+    #[test]
+    fn el_registro_guarda_cola_titular_y_fin() {
+        // El log de esperas es la única pista de quién ocupó el candado y cuándo: cada evento
+        // (en_cola/adquirido/fin/tiempo_agotado) lleva hora, espera y, si espera, el titular.
+        let ruta = std::env::temp_dir().join(format!("sentinela-heavy-test-{}.log", std::process::id()));
+        let _ = std::fs::remove_file(&ruta);
+        let cmd = vec!["cargo".to_owned(), "check".to_owned()];
+        registrar(&ruta, Duration::from_secs(3), "en_cola", &cmd, "holder=PID 42 (proyecto: demo, cmd: cargo check)");
+        registrar(&ruta, Duration::from_secs(9), "fin", &cmd, "codigo=0");
+        let texto = std::fs::read_to_string(&ruta).unwrap_or_default();
+        let _ = std::fs::remove_file(&ruta);
+        assert!(texto.contains("estado=en_cola"), "falta en_cola: {texto}");
+        assert!(texto.contains("holder=PID 42"), "falta el titular: {texto}");
+        assert!(texto.contains("estado=fin"), "falta fin: {texto}");
+        assert!(texto.contains("codigo=0"), "falta el código de salida: {texto}");
+    }
+
+    #[test]
+    fn el_primero_en_cola_se_reencola_en_vez_de_rendirse() {
+        // Con el candado tomado por el hilo principal, el primero de la cola renueva su ventana al
+        // agotarla (registrado como `reencolada`) y entra al liberarse; no sale con tiempo_agotado.
+        std::env::remove_var("CM_HEAVY_HELD");
+        std::env::remove_var("SENTINELA_HEAVY_HELD");
+        let dir = std::env::temp_dir().join(format!("sentinela-heavy-reencola-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let Some(()) = std::fs::create_dir_all(&dir).ok() else { return };
+        let ruta = dir.join("candado.lock");
+        let mut config = Config::default();
+        config.candado = ruta.clone();
+        config.log_esperas = dir.join("esperas.log");
+        config.espera = Duration::from_millis(200);
+        config.scope = false;
+        config.aislar = false;
+        let Resultado::Tomado(titular) = candado::pedir(Nombre::Heavy, &ruta, Duration::ZERO) else { return };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let config_hilo = config.clone();
+        let hilo = std::thread::spawn(move || {
+            let cmd = vec!["true".to_owned()];
+            let _ = tx.send(ejecutar(&cmd, &config_hilo));
+        });
+        std::thread::sleep(Duration::from_millis(700));
+        titular.soltar();
+        let codigo = rx.recv_timeout(Duration::from_secs(10)).unwrap_or(-1);
+        let _ = hilo.join();
+        let texto = std::fs::read_to_string(&config.log_esperas).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(codigo, 0, "debió correr tras reencolarse: {texto}");
+        assert!(texto.contains("estado=en_cola"), "falta en_cola: {texto}");
+        assert!(texto.contains("estado=reencolada"), "falta reencolada: {texto}");
+        assert!(!texto.contains("estado=tiempo_agotado"), "no debió rendirse: {texto}");
+        assert!(texto.contains("estado=fin"), "falta fin: {texto}");
     }
 }
