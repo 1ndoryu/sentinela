@@ -121,3 +121,13 @@ fn el_important_no_cambia_el_valor() {
     assert_eq!(i.valores.len(), 1);
     assert_eq!(i.valores[0].valor, "inherit");
 }
+
+/// Un selector con pseudoclase no es una declaración `color: focus-visible`.
+#[test]
+fn el_selector_con_pseudoclase_no_es_declaracion() {
+    let i = con_uno("a.css", Lenguaje::Css,
+        ".paleta__color:focus-visible {\n    color: var(--tinta);\n}\n");
+    assert_eq!(i.valores.len(), 1, "{:?}", i.valores.iter().map(|v| (&v.propiedad, &v.valor)).collect::<Vec<_>>());
+    assert_eq!(i.valores[0].propiedad, "color");
+    assert_eq!(i.valores[0].valor, "var(--tinta)");
+}

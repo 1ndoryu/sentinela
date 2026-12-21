@@ -297,7 +297,11 @@ impl Indice {
 
     /// Guarda las declaraciones de la línea que no son un token y tienen valor.
     fn anotar_declaraciones(&mut self, ruta: &str, ln: usize, linea: &str, declaracion: &Regex) {
+        let apertura = linea.find('{');
         for c in declaracion.captures_iter(linea) {
+            // Un selector con pseudoclase (`.paleta__color:focus-visible {`) también casa con
+            // `propiedad: valor`: si el match empieza antes de la llave, no es declaración.
+            if apertura.is_some_and(|b| c.get(0).is_some_and(|m| m.start() < b)) { continue; }
             let (Some(propiedad), Some(valor)) = (c.get(1), c.get(2)) else { continue };
             // `--x: v` ya es token; `a:hover {` deja el valor vacío y no es una declaración.
             // `!important` no es parte del valor: `inherit !important` sigue siendo la palabra

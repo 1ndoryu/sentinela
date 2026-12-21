@@ -48,15 +48,33 @@ pub fn consumidores(texto: &str) -> Vec<String> {
 /// llevar varias clases (`"a b${x}"` arma `b…`).
 pub fn prefijos_de_plantilla(texto: &str) -> Vec<String> {
     let mut salida = Vec::new();
+    // Un `className={[` abre una expresión que puede repartirse en varias líneas; dentro de
+    // ella las plantillas también consumen clases aunque la línea no repita `className`.
+    let mut abierto = 0usize;
     for linea in texto.split('\n') {
-        if !es_consumo(linea) || !linea.contains('$') { continue; }
-        for trozo in literales(linea).into_iter().filter(|l| l.contains("${")) {
-            let antes = trozo.split("${").next().unwrap_or("");
-            let ultimo = antes.split_whitespace().last().unwrap_or("");
-            if ultimo.len() >= 4 { salida.push(ultimo.to_owned()); }
+        let consumo = es_consumo(linea);
+        let dentro = consumo || abierto > 0;
+        if dentro && linea.contains('$') {
+            for trozo in literales(linea).into_iter().filter(|l| l.contains("${")) {
+                let antes = trozo.split("${").next().unwrap_or("");
+                let ultimo = antes.split_whitespace().last().unwrap_or("");
+                if ultimo.len() >= 4 { salida.push(ultimo.to_owned()); }
+            }
+        }
+        if consumo || abierto > 0 {
+            let siguiente = abierto as isize + balance_llaves(linea);
+            abierto = siguiente.max(0) as usize;
         }
     }
     salida
+}
+
+fn balance_llaves(linea: &str) -> isize {
+    linea.chars().fold(0isize, |d, c| match c {
+        '{' => d + 1,
+        '}' => d - 1,
+        _ => d,
+    })
 }
 
 /// Suma los nombres de las cadenas de la línea.
@@ -227,5 +245,13 @@ mod pruebas {
         assert!(es_consumo("const fila = e.closest('.fila');"));
         assert!(es_consumo("const x = document.querySelector('.chip');"));
         assert!(!es_consumo("const y = 3;"));
+    }
+
+    /// La lista de clases en un `className={[ ... ]}` de varias líneas también usa sus plantillas.
+    #[test]
+    fn la_plantilla_en_un_classname_multilinea_nombra_el_prefijo() {
+        let codigo = "<li\n  className={[\n    'fila',\n    `fila--nivel-${nivel}`,\n  ].join(' ')}\n/>\n";
+        assert!(prefijos_de_plantilla(codigo).contains(&"fila--nivel-".to_owned()),
+            "{:?}", prefijos_de_plantilla(codigo));
     }
 }
