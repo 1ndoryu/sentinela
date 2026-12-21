@@ -93,6 +93,9 @@ pub fn ignores_al_dia(esperados: &[String], vivos: &[String]) -> bool {
 
 /// Deja la sesión viva y sincronizada. `Ok(true)` si hubo que crearla o recrearla.
 pub fn asegurar(mutagen: &str, proyecto: &str, ruta_local: &Path, ignores: &[String], ajustes: &Ajustes) -> anyhow::Result<bool> {
+    // SG-1: Mutagen vive en el portatil; dentro del taller la replica ya es el arbol local
+    // y no hay binario que invocar (la ruta de config es la del portatil: os error 2).
+    if cfg!(not(target_os = "windows")) { return Ok(false); }
     let sesion = nombre_sesion(proyecto);
     let existe = correr(mutagen, &["sync", "list", &sesion])?;
     // `sync list <sesion>` sale con 1 cuando no existe: ese 1 es la señal de crearla, no un fallo.

@@ -199,9 +199,10 @@ struct Plan {
 fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i32> {
     let plan = planificar(ctx, op, args)?;
     // Réplica al día: compilar sobre un árbol viejo da un verde que no corresponde a este código.
-    let mutagen = ctx.taller.mutagen.as_deref()
-        .ok_or_else(|| anyhow::anyhow!("config.toml no declara [sync] binario (Mutagen)"))?;
-    sync::asegurar(mutagen, &plan.id, &plan.raiz, &ctx.taller.ignores(&plan.id), &ctx.ajustes)?;
+    let mutagen = if cfg!(target_os = "windows") {
+        Some(ctx.taller.mutagen.as_deref().ok_or_else(|| anyhow::anyhow!("config.toml no declara [sync] binario (Mutagen)"))?)
+    } else { None };
+    if let Some(m) = mutagen { sync::asegurar(m, &plan.id, &plan.raiz, &ctx.taller.ignores(&plan.id), &ctx.ajustes)?; }
 
     let orden = orden_remota(&plan, &ctx.ajustes, &ctx.taller.bd, es_sqlx_offline(&plan.raiz));
     // Los subcomandos que escriben `Cargo.lock` necesitan la sesión pausada para no perder el archivo.
@@ -339,7 +340,12 @@ fn orden_remota(plan: &Plan, ajustes: &Ajustes, bd: &BaseDatos, sqlx_offline: bo
 }
 
 /// Corre la orden con la sesión pausada y trae el `Cargo.lock` generado.
-fn con_lock_pausado(ctx: &Contexto, mutagen: &str, plan: &Plan, orden: &str) -> anyhow::Result<i32> {
+fn con_lock_pausado(ctx: &Contexto, mutagen: Option<&str>, plan: &Plan, orden: &str) -> anyhow::Result<i32> {
+    let Some(mutagen) = mutagen else {
+        // SG-1: sin sesion que pausar dentro del taller; el lock se escribe en la replica local.
+        let codigo = transporte::correr_heredando(&ctx.ajustes, orden)?;
+        return Ok(codigo);
+    };
     let sesion = sync::nombre_sesion(&plan.id);
     pausar(mutagen, &sesion, "pause")?;
     // `finally`: la sesión vuelve aunque el cargo falle; si no, el árbol queda sin sincronizar para siempre.
