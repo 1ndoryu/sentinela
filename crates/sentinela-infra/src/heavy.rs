@@ -26,12 +26,14 @@ use crate::{cola, disco};
 pub const MIN_MB_POR_DEFECTO: u64 = 4096;
 pub const MIN_DISCO_POR_DEFECTO: u64 = 15;
 pub const ESPERA_POR_DEFECTO_S: u64 = 900;
+pub const ESPERA_MAX_POR_DEFECTO_S: u64 = 14400;
 pub const OBJETIVO_LIMPIEZA_POR_DEFECTO: u64 = 22;
 
 /// Parámetros del contrato, todos con el valor del script y su variable de entorno.
 #[derive(Debug, Clone)]
 pub struct Config {
     pub espera: Duration,
+    pub espera_max: Duration,
     pub mem_max: String,
     pub min_mb: u64,
     pub min_disco_gb: u64,
@@ -62,6 +64,7 @@ impl Default for Config {
         let casa = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/home/dev"));
         Self {
             espera: Duration::from_secs(numero("CM_HEAVY_ESPERA", ESPERA_POR_DEFECTO_S)),
+            espera_max: Duration::from_secs(numero("CM_HEAVY_ESPERA_MAX_S", ESPERA_MAX_POR_DEFECTO_S)),
             mem_max: std::env::var("CM_HEAVY_MEM_MAX").unwrap_or_default(),
             min_mb: numero("CM_HEAVY_MIN_MB", MIN_MB_POR_DEFECTO),
             min_disco_gb: numero("CM_HEAVY_MIN_DISK_GB", MIN_DISCO_POR_DEFECTO),
@@ -162,21 +165,22 @@ fn tomar_candado(config: &Config, comando: &[String], inicio: Instant) -> Option
             avisado = true;
         }
         if Instant::now() >= fin {
-            // Primero en la cola: se reencola con una ventana nueva en vez de rendirse. Abandonar tras
-            // minutos de espera cuando el candado se libera segundos después era el fallo medido el
-            // 2026-12-21 en la 66 (seis trabajos abandonaron en una mañana); quien no está primero sí
-            // se rinde al agotar su ventana, para no esperar en vano detrás de los que llegaron antes.
-            let es_cabeza = turno.as_ref().is_some_and(|t| cola::es_primero(ruta, t));
-            if es_cabeza {
+            // SG-18: al agotar la ventana, el ticket vivo se reencola con una ventana nueva hasta el
+            // techo absoluto de espera (config.espera_max): nadie abandona a los 900 s conservando
+            // mal su sitio, y nadie cuelga infinito. El orden FIFO lo guarda el numero de turno.
+            if dentro_del_techo(inicio.elapsed(), config.espera_max) {
                 fin = Instant::now() + config.espera;
                 registrar(&config.log_esperas, inicio.elapsed(), "reencolada", comando, &format!("holder={}", quien(ruta)));
-                eprintln!("sentinela heavy: primero en la cola; ventana renovada por {} s (titular: {})", config.espera.as_secs(), quien(ruta));
+                eprintln!("sentinela heavy: en cola; ventana renovada por {} s (techo en {} s, titular: {})",
+                    config.espera.as_secs(),
+                    config.espera_max.as_secs().saturating_sub(inicio.elapsed().as_secs()),
+                    quien(ruta));
                 continue;
             }
             if let Some(t) = &turno { cola::salir(ruta, t); }
             registrar(&config.log_esperas, inicio.elapsed(), "tiempo_agotado", comando, &format!("holder={}", quien(ruta)));
-            eprintln!("sentinela heavy: otro build ocupa el candado tras {} s ({})",
-                config.espera.as_secs(), quien(ruta));
+            eprintln!("sentinela heavy: otro build ocupa el candado tras {} s (techo de espera agotado, titular: {})",
+                inicio.elapsed().as_secs(), quien(ruta));
             return None;
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -190,6 +194,58 @@ fn quien(ruta: &Path) -> String {
             .into_iter().filter(|(v, _)| !v.is_empty()).map(|(v, k)| format!("{k}: {v}")).collect();
         if extra.is_empty() { format!("PID {}", d.pid) } else { format!("PID {} ({})", d.pid, extra.join(", ")) }
     })
+}
+
+/// SG-18: la ventana se renueva mientras la espera total no pase el techo absoluto; pasado
+/// el techo se rinde (nada cuelga infinito). El holder muerto no bloquea: su flock se libera
+/// al morir y los turnos muertos se descartan en cola::first_live.
+fn dentro_del_techo(esperado: Duration, techo: Duration) -> bool {
+    esperado < techo
+}
+
+/// Segundos que lleva vivo un PID, desde /proc (el desde del buzon es texto, no calculable).
+fn elapsed_pid(pid: u32) -> Option<u64> {
+    let uptime: f64 = std::fs::read_to_string("/proc/uptime").ok()?.split_whitespace().next()?.parse().ok()?;
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let resto = stat.rsplit(')').next()?;
+    let arranque_ticks: u64 = resto.split_whitespace().nth(19)?.parse().ok()?;
+    let arranque = arranque_ticks as f64 / 100.0;
+    Some((uptime - arranque).max(0.0) as u64)
+}
+
+fn fmt_duracion(s: u64) -> String {
+    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60) }
+    else { format!("{}:{:02}", s / 60, s % 60) }
+}
+
+fn expiradas_recientes(log: &Path) -> usize {
+    let Ok(texto) = std::fs::read_to_string(log) else { return 0 };
+    texto.lines().rev().take(300).filter(|l| l.contains("estado=tiempo_agotado")).count()
+}
+
+/// SG-15: foto rapida de la cola (titular, esperas vivas con su techo y expiraciones recientes).
+pub fn foto_cola(config: &Config) -> String {
+    let mut salida = Vec::new();
+    match candado::leer_dueno_completo(&config.candado) {
+        Some(d) if candado::vive(d.pid) => {
+            let lleva = elapsed_pid(d.pid).map(|s| format!(", lleva {}", fmt_duracion(s))).unwrap_or_default();
+            salida.push(format!("titular: PID {} (proyecto: {}, cmd: {}) desde {}{}", d.pid, d.proyecto, d.cmd, d.desde, lleva));
+        }
+        _ => salida.push("titular: nadie (candado libre)".to_owned()),
+    }
+    let vivos: Vec<cola::Turno> = cola::leer_cola(&config.candado).into_iter().filter(|t| candado::vive(t.pid)).collect();
+    if vivos.is_empty() {
+        salida.push("cola: sin esperas".to_owned());
+    } else {
+        salida.push(format!("cola ({} esperando):", vivos.len()));
+        for (i, t) in vivos.iter().enumerate() {
+            let esperado = elapsed_pid(t.pid).unwrap_or(0);
+            let techo_restante = config.espera_max.as_secs().saturating_sub(esperado);
+            salida.push(format!("  {}. PID {} desde {}, esperado {}, techo en {}", i + 1, t.pid, t.desde, fmt_duracion(esperado), fmt_duracion(techo_restante)));
+        }
+    }
+    salida.push(format!("expiradas recientes (ultimas 300 lineas del registro): {}", expiradas_recientes(&config.log_esperas)));
+    salida.join("\n")
 }
 
 /// `Some(motivo)` si no hay recursos para compilar; `None` si se puede.
@@ -404,6 +460,14 @@ mod pruebas {
         assert_eq!(techo_memoria_mb(16000, 14000), 8800);
         // Sin espacio, el suelo (el preflight ya bloqueo el arranque).
         assert_eq!(techo_memoria_mb(8000, 3000), 2048);
+    }
+
+    #[test]
+    fn el_techo_absoluto_acota_la_renovacion() {
+        assert!(dentro_del_techo(Duration::from_secs(899), Duration::from_secs(14400)));
+        assert!(dentro_del_techo(Duration::from_secs(14399), Duration::from_secs(14400)));
+        assert!(!dentro_del_techo(Duration::from_secs(14400), Duration::from_secs(14400)));
+        assert!(!dentro_del_techo(Duration::from_secs(20000), Duration::from_secs(14400)));
     }
 
     #[test]

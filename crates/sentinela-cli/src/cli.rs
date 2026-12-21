@@ -151,6 +151,8 @@ pub enum Comando {
         #[arg(long)]
         horas: Option<u64>,
     },
+    /// Foto rapida de la cola pesada: titular, esperas y expiraciones (SG-15).
+    Cola,
     /// Da de alta un proyecto en `[[registro.proyectos]]` de `config.toml` (plan; escribe con `--aplicar`).
     Alta {
         /// Carpeta o id del proyecto; por defecto, el directorio actual.

@@ -56,6 +56,7 @@ fn comando(cli: Cli) -> i32 {
             sentinela_taller::diagnostico::problemas(proyecto.as_deref(), json, area.as_deref())
         }
         Comando::Uso { horas } => sentinela_taller::uso::ejecutar(horas),
+        Comando::Cola => cola(),
         Comando::Alta { objetivo, area, aplicar } => {
             uno(sentinela_taller::proyectos::alta(objetivo.as_deref(), area.as_deref(), aplicar))
         }
@@ -153,6 +154,18 @@ fn uno(r: anyhow::Result<()>) -> i32 {
 }
 
 /// `sentinela bloqueo`: exclusión local del proyecto, con `75` si otro agente lo tiene.
+/// SG-15: foto de la cola; en el portatil se delega en el taller, en el taller se lee local.
+fn cola() -> i32 {
+    if cfg!(target_os = "linux") {
+        println!("{}", sentinela_infra::heavy::foto_cola(&sentinela_infra::heavy::Config::default()));
+        return 0;
+    }
+    match sentinela_taller::config::ajustes() {
+        Ok(a) => remoto::delegar(&a.host, &format!("{} cola", remoto::SENTINELA_REMOTO), &[]),
+        Err(e) => { eprintln!("sentinela: {e}"); 2 }
+    }
+}
+
 fn bloquear(id: &str, espera: u64, mantener: u64) -> i32 {
     match sentinela_taller::bloqueo::tomar(id, std::time::Duration::from_secs(espera)) {
         Ok(bloqueo) => {
