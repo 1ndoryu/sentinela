@@ -49,7 +49,10 @@ pub struct Hallazgo {
 impl Hallazgo {
     /// Una línea: `ruta:sitio [regla] fragmento`.
     pub fn como_texto(&self) -> String {
-        format!("{}:{} [{}] {}", self.ruta, self.sitio, self.regla, self.fragmento)
+        let pista = if self.regla == "ruta-usuario-windows" {
+            " (usa %USERPROFILE% o marca la linea con privacidad:ignorar)"
+        } else { "" };
+        format!("{}:{} [{}] {}{}", self.ruta, self.sitio, self.regla, self.fragmento, pista)
     }
 }
 
@@ -149,6 +152,9 @@ fn ips(linea: &str) -> Vec<String> {
         if !bytes[i].is_ascii_digit() { i += 1; continue; }
         // Un número pegado a otro dígito o punto antes no empieza una IP.
         if i > 0 && (bytes[i - 1].is_ascii_digit() || bytes[i - 1] == b'.') { i += 1; continue; }
+        // SG-4: una version pegada a un separador de ruta o a un prefijo (v, @) no es una IP:
+        // `...\sqlserver\19.0.1234.5\coreclr`, `v203.0.113.10`, `pkg@203.0.113.10`. // privacidad:ignorar
+        if i > 0 && matches!(bytes[i - 1], b'\\' | b'/' | b'v' | b'V' | b'@') { i += 1; continue; }
         let Some((ip, fin)) = ip_desde(&linea[i..]) else { i += 1; continue; };
         let tras = bytes.get(i + fin).copied();
         if tras.is_some_and(|c| c.is_ascii_digit() || c == b'.') { i += 1; continue; }
@@ -255,6 +261,18 @@ mod pruebas {
         assert!(hallazgos_en_texto("v = \"203.0.113.10\"", "Cargo.lock", &todas()).is_empty()); // privacidad:ignorar
         // 999 no es una IP y no debe leerse como una.
         assert!(hallazgos_en_texto("v 999.1.2.3", "a.md", &todas()).is_empty());
+    }
+
+    #[test]
+    fn una_version_en_ruta_no_es_ip_y_el_mensaje_nombra_la_alternativa() {
+        let version = r#"ruta = "..\\powershell\\modules\\sqlserver\\19.0.1234.5\\coreclr""#;
+        assert!(hallazgos_en_texto(version, "a.md", &todas()).is_empty());
+        assert!(hallazgos_en_texto("v203.0.113.10", "a.md", &todas()).is_empty()); // privacidad:ignorar
+        assert!(hallazgos_en_texto("pkg@203.0.113.10", "a.md", &todas()).is_empty()); // privacidad:ignorar
+        // Una IP real suelta sigue siendo hallazgo.
+        assert_eq!(hallazgos_en_texto("host 1.1.1.1", "a.md", &todas()).len(), 1); // privacidad:ignorar
+        let h = hallazgos_en_texto(r#"ruta = "C:\Users\persona\x""#, "a.md", &todas()); // privacidad:ignorar
+        assert!(h[0].como_texto().contains("%USERPROFILE%"), "{}", h[0].como_texto());
     }
 
     #[test]
