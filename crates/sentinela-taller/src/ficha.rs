@@ -147,6 +147,15 @@ pub struct Ficha {
     /// Binario CLI de Windows (sin ventana): `sentinela app` lo compila y lo instala igual.
     #[serde(default)]
     pub app_cli: Option<AppCli>,
+    /// Binario GUI de Windows: se prueba por hash, sin lanzarlo (SG-20).
+    #[serde(default)]
+    pub app_gui: Option<AppGui>,
+    /// Fuera de los barridos sin salir de la gestion (SG-7).
+    #[serde(default)]
+    pub sin_escanear: bool,
+    /// Comandos declarados de la ficha: build, gate, test-archivo, typecheck (SG-8).
+    #[serde(default)]
+    pub comandos: std::collections::BTreeMap<String, String>,
 }
 
 /// `appCli`: un `.exe` de consola que se compila con `cargo xwin` y se prueba con `--version`.
@@ -161,6 +170,27 @@ pub struct AppCli {
     #[serde(default)]
     pub paquete: Option<String>,
     /// Carpeta de `lld-link` en el taller (`/usr/lib/llvm-18/bin`), si no está en el PATH.
+    #[serde(default)]
+    pub prepath: Option<String>,
+    /// Variables `K=V` para el build (una por elemento).
+    #[serde(default)]
+    pub env: Vec<String>,
+}
+
+/// `appGui`: un `.exe` con ventana que no contesta `--version`; se verifica por hash.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppGui {
+    /// Paquete del workspace que contiene el binario.
+    pub paquete: String,
+    /// Nombre del binario dentro del crate (sin `.exe`).
+    pub binario: String,
+    /// Ruta local donde queda instalado (con `.exe`).
+    pub instalado: String,
+    /// Carpeta del front que el plugin empotra, si la hay.
+    #[serde(default)]
+    pub front: Option<String>,
+    /// Carpeta de `lld-link` en el taller, si no esta en el PATH.
     #[serde(default)]
     pub prepath: Option<String>,
     /// Variables `K=V` para el build (una por elemento).
@@ -352,6 +382,20 @@ mod pruebas {
         assert_eq!(f.pares_tunel(Modo::Dev), vec![(3100, 3100), (5000, 5000)]);
         let sin = ficha(r#"{"id":"v","puertos":[3100],"boton":[],"tunelSsh":false}"#)?;
         assert!(sin.pares_tunel(Modo::Dev).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn app_gui_comandos_y_sin_escanear_se_leen_de_la_ficha() -> anyhow::Result<()> {
+        let texto = "[[registro.proyectos]]\nid = \"x\"\nsinEscanear = true\n[registro.proyectos.appGui]\npaquete = \"p\"\nbinario = \"b\"\ninstalado = \"C:/x/b.exe\"\n[registro.proyectos.comandos]\ngate = \"sh -c 'cargo check' gate\"\n";
+        let con: ConRegistro = toml::from_str(texto)?;
+        let f = &con.registro.proyectos[0];
+        assert!(f.sin_escanear);
+        let gui = f.app_gui.as_ref().ok_or_else(|| anyhow::anyhow!("falta appGui"))?;
+        assert_eq!(gui.paquete, "p");
+        assert_eq!(gui.binario, "b");
+        assert_eq!(gui.instalado, "C:/x/b.exe");
+        assert_eq!(f.comandos.get("gate").map(String::as_str), Some("sh -c 'cargo check' gate"));
         Ok(())
     }
 
