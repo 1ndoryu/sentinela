@@ -162,6 +162,8 @@ fn raiz_git(desde: &Path) -> Option<PathBuf> {
 pub fn revisar(raiz: &Path) -> Vec<(String, String)> {
     let mut salida = Vec::new();
     salida.extend(revisar_roadmap(raiz));
+    salida.extend(revisar_planes(raiz));
+    salida.extend(revisar_docs(raiz));
     if let Ok(sucio) = git(raiz, &["status", "--porcelain"]) {
         let n = sucio.lines().filter(|l| !l.trim().is_empty()).count();
         if n > 0 { salida.push(("git".into(), format!("{n} archivos sin comitear"))); }
@@ -206,6 +208,158 @@ fn pendiente_valida(linea: &str) -> bool {
     let Some(resto) = resto.strip_prefix('`') else { return false };
     let Some((id, resto)) = resto.split_once('`') else { return false };
     !id.is_empty() && resto.trim_start().starts_with('—')
+}
+
+
+/// Planes activos (SG-13): checklist, enlace en el roadmap, cierre archivado y antigüedad.
+/// Sin esto, un plan sin checklist o abandonado no salía en ningún informe y el paso del
+/// tiempo lo volvía invisible. Solo se reporta; el cierre decide si bloquea (solo lo tocado).
+fn revisar_planes(raiz: &Path) -> Vec<(String, String)> {
+    let dir = raiz.join("Agente").join("planes");
+    let Ok(entradas) = std::fs::read_dir(&dir) else { return Vec::new(); };
+    let roadmap = std::fs::read_to_string(raiz.join("roadmap.md")).unwrap_or_default();
+    let hoy = dias_hoy();
+    let mut archivos: Vec<PathBuf> = entradas.flatten().map(|e| e.path())
+        .filter(|p| p.extension().map(|x| x == "md").unwrap_or(false) && p.is_file()).collect();
+    archivos.sort();
+    let mut salida = Vec::new();
+    for ruta in archivos {
+        let nombre = ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let rel = format!("Agente/planes/{nombre}");
+        let texto = std::fs::read_to_string(&ruta).unwrap_or_default();
+        let (mut marcados, mut abiertos) = (0usize, 0usize);
+        for linea in texto.lines() {
+            let t = linea.trim_start();
+            if t.starts_with("- [ ]") { marcados += 1; abiertos += 1; }
+            else if t.starts_with("- [x]") || t.starts_with("- [X]") { marcados += 1; }
+        }
+        if marcados == 0 {
+            salida.push(("planes".into(), format!("plan sin checklist: {rel}")));
+        } else if abiertos == 0 {
+            salida.push(("planes".into(), format!("plan terminado sin archivar: {rel} (muévelo a Agente/planes/completados/)")));
+        }
+        if !roadmap.contains(&nombre) {
+            salida.push(("planes".into(), format!("plan sin enlazar en el roadmap: {rel}")));
+        }
+        let mtime = std::fs::metadata(&ruta).ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| (d.as_secs() / 86_400) as i64);
+        if let Some(dias) = dias_sin_actualizar(&nombre, &texto, mtime, hoy) {
+            if dias > 7 {
+                salida.push(("planes".into(), format!("plan sin actualizar hace {dias} días: {rel} (revisar, actualizar estado y fecha, completar y archivar, o eliminar)")));
+            }
+        }
+    }
+    salida
+}
+
+/// Días desde la última revisión de un plan: cabecera Actualizado, fecha del nombre o mtime.
+/// Se toma el máximo: actualizar el archivo (estado nuevo) rejuvenece el plan aunque el
+/// nombre lleve la fecha de creación.
+fn dias_sin_actualizar(nombre: &str, texto: &str, mtime: Option<i64>, hoy: i64) -> Option<i64> {
+    let mut candidatas: Vec<i64> = Vec::new();
+    if let Some(d) = fecha_de_nombre(nombre) { candidatas.push(d); }
+    if let Some(d) = fecha_de_cabecera(texto) { candidatas.push(d); }
+    if let Some(d) = mtime { candidatas.push(d); }
+    candidatas.iter().max().map(|ultima| hoy - ultima)
+}
+
+fn dias_hoy() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| (d.as_secs() / 86_400) as i64).unwrap_or(0)
+}
+
+/// Fecha AAAA-MM-DD de un nombre plan-tema-AAAA-MM-DD.md; valida ida y vuelta a civil.
+fn fecha_de_nombre(nombre: &str) -> Option<i64> {
+    let base = nombre.strip_suffix(".md")?;
+    let mut partes = base.rsplit('-');
+    let d: u32 = partes.next()?.parse().ok()?;
+    let m: u32 = partes.next()?.parse().ok()?;
+    let a: i64 = partes.next()?.parse().ok()?;
+    parsear_fecha(a, m, d)
+}
+
+fn fecha_de_cabecera(texto: &str) -> Option<i64> {
+    for linea in texto.lines() {
+        if let Some(resto) = linea.trim_start().strip_prefix("Actualizado:") {
+            let token = resto.trim().split_whitespace().next()?;
+            let mut p = token.split('-');
+            return parsear_fecha(p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?);
+        }
+    }
+    None
+}
+
+fn parsear_fecha(a: i64, m: u32, d: u32) -> Option<i64> {
+    if !(1970..=2100).contains(&a) || !(1..=12).contains(&m) || !(1..=31).contains(&d) { return None; }
+    let dias = dias_desde_civil(a, m, d);
+    if civil(dias) == (a, m, d) { Some(dias) } else { None }
+}
+
+/// Días desde 1970-01-01 (algoritmo de Howard Hinnant).
+fn dias_desde_civil(a: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { a - 1 } else { a };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = if m > 2 { (m - 3) as i64 } else { (m + 9) as i64 };
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+fn civil(dias: i64) -> (i64, u32, u32) {
+    let z = dias + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// Tope general de .md (SG-14): 600 líneas crudas, salvo supresión motivada registrada.
+/// El roadmap no pasa por aquí (su tope es 400 en revisar_roadmap); lo generado e histórico
+/// (completados, backups) no cuenta: es archivo, no documento vivo.
+fn revisar_docs(raiz: &Path) -> Vec<(String, String)> {
+    let excepciones = sentinela_core::excepciones::Excepciones::cargar(raiz);
+    let mut archivos = Vec::new();
+    recoger_md(raiz, 0, &mut archivos);
+    archivos.sort();
+    let mut salida = Vec::new();
+    for ruta in archivos {
+        let rel = ruta.strip_prefix(raiz).unwrap_or(&ruta).to_string_lossy().replace('\\', "/");
+        if rel == "roadmap.md" { continue; }
+        let Ok(texto) = std::fs::read_to_string(&ruta) else { continue; };
+        let lineas = texto.lines().count();
+        if lineas > 600 {
+            let hallazgo = sentinela_core::hallazgo::Hallazgo::nuevo("md-largo", &rel, 1, "");
+            if !excepciones.cubre(&hallazgo) {
+                salida.push(("md-largo".into(), format!("{rel}: {lineas} líneas (tope 600); parte el archivo o registra una supresión motivada")));
+            }
+        }
+    }
+    salida
+}
+
+fn recoger_md(dir: &Path, nivel: u32, salida: &mut Vec<PathBuf>) {
+    if nivel > 10 { return; }
+    let Ok(entradas) = std::fs::read_dir(dir) else { return; };
+    for entrada in entradas.flatten() {
+        let ruta = entrada.path();
+        if ruta.is_dir() {
+            let nombre = ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if matches!(nombre.as_str(), ".git" | "node_modules" | "target" | "dist" | "glory-target" | "completados") || nombre.starts_with("backup") {
+                continue;
+            }
+            recoger_md(&ruta, nivel + 1, salida);
+        } else if ruta.extension().map(|x| x == "md").unwrap_or(false) {
+            salida.push(ruta);
+        }
+    }
 }
 
 fn git(raiz: &Path, args: &[&str]) -> Result<String> {
@@ -262,6 +416,51 @@ mod pruebas {
     fn sin_roadmap_se_reporta_y_es_problema() {
         let dir = caja("sin-roadmap");
         assert!(revisar_roadmap(&dir).iter().any(|(_, d)| d.contains("falta roadmap")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn un_plan_sin_checklist_y_sin_enlazar_se_reporta() {
+        let dir = caja("planes-mal");
+        let planes = dir.join("Agente").join("planes");
+        std::fs::create_dir_all(&planes).ok();
+        std::fs::write(dir.join("roadmap.md"), "# x\n\n## Planes activos\n\n- Agente/planes/plan-sano-2999-01-01.md\n").ok();
+        std::fs::write(planes.join("plan-sano-2999-01-01.md"), "# sano\n\n- [x] hecho\n- [ ] queda\n").ok();
+        std::fs::write(planes.join("plan-mal-2999-01-01.md"), "# sin marcas\n").ok();
+        std::fs::write(planes.join("plan-hecho-2999-01-01.md"), "# hecho\n\n- [x] todo\n").ok();
+        let problemas = revisar_planes(&dir);
+        assert!(problemas.iter().any(|(_, d)| d.contains("sin checklist") && d.contains("plan-mal")), "{problemas:?}");
+        assert!(problemas.iter().any(|(_, d)| d.contains("sin enlazar") && d.contains("plan-mal")), "{problemas:?}");
+        assert!(problemas.iter().any(|(_, d)| d.contains("terminado sin archivar") && d.contains("plan-hecho")), "{problemas:?}");
+        assert!(!problemas.iter().any(|(_, d)| d.contains("plan-sano")), "{problemas:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn la_antiguedad_mira_nombre_cabecera_y_mtime() {
+        let hoy = dias_desde_civil(2026, 12, 21);
+        assert_eq!(dias_sin_actualizar("plan-x-2026-12-01.md", "sin fecha", Some(hoy - 20), hoy), Some(20));
+        assert_eq!(dias_sin_actualizar("plan-x-2026-12-01.md", "Actualizado: 2026-12-20\n", Some(hoy - 20), hoy), Some(1));
+        assert_eq!(dias_sin_actualizar("plan-x-2026-12-01.md", "sin fecha", Some(hoy), hoy), Some(0));
+        assert_eq!(fecha_de_nombre("plan-tema-2026-02-30.md"), None);
+        assert_eq!(fecha_de_nombre("plan-tema-2026-12-21.md"), Some(hoy));
+    }
+
+    #[test]
+    fn el_tope_de_md_respeta_supresion_y_archivo() {
+        let dir = caja("md-largo");
+        std::fs::write(dir.join("grande.md"), "x\n".repeat(601)).ok();
+        std::fs::write(dir.join("justo.md"), "x\n".repeat(600)).ok();
+        let comp = dir.join("Agente").join("completados");
+        std::fs::create_dir_all(&comp).ok();
+        std::fs::write(comp.join("viejo.md"), "x\n".repeat(5000)).ok();
+        let problemas = revisar_docs(&dir);
+        assert!(problemas.iter().any(|(_, d)| d.contains("grande.md") && d.contains("601")), "{problemas:?}");
+        assert!(!problemas.iter().any(|(_, d)| d.contains("justo.md")), "{problemas:?}");
+        assert!(!problemas.iter().any(|(_, d)| d.contains("viejo.md")), "{problemas:?}");
+        std::fs::write(dir.join("sentinela.toml"), "[[excepcion]]\nruta = \"grande.md\"\nregla = \"md-largo\"\nmotivo = \"manual largo a propósito, se parte en dos en la próxima limpieza\"\nduenio = \"equipo taller\"\nhasta = \"2999-01-01\"\n").ok();
+        let con_supresion = revisar_docs(&dir);
+        assert!(!con_supresion.iter().any(|(_, d)| d.contains("grande.md")), "{con_supresion:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

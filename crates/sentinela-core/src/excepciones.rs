@@ -111,7 +111,8 @@ fn filtrar(c: Config, hoy: &str) -> Excepciones {
 
 /// Todas las reglas conocidas: `TODAS` más las de árbol.
 fn regla_conocida(nombre: &str) -> bool {
-    reglas::TODAS.iter().any(|r| r.nombre() == nombre) || reglas::DE_ARBOL.contains(&nombre)
+    // md-largo vive en el diagnostico de protocolo (SG-14), no en el motor de check.
+    reglas::TODAS.iter().any(|r| r.nombre() == nombre) || reglas::DE_ARBOL.contains(&nombre) || nombre == "md-largo"
 }
 
 /// Rechaza lo que el plan prohíbe, con el motivo exacto del rechazo.

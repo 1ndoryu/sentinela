@@ -108,6 +108,13 @@ fn cerrar(op: &Opciones) -> Result<String> {
 
     let diff = git(&raiz, &["diff", "--name-only", &rango]).ok_or(NoSePudo)?;
     let rutas: Vec<String> = diff.lines().filter(|l| !l.trim().is_empty()).map(str::to_owned).collect();
+    // Protocolo bloqueante solo sobre lo tocado (SG-13/SG-14): lo heredado sin tocar se lista
+    // en problemas pero no para este cierre. Git sucio y ramas ya salieron arriba.
+    let bloquean = asuntos_que_bloquean(&crate::diagnostico::revisar(&raiz), &rutas);
+    if !bloquean.is_empty() {
+        let detalle: Vec<String> = bloquean.iter().map(|(c, d)| format!("[{c}] {d}")).collect();
+        bail!("problemas de protocolo en lo tocado ({}):\n{}", bloquean.len(), detalle.join("\n"));
+    }
     if rutas.is_empty() {
         bail!("no hay cambios respecto de {base}: no hay nada que cerrar");
     }
@@ -161,6 +168,18 @@ fn cerrar(op: &Opciones) -> Result<String> {
         resumen = format!("{resumen}; exclusiones nuevas: {}", exclusiones.join(", "));
     }
     Ok(resumen)
+}
+
+/// Asuntos de problemas que bloquean este cierre: solo si su archivo está en el diff
+/// (decisión 2026-12-21). La categoría git no entra: sucio y ramas ya pararon arriba.
+fn asuntos_que_bloquean(asuntos: &[(String, String)], rutas: &[String]) -> Vec<(String, String)> {
+    asuntos.iter().filter(|(categoria, detalle)| match categoria.as_str() {
+        "roadmap" => detalle.contains("falta roadmap") || rutas.iter().any(|r| r == "roadmap.md"),
+        "planes" | "md-largo" => rutas.iter().any(|r| !r.is_empty() && detalle.contains(r.as_str())),
+        "excepciones" => rutas.iter().any(|r| r == "sentinela.toml"),
+        "rust" => rutas.iter().any(|r| r.starts_with("target/")),
+        _ => false,
+    }).cloned().collect()
 }
 
 /// Archivos `.sentinelaignore` tocados y sus reglas añadidas; sin tocar ninguno, vacío.
@@ -257,6 +276,22 @@ fn git(raiz: &Path, args: &[&str]) -> Option<String> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn solo_bloquea_lo_tocado() {
+        let asuntos = vec![
+            ("roadmap".to_owned(), "401 líneas (tope 400)".to_owned()),
+            ("planes".to_owned(), "plan sin checklist: Agente/planes/plan-x.md".to_owned()),
+            ("md-largo".to_owned(), "doc.md: 601 líneas (tope 600)".to_owned()),
+            ("git".to_owned(), "3 archivos sin commitear".to_owned()),
+        ];
+        assert!(asuntos_que_bloquean(&asuntos, &["src/main.rs".to_owned()]).is_empty(), "heredado sin tocar no bloquea");
+        assert_eq!(asuntos_que_bloquean(&asuntos, &["roadmap.md".to_owned()]).len(), 1);
+        assert_eq!(asuntos_que_bloquean(&asuntos, &["Agente/planes/plan-x.md".to_owned()]).len(), 1);
+        assert_eq!(asuntos_que_bloquean(&asuntos, &["doc.md".to_owned(), "roadmap.md".to_owned()]).len(), 2);
+        let sin_roadmap = vec![("roadmap".to_owned(), "falta roadmap.md".to_owned())];
+        assert_eq!(asuntos_que_bloquean(&sin_roadmap, &["src/main.rs".to_owned()]).len(), 1, "sin roadmap bloquea siempre");
+    }
 
     #[test]
     fn solo_codigo_exige_sello() {
