@@ -34,6 +34,7 @@ real se corrige aquí en la misma tarea.
 - [ ] `SG-8` — **En proyectos Tauri, `sentinela test` y `close` no pueden pasar en la 66: `cargo check/clippy/test` sin `--target` fallan por `glib-2.0` (Linux) y `test` tras push no ve el alcance.** Evidencia (MN-Escritorio, `16CA-1`, 2026-12-16): `sentinela check --all` en 0 y `sentinela cargo xwin check --target x86_64-pc-windows-msvc` con `Finished`; `sentinela test` respondió «docs 6f21acc, nada que verificar» tras el push y `close` pidió «completo → clippy + suite-completa», que en Linux no compilan. La misma huella puede pasar con `xwin`. Segundo caso (separador-vst, `16CA-1`, 2026-12-16): sus `comandos.gate` de la ficha llevan `--no-default-features` (sin la feature `autonomo`, que en Linux pide `alsa`), pero `sentinela test` ejecuta `cargo clippy --all-targets` y `cargo test --workspace` fijos y falla por `alsa-sys`; `sentinela cargo check -p separador-vst --no-default-features --tests` y `sentinela cargo test -p separador-vst --no-default-features` pasan (37 pruebas). Hecho cuando `sentinela test`/`close` usen el comando de la ficha (gate, target o features) para proyectos Tauri o con features no compilables en Linux y el alcance de la tarea se recuerde tras el push, con prueba con MN-Escritorio y separador-vst.
 
 - [ ] `SG-20` — **`sentinela app` no soporta el standalone GUI de los plugins de la base.** La ficha de `separador-vst` no declara `appEscritorio` (la ruta Tauri exige `src-tauri/`, que un VST de `plugin-base` no tiene) y un `appCli` se prueba con `--version`, que un binario `windows_subsystem = "windows"` no contesta (y `probar` usa `output()` sin timeout: abriría la ventana y colgaría). Hoy el `.exe` se saca a mano con front + `sentinela cargo xwin build` y se trae por `sentinela run`. Hecho cuando `app` acepte una declaración para binario GUI (paquete + binario + instalado): compila en el taller con `cargo xwin` (front previo si el plugin empotra `dist`), verifica por tamaño/hash sin lanzar la ventana e instala atómico; `sentinela app separador-vst` deja el ejecutable listo sin pasos manuales.
+- [ ] `SG-22` — **Acelerar el trabajo diario con la CPU del portátil: check/tests filtrados con el target en un RAM-disk efímero (montar solo para compilar, desmontar al acabar; si hay menos de ~6 GB libres de RAM, delegar en la cola de la 66).** La 66 sigue oficial para suites, gates y `cargo xwin`. Hecho cuando la prueba real (plan `Agente/planes/plan-compilacion-local-ram-2026-12-21.md`, fases F0–F4) sea más rápida que esperar la cola en el caso típico, con cero escrituras de artefactos en el SSD interno.
 
 ## Bloqueos
 
@@ -42,5 +43,7 @@ real se corrige aquí en la misma tarea.
 - El respaldo de datos de la 89 no se puede hacer (fuera de servicio).
 
 ## Planes activos
+
+- [Compilación local en RAM (SG-22)](Agente/planes/plan-compilacion-local-ram-2026-12-21.md) — fases F0–F5 con checklist; propuesta sin implementar.
 
 
