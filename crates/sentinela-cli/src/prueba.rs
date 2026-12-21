@@ -169,6 +169,13 @@ fn local(opciones: &Opciones) -> i32 {
         let proyecto_local = opciones.proyecto.clone().unwrap_or_else(|| "proyecto".to_owned());
         if let Err(codigo) = sentinela_taller::uso::comprobar(&proyecto_local, &plan.huella.corta(), real, Nivel::Completo, opciones.completa, opciones.motivo.as_deref(), &sugerencia) { return codigo; }
     }
+    // SG-8: si la ficha declara comandos.gate, manda ese comando (target/features del proyecto)
+    // en vez de las etapas fijas, que en Tauri/VST no compilan en Linux.
+    if opciones.filtro.is_none() {
+        if let Some(gate) = gate_de(opciones) {
+            return correr_gate(opciones, &plan, &pendientes, &gate, version);
+        }
+    }
     println!("{}", plan.resumen_pruebas());
 
     // Se firma etapa por etapa: si la tercera falla, las dos primeras quedan verdes y no se repiten.
@@ -225,6 +232,36 @@ fn sin_pruebas(plan: &Plan) -> i32 {
         println!("pendiente de análisis: usa `sentinela check --alcance`");
         1
     }
+}
+
+/// El `comandos.gate` de la ficha del proyecto, si lo declara (SG-8).
+fn gate_de(opciones: &Opciones) -> Option<String> {
+    let id = opciones.proyecto.clone().unwrap_or_else(|| "proyecto".to_owned());
+    let registro = sentinela_taller::ficha::Registro::leer().ok()?;
+    let ficha = registro.por_id(&id)?;
+    let gate = ficha.comandos.get("gate")?;
+    let gate = gate.trim();
+    (!gate.is_empty()).then(|| gate.to_owned())
+}
+
+/// Corre el gate de la ficha bajo el candado y firma las etapas pendientes si pasa (SG-8).
+fn correr_gate(opciones: &Opciones, plan: &Plan, pendientes: &[Etapa], gate: &str, version: &str) -> i32 {
+    eprintln!("sentinela: gate de la ficha en el taller: {gate}");
+    let linea = format!("cd {} && {}", cita(&opciones.dir_remoto), gate);
+    let estado = std::process::Command::new(&opciones.lock)
+        .args(["bash", "-lc", &linea])
+        .env("CARGO_TARGET_DIR", &opciones.target)
+        .env("RUSTC_WRAPPER", "")
+        .status();
+    match estado {
+        Ok(s) if s.success() => {}
+        Ok(_) => return 1,
+        Err(e) => { eprintln!("sentinela: no se pudo ejecutar {}: {e}", opciones.lock); return 2; }
+    }
+    if let Err(e) = firmar(opciones, plan, pendientes, version) {
+        eprintln!("sentinela: sello no guardado: {e}");
+    }
+    0
 }
 
 fn calcular(opciones: &Opciones, version: &str) -> anyhow::Result<Plan> {
