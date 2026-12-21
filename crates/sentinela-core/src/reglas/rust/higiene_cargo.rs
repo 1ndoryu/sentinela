@@ -7,7 +7,7 @@ sale del workspace ata el repo a una carpeta del portátil.
 [por que es una regla de árbol] Los manifiestos no son lenguaje fuente (`.toml` queda fuera del
 motor léxico), así que el motor la llama una vez con la raíz y ella recorre los `Cargo.toml`. */
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ignore::WalkBuilder;
 
@@ -24,7 +24,23 @@ pub struct HigieneCargo;
 /// deuda heredada de manifiestos que el cambio no toca (`motor-estado/Cargo.toml:12`) en cada
 /// pasada. `None` es la pasada completa (`analizar_arbol`, `--all`, `check --todos`): todos los
 /// manifiestos. `Some(rutas)` limita a los `Cargo.toml` de esas rutas; si el cambio no toca
-/// ninguno, la regla calla y el heredado queda para la pasada sobre el árbol.
+/// ninguno, la parte de higiene calla; pero la eficiencia de perfiles se comprueba siempre
+/// (SG-17, decisión 2026-12-21): bloquear un perfil flojo no debe depender de tocar el manifiesto.
+/// Todos los `Cargo.toml` del árbol, sin dependencias ni salidas de build.
+fn todos_los_manifiestos(raiz: &Path) -> Vec<PathBuf> {
+    let mut rutas: Vec<PathBuf> = Vec::new();
+    let caminata = WalkBuilder::new(raiz).hidden(false).git_ignore(true)
+        .filter_entry(|e| e.depth() == 0 || !crate::descubrir::es_tecnico(e.path()))
+        .build();
+    for entrada in caminata.flatten() {
+        if entrada.file_name() == "Cargo.toml" && entrada.file_type().is_some_and(|t| t.is_file()) {
+            rutas.push(entrada.path().to_path_buf());
+        }
+    }
+    rutas.sort();
+    rutas
+}
+
 pub fn hallazgos(raiz: &Path, filtro: Option<&[String]>) -> Vec<Hallazgo> {
     let mut salida = Vec::new();
     if let Some(tocadas) = filtro {
@@ -40,34 +56,28 @@ pub fn hallazgos(raiz: &Path, filtro: Option<&[String]>) -> Vec<Hallazgo> {
             let Ok(texto) = std::fs::read_to_string(&ruta) else { continue };
             let rel = ruta.strip_prefix(&base).unwrap_or(&ruta).to_string_lossy().replace('\\', "/");
             salida.extend(revisar(&rel, &texto));
-            if texto.contains("[workspace]") { salida.extend(eficiencia(&base, &rel, &texto)); }
+        }
+        // SG-17: la eficiencia no espera a que la tarea toque el manifiesto.
+        for ruta in todos_los_manifiestos(&base) {
+            let Ok(texto) = std::fs::read_to_string(&ruta) else { continue; };
+            let rel = ruta.strip_prefix(&base).unwrap_or(&ruta).to_string_lossy().replace('\\', "/");
+            if texto.contains("[workspace]") || rel == "Cargo.toml" { salida.extend(eficiencia(&base, &rel, &texto)); }
         }
         return salida;
     }
-    let mut rutas: Vec<std::path::PathBuf> = Vec::new();
-    // Misma lista de exclusiones que `descubrir`: un manifiesto de una copia de terceros no es
-    // deuda propia (marcaba `data/referencias-cli/claurst/src-rust/Cargo.toml`).
-    let caminata = WalkBuilder::new(raiz).hidden(false).git_ignore(true)
-        .filter_entry(|e| e.depth() == 0 || !crate::descubrir::es_tecnico(e.path()))
-        .build();
-    for entrada in caminata.flatten() {
-        if entrada.file_name() == "Cargo.toml" && entrada.file_type().is_some_and(|t| t.is_file()) {
-            rutas.push(entrada.path().to_path_buf());
-        }
-    }
-    rutas.sort();
+    let rutas = todos_los_manifiestos(raiz);
     for ruta in rutas {
         let Ok(texto) = std::fs::read_to_string(&ruta) else { continue };
         let rel = ruta.strip_prefix(raiz).unwrap_or(&ruta).to_string_lossy().replace('\\', "/");
         salida.extend(revisar(&rel, &texto));
-        if texto.contains("[workspace]") { salida.extend(eficiencia(raiz, &rel, &texto)); }
+        if texto.contains("[workspace]") || rel == "Cargo.toml" { salida.extend(eficiencia(raiz, &rel, &texto)); }
     }
     salida
 }
 
 /// Eficiencia de compilación en VPS compartida: perfiles flojos cuestan RAM y minutos de más.
 ///
-/// [por que solo en el manifiesto del workspace] Los perfiles son globales: repetir el aviso en
+/// [por que solo en la raiz (workspace o crate suelto)] Los perfiles son globales: repetir el aviso en
 /// cada crate multiplica el ruido sin añadir información.
 fn eficiencia(raiz: &Path, ruta: &str, texto: &str) -> Vec<Hallazgo> {
     let mut salida = Vec::new();
@@ -82,7 +92,7 @@ fn eficiencia(raiz: &Path, ruta: &str, texto: &str) -> Vec<Hallazgo> {
     }
     let deps_ok = valor.get("profile").and_then(|p| p.get("dev"))
         .and_then(|d| d.get("package")).and_then(|p| p.get("*"))
-        .and_then(|d| d.get("opt-level")).is_some();
+        .and_then(|d| d.get("opt-level")).is_some_and(|v| v.as_integer().is_some_and(|n| n >= 1) || matches!(v.as_str(), Some("s" | "z")));
     if !deps_ok { aviso("perfil dev sin `[profile.dev.package.\"*\"] opt-level = 1`: las dependencias compilan sin optimizar"); }
     if let Some(release) = perfil("release") {
         let fat = release.get("lto").and_then(|l| l.as_str()) == Some("fat");
@@ -213,5 +223,21 @@ mod pruebas {
         let dir = temporal("fino", texto);
         assert!(eficiencia(&dir, "Cargo.toml", texto).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn la_eficiencia_se_comprueba_aunque_no_se_toque_el_manifiesto() {
+        // SG-17: pasada parcial con rutas que no incluyen el Cargo.toml.
+        let flojo = "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n[profile.dev.package.\"*\"]\nopt-level = 0\n";
+        let dir = temporal("sg17", flojo);
+        let parcial = hallazgos(&dir, Some(&["src/main.rs".to_owned()]));
+        assert!(parcial.iter().any(|h| h.mensaje.contains("debug")), "{parcial:?}");
+        assert!(parcial.iter().any(|h| h.mensaje.contains("opt-level = 1")), "{parcial:?} opt-level 0 no vale");
+        // Y un crate suelto sin [workspace] tampoco escapa en la pasada completa.
+        let suelto = temporal("sg17-suelto", "[package]\nname = \"x\"\n");
+        let completa = hallazgos(&suelto, None);
+        assert!(completa.iter().any(|h| h.mensaje.contains("debug")), "{completa:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&suelto);
     }
 }
