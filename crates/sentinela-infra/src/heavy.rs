@@ -62,7 +62,7 @@ impl Default for Config {
         let casa = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/home/dev"));
         Self {
             espera: Duration::from_secs(numero("CM_HEAVY_ESPERA", ESPERA_POR_DEFECTO_S)),
-            mem_max: std::env::var("CM_HEAVY_MEM_MAX").unwrap_or_else(|_| "3G".to_owned()),
+            mem_max: std::env::var("CM_HEAVY_MEM_MAX").unwrap_or_default(),
             min_mb: numero("CM_HEAVY_MIN_MB", MIN_MB_POR_DEFECTO),
             min_disco_gb: numero("CM_HEAVY_MIN_DISK_GB", MIN_DISCO_POR_DEFECTO),
             target_base: ruta("CM_TARGET_BASE", "/var/tmp/glory-target"),
@@ -75,11 +75,11 @@ impl Default for Config {
             scope: std::env::var("CM_HEAVY_SIN_SCOPE").is_err(),
             slice: std::env::var("CM_HEAVY_SLICE").unwrap_or_else(|_| "taller.slice".to_owned()),
             mem_swap_max: std::env::var("CM_HEAVY_MEM_SWAP_MAX").unwrap_or_else(|_| "1G".to_owned()),
-            cpu_quota: std::env::var("CM_HEAVY_CPU_QUOTA").unwrap_or_else(|_| "50%".to_owned()),
+            cpu_quota: std::env::var("CM_HEAVY_CPU_QUOTA").unwrap_or_else(|_| "75%".to_owned()),
             cpu_weight: numero("CM_HEAVY_CPU_WEIGHT", 20),
             nice: entero("CM_HEAVY_NICE", 15),
             oom_score_adj: entero("CM_HEAVY_OOM_SCORE_ADJ", 500),
-            cargo_jobs: std::env::var("CM_HEAVY_CARGO_JOBS").unwrap_or_else(|_| "2".to_owned()),
+            cargo_jobs: std::env::var("CM_HEAVY_CARGO_JOBS").unwrap_or_else(|_| "3".to_owned()),
             aislar: std::env::var("CM_HEAVY_SIN_AISLAMIENTO").is_err(),
         }
     }
@@ -205,6 +205,30 @@ fn preflight(config: &Config) -> Option<String> {
     None
 }
 
+/// Techo relativo de RAM del scope: maximo el 55 % de la RAM total y dejando 1536 MB libres
+/// para produccion; suelo de 2048 MB (sin el, un arranque con poca RAM libre capearia el build
+/// a menos que el preflight deja pasar). Sin riesgo de OOM global: el scope muere antes que
+/// produccion, y el techo nunca supera lo disponible menos la reserva.
+fn techo_memoria_mb(total_mb: u64, disponible_mb: u64) -> u64 {
+    let por_total = total_mb * 55 / 100;
+    let cabe = disponible_mb.saturating_sub(1536);
+    por_total.min(cabe).max(2048)
+}
+
+fn memoria_max_defecto() -> String {
+    match (mem_total_mb(), memoria_disponible_mb()) {
+        (Some(total), Some(disponible)) => format!("{}M", techo_memoria_mb(total, disponible)),
+        _ => "3G".to_owned(),
+    }
+}
+
+fn mem_total_mb() -> Option<u64> {
+    let texto = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let linea = texto.lines().find(|l| l.starts_with("MemTotal:"))?;
+    let kb: u64 = linea.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kb / 1024)
+}
+
 /// MB disponibles según `/proc/meminfo`, sin `free` y sin redondear a la baja.
 pub fn memoria_disponible_mb() -> Option<u64> {
     let texto = std::fs::read_to_string("/proc/meminfo").ok()?;
@@ -265,7 +289,7 @@ fn orden_de_lanzamiento(comando: &[String], config: &Config, scope: bool) -> (St
         format!("--slice={}", config.slice),
         format!("--nice={}", config.nice),
         "-p".to_owned(),
-        format!("MemoryMax={}", config.mem_max),
+        format!("MemoryMax={}", if config.mem_max.is_empty() { memoria_max_defecto() } else { config.mem_max.clone() }),
         "-p".to_owned(),
         format!("MemorySwapMax={}", config.mem_swap_max),
         "-p".to_owned(),
@@ -301,7 +325,7 @@ fn lanzar(comando: &[String], config: &Config, cubierto: bool) -> i32 {
     // `sentinela heavy` deja la marca en el entorno, y los procesos de dentro la heredan.
     orden.env("CM_HEAVY_HELD", "1")
         .env("SENTINELA_HEAVY_HELD", "1")
-        // En la VPS compartida dos jobs de cargo basta para no ahogar a producción.
+        // En la VPS compartida tres jobs con cuota del 75 % (~3 de 4 núcleos) sin ahogar a producción: quedan nice=15 y MemoryMax.
         .env("CARGO_BUILD_JOBS", &config.cargo_jobs);
     match orden.status() {
         Ok(estado) => estado.code().unwrap_or(1),
@@ -347,14 +371,28 @@ mod pruebas {
     }
 
     #[test]
+    fn el_techo_de_memoria_es_relativo_y_con_reserva() {
+        // 7,8 GiB totales y 5,4 GiB disponibles: manda lo disponible menos la reserva.
+        assert_eq!(techo_memoria_mb(8000, 5600), 4064);
+        // Con todo libre manda el 55 % del total.
+        assert_eq!(techo_memoria_mb(8000, 7000), 4400);
+        // En el minimo del preflight (4096) queda por encima del suelo.
+        assert_eq!(techo_memoria_mb(8000, 4096), 2560);
+        // Maquina grande: escala con el total, no con un fijo.
+        assert_eq!(techo_memoria_mb(16000, 14000), 8800);
+        // Sin espacio, el suelo (el preflight ya bloqueo el arranque).
+        assert_eq!(techo_memoria_mb(8000, 3000), 2048);
+    }
+
+    #[test]
     fn el_scope_entra_en_taller_slice_con_su_aislamiento() {
         let config = Config::default();
         let comando: Vec<String> = ["cargo", "check"].iter().map(|s| (*s).to_owned()).collect();
         let (programa, args) = orden_de_lanzamiento(&comando, &config, true);
         assert_eq!(programa, "systemd-run");
         for esperado in [
-            "--slice=taller.slice", "--nice=15", "MemoryMax=3G", "MemorySwapMax=1G",
-            "CPUQuota=50%", "CPUWeight=20",
+            "--slice=taller.slice", "--nice=15", "MemorySwapMax=1G",
+            "CPUQuota=75%", "CPUWeight=20",
         ] {
             assert!(args.iter().any(|a| a == esperado), "falta {esperado}: {args:?}");
         }
