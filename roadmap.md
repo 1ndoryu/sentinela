@@ -38,6 +38,8 @@ real se corrige aquí en la misma tarea.
 
 - [ ] `SG-23` — **Overflow efímero en Instabox (free): cuando la cola pesada de la 66 lleva ocupación por encima del umbral o tiene espera, un trabajo apto de `sentinela cargo` (`check`/`clippy`/`test` filtrado, sin BD ni path-deps externos) se ejecuta en la máquina gratuita de Instabox con lock local de 1 slot — pausada por defecto, `resume` al necesitarla, `pause` al acabar — y si falla por infraestructura se reencola en la 66.** La 66 sigue siendo la única autoridad para sellos (`sentinela test`/`check`/`close`), suites completas, gates y `cargo xwin`; la API key vive fuera de `config.toml` (sin sincronizarse a la 66) y los secretos jamás salen del portátil. Hecho cuando la prueba real (plan `Agente/planes/plan-overflow-instabox-2026-12-21.md`, fases F0–F5) cumpla el DoD (ganancia neta frente a esperar la cola, concurrencia segura de 1 slot, reencolado limpio ante fallo inducido y egress proyectado `< 25 GiB/mes`).
 
+- [ ] `SG-24` — **Evaluar parte a parte alternativas gratuitas a Instabox para el overflow (primera: Freestyle), verificando cuota, tarjeta y acceso SSH en la fuente oficial antes de contar con cada una.** Fuente ordenada y estado de verificación en `Agente/documentacion/compilacion/alternativas-gratuitas-2026-12-21.md`. Hecho cuando Freestyle (o la siguiente candidata) supere la misma prueba que Instabox — ciclo de vida, un build real y disco — y quede decidido si rota como segundo overflow de `SG-23` o se aparca.
+
 ## Bloqueos
 
 - La VPS 89 está fuera de servicio desde el 2026-12-14; el taller vive en la principal (66).
