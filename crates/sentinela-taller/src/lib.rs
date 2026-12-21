@@ -43,6 +43,14 @@ pub fn reglas(json: bool) -> anyhow::Result<()> {
     for (nombre, familia, descripcion) in filas {
         println!("{nombre:<34} {familia:<10} {descripcion}");
     }
+    println!();
+    println!("Exclusiones: que quita cada una (SG-7)");
+    println!("  sentinela ignore (ignorados.json)  el proyecto sale de la gestion y de los barridos");
+    println!("  [proyectos_ignorados] en config    ids fuera de los barridos");
+    println!("  .sentinelaignore por carpeta       rutas dentro del proyecto fuera del analisis (en la raiz, vacio no vale)");
+    println!("  sentinela.toml por archivo         calla reglas concretas con motivo");
+    println!("  sync.ignorar en config             solo Mutagen: no viaja a la replica; no excluye del analisis");
+    println!("  sinEscanear = true en la ficha     fuera de los barridos, sigue en la gestion (status/up)");
     Ok(())
 }
 

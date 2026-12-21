@@ -87,7 +87,7 @@ impl Informe {
 
 /// Fichas que participan en el mapa: todas menos las ignoradas (`sentinela ignore`).
 fn activas<'a>(registro: &'a Registro, ignorados: &BTreeSet<String>) -> Vec<&'a Ficha> {
-    registro.proyectos.iter().filter(|f| !ignorados.contains(&f.id)).collect()
+    registro.proyectos.iter().filter(|f| !f.sin_escanear && !ignorados.contains(&f.id)).collect()
 }
 
 /// Reclamos del registro por puerto y máquina, en el modo efectivo de cada ficha.

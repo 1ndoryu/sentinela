@@ -253,7 +253,7 @@ fn objetivos_auditables<'a>(ctx: &'a Contexto, id: Option<&str>) -> Result<Vec<&
         }),
         None => {
             let ignorados = crate::gestion::proyectos::ids_ignorados();
-            Ok(ctx.registro.proyectos.iter().filter(|f| !f.sin_servicio && !ignorados.contains(&f.id)).collect())
+            Ok(ctx.registro.proyectos.iter().filter(|f| !f.sin_servicio && !f.sin_escanear && !ignorados.contains(&f.id)).collect())
         }
     }
 }

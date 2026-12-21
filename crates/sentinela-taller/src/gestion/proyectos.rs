@@ -97,6 +97,7 @@ fn activos_de(
     for f in &registro.proyectos {
         if ignorados.contains(&f.id) || ignorados_cfg.contains(&f.id) { continue; }
         if matches!(f.estado.as_deref(), Some("ignorado" | "legacy")) { continue; }
+        if f.sin_escanear { continue; }
         if ids.contains(&f.id) { continue; }
         ids.push(f.id.clone());
     }
@@ -246,7 +247,8 @@ mod pruebas {
             tunel_inverso: vec![], env: Default::default(), env_remoto: None, precompilar: vec![],
             dependencias: vec![], arranque_ms: None, permanente: false, supervisar: false,
             sin_servicio: false, bd_desde_local: None, consume_artefacto: None,
-            app_escritorio: None, app_cli: None,
+            app_escritorio: None, app_cli: None, app_gui: None, sin_escanear: false,
+            comandos: Default::default(),
         };
         let registro = crate::ficha::Registro { proyectos: vec![
             ficha("A", None), ficha("A", None), ficha("ign", None), ficha("leg", Some("legacy")),
@@ -258,6 +260,9 @@ mod pruebas {
             activos_de(&registro, &ignorados, &cfg),
             vec!["A".to_owned(), "C".to_owned(), "sentinela".to_owned()]
         );
+        let mut sin_escanear = ficha("S", None); sin_escanear.sin_escanear = true;
+        let reg_sin = crate::ficha::Registro { proyectos: vec![sin_escanear] };
+        assert!(!activos_de(&reg_sin, &Default::default(), &Default::default()).iter().any(|i| i == "S"), "sinEscanear queda fuera del barrido");
         let con_sentinela = crate::ficha::Registro { proyectos: vec![ficha("sentinela", None), ficha("A", None)] };
         assert_eq!(activos_de(&con_sentinela, &Default::default(), &Default::default()), vec!["sentinela".to_owned(), "A".to_owned()]);
     }
