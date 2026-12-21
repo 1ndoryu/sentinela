@@ -36,13 +36,13 @@ fn comando(cli: Cli) -> i32 {
         Comando::Check { all, todos, tocados_stdin, raiz: r, json, rutas, alcance, en_taller } => check::ejecutar(
             &check::Opciones { todo: all, todos, tocados_stdin, raiz: ruta(r), json, rutas,
                 alcance: alcance.map(PathBuf::from), en_taller }),
-        Comando::Alcance { raiz: r, proyecto, completo, nivel, salida } => {
+        Comando::Alcance { raiz: r, proyecto, completo, completa, motivo, nivel, salida } => {
             let r = ruta(r);
             let proyecto = proyecto.unwrap_or_else(|| nombre_de_proyecto(&r));
-            alcance::ejecutar(&alcance::Opciones { raiz: r, proyecto, completo, nivel, salida: salida.map(PathBuf::from) })
+            alcance::ejecutar(&alcance::Opciones { raiz: r, proyecto, completo, completa, motivo, nivel, salida: salida.map(PathBuf::from) })
         }
-        Comando::Test { filtro, alcance, raiz: r, proyecto, en_taller } => {
-            preparar_prueba(&ruta(r), &proyecto, filtro, alcance.map(PathBuf::from), en_taller)
+        Comando::Test { filtro, alcance, raiz: r, proyecto, en_taller, completa, motivo } => {
+            preparar_prueba(&ruta(r), &proyecto, filtro, alcance.map(PathBuf::from), en_taller, completa, motivo)
         }
         Comando::Close { id, tarea, raiz: r } => sentinela_taller::cierre::ejecutar(
             &sentinela_taller::cierre::Opciones { id: id.as_deref(), tarea: &tarea, raiz: ruta(r) }),
@@ -55,6 +55,7 @@ fn comando(cli: Cli) -> i32 {
         Comando::Problemas { proyecto, json, area } => {
             sentinela_taller::diagnostico::problemas(proyecto.as_deref(), json, area.as_deref())
         }
+        Comando::Uso { horas } => sentinela_taller::uso::ejecutar(horas),
         Comando::Alta { objetivo, area, aplicar } => {
             uno(sentinela_taller::proyectos::alta(objetivo.as_deref(), area.as_deref(), aplicar))
         }
@@ -174,6 +175,8 @@ fn preparar_prueba(
     filtro: Option<String>,
     alcance: Option<PathBuf>,
     en_taller: bool,
+    completa: bool,
+    motivo: Option<String>,
 ) -> i32 {
     let ajustes = match sentinela_taller::config::ajustes() {
         Ok(a) => a,
@@ -197,6 +200,8 @@ fn preparar_prueba(
         raiz: sentinela_taller::ruta::con_tilde(raiz),
         proyecto: Some(nombre.clone()),
         filtro,
+        completa,
+        motivo,
         host: ajustes.host,
         dir_remoto: format!("{}/{}", ajustes.dir_remoto.trim_end_matches('/'), nombre),
         target: format!("{}/{}_{}", ajustes.target_base.trim_end_matches('/'), nombre, rama),

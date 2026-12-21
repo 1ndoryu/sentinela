@@ -21,6 +21,7 @@ pub mod privacidad;
 pub mod ruta;
 pub mod sistema;
 pub mod taller;
+pub mod uso;
 
 // Rutas históricas de los módulos que viven en `gestion/`.
 pub use gestion::{bloqueo, diagnostico, hook, proyectos};

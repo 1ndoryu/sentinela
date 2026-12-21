@@ -51,6 +51,12 @@ pub enum Comando {
         /// Fuerza el nivel completo.
         #[arg(long)]
         completo: bool,
+        /// Confirma la suite completa sobre un alcance que no la pide (SG-12).
+        #[arg(long)]
+        completa: bool,
+        /// Motivo registrado de esa confirmación.
+        #[arg(long)]
+        motivo: Option<String>,
         /// Nivel explícito: docs, front-rapido, rust-rapido o completo.
         #[arg(long)]
         nivel: Option<String>,
@@ -74,6 +80,12 @@ pub enum Comando {
         /// Ya estamos en el taller: no delegar, correr aquí.
         #[arg(long = "en-taller")]
         en_taller: bool,
+        /// Confirma la suite completa sobre un alcance que no la pide (SG-12).
+        #[arg(long)]
+        completa: bool,
+        /// Motivo registrado de esa confirmación.
+        #[arg(long)]
+        motivo: Option<String>,
     },
     /// Cierra una tarea: árbol limpio, tarea fuera del roadmap y sello vigente.
     Close {
@@ -132,6 +144,12 @@ pub enum Comando {
         json: bool,
         #[arg(long)]
         area: Option<String>,
+    },
+    /// Suites completas pedidas: ejecutadas con motivo o cortadas por el candado (SG-12).
+    Uso {
+        /// Solo los registros de las últimas N horas.
+        #[arg(long)]
+        horas: Option<u64>,
     },
     /// Da de alta un proyecto en `[[registro.proyectos]]` de `config.toml` (plan; escribe con `--aplicar`).
     Alta {

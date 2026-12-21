@@ -23,6 +23,10 @@ pub struct Opciones {
     pub proyecto: Option<String>,
     /// Filtro de `cargo test`.
     pub filtro: Option<String>,
+    /// Confirma la suite completa sobre un alcance que no la pide (SG-12).
+    pub completa: bool,
+    /// Motivo registrado de esa confirmación.
+    pub motivo: Option<String>,
     /// Host SSH del taller (`dev66`).
     pub host: String,
     /// Réplica del proyecto en el taller (`/home/dev/taller/<id>`).
@@ -68,6 +72,10 @@ fn auto_alcance(opciones: &Opciones, raiz: &Path) -> i32 {
         return 0;
     }
     if plan.pruebas_pendientes().is_empty() { return sin_pruebas(&plan); }
+    if plan.nivel == Nivel::Completo {
+        let sugerencia = sentinela_alcance::clasificador::filtro_de_modulo(&plan.huella.rutas).map(|f| format!("sentinela test {f}")).unwrap_or_else(|| "sentinela test <filtro>".to_owned());
+        if let Err(codigo) = sentinela_taller::uso::comprobar(&proyecto, &plan.huella.corta(), plan.nivel, Nivel::Completo, opciones.completa, opciones.motivo.as_deref(), &sugerencia) { return codigo; }
+    }
     let manifiesto = Manifiesto {
         huella: plan.huella.valor.clone(),
         commit: plan.huella.commit.clone(),
@@ -83,7 +91,7 @@ fn auto_alcance(opciones: &Opciones, raiz: &Path) -> i32 {
         return 2;
     }
     let mut delegadas = Opciones {
-        alcance: Some(ruta), raiz: raiz.to_path_buf(), proyecto: Some(proyecto), filtro: opciones.filtro.clone(),
+        alcance: Some(ruta), raiz: raiz.to_path_buf(), proyecto: Some(proyecto), filtro: opciones.filtro.clone(), completa: opciones.completa, motivo: opciones.motivo.clone(),
         host: opciones.host.clone(), dir_remoto: opciones.dir_remoto.clone(),
         target: opciones.target.clone(), target_base: opciones.target_base.clone(),
         lock: opciones.lock.clone(), en_taller: false,
@@ -105,6 +113,12 @@ fn delegar_desde(opciones: &Opciones, manifiesto: &Manifiesto) -> i32 {
     let version = env!("CARGO_PKG_VERSION");
     let proyecto = opciones.proyecto.clone().unwrap_or_else(|| manifiesto.proyecto.clone());
     let plan = plan::desde_manifiesto(manifiesto, &opciones.raiz, version);
+    if manifiesto.nivel == Nivel::Completo {
+        let real = sentinela_alcance::clasificador::clasificar(&manifiesto.rutas, &sentinela_alcance::stack::Stack::detectar(&opciones.raiz), false);
+        let sugerencia = sentinela_alcance::clasificador::filtro_de_modulo(&manifiesto.rutas).map(|f| format!("sentinela test {f}")).unwrap_or_else(|| "sentinela test <filtro>".to_owned());
+        let corta: String = manifiesto.huella.chars().take(12).collect();
+        if let Err(codigo) = sentinela_taller::uso::comprobar(&manifiesto.proyecto, &corta, real, Nivel::Completo, opciones.completa, opciones.motivo.as_deref(), &sugerencia) { return codigo; }
+    }
     if plan.sin_etapas() {
         println!("{}", plan.resumen());
         return 0;
@@ -115,8 +129,9 @@ fn delegar_desde(opciones: &Opciones, manifiesto: &Manifiesto) -> i32 {
     let remoto = opciones.dir_remoto.trim_end_matches('/').to_owned();
     let destino = crate::remoto::ruta_remota(&proyecto);
     let filtro = opciones.filtro.as_ref().map(|f| format!(" {}", cita(f))).unwrap_or_default();
+    let extra = if opciones.completa { let m = opciones.motivo.as_ref().map(|x| format!(" --motivo {}", cita(x))).unwrap_or_default(); format!(" --completa{m}") } else { String::new() };
     let sub = format!(
-        "test --en-taller --alcance {destino} --raiz {} --proyecto {}{filtro}",
+        "test --en-taller --alcance {destino} --raiz {} --proyecto {}{filtro}{extra}",
         cita(&remoto), cita(&proyecto),
     );
     let orden = crate::remoto::orden_con_manifiesto(&destino, &sub);
@@ -148,6 +163,12 @@ fn local(opciones: &Opciones) -> i32 {
     }
     let pendientes = plan.pruebas_pendientes();
     if pendientes.is_empty() { return sin_pruebas(&plan); }
+    if plan.nivel == Nivel::Completo {
+        let real = sentinela_alcance::clasificador::clasificar(&plan.huella.rutas, &sentinela_alcance::stack::Stack::detectar(&opciones.raiz), false);
+        let sugerencia = sentinela_alcance::clasificador::filtro_de_modulo(&plan.huella.rutas).map(|f| format!("sentinela test {f}")).unwrap_or_else(|| "sentinela test <filtro>".to_owned());
+        let proyecto_local = opciones.proyecto.clone().unwrap_or_else(|| "proyecto".to_owned());
+        if let Err(codigo) = sentinela_taller::uso::comprobar(&proyecto_local, &plan.huella.corta(), real, Nivel::Completo, opciones.completa, opciones.motivo.as_deref(), &sugerencia) { return codigo; }
+    }
     println!("{}", plan.resumen_pruebas());
 
     // Se firma etapa por etapa: si la tercera falla, las dos primeras quedan verdes y no se repiten.

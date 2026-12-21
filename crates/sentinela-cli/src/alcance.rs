@@ -19,6 +19,10 @@ pub struct Opciones {
     pub proyecto: String,
     /// Fuerza el nivel completo (equivalente a `--full`).
     pub completo: bool,
+    /// Confirma la suite completa sobre un alcance que no la pide (SG-12).
+    pub completa: bool,
+    /// Motivo registrado de esa confirmación.
+    pub motivo: Option<String>,
     /// Nivel pedido a mano; manda sobre el clasificador.
     pub nivel: Option<String>,
     /// Dónde escribir el manifiesto; sin esto, solo se informa.
@@ -47,6 +51,12 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
         }
     };
 
+    let pedido = if opciones.completo || nivel == Some(Nivel::Completo) { Nivel::Completo } else { plan.nivel };
+    if pedido == Nivel::Completo {
+        let real = sentinela_alcance::clasificador::clasificar(&plan.huella.rutas, &sentinela_alcance::stack::Stack::detectar(&opciones.raiz), false);
+        let sugerencia = sentinela_alcance::clasificador::filtro_de_modulo(&plan.huella.rutas).map(|f| format!("sentinela test {f}")).unwrap_or_else(|| "sentinela alcance y sentinela test <filtro>".to_owned());
+        if let Err(codigo) = sentinela_taller::uso::comprobar(&opciones.proyecto, &plan.huella.corta(), real, pedido, opciones.completa, opciones.motivo.as_deref(), &sugerencia) { return codigo; }
+    }
     let manifiesto = Manifiesto {
         huella: plan.huella.valor.clone(),
         commit: plan.huella.commit.clone(),

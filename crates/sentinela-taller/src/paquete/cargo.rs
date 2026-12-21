@@ -47,6 +47,8 @@ pub struct Opciones {
 pub fn ejecutar(ctx: &Contexto, op: &Opciones, args: &[String]) -> i32 {
     // Los flags del taller también se aceptan dentro de `args`: los scripts viejos los metían
     // detrás del subcomando y perderlos cambiaría el build en silencio.
+    let (completa, motivo, args) = partir_completa(args);
+    let args: &[String] = &args;
     let (env, prepath, proyecto, cargo_args) = match partir_flags(args) {
         Ok(partes) => partes,
         Err(e) => {
@@ -62,6 +64,10 @@ pub fn ejecutar(ctx: &Contexto, op: &Opciones, args: &[String]) -> i32 {
     op.env.extend(env);
     op.prepath.extend(prepath);
     op.proyecto = op.proyecto.clone().or(proyecto);
+    // Candado SG-12: `cargo test` sin filtro es la suite entera (ver `candado_suite`).
+    if let Some(codigo) = candado_suite(ctx, &op, &cargo_args, completa, motivo.as_deref()) {
+        return codigo;
+    }
     match intentar(ctx, &op, &cargo_args) {
         Ok(codigo) => codigo,
         Err(e) => {
@@ -69,6 +75,30 @@ pub fn ejecutar(ctx: &Contexto, op: &Opciones, args: &[String]) -> i32 {
             1
         }
     }
+}
+
+/// Candado SG-12: `cargo test` sin filtro es la suite entera; solo pasa si el alcance real
+/// la pide o si llega con --completa --motivo (registrado en uso.log). `Some(codigo)` corta.
+fn candado_suite(ctx: &Contexto, op: &Opciones, cargo_args: &[String], completa: bool, motivo: Option<&str>) -> Option<i32> {
+    if cargo_args.first().map(String::as_str) != Some("test") || tiene_filtro(&cargo_args[1..]) {
+        return None;
+    }
+    let sin_contraste = |e: &dyn std::fmt::Display| {
+        eprintln!("sentinela: sin contraste de alcance para `cargo test` ({e}); se ejecuta sin el candado de nivel")
+    };
+    let (id, raiz) = match ubicar(ctx, op) {
+        Ok(par) => par,
+        Err(e) => { sin_contraste(&e); return None; }
+    };
+    let plan = match sentinela_alcance::plan::calcular(&raiz, &id, env!("CARGO_PKG_VERSION"), false, None) {
+        Ok(plan) => plan,
+        Err(e) => { sin_contraste(&e); return None; }
+    };
+    let real = sentinela_alcance::clasificador::clasificar(&plan.huella.rutas, &sentinela_alcance::stack::Stack::detectar(&raiz), false);
+    let sugerencia = sentinela_alcance::clasificador::filtro_de_modulo(&plan.huella.rutas)
+        .map(|f| format!("sentinela cargo test {f}"))
+        .unwrap_or_else(|| "sentinela cargo test <filtro>".to_owned());
+    crate::uso::comprobar(&id, &plan.huella.corta(), real, sentinela_alcance::nivel::Nivel::Completo, completa, motivo, &sugerencia).err()
 }
 
 /// Separa los flags que son del taller (`--env=`, `--prepath=`, `--proyecto=`) de los de cargo.
@@ -104,6 +134,44 @@ pub fn partir_flags(args: &[String]) -> anyhow::Result<FlagsCargo> {
         }
     }
     Ok((env, prepath, proyecto, cargo_args))
+}
+
+/// Separa `--completa`/`--motivo` (del candado SG-12) de los argumentos de cargo.
+///
+/// Van dentro de `args` y no como flags de la CLI porque `cargo` es `trailing_var_arg`: un flag
+/// declarado en clap nunca llegaría hasta aquí. Un filtro de test llamado literalmente
+/// `--completa` quedaría secuestrado; es el precio de un solo mecanismo, y cargo no acepta
+/// ese nombre como filtro válido en la práctica.
+pub fn partir_completa(args: &[String]) -> (bool, Option<String>, Vec<String>) {
+    let (mut completa, mut motivo, mut resto, mut i) = (false, None, Vec::new(), 0);
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--completa" {
+            completa = true;
+        } else if let Some(m) = a.strip_prefix("--motivo=") {
+            motivo = Some(m.to_owned());
+        } else if a == "--motivo" {
+            if i + 1 < args.len() { motivo = Some(args[i + 1].clone()); i += 1; }
+        } else {
+            resto.push(a.clone());
+        }
+        i += 1;
+    }
+    (completa, motivo, resto)
+}
+
+/// ¿Lleva `cargo test` un filtro posicional? Los flags con valor (`-p`, `--features`…) no cuentan.
+pub fn tiene_filtro(args: &[String]) -> bool {
+    const CON_VALOR: &[&str] = &["-p", "--package", "--features", "--target", "--manifest-path", "--test", "--bench", "--example", "--bin", "-j", "--jobs", "--profile", "--crate-type"];
+    let (mut i, mut tras_guion) = (0, false);
+    while i < args.len() {
+        let a = &args[i];
+        if !tras_guion && a == "--" { tras_guion = true; i += 1; continue; }
+        if !a.starts_with('-') { return true; }
+        if !tras_guion && CON_VALOR.contains(&a.as_str()) && !a.contains('=') { i += 1; }
+        i += 1;
+    }
+    false
 }
 
 /// `true` si el texto empieza por `NOMBRE=` con un nombre de variable válido.
@@ -442,5 +510,30 @@ members = []
         assert!(!orden.contains("SQLX_OFFLINE"), "{orden}");
         assert!(orden.starts_with("bash -lc "), "{orden}");
         assert!(orden.contains("RUSTC_WRAPPER= "), "{orden}");
+    }
+
+    #[test]
+    fn la_suite_sin_filtro_se_detecta_entre_flags() {
+        let v = |xs: &[&str]| xs.iter().map(|s| (*s).to_owned()).collect::<Vec<String>>();
+        assert!(!tiene_filtro(&v(&["--workspace"])));
+        assert!(!tiene_filtro(&v(&["-p", "app", "--no-default-features"])));
+        assert!(!tiene_filtro(&v(&["--features", "x", "--", "--nocapture"])));
+        assert!(tiene_filtro(&v(&["mi_filtro"])));
+        assert!(tiene_filtro(&v(&["-p", "app", "mi_filtro"])));
+        assert!(tiene_filtro(&v(&["--", "mi_filtro"])));
+    }
+
+    #[test]
+    fn completa_y_motivo_no_llegan_a_cargo() {
+        let args: Vec<String> = ["test", "--completa", "--motivo", "pre-deploy v2", "-p", "app"]
+            .iter().map(|s| (*s).to_owned()).collect();
+        let (completa, motivo, resto) = partir_completa(&args);
+        assert!(completa);
+        assert_eq!(motivo.as_deref(), Some("pre-deploy v2"));
+        assert_eq!(resto, vec!["test".to_owned(), "-p".to_owned(), "app".to_owned()]);
+        let (c2, m2, r2) = partir_completa(&["test".to_owned(), "--motivo=porque sí".to_owned()]);
+        assert!(!c2);
+        assert_eq!(m2.as_deref(), Some("porque sí"));
+        assert_eq!(r2, vec!["test".to_owned()]);
     }
 }
