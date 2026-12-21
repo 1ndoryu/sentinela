@@ -50,9 +50,12 @@ impl Regla for HtmlSinSanitizar {
                 let en_codigo = codigo.get(*i).copied().unwrap_or("");
                 if !(asignacion.is_match(en_codigo) || peligroso.is_match(l)) { return false; }
                 if !es_dinamica(l, peligroso) { return false; }
-                // El valor escapa en la misma línea o al construir la plantilla de las siguientes.
-                let region = lineas.get(*i..).unwrap_or(&[]);
-                !sanea(&region[..region.len().min(8)])
+                // El valor escapa en la misma línea o al construir la plantilla cerca (antes o después).
+                // Casos reales: `b` u `opts` se arman con `esc()` unas líneas antes y `html` se
+                // acumula desde el principio de la función; mirar solo 8 líneas después los marcaba.
+                let desde = i.saturating_sub(12);
+                let hasta = (i + 21).min(lineas.len());
+                !sanea(&lineas[desde..hasta])
             })
             .map(|(i, _)| Hallazgo::nuevo(self.nombre(), ruta, i + 1,
                 "HTML con datos sin sanitizar; escapa o usa un constructor seguro"))
@@ -91,6 +94,15 @@ mod pruebas {
         assert_eq!(cuenta("el.innerHTML = DOMPurify.sanitize(dato);\n"), 0);
         assert_eq!(cuenta("el.innerHTML = dato;\n"), 1);
         assert_eq!(cuenta("const props = {{ a: 1 }};\n"), 0);
+    }
+
+    /// La plantilla armada antes con `esc()` y asignada después no se marca.
+    #[test]
+    fn la_plantilla_escapada_antes_calla() {
+        let texto = "const b = [esc(r.familia), esc(r.formato)];\nconst html = b.join('');\n$('refBadges').innerHTML = html;\n";
+        assert_eq!(cuenta(texto), 0);
+        let crudo = "const b = [r.familia, r.formato];\nconst html = b.join('');\n$('refBadges').innerHTML = html;\n";
+        assert_eq!(cuenta(crudo), 1);
     }
 }
 

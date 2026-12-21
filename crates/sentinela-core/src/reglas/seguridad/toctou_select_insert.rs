@@ -36,9 +36,15 @@ impl Regla for ToctouSelectInsert {
         else { return Vec::new() };
         let e = vista.estructura(ruta);
         let mut salida = Vec::new();
+        let lineas: Vec<&str> = vista.con_cadenas.split('\n').collect();
         let mut ultima_lectura: Option<usize> = None;
-        for (i, linea) in vista.con_cadenas.split('\n').enumerate() {
+        for (i, linea) in lineas.iter().copied().enumerate() {
             let ln = i + 1;
+            // Una función nueva no hereda la lectura de la anterior: mirar dos funciones vecinas
+            // no es un «si no existe, insértalo».
+            if e.funciones.iter().any(|f| f.linea == ln) {
+                ultima_lectura = None;
+            }
             // Una regla que busca SQL ve su propio patrón: eso no es una consulta.
             if lectura.is_match(linea) && !apoyo::en_literal_de_patron(linea, lectura.find(linea).map_or(0, |m| m.start())) {
                 ultima_lectura = Some(ln);
@@ -49,7 +55,8 @@ impl Regla for ToctouSelectInsert {
             {
                 continue;
             }
-            if seguro.is_match(linea) || e.en_test(ln) || apoyo::suprimida(ruta, vista, self.nombre(), ln) {
+            let ventana = lineas.get(i..(i + 6).min(lineas.len())).unwrap_or(&[]).join("\n");
+            if seguro.is_match(&ventana) || e.en_test(ln) || apoyo::suprimida(ruta, vista, self.nombre(), ln) {
                 continue;
             }
             salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln,
@@ -57,5 +64,34 @@ impl Regla for ToctouSelectInsert {
             ultima_lectura = None;
         }
         salida
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// Un SELECT en una función y un UPDATE en la siguiente no son una carrera del mismo alta.
+    #[test]
+    fn la_funcion_siguiente_no_hereda_la_lectura() {
+        let texto = "pub async fn lee(pool: &PgPool) -> Result<i64, Error> {\n    sqlx::query_scalar(\"SELECT COUNT(*) FROM users WHERE activo = TRUE\")\n}\n\npub async fn marca(pool: &PgPool, id: i64) -> Result<(), Error> {\n    sqlx::query(\"UPDATE users SET visto = TRUE WHERE id = $1\")\n}\n";
+        let v = Vista::nueva(crate::lenguaje::Lenguaje::Rust, texto.to_owned());
+        assert!(ToctouSelectInsert.analizar("a.rs", &v).is_empty());
+    }
+
+    /// El mismo patrón dentro de una sola función sí es una comprobación seguida de escritura.
+    #[test]
+    fn la_misma_funcion_si_dispara() {
+        let texto = "pub async fn alta(pool: &PgPool) -> Result<(), Error> {\n    sqlx::query_scalar(\"SELECT 1 FROM users WHERE email = $1\")\n        .bind(email).fetch_optional(pool).await?;\n    sqlx::query(\"INSERT INTO users (email) VALUES ($1)\")\n}\n";
+        let v = Vista::nueva(crate::lenguaje::Lenguaje::Rust, texto.to_owned());
+        assert_eq!(ToctouSelectInsert.analizar("a.rs", &v).len(), 1);
+    }
+
+    /// `ON CONFLICT` en la línea siguiente de un SQL multilínea ya resuelve la carrera.
+    #[test]
+    fn el_on_conflict_en_otra_linea_calla() {
+        let texto = "pub async fn alta(pool: &PgPool) -> Result<(), Error> {\n    sqlx::query_scalar(\"SELECT 1 FROM users WHERE email = $1\").fetch_optional(pool).await?;\n    sqlx::query(\"INSERT INTO users (email) VALUES ($1)\n                 ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email\")\n        .execute(pool).await?;\n}\n";
+        let v = Vista::nueva(crate::lenguaje::Lenguaje::Rust, texto.to_owned());
+        assert!(ToctouSelectInsert.analizar("a.rs", &v).is_empty());
     }
 }
