@@ -24,7 +24,7 @@ guard en `bloqueo`, hooks globales y `PreToolUse` activos. En OpenCode V2 el plu
 `shell.create.before` → `sentinela guardia hook-claude`) bloquea `shell` directo, `tools.shell`
 dentro de `execute` y el shell directo de la API/UI (`POST /api/session/{id}/shell`); se versiona
 en `scripts/guardia-opencode.js` y se instala con `sentinela guardia instalar-opencode`.
-`SG-27`..`SG-31` cerradas; `doctor` añade `ram_disco` (avisó `FALLA` al medir 0.94 GB < umbral
+Tareas de guard, cuota, `sentinela run`, RAM y skill cerradas; `doctor` añade `ram_disco` (avisó `FALLA` al medir 0.94 GB < umbral
 de 1.0 GB; al cierre `OK`, 13 comprobaciones y 0 fallos). Beta: todo error o falso positivo en uso real se corrige aquí en la misma tarea.
 
 ## Siguiente bloque
