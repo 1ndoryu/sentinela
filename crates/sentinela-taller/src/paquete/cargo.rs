@@ -203,6 +203,7 @@ pub(crate) struct Plan {
 }
 
 fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i32> {
+    eprintln!("{}", crate::overflow::creditos::linea_pool(&ctx.taller));
     let mut plan = planificar(ctx, op, args)?;
     plan.args = crate::uso::con_perfil_rapido_si_ignored(&plan.raiz, plan.args);
     // Pista 4 (L2): sesion RAM local si aplica; si no, la cascada normal (66/overflow) sigue intacta.

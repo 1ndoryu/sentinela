@@ -119,6 +119,7 @@ pub fn ejecutar(horas: Option<u64>, motores: bool) -> i32 {
         total += n;
     }
     println!("total {total}");
+    println!("\n{}", crate::overflow::creditos::linea_pool_desde_config());
     0
 }
 
@@ -227,6 +228,7 @@ fn ejecutar_motores(horas: Option<u64>) -> i32 {
             println!("  {dur:>4}s  {proy:<18} {m:<12} {cmd}");
         }
     }
+    println!("\n{}", crate::overflow::creditos::linea_pool_desde_config());
     0
 }
 

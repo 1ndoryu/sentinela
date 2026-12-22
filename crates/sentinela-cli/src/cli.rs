@@ -159,10 +159,13 @@ pub enum Comando {
         #[arg(long)]
         motores: bool,
     },
-    /// Foto viva del pool y que motor elegira sentinela para cada accion (G3).
+    /// Foto viva del pool, creditos/consumo y motor para cada accion (`--vivo` consulta APIs).
     Ruta {
         /// Proyecto del taller; por defecto, la carpeta actual.
         proyecto: Option<String>,
+        /// Refresca en tiempo real el saldo de Colab e Instabox antes de mostrar.
+        #[arg(long)]
+        vivo: bool,
     },
     /// Foto rapida de la cola pesada: titular, esperas y expiraciones (SG-15).
     Cola,

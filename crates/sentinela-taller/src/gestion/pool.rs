@@ -121,8 +121,8 @@ fn comprobar_snapshot(dir: &Path, hoy: i64) -> Option<Comprobacion> {
     })
 }
 
-/// G3: `sentinela ruta [proyecto]` — foto compacta del pool y qué motor elige cada acción.
-pub fn ruta(proyecto: Option<&str>) -> i32 {
+/// G3/K5: `sentinela ruta [proyecto] [--vivo]` — orden de motores, saldo/capacidad y enrutado.
+pub fn ruta(proyecto: Option<&str>, vivo: bool) -> i32 {
     let ajustes = match crate::config::ajustes() {
         Ok(a) => a,
         Err(e) => { eprintln!("sentinela ruta: {e}"); return 2; }
@@ -131,6 +131,8 @@ pub fn ruta(proyecto: Option<&str>) -> i32 {
         Ok(t) => t,
         Err(e) => { eprintln!("sentinela ruta: {e}"); return 2; }
     };
+    let ov = &taller.overflow;
+    if vivo { crate::overflow::creditos::refrescar_vivo(&ajustes, &ov.trabajadores); }
     let id = proyecto.map(str::to_owned).unwrap_or_else(|| {
         std::env::current_dir().ok()
             .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
@@ -142,27 +144,43 @@ pub fn ruta(proyecto: Option<&str>) -> i32 {
     let libre = crate::ram::ram_libre_gb();
     let guarda = crate::ram::guarda_con_sesion(lr);
     let local_ok = cfg!(windows) && lr.activo && sesion && !con_bd && libre.is_none_or(|g| g >= guarda);
-    let ov = &taller.overflow;
-    let primero_ov = ov.trabajadores.iter().min_by_key(|w| w.prioridad).map(|w| w.id.as_str()).unwrap_or("ninguno");
     let libre_txt = libre.map(|g| format!("{g:.1} GB")).unwrap_or_else(|| "?".into());
+    let cache = crate::overflow::creditos::leer_cache();
+    let seg_30d = crate::overflow::creditos::consumo_30d_segundos();
+    let mut workers: Vec<&crate::taller::TrabajadorOverflow> = ov.trabajadores.iter().collect();
+    workers.sort_by_key(|w| w.prioridad);
+    let primero_ov = workers.first().map(|w| w.id.as_str()).unwrap_or("ninguno");
 
     println!("proyecto: {id}{}", if con_bd { " (con BD)" } else { "" });
-    println!("motores:");
-    println!("  local {}  : activo={} | {} | libre={libre_txt} (guarda {guarda:.1} GB) | lld-link={}",
-        lr.letra, lr.activo, if sesion { "montado" } else { "inactivo" }, if crate::ram::lld_link().is_some() { "si" } else { "no" });
-    println!("  overflow  : activo={} | trabajadores={} (prioridad 1: {primero_ov}, umbral {} s)",
-        ov.activo, ov.trabajadores.len(), ov.umbral_cola_s);
-    println!("  taller 66 : host={} ({})", ajustes.host, ajustes.modo);
+    println!("motores (orden recomendado, saldo/capacidad y uso):");
+    println!("  1. {} local  : {} | libre={libre_txt} (guarda {guarda:.1} GB) | para check/clippy/test rapido",
+        lr.letra, if lr.activo && sesion { "montado" } else { "inactivo" });
+    println!("  2. taller 66 : {} ({}) | sin limite de cuota | para sello oficial, BD y fallback",
+        ajustes.host, ajustes.modo);
+    for (idx, w) in workers.iter().enumerate() {
+        let res = crate::overflow::creditos::resumen_trabajador(w, &cache, &seg_30d);
+        println!("  {}. {:<10}: {res} | para {}", idx + 3, w.id, rol_de(&w.tipo));
+    }
+    println!("  +. Sengi CI  : runner GitHub Actions | para .exe (`build-exe.yml`) y deploy (`coolify-manager`)");
     println!("enrutado por intencion:");
     let motor_check = if local_ok { format!("{} local", lr.letra) } else if ov.activo && !con_bd { format!("66 -> overflow ({primero_ov})") } else { "66".into() };
     println!("  sentinela cargo check|clippy|test <filtro> -> {motor_check}");
     println!("  sentinela check | sentinela test | close   -> 66 (sello oficial)");
     println!("  cargo --release / --ignored / target frio  -> {primero_ov} -> Freestyle -> Instabox -> 66");
     println!("  cargo xwin (arbol local)                   -> colab-1 (8 vCPU) -> 66 xwin");
-    println!("  sentinela app (.exe en main)               -> Sengi Basic 8 (64s) / 66 xwin");
-    println!("  coolify-manager deploy-service             -> Sengi Basic + GHCR (pull 5s en 66, sin ssh -A)");
-    println!("  auditoria de tiempos / control Colab       -> sentinela uso --motores | sentinela colab status");
+    println!("  sentinela app / build-exe.yml              -> Sengi Basic 8 / 66 xwin");
+    println!("  coolify-manager deploy-service             -> Sengi Basic + GHCR (pull 5s en 66)");
+    println!("  auditoria / refrescar saldos en vivo       -> sentinela uso --motores | sentinela ruta --vivo");
     0
+}
+
+fn rol_de(tipo: &str) -> &'static str {
+    match tipo {
+        "colab" => "--release, --ignored (8 vCPU/50 GiB), target frio y xwin",
+        "freestyle" => "overflow rapido si 66/colab no estan disponibles",
+        "instabox" => "respaldo overflow gratuito (4 vCPU/8 GiB)",
+        _ => "overflow",
+    }
 }
 
 #[cfg(test)]

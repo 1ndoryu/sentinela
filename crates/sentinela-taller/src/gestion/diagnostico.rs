@@ -79,7 +79,9 @@ fn informe_remoto(host: &str) -> Result<Vec<Comprobacion>> {
     if !salida.status.success() {
         bail!("ssh devolvió {}", salida.status.code().unwrap_or(-1));
     }
-    Ok(interpretar(&String::from_utf8_lossy(&salida.stdout)))
+    let txt = String::from_utf8_lossy(&salida.stdout);
+    crate::overflow::creditos::guardar_colab_si_presente(&txt);
+    Ok(interpretar(&txt))
 }
 
 /// Traduce el informe `clave=valor` a comprobaciones. Pura y probada: el ssh no.
@@ -284,7 +286,7 @@ fn dias_sin_actualizar(nombre: &str, texto: &str, mtime: Option<i64>, hoy: i64) 
     candidatas.iter().max().map(|ultima| hoy - ultima)
 }
 
-pub(super) fn dias_hoy() -> i64 {
+pub(crate) fn dias_hoy() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
         .map(|d| (d.as_secs() / 86_400) as i64).unwrap_or(0)
 }
@@ -310,7 +312,7 @@ fn fecha_de_cabecera(texto: &str) -> Option<i64> {
     None
 }
 
-pub(super) fn parsear_fecha(a: i64, m: u32, d: u32) -> Option<i64> {
+pub(crate) fn parsear_fecha(a: i64, m: u32, d: u32) -> Option<i64> {
     if !(1970..=2100).contains(&a) || !(1..=12).contains(&m) || !(1..=31).contains(&d) { return None; }
     let dias = dias_desde_civil(a, m, d);
     if civil(dias) == (a, m, d) { Some(dias) } else { None }

@@ -7,11 +7,11 @@ use crate::taller::TrabajadorOverflow;
 
 use crate::paquete::cargo::Plan;
 
-pub(super) fn dir_estado() -> PathBuf {
+pub(crate) fn dir_estado() -> PathBuf {
     crate::config::ruta_config().parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
-pub(super) fn leer_env(tipo: &str) -> BTreeMap<String, String> {
+pub(crate) fn leer_env(tipo: &str) -> BTreeMap<String, String> {
     let nombre = sanitiza_segmento(&format!("overflow-{tipo}.env"));
     let ruta = dir_estado().join(nombre);
     let mut mapa = BTreeMap::new();
@@ -62,7 +62,17 @@ fn guardar_estado(mapa: &BTreeMap<String, (u64, u64)>) {
 }
 
 pub(super) fn en_cooldown(id: &str) -> bool {
-    leer_estado().get(id).is_some_and(|(_, hasta)| *hasta > epoch())
+    cooldown_restante_s(id).is_some()
+}
+
+pub(crate) fn cooldown_restante_s(id: &str) -> Option<u64> {
+    let (_, hasta) = leer_estado().get(id).copied()?;
+    let ahora = epoch();
+    (hasta > ahora).then_some(hasta - ahora)
+}
+
+pub(crate) fn estado_worker(id: &str) -> (u64, u64) {
+    leer_estado().get(id).copied().unwrap_or((0, 0))
 }
 
 pub(super) fn anota_resultado(id: &str, bien: bool) {

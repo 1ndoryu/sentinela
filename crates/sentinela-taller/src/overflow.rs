@@ -19,6 +19,7 @@ use crate::paquete::cargo::Plan;
 use crate::taller::{OverflowCfg, TrabajadorOverflow};
 use crate::transporte;
 pub mod colab;
+pub mod creditos;
 mod estado;
 mod hermanas;
 use estado::{Slot, anota_cuota_agotada, anota_resultado, en_cooldown, leer_env, registrar, registrar_suelto, sanitiza_segmento};

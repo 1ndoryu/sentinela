@@ -37,6 +37,7 @@ pub(crate) fn ejecutar_en_colab(
     let mut cmd = ssh_taller(&ctx.ajustes.host);
     cmd.arg(format!("bash -lc {} 2>&1", cita(&script)));
     let (codigo, cola) = super::transmitir(cmd)?;
+    super::creditos::guardar_colab_si_presente(&cola);
     let total_s = inicio.elapsed().as_secs();
     let bytes = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BYTES__=").unwrap_or(0);
     let boot_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BOOT__=").unwrap_or(0);
@@ -97,7 +98,8 @@ fn script_dev66(
              echo 'colab: reconectando websocket (reintento 1/1)...' >&2; \
              correr_celda 2>&1 | tee \"$LOG\" || true; \
            fi; \
-         fi",
+         fi; \
+         colab usage 2>/dev/null || true",
         cita(dir_remoto),
         id_s = super::estado::sanitiza_segmento(&plan.id),
         ses = cita(sesion),
@@ -181,7 +183,13 @@ pub fn ejecutar_cli(accion: &str) -> i32 {
             return 64;
         }
     };
-    transporte::correr_heredando(&ajustes, &orden).unwrap_or(1)
+    let mut cmd = ssh_taller(&ajustes.host);
+    cmd.arg(&orden);
+    let Ok((codigo, cola)) = super::transmitir(cmd) else {
+        return transporte::correr_heredando(&ajustes, &orden).unwrap_or(1);
+    };
+    super::creditos::guardar_colab_si_presente(&cola);
+    codigo
 }
 
 fn ssh_taller(host: &str) -> Command {

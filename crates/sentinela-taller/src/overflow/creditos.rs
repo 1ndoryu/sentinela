@@ -1,0 +1,239 @@
+//! Vista rápida de créditos, consumo mensual, cooldowns y orden del pool (`K5`).
+//!
+//! La lectura habitual usa caché local (`creditos.tsv` + `motores.log` + `overflow-estado.tsv`)
+//! para costar ~0 ms al lanzar `sentinela cargo`; `sentinela ruta --vivo` y cada corrida/estado de
+//! `colab` refrescan el saldo real en la caché.
+
+use std::collections::BTreeMap;
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::config::Ajustes;
+use crate::overflow::colab::CU_POR_HORA;
+use crate::overflow::estado::{cooldown_restante_s, dir_estado, estado_worker, leer_env};
+use crate::sistema::transporte;
+use crate::taller::{Taller, TrabajadorOverflow};
+
+const SEGUNDOS_30_DIAS: i64 = 30 * 86_400;
+const TOPE_FREESTYLE_H: f64 = 50.0;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SaldoColab {
+    pub unidades: f64,
+    pub tasa_hr: String,
+    pub sesiones: u64,
+}
+
+fn ahora_ep() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn ruta_cache() -> std::path::PathBuf {
+    dir_estado().join("creditos.tsv")
+}
+
+/// Extrae balance, tasa/h y sesiones activas desde la salida estándar de `colab usage`.
+pub fn parsear_colab_usage(texto: &str) -> Option<SaldoColab> {
+    let mut unidades = None;
+    let mut tasa = String::from("0.00");
+    let mut sesiones = 0u64;
+    for l in texto.lines().flat_map(|line| line.split('|')) {
+        let t = l.trim().trim_start_matches("__SENTINELA_COLAB_USAGE__=").trim();
+        if let Some(rest) = t.strip_prefix("Current balance:") {
+            unidades = rest.split_whitespace().next().and_then(|s| s.parse::<f64>().ok());
+        } else if let Some(rest) = t.strip_prefix("Usage rate:") {
+            tasa = rest.split('/').next().unwrap_or("0.00").trim().to_owned();
+        } else if let Some(rest) = t.strip_prefix("Active assignments:") {
+            sesiones = rest.split_whitespace().next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+        }
+    }
+    unidades.map(|u| SaldoColab { unidades: u, tasa_hr: tasa, sesiones })
+}
+
+pub fn guardar_colab_si_presente(texto: &str) {
+    let Some(s) = parsear_colab_usage(texto) else { return };
+    let horas = (s.unidades / CU_POR_HORA).round() as u64;
+    let resumen = format!("{:.2} CU (~{}h, {}/hr, {} ses)", s.unidades, horas, s.tasa_hr, s.sesiones);
+    guardar_entrada("colab-1", &resumen);
+}
+
+pub(crate) fn guardar_entrada(id: &str, resumen: &str) {
+    let mut mapa = leer_cache();
+    let limpio: String = resumen.chars().map(|c| if matches!(c, '\t' | '\n' | '\r') { ' ' } else { c }).collect();
+    mapa.insert(id.to_owned(), (ahora_ep(), limpio));
+    let lineas: Vec<String> = mapa.iter().map(|(k, (ep, v))| format!("{k}\t{ep}\t{v}")).collect();
+    let ruta = ruta_cache();
+    if let Some(p) = ruta.parent() { let _ = std::fs::create_dir_all(p); }
+    let _ = std::fs::write(ruta, lineas.join("\n"));
+}
+
+pub(crate) fn leer_cache() -> BTreeMap<String, (u64, String)> {
+    let mut mapa = BTreeMap::new();
+    let Ok(texto) = std::fs::read_to_string(ruta_cache()) else { return mapa };
+    for l in texto.lines() {
+        let p: Vec<&str> = l.splitn(3, '\t').collect();
+        if p.len() == 3 {
+            if let Ok(ep) = p[1].parse::<u64>() { mapa.insert(p[0].to_owned(), (ep, p[2].to_owned())); }
+        }
+    }
+    mapa
+}
+
+/// Suma segundos ejecutados por motor en los últimos 30 días desde `motores.log`.
+pub fn consumo_30d_segundos() -> BTreeMap<String, u64> {
+    let Ok(texto) = std::fs::read_to_string(crate::uso::ruta_motores_log()) else { return BTreeMap::new() };
+    let desde = (ahora_ep() as i64).saturating_sub(SEGUNDOS_30_DIAS);
+    resumir_segundos_30d(&texto, desde)
+}
+
+fn resumir_segundos_30d(texto: &str, desde: i64) -> BTreeMap<String, u64> {
+    let mut mapa = BTreeMap::new();
+    for l in texto.lines() {
+        let c: Vec<&str> = l.split('\t').collect();
+        if c.len() < 9 { continue; }
+        let Ok(ep) = c[0].parse::<i64>() else { continue };
+        if ep < desde { continue; }
+        let dur = c[5].parse::<u64>().unwrap_or(0);
+        *mapa.entry(c[1].to_owned()).or_insert(0) += dur;
+    }
+    mapa
+}
+
+/// Refresca en vivo Colab (`colab usage` en `dev66`) e Instabox (`GET /v1/machines/<id>`).
+pub fn refrescar_vivo(ajustes: &Ajustes, trabajadores: &[TrabajadorOverflow]) {
+    if trabajadores.iter().any(|w| w.tipo == "colab") && transporte::host_permitido(&ajustes.host, &ajustes.host) {
+        let orden = "PATH=\"$HOME/.local/bin:$PATH\" PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring colab usage 2>/dev/null";
+        if let Ok(out) = Command::new(transporte::cliente())
+            .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", &ajustes.host, orden]).output()
+        {
+            guardar_colab_si_presente(&String::from_utf8_lossy(&out.stdout));
+        }
+    }
+    for w in trabajadores.iter().filter(|w| w.tipo == "instabox") {
+        if let Some(detalle) = consultar_instabox(w) { guardar_entrada(&w.id, &detalle); }
+    }
+}
+
+fn consultar_instabox(w: &TrabajadorOverflow) -> Option<String> {
+    use std::io::Write;
+    let env = leer_env("instabox");
+    let clave = env.get("INSTABOX_API_KEY")?;
+    let id = env.get("INSTABOX_MACHINE_ID").map(String::as_str).filter(|s| !s.is_empty()).unwrap_or(&w.maquina);
+    let url = format!("https://api.instabox.sh/v1/machines/{id}");
+    let mut hijo = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" })
+        .args(["-s", "--max-time", "5", "-K", "-", &url])
+        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null())
+        .spawn().ok()?;
+    if let Some(mut stdin) = hijo.stdin.take() {
+        let _ = writeln!(stdin, "header = \"X-API-Key: {clave}\"");
+    }
+    let out = hijo.wait_with_output().ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    let estado = v.get("state").and_then(|x| x.as_str()).unwrap_or("?");
+    let free = if v.get("free").and_then(|x| x.as_bool()).unwrap_or(true) { "free" } else { "pago" };
+    let max_m = v.get("maxRunMinutes").and_then(|x| x.as_u64()).unwrap_or(480);
+    Some(format!("{free} | {estado} | max {max_m}m"))
+}
+
+pub fn resumen_trabajador(w: &TrabajadorOverflow, cache: &BTreeMap<String, (u64, String)>, seg_30d: &BTreeMap<String, u64>) -> String {
+    let base = match w.tipo.as_str() {
+        "colab" => cache.get(&w.id).or_else(|| cache.get("colab-1"))
+            .map(|(ep, s)| format!("{s}{}", sufijo_edad(*ep)))
+            .unwrap_or_else(|| "sin cache (`sentinela ruta --vivo`)".to_owned()),
+        "freestyle" => {
+            let mins = seg_30d.get(&w.id).copied().unwrap_or(0) / 60;
+            let snap = dias_snapshot().map(|d| format!(", snap {d}d")).unwrap_or_default();
+            format!("~{mins}m/{:.0}h mes{snap} (sin API saldo)", TOPE_FREESTYLE_H)
+        }
+        "instabox" => {
+            let mins = seg_30d.get(&w.id).copied().unwrap_or(0) / 60;
+            let est = cache.get(&w.id).map(|(_, s)| s.as_str()).unwrap_or("free, sin API saldo");
+            format!("{est}, ~{mins}m mes")
+        }
+        _ => cache.get(&w.id).map(|(_, s)| s.clone()).unwrap_or_else(|| "ok".to_owned()),
+    };
+    let estado = etiqueta_disponibilidad(&w.id);
+    if estado == "disponible" { base } else { format!("{base} [{estado}]") }
+}
+
+pub fn etiqueta_disponibilidad(id: &str) -> String {
+    if let Some(s) = cooldown_restante_s(id) {
+        return format!("cooldown {}m", s.div_ceil(60));
+    }
+    let (fallos, _) = estado_worker(id);
+    if fallos > 0 { format!("aviso {fallos}f") } else { "disponible".to_owned() }
+}
+
+fn sufijo_edad(ep: u64) -> String {
+    let min = ahora_ep().saturating_sub(ep) / 60;
+    if min < 15 { String::new() } else if min < 120 { format!(" (hace {min}m)") } else { format!(" (hace {}h)", min / 60) }
+}
+
+fn dias_snapshot() -> Option<i64> {
+    let txt = std::fs::read_to_string(dir_estado().join("freestyle-snapshot.fecha")).ok()?;
+    let mut p = txt.trim().split('-');
+    let dia = crate::diagnostico::parsear_fecha(p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?)?;
+    Some(30 - (crate::diagnostico::dias_hoy() - dia))
+}
+
+/// Variante tolerante para `sentinela uso --motores`.
+pub fn linea_pool_desde_config() -> String {
+    let Ok(ajustes) = crate::config::ajustes() else { return String::new() };
+    let Ok(taller) = crate::taller::leer(&ajustes) else { return String::new() };
+    linea_pool(&taller)
+}
+
+/// 1 línea compacta leída solo desde caché/estado local (~0 ms) al lanzar `sentinela cargo`.
+pub fn linea_pool(taller: &Taller) -> String {
+    let cache = leer_cache();
+    let seg = consumo_30d_segundos();
+    let mut partes = Vec::new();
+    let lr = &taller.local_ram;
+    if cfg!(windows) && lr.activo {
+        let ok = crate::ram::sesion_activa(lr);
+        let gb = crate::ram::ram_libre_gb().map(|g| format!("{g:.1}GB")).unwrap_or_else(|| "?".into());
+        partes.push(format!("{}:({}{gb})", lr.letra, if ok { "" } else { "off/" }));
+    }
+    partes.push("66(taller)".to_owned());
+    let mut lista: Vec<&TrabajadorOverflow> = taller.overflow.trabajadores.iter().collect();
+    lista.sort_by_key(|w| w.prioridad);
+    for w in lista {
+        let corta = match w.tipo.as_str() {
+            "colab" => cache.get(&w.id).or_else(|| cache.get("colab-1"))
+                .and_then(|(_, s)| s.split(" (~").next().map(str::to_owned))
+                .unwrap_or_else(|| "? CU".to_owned()),
+            "freestyle" => {
+                let m = seg.get(&w.id).copied().unwrap_or(0) / 60;
+                let sn = dias_snapshot().map(|d| format!(", snap {d}d")).unwrap_or_default();
+                format!("~{m}m/50h{sn}")
+            }
+            "instabox" => format!("~{}m/mes", seg.get(&w.id).copied().unwrap_or(0) / 60),
+            _ => "ok".to_owned(),
+        };
+        let disp = if let Some(s) = cooldown_restante_s(&w.id) { format!(", cd {}m", s.div_ceil(60)) } else { String::new() };
+        partes.push(format!("{}({corta}{disp})", w.id));
+    }
+    format!("[pool] orden: {}", partes.join(" -> "))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn parsea_salida_colab_usage() {
+        let muestra = "Current balance: 570.61 compute units\nUsage rate: 0.26/hr\nActive assignments: 1 (taller-cpu)\n";
+        let s = parsear_colab_usage(muestra).unwrap();
+        assert!((s.unidades - 570.61).abs() < 0.01);
+        assert_eq!(s.tasa_hr, "0.26");
+        assert_eq!(s.sesiones, 1);
+    }
+
+    #[test]
+    fn suma_consumo_mensual_por_motor() {
+        let log = "1000\tfreestyle-1\tsentinela\tbuild\tok\t120\t5\t10\t0.0\n2000\tfreestyle-1\tpulso\tcheck\tok\t60\t4\t10\t0.0\n";
+        let map = resumir_segundos_30d(log, 0);
+        assert_eq!(map.get("freestyle-1"), Some(&180));
+        assert!(resumir_segundos_30d(log, 1500).get("freestyle-1") == Some(&60));
+    }
+}

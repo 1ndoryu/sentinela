@@ -56,7 +56,7 @@ fn comando(cli: Cli) -> i32 {
             sentinela_taller::diagnostico::problemas(proyecto.as_deref(), json, area.as_deref())
         }
         Comando::Uso { horas, motores } => sentinela_taller::uso::ejecutar(horas, motores),
-        Comando::Ruta { proyecto } => sentinela_taller::gestion::pool::ruta(proyecto.as_deref()),
+        Comando::Ruta { proyecto, vivo } => sentinela_taller::gestion::pool::ruta(proyecto.as_deref(), vivo),
         Comando::Cola => cola(),
         Comando::Ram(accion) => {
             let accion = match accion { RamComando::Up => "up", RamComando::Down => "down", RamComando::Status => "status" };
