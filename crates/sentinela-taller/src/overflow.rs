@@ -439,7 +439,7 @@ fn instabox_api(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, accion: 
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut hijo = match cmd.spawn() { Ok(h) => h, Err(_) => return false };
     if let Some(mut stdin) = hijo.stdin.take() {
-        let _ = write!(stdin, "header = \"X-API-Key: {}\"\n", clave);
+        let _ = writeln!(stdin, "header = \"X-API-Key: {clave}\"");
     }
     let salida = hijo.wait_with_output().ok();
     let codigo = salida.and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u32>().ok()).unwrap_or(0);

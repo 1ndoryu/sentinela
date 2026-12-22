@@ -89,7 +89,7 @@ impl CerrojoLocal {
 
     fn tomar_en(ruta: &std::path::Path) -> Option<Self> {
         if let Some(dir) = ruta.parent() { std::fs::create_dir_all(dir).ok()?; }
-        let archivo = std::fs::OpenOptions::new().create(true).write(true).open(ruta).ok()?;
+        let archivo = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(ruta).ok()?;
         archivo.try_lock().ok()?;
         Some(Self { _archivo: archivo })
     }

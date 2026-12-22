@@ -481,8 +481,7 @@ mod pruebas {
 
     #[test]
     fn el_scope_entra_en_taller_slice_con_su_aislamiento() {
-        let mut config = Config::default();
-        config.timeout_duro = Duration::ZERO; // sin tope: se prueba el contrato del scope pelado
+        let config = Config { timeout_duro: Duration::ZERO, ..Default::default() }; // sin tope: se prueba el contrato del scope pelado
         let comando: Vec<String> = ["cargo", "check"].iter().map(|s| (*s).to_owned()).collect();
         let (programa, args) = orden_de_lanzamiento(&comando, &config, true);
         assert_eq!(programa, "systemd-run");
@@ -504,8 +503,7 @@ mod pruebas {
 
     #[test]
     fn sin_scope_el_comando_va_directo() {
-        let mut config = Config::default();
-        config.timeout_duro = Duration::ZERO;
+        let config = Config { timeout_duro: Duration::ZERO, ..Default::default() };
         let comando: Vec<String> = ["true"].iter().map(|s| (*s).to_owned()).collect();
         let (programa, args) = orden_de_lanzamiento(&comando, &config, false);
         assert_eq!(programa, "true");
@@ -562,12 +560,14 @@ mod pruebas {
         let _ = std::fs::remove_dir_all(&dir);
         let Some(()) = std::fs::create_dir_all(&dir).ok() else { return };
         let ruta = dir.join("candado.lock");
-        let mut config = Config::default();
-        config.candado = ruta.clone();
-        config.log_esperas = dir.join("esperas.log");
-        config.espera = Duration::from_millis(200);
-        config.scope = false;
-        config.aislar = false;
+        let config = Config {
+            candado: ruta.clone(),
+            log_esperas: dir.join("esperas.log"),
+            espera: Duration::from_millis(200),
+            scope: false,
+            aislar: false,
+            ..Default::default()
+        };
         let Resultado::Tomado(titular) = candado::pedir(Nombre::Heavy, &ruta, Duration::ZERO) else { return };
         let (tx, rx) = std::sync::mpsc::channel();
         let config_hilo = config.clone();

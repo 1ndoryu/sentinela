@@ -81,7 +81,7 @@ impl Slot {
     pub(super) fn tomar(id: &str) -> Option<Slot> {
         let nombre = sanitiza_segmento(&format!("overflow-{id}.lock"));
         let ruta = dir_estado().join(nombre);
-        let archivo = std::fs::OpenOptions::new().create(true).write(true).open(ruta).ok()?;
+        let archivo = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(ruta).ok()?;
         archivo.try_lock().ok()?;
         Some(Slot { _archivo: archivo })
     }

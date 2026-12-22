@@ -101,7 +101,7 @@ fn candado_suite(ctx: &Contexto, op: &Opciones, cargo_args: &[String], completa:
     let sugerencia = sentinela_alcance::clasificador::filtro_de_modulo(&plan.huella.rutas)
         .map(|f| format!("sentinela cargo test {f}"))
         .unwrap_or_else(|| "sentinela cargo test <filtro>".to_owned());
-    crate::uso::comprobar(&id, &plan.huella.corta(), real, sentinela_alcance::nivel::Nivel::Completo, completa, motivo, &sugerencia).err()
+    crate::uso::comprobar(&id, plan.huella.corta(), real, sentinela_alcance::nivel::Nivel::Completo, completa, motivo, &sugerencia).err()
 }
 
 /// Separa los flags que son del taller (`--env=`, `--prepath=`, `--proyecto=`) de los de cargo.

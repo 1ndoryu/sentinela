@@ -284,7 +284,7 @@ fn fecha_de_nombre(nombre: &str) -> Option<i64> {
 fn fecha_de_cabecera(texto: &str) -> Option<i64> {
     for linea in texto.lines() {
         if let Some(resto) = linea.trim_start().strip_prefix("Actualizado:") {
-            let token = resto.trim().split_whitespace().next()?;
+            let token = resto.split_whitespace().next()?;
             let mut p = token.split('-');
             return parsear_fecha(p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?);
         }

@@ -134,6 +134,7 @@ pub fn lld_link() -> Option<PathBuf> {
 pub const MIN_ESPACIO_R_GB: f64 = 0.5;
 
 /// Espacio libre de una letra en GB (via WMI); `None` fuera de Windows o si WMI falla.
+#[cfg_attr(not(windows), allow(unused_variables))]
 pub fn espacio_libre_gb(letra: &str) -> Option<f64> {
     #[cfg(windows)]
     {
