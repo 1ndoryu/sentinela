@@ -48,6 +48,8 @@ de 1.0 GB; al cierre `OK`, 13 comprobaciones y 0 fallos). Beta: todo error o fal
 
 - [ ] `SG-42` — **`sentinela cola`: mostrar el tiempo de titularidad desde la adquisición y no desde el inicio del PID.** Evidencia (2026-12-22 18:01–18:02): titular PID 2279763 «desde 22:42:25, lleva 19:01» y PID 2285253 «desde 22:44:51, lleva 17:20» recién `adquirido` según `esperas.log` (espera 1128/1040 s); `heavy_cola.rs:7-33` usa `elapsed_pid`. Hecho cuando `sentinela cola` separe «en cola X» de «titular hace Y» con test que use un PID viejo promovido de la cola. · prioridad: baja · urgencia: normal
 
+- [ ] `SG-43` — **`sentinela close`: la tarea que se cierra no debe bloquearse por otra con su id como prefijo ni por nombrarla en prosa.** Evidencia (2026-12-22, cierre de `RD-H6` en `replica-sonido`): `cierre.rs::doc_con_tarea` hace `texto.contains(tarea)` sobre todo `roadmap.md`; con `RD-H6.6D` pendiente y una línea de prosa que decía «tras cerrar `RD-H6`», `sentinela close --tarea RD-H6` falló con «la tarea RD-H6 sigue en roadmap.md». Hecho cuando solo cuenten las líneas de tarea del roadmap (`- [ ]`/`- [~]`/`- [x]` con ese id exacto) y haya prueba con un id prefijo de otro y con la tarea nombrada en prosa.
+
 ## Bloqueos
 
 - La VPS 89 está fuera de servicio desde el 2026-12-14; el taller vive en la principal (66).

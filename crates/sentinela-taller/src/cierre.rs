@@ -236,11 +236,26 @@ fn ramas_sueltas(salida: &str, actual: &str) -> Vec<String> {
 }
 
 /// Documento (roadmap) que todavía menciona la tarea. `None` si ya no está en ninguno.
+/// Id de la tarea de una línea de checklist del roadmap (`- [ ] `ID` — ...`, con o sin énfasis).
+/// [por que no basta buscar la subcadena en todo el texto] El roadmap nombra tareas en prosa y tiene ids
+/// que empiezan por otro (`RD-H6` y `RD-H6.6D`): con `contains` la tarea corta nunca se podía cerrar.
+fn tarea_en_linea(linea: &str) -> Option<&str> {
+    let l = linea.trim_start();
+    let resto = l.strip_prefix("- [").or_else(|| l.strip_prefix("* ["))?;
+    let resto = resto[resto.find(']')? + 1..].trim_start();
+    let resto = resto.strip_prefix("**").map_or(resto, str::trim_start);
+    if let Some(t) = resto.strip_prefix('`') {
+        return t.split_once('`').map(|(id, _)| id.trim());
+    }
+    resto.split_whitespace().next().map(|t| t.trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_'))
+}
+
+/// Si `tarea` sigue como tarea en un roadmap (línea de checklist con ese id exacto).
 fn doc_con_tarea(raiz: &Path, tarea: &str) -> Option<String> {
     for doc in ["roadmap.md", "ROADMAP.md", "Agente/roadmap.md"] {
         let ruta = crate::ruta::dentro(raiz, doc);
         if let Ok(texto) = std::fs::read_to_string(&ruta) {
-            if texto.contains(tarea) { return Some(doc.to_owned()); }
+            if texto.lines().any(|l| tarea_en_linea(l) == Some(tarea)) { return Some(doc.to_owned()); }
         }
     }
     None
@@ -386,5 +401,17 @@ mod pruebas {
         assert!(doc_con_tarea(&dir, "S9").is_some());
         assert!(doc_con_tarea(&dir, "S7").is_none());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cerrar_una_tarea_no_se_bloquea_por_prefijo_ni_por_prosa() {
+        let dir = std::env::temp_dir().join(format!("sentinela-close-prefijo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        if std::fs::create_dir_all(&dir).is_err() { return; }
+        let texto = "# Roadmap\n\n## Siguiente bloque\n\n- **Tras cerrar `RD-H6` sigue el frente.**\n\n## Pendientes\n\n- [ ] `RD-H6.6D` — **Partir archivos.**\n  · plan: menciona `RD-H6` en una nota.\n";
+        if std::fs::write(dir.join("roadmap.md"), texto).is_err() { return; }
+        assert!(doc_con_tarea(&dir, "RD-H6").is_none(), "el prefijo RD-H6.6D y la prosa no deben contar");
+        assert!(doc_con_tarea(&dir, "RD-H6.6D").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
