@@ -118,7 +118,7 @@ fn auditar_huerfanas(
 
 /// SG-35: solo se cierra la sesión gestionada por sentinela (`taller-cpu`) cuando no hay uso
 /// reciente; las sesiones ajenas (p. ej. `stems`) nunca se tocan.
-fn sesiones_a_cerrar<'a>(nombres: &'a [String], sin_uso_reciente: bool) -> Vec<&'a str> {
+fn sesiones_a_cerrar(nombres: &[String], sin_uso_reciente: bool) -> Vec<&str> {
     if !sin_uso_reciente { return Vec::new(); }
     nombres.iter().filter(|n| n.as_str() == SESION).map(String::as_str).collect()
 }
@@ -156,7 +156,7 @@ fn extraer_nombres_sesiones(texto: &str) -> Vec<String> {
             continue;
         }
         let limpia = linea.replace(['│', '┃', '|'], " ");
-        let Some(primero) = limpia.trim().split_whitespace().next() else { continue };
+        let Some(primero) = limpia.split_whitespace().next() else { continue };
         let baja = primero.to_ascii_lowercase();
         if matches!(baja.as_str(), "name" | "session" | "sesión" | "sesion" | "id") {
             continue;
