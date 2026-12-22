@@ -57,7 +57,7 @@ pub(super) fn comprobar_aceleracion() -> Vec<Comprobacion> {
             nombre: "overflow".into(),
             ok: faltan.is_empty(),
             detalle: if faltan.is_empty() {
-                format!("activo, {} trabajadores con clave local", ov.trabajadores.len())
+                format!("activo, {} trabajadores con clave local ({})", ov.trabajadores.len(), resumen_overflow(&dir))
             } else {
                 format!("faltan claves: {}", faltan.join(", "))
             },
@@ -70,6 +70,25 @@ pub(super) fn comprobar_aceleracion() -> Vec<Comprobacion> {
         });
     }
     salida
+}
+
+/// C3: resumen compacto de `overflow.log` y cooldowns activos en `overflow-estado.tsv`.
+fn resumen_overflow(dir: &Path) -> String {
+    let log = crate::ruta::dentro(dir, "overflow.log");
+    let (mut ejecutados, mut reencolados, mut bytes) = (0usize, 0usize, 0u64);
+    if let Ok(texto) = std::fs::read_to_string(&log) {
+        for linea in texto.lines() {
+            let p: Vec<&str> = linea.split('\t').collect();
+            if p.len() < 9 { continue; }
+            if p[4] == "ejecutado" {
+                ejecutados += 1;
+                bytes = bytes.saturating_add(p[7].parse::<u64>().unwrap_or(0));
+            }
+            if p[8] == "1" { reencolados += 1; }
+        }
+    }
+    let mb = bytes as f64 / 1_048_576.0;
+    format!("{ejecutados} runs, {reencolados} reencolados, {mb:.1} MB subidos")
 }
 
 fn nombre_env(tipo: &str) -> String {

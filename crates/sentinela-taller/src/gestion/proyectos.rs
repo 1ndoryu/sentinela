@@ -149,6 +149,18 @@ pub fn plan_de_alta(entrada: &Path, area: &Path) -> Result<PlanAlta> {
     if !roadmap.is_file() {
         avisos.push("sin roadmap.md: añádelo antes del primer cierre (el protocolo lo exige)".to_owned());
     }
+    // G1: guias automaticas para proyectos Rust nuevos (evita caer en silencio al camino lento).
+    if let Ok(cargo) = std::fs::read_to_string(ruta.join("Cargo.toml")) {
+        if cargo.contains("sqlx") && !ruta.join(".sqlx").is_dir() {
+            avisos.push("G1: usa sqlx sin .sqlx/; corre `cargo sqlx prepare` para activar R: y overflow".to_owned());
+        }
+        if !cargo.contains("[profile.dev]") {
+            avisos.push("G1: añade [profile.dev] debug=\"line-tables-only\" y [profile.dev.package.\"*\"] opt-level=1".to_owned());
+        }
+        if ruta.join("src-tauri").is_dir() || cargo.contains("plugin-base") {
+            avisos.push("G1: proyecto Tauri/VST; declara comandos.gate en config.toml si requiere target/features".to_owned());
+        }
+    }
     if let Ok(registro) = crate::ficha::Registro::leer() {
         if registro.por_id(&id).is_some() { bail!("{id} ya está en [[registro.proyectos]] de config.toml"); }
     }

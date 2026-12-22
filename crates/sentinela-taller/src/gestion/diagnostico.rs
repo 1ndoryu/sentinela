@@ -179,6 +179,11 @@ pub fn revisar(raiz: &Path) -> Vec<(String, String)> {
     if raiz.join("target").is_dir() {
         salida.push(("rust".into(), "`target/` dentro del árbol: usa un target fuera o ignóralo".into()));
     }
+    if let Ok(cargo) = std::fs::read_to_string(raiz.join("Cargo.toml")) {
+        if cargo.contains("sqlx") && !raiz.join(".sqlx").is_dir() {
+            salida.push(("rendimiento".into(), "usa sqlx sin .sqlx/ (excluido del overflow); corre `cargo sqlx prepare`".into()));
+        }
+    }
     salida
 }
 
