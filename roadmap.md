@@ -39,8 +39,6 @@ de 1.0 GB; al cierre `OK`, 13 comprobaciones y 0 fallos). Beta: todo error o fal
 
 - [ ] `SG-25` — **Acelerar y medir `sentinela self-install` (`remoto.rs` y `build-exe.yml`):** `build-exe.yml` en Sengi Basic 8 ya compila `sentinela.exe` (Windows) en `44–64 s` y `colab-1` está medido, pero el binario Linux lo sigue compilando `remoto.rs` con `cargo build --release` (`lto = "thin"`) y `3` jobs dentro de `cm-heavy` de la `66`, en silencio total (`>/tmp/sentinela-self.log`, `~3–5 min` sin quedar en `motores.log`). Hecho cuando: (1) compile el binario Linux x86_64 fuera de la `66` (job paralelo en Sengi Basic 8 de `build-exe.yml` o en `colab-1` 8 vCPU con instalación atómica + `.prev`, manteniendo la `66` solo como respaldo); (2) imprima progreso/resumen (`[sentinela -> motor | self-install]`) y registre duración/motor en `motores.log`. · prioridad: media · urgencia: normal
 
-- [ ] `SG-43` — **`sentinela close`: la tarea que se cierra no debe bloquearse por otra con su id como prefijo ni por nombrarla en prosa.** Evidencia (2026-12-22, cierre de `RD-H6` en `replica-sonido`): `cierre.rs::doc_con_tarea` hace `texto.contains(tarea)` sobre todo `roadmap.md`; con `RD-H6.6D` pendiente y una línea de prosa que decía «tras cerrar `RD-H6`», `sentinela close --tarea RD-H6` falló con «la tarea RD-H6 sigue en roadmap.md». Hecho cuando solo cuenten las líneas de tarea del roadmap (`- [ ]`/`- [~]`/`- [x]` con ese id exacto) y haya prueba con un id prefijo de otro y con la tarea nombrada en prosa.
-
 ## Bloqueos
 
 - La VPS 89 está fuera de servicio desde el 2026-12-14; el taller vive en la principal (66).
