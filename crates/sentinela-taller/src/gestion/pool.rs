@@ -67,9 +67,6 @@ pub(super) fn comprobar_aceleracion() -> Vec<Comprobacion> {
         if let Some(snap) = comprobar_snapshot(&dir, super::diagnostico::dias_hoy()) {
             salida.push(snap);
         }
-        if let Some(gates) = comprobar_gates_recursivos() {
-            salida.push(gates);
-        }
     } else {
         salida.push(Comprobacion {
             nombre: "overflow".into(),
@@ -102,21 +99,6 @@ fn resumen_overflow(dir: &Path) -> String {
 fn nombre_env(tipo: &str) -> String {
     let limpio: String = tipo.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
     format!("overflow-{limpio}.env")
-}
-
-/// A0.3: detecta `comandos.gate` que invocan `sentinela cargo` dentro de `dev66`.
-fn comprobar_gates_recursivos() -> Option<Comprobacion> {
-    let reg = crate::ficha::Registro::leer().ok()?;
-    let malas: Vec<String> = reg.proyectos.iter()
-        .filter(|f| f.comandos.get("gate").is_some_and(|g| g.contains("sentinela cargo")))
-        .map(|f| f.id.clone())
-        .collect();
-    if malas.is_empty() { return None; }
-    Some(Comprobacion {
-        nombre: "gates".into(),
-        ok: false,
-        detalle: format!("comandos.gate con `sentinela cargo` recursivo (corre en 66, usa cargo directo): {}", malas.join(", ")),
-    })
 }
 
 /// C3: avisa si la snapshot dorada de Freestyle (30 días) está a < 5 días de caducar.

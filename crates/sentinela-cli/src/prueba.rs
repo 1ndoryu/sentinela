@@ -267,8 +267,12 @@ fn gate_de(opciones: &Opciones) -> Option<String> {
 
 /// Corre el gate de la ficha bajo el candado y firma las etapas pendientes si pasa (SG-8).
 fn correr_gate(opciones: &Opciones, plan: &Plan, pendientes: &[Etapa], gate: &str, version: &str) -> i32 {
-    eprintln!("sentinela: gate de la ficha en el taller: {gate}");
-    let linea = format!("cd {} && {}", cita(&opciones.dir_remoto), gate);
+    let adaptada = gate_para_taller(gate);
+    eprintln!("sentinela: gate de la ficha en el taller: {adaptada}");
+    let linea = format!(
+        "export PATH=\"$HOME/.cargo/bin:$HOME/.local/share/fnm/aliases/default/bin:$PATH\" XWIN_CACHE_DIR=~/.local/share/cargo-xwin; cd {} && {}",
+        cita(&opciones.dir_remoto), adaptada,
+    );
     let estado = std::process::Command::new(&opciones.lock)
         .args(["bash", "-lc", &linea])
         .env("CARGO_TARGET_DIR", &opciones.target)
@@ -283,6 +287,10 @@ fn correr_gate(opciones: &Opciones, plan: &Plan, pendientes: &[Etapa], gate: &st
         eprintln!("sentinela: sello no guardado: {e}");
     }
     0
+}
+
+fn gate_para_taller(gate: &str) -> String {
+    gate.replace("sentinela cargo ", "cargo ")
 }
 
 fn calcular(opciones: &Opciones, version: &str) -> anyhow::Result<Plan> {
@@ -397,5 +405,6 @@ mod pruebas {
         assert!(aviso_lento(Etapa::TestsCrate, Duration::from_secs(29)).is_none());
         assert!(aviso_lento(Etapa::CargoCheck, Duration::from_secs(90)).is_none(),
             "compilar lento no es un test lento");
+        assert_eq!(gate_para_taller("sentinela cargo check --tests && npm run typecheck"), "cargo check --tests && npm run typecheck");
     }
 }
