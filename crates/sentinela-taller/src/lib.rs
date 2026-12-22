@@ -19,6 +19,7 @@ pub mod mapa;
 pub mod overflow;
 pub mod paquete;
 pub mod privacidad;
+pub mod ram;
 pub mod ruta;
 pub mod sistema;
 pub mod taller;

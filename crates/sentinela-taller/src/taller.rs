@@ -50,6 +50,8 @@ pub struct Taller {
     pub proyectos: BTreeMap<String, ProyectoTaller>,
     /// Trabajadores efímeros de overflow (SG-23): apagado salvo activación expresa.
     pub overflow: OverflowCfg,
+    /// Sesion RAM local del portatil (SG-22/L1): inactiva salvo opt-in expreso.
+    pub local_ram: LocalRamCfg,
 }
 
 /// `[overflow]` de la config: interruptor global y roster de Clase A. Sin secretos aquí
@@ -61,6 +63,21 @@ pub struct OverflowCfg {
     pub umbral_cola_s: u64,
     pub timeout_s: u64,
     pub trabajadores: Vec<TrabajadorOverflow>,
+}
+
+/// `[local_ram]` de la config: guarda anti-swap y tamano de la sesion `R:` (L1). Sin secretos.
+#[derive(Debug, Clone)]
+pub struct LocalRamCfg {
+    pub activo: bool,
+    pub min_libre_gb: u64,
+    pub tamano_gb: u64,
+    pub letra: String,
+}
+
+impl Default for LocalRamCfg {
+    fn default() -> Self {
+        Self { activo: false, min_libre_gb: 6, tamano_gb: 3, letra: "R:".to_owned() }
+    }
 }
 
 /// Un trabajador efímero (`[[overflow.trabajadores]]`): rutas y límites en su disco persistente.
@@ -90,6 +107,16 @@ struct Crudo {
     taller_proyectos: CrudoTallerProyectos,
     #[serde(default)]
     overflow: CrudoOverflow,
+    #[serde(default)]
+    local_ram: CrudoLocalRam,
+}
+
+#[derive(Deserialize, Default)]
+struct CrudoLocalRam {
+    activo: Option<bool>,
+    min_libre_gb: Option<u64>,
+    tamano_gb: Option<u64>,
+    letra: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -191,6 +218,17 @@ fn overflow_cfg_desde(c: CrudoOverflow) -> OverflowCfg {
         }).collect(),
     }
 }
+/// `[local_ram]` crudo -> tipado, con los defectos del contrato (inactivo, guarda 6 GB, 3 GB en `R:`).
+fn local_ram_desde(c: CrudoLocalRam) -> LocalRamCfg {
+    let d = LocalRamCfg::default();
+    LocalRamCfg {
+        activo: c.activo.unwrap_or(false),
+        min_libre_gb: c.min_libre_gb.unwrap_or(d.min_libre_gb),
+        tamano_gb: c.tamano_gb.unwrap_or(d.tamano_gb),
+        letra: c.letra.unwrap_or(d.letra),
+    }
+}
+
 /// Parsea el texto de la config. Puro: las pruebas no necesitan archivos.
 pub fn desde_texto(texto: &str, ajustes: &Ajustes) -> anyhow::Result<Taller> {
     let crudo: Crudo = toml::from_str(texto)?;
@@ -212,6 +250,7 @@ pub fn desde_texto(texto: &str, ajustes: &Ajustes) -> anyhow::Result<Taller> {
             semilla: p.bd_rama.and_then(|b| b.semilla),
         })).collect(),
         overflow: overflow_cfg_desde(crudo.overflow),
+        local_ram: local_ram_desde(crudo.local_ram),
     })
 }
 
@@ -269,6 +308,19 @@ mod pruebas {
         assert_eq!(w.min_libre_gb, 3);
         assert_eq!(w.jobs, 2);
     }
+    #[test]
+    fn local_ram_nace_inactiva_con_sus_defectos() {
+        let t = desde_texto("[taller]\nhost = \"dev66\"\n", &ajustes()).unwrap();
+        assert!(!t.local_ram.activo);
+        assert_eq!(t.local_ram.min_libre_gb, 6);
+        assert_eq!(t.local_ram.tamano_gb, 3);
+        assert_eq!(t.local_ram.letra, "R:");
+        let t2 = desde_texto("[local_ram]\nactivo = true\nmin_libre_gb = 8\ntamano_gb = 4\nletra = \"S:\"\n", &ajustes()).unwrap();
+        assert!(t2.local_ram.activo);
+        assert_eq!(t2.local_ram.min_libre_gb, 8);
+        assert_eq!(t2.local_ram.letra, "S:");
+    }
+
     #[test]
     fn los_ignores_suman_los_del_proyecto() {
         let mut por = BTreeMap::new();

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 mod cli;
 
 use clap::Parser;
-use cli::{Cli, Comando, ConfigComando, HookComando, TallerComando};
+use cli::{Cli, Comando, ConfigComando, HookComando, RamComando, TallerComando};
 
 mod alcance;
 mod check;
@@ -57,6 +57,10 @@ fn comando(cli: Cli) -> i32 {
         }
         Comando::Uso { horas } => sentinela_taller::uso::ejecutar(horas),
         Comando::Cola => cola(),
+        Comando::Ram(accion) => {
+            let accion = match accion { RamComando::Up => "up", RamComando::Down => "down", RamComando::Status => "status" };
+            uno(sentinela_taller::ram::ejecutar(accion))
+        }
         Comando::Alta { objetivo, area, aplicar } => {
             uno(sentinela_taller::proyectos::alta(objetivo.as_deref(), area.as_deref(), aplicar))
         }

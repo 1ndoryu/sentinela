@@ -153,6 +153,9 @@ pub enum Comando {
     },
     /// Foto rapida de la cola pesada: titular, esperas y expiraciones (SG-15).
     Cola,
+    /// Sesion RAM local del portatil: `ram up|down|status` (SG-22/L1).
+    #[command(subcommand)]
+    Ram(RamComando),
     /// Da de alta un proyecto en `[[registro.proyectos]]` de `config.toml` (plan; escribe con `--aplicar`).
     Alta {
         /// Carpeta o id del proyecto; por defecto, el directorio actual.
@@ -389,6 +392,16 @@ pub enum Comando {
 }
 
 #[derive(Subcommand)]
+pub enum RamComando {
+    /// Monta la sesion `R:` (guarda de RAM y UAC una sola vez).
+    Up,
+    /// Cierra la sesion: desmonta la letra y borra la unidad ImDisk.
+    Down,
+    /// Estado de la sesion y RAM libre.
+    Status,
+}
+
+#[derive(clap::Subcommand)]
 pub enum HookComando {
     /// Instala `.git/hooks/pre-push` (idempotente), o los hooks globales con `--global`.
     Install {
