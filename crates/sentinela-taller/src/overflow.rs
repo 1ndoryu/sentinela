@@ -138,11 +138,24 @@ fn apto(ctx: &Contexto, plan: &Plan) -> bool {
     let cfg = &ctx.taller.overflow;
     if !cfg.activo || cfg.trabajadores.is_empty() || cfg.excluir.contains(&plan.id) { return false; }
     if !soporta_subcomando(&cfg.trabajadores, plan) { return false; }
-    if plan.nombre_bd.is_some() { return false; }
+    let proyecto = ctx.taller.proyectos.get(&plan.id).cloned().unwrap_or_default();
     let toml = std::fs::read_to_string(plan.raiz.join("Cargo.toml")).unwrap_or_default();
+    let sub = plan.args.first().map(String::as_str).unwrap_or("");
+    if bloquea_por_bd(&proyecto, &toml, sub, &ctx.taller.bd_subcomandos) { return false; }
     if toml.contains("sqlx") && !crate::cargo::es_sqlx_offline(&plan.raiz) { return false; }
     if hermanas_no_soportadas(&plan.raiz) { return false; }
     true
+}
+
+/// SG-38: un subcomando que toca BD no desborda si el proyecto usa BD de verdad
+/// (ficha `bd = false` lo niega; `basedatos`, `bd = true` o `sqlx` lo confirman).
+fn bloquea_por_bd(
+    proyecto: &crate::taller::ProyectoTaller,
+    cargo_toml: &str,
+    sub: &str,
+    bd_subcomandos: &[String],
+) -> bool {
+    bd_subcomandos.iter().any(|s| s == sub) && crate::cargo::usa_bd(proyecto, cargo_toml)
 }
 
 /// `--release` o `--profile release*` / `--profile=release*` / `bench`.
@@ -300,5 +313,19 @@ mod pruebas {
         assert_eq!(extraer_disponible("sin numeros"), None);
         assert_eq!(sanitiza_segmento("overflow-instabox.env"), "overflow-instabox.env");
         assert!(!sanitiza_segmento("../../etc/passwd").contains(".."));
+    }
+
+    #[test]
+    fn los_tests_sin_bd_desbordan_y_los_de_bd_no() {
+        use crate::taller::ProyectoTaller;
+        let paquete = "[package]\nname = \"limpiador-pc\"\n";
+        let subs = vec!["test".to_owned(), "bench".to_owned()];
+        assert!(!bloquea_por_bd(&ProyectoTaller { bd: Some(false), ..Default::default() }, paquete, "test", &subs));
+        assert!(!bloquea_por_bd(&ProyectoTaller::default(), paquete, "test", &subs));
+        let con_sqlx = "[package]\nname = \"app\"\n[dependencies]\nsqlx = \"0.8\"\n";
+        assert!(bloquea_por_bd(&ProyectoTaller::default(), con_sqlx, "test", &subs));
+        let con_basedatos = ProyectoTaller { basedatos: Some("app".into()), ..Default::default() };
+        assert!(bloquea_por_bd(&con_basedatos, paquete, "test", &subs));
+        assert!(!bloquea_por_bd(&con_basedatos, paquete, "check", &subs));
     }
 }

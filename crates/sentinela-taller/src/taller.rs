@@ -31,6 +31,8 @@ pub struct ProyectoTaller {
     /// Nombre de la base de trabajo cuando no se puede sacar del `[package].name` del manifiesto
     /// (dos proyectos del mismo template comparten nombre y, sin esto, colisionan en el taller).
     pub basedatos: Option<String>,
+    /// SG-38: `bd = false` en la ficha niega el uso de base de datos; `true` lo confirma.
+    pub bd: Option<bool>,
     /// Semilla que se aplica a la base de rama recién clonada.
     pub semilla: Option<String>,
 }
@@ -180,6 +182,8 @@ struct CrudoTallerProyectos {
 struct CrudoProyecto {
     #[serde(default)]
     basedatos: Option<String>,
+    #[serde(default)]
+    bd: Option<bool>,
     #[serde(default, rename = "bdRama")]
     bd_rama: Option<CrudoBdRama>,
 }
@@ -251,6 +255,7 @@ pub fn desde_texto(texto: &str, ajustes: &Ajustes) -> anyhow::Result<Taller> {
         bd_subcomandos: crudo.bd.subcomandos,
         proyectos: crudo.taller_proyectos.proyectos.into_iter().map(|(id, p)| (id, ProyectoTaller {
             basedatos: p.basedatos,
+            bd: p.bd,
             semilla: p.bd_rama.and_then(|b| b.semilla),
         })).collect(),
         overflow: overflow_cfg_desde(crudo.overflow),
@@ -363,6 +368,9 @@ basedatos = "tasks"
 
 [taller_proyectos.proyectos."PROYECTO TASKS".bdRama]
 semilla = "seed.sql"
+
+[taller_proyectos.proyectos."replica-sonido"]
+bd = false
 "#;
         let t = desde_texto(texto, &ajustes()).unwrap_or_default();
         assert_eq!(t.mutagen.as_deref(), Some("C:/bin/mutagen.exe"));
@@ -373,6 +381,7 @@ semilla = "seed.sql"
         let p = t.proyectos.get("PROYECTO TASKS").cloned().unwrap_or_default();
         assert_eq!(p.basedatos.as_deref(), Some("tasks"));
         assert_eq!(p.semilla.as_deref(), Some("seed.sql"));
+        assert_eq!(t.proyectos.get("replica-sonido").and_then(|p| p.bd), Some(false));
         assert_eq!(t.lock_url, "/usr/local/bin/cm-heavy");
     }
 }

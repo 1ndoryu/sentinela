@@ -256,14 +256,16 @@ fn planificar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<
         // El nombre sale de la misma función que usa el `up`: dos derivaciones distintas acabarían
         // apuntando a bases diferentes y los tests correrían contra una que el `up` no prepara.
         let toml = std::fs::read_to_string(raiz.join("Cargo.toml")).unwrap_or_default();
-        if let Some(nombre) = entorno::nombre_base(&toml, &rama, proyecto.basedatos.as_deref())? {
-            // En `main` la base de rama ES la de trabajo: no hay nada que clonar ni sembrar.
-            let base = entorno::nombre_base(&toml, "main", proyecto.basedatos.as_deref())?;
-            if base.as_deref() != Some(nombre.as_str()) {
-                base_bd = base;
-                semilla = proyecto.semilla.clone();
+        if usa_bd(&proyecto, &toml) {
+            if let Some(nombre) = entorno::nombre_base(&toml, &rama, proyecto.basedatos.as_deref())? {
+                // En `main` la base de rama ES la de trabajo: no hay nada que clonar ni sembrar.
+                let base = entorno::nombre_base(&toml, "main", proyecto.basedatos.as_deref())?;
+                if base.as_deref() != Some(nombre.as_str()) {
+                    base_bd = base;
+                    semilla = proyecto.semilla.clone();
+                }
+                nombre_bd = Some(nombre);
             }
-            nombre_bd = Some(nombre);
         }
     }
     Ok(Plan {
@@ -271,6 +273,14 @@ fn planificar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<
         env: op.env.clone(), prepath: op.prepath.clone(),
         nombre_bd, base_bd, semilla,
     })
+}
+
+/// SG-38: ¿el proyecto usa PostgreSQL de verdad? La ficha manda (`bd = false` lo niega,
+/// `basedatos`/`bd = true` lo confirma); si no hay ficha, manda `sqlx` en `Cargo.toml`.
+/// No vale el nombre derivado del `[package]`: todo paquete lo tiene.
+pub fn usa_bd(proyecto: &crate::taller::ProyectoTaller, cargo_toml: &str) -> bool {
+    if proyecto.bd == Some(false) { return false; }
+    proyecto.basedatos.is_some() || proyecto.bd == Some(true) || cargo_toml.contains("sqlx")
 }
 
 /// Proyecto y árbol local: el `--proyecto` del registro manda; si no, el repositorio actual.

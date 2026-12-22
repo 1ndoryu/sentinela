@@ -138,3 +138,16 @@ fn completa_y_motivo_no_llegan_a_cargo() {
     assert_eq!(m2.as_deref(), Some("porque sí"));
     assert_eq!(r2, vec!["test".to_owned()]);
 }
+
+#[test]
+fn usa_bd_mira_ficha_y_sqlx_no_el_nombre_del_paquete() {
+    use crate::taller::ProyectoTaller;
+    let paquete = "[package]\nname = \"limpiador-pc\"\n";
+    assert!(!usa_bd(&ProyectoTaller::default(), paquete));
+    assert!(!usa_bd(&ProyectoTaller { bd: Some(false), ..Default::default() }, paquete));
+    assert!(usa_bd(&ProyectoTaller { bd: Some(true), ..Default::default() }, paquete));
+    assert!(usa_bd(&ProyectoTaller { basedatos: Some("app".into()), ..Default::default() }, paquete));
+    let con_sqlx = "[package]\nname = \"app\"\n[dependencies]\nsqlx = \"0.8\"\n";
+    assert!(usa_bd(&ProyectoTaller::default(), con_sqlx));
+    assert!(!usa_bd(&ProyectoTaller { bd: Some(false), ..Default::default() }, con_sqlx));
+}
