@@ -246,14 +246,38 @@ fn es_typecheck(comando: &[String]) -> bool {
     false
 }
 
-fn sin_escritura(texto: &str) -> bool {
-    let mut l = texto.to_ascii_lowercase();
-    // Descartar salida a `/dev/null` o unir stderr no escribe archivos: sigue siendo lectura pura.
-    for inocuo in ["2>/dev/null", "1>/dev/null", ">/dev/null", "&>/dev/null", "2>&1"] {
-        l = l.replace(inocuo, "");
+/// Fin de una redirección inocua (`> /dev/null`, `2>&1`, `>&2`) que empieza en `i`, si la hay.
+fn fin_redireccion_inocua(c: &[char], i: usize) -> Option<usize> {
+    let mut j = i + 1;
+    while j < c.len() && c[j] == ' ' { j += 1; }
+    const NULO: [char; 9] = ['/', 'd', 'e', 'v', '/', 'n', 'u', 'l', 'l'];
+    if c.get(j..j + NULO.len()) == Some(&NULO) {
+        let fin = j + NULO.len();
+        let sigue_ok = c.get(fin).map_or(true, |x| !x.is_ascii_alphanumeric() && *x != '_' && *x != '/');
+        if sigue_ok { return Some(fin); }
     }
-    !l.contains('>') && !l.contains('`') && !l.contains("$(")
-        && !contiene_token(&l, "tee") && !l.contains("sed -i")
+    if c.get(j) == Some(&'&') {
+        let mut k = j + 1;
+        while k < c.len() && c[k].is_ascii_digit() { k += 1; }
+        if k > j + 1 { return Some(k); }
+    }
+    None
+}
+
+fn sin_escritura(texto: &str) -> bool {
+    let l = texto.to_ascii_lowercase();
+    let c: Vec<char> = l.chars().collect();
+    let mut limpio = String::with_capacity(l.len());
+    let mut i = 0;
+    while i < c.len() {
+        if c[i] == '>' {
+            if let Some(fin) = fin_redireccion_inocua(&c, i) { i = fin; continue; }
+        }
+        limpio.push(c[i]);
+        i += 1;
+    }
+    !limpio.contains('>') && !limpio.contains('`') && !limpio.contains("$(")
+        && !contiene_token(&limpio, "tee") && !limpio.contains("sed -i")
 }
 
 fn cuerpo_shell(comando: &[String]) -> Option<String> {
@@ -443,6 +467,8 @@ mod pruebas {
         assert!(es_ligero(&vecs(&["bash", "-lc", "tail -5 log"])));
         assert!(es_ligero(&vecs(&["bash", "-c", "md5sum /var/tmp/x 2>/dev/null; tail -3 /var/tmp/f.log"])));
         assert!(es_ligero(&vecs(&["bash", "-c", "grep -n x f 2>&1 | tail -5"])));
+        assert!(es_ligero(&vecs(&["bash", "-c", "echo hola > /dev/null; echo ok"])));
+        assert!(es_ligero(&vecs(&["bash", "-c", "md5sum /etc/hostname 2> /dev/null"])));
         assert!(!es_ligero(&vecs(&["bash", "-c", "tail a >> b"])));
         for malo in [
             ["bash", "-c", "while true; do sleep 1; tail a; done"],
