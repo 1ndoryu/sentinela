@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use crate::taller::LocalRamCfg;
 
@@ -98,12 +99,19 @@ pub fn montar(cfg: &LocalRamCfg) -> anyhow::Result<()> {
     }
     let script = format!(concat!(
         "$ErrorActionPreference='Continue'\n",
+        "Start-Transcript -Path \"$env:TEMP\\ram-montar.log\" -Force | Out-Null\n",
         "imdisk -a -t vm -s {}G -m \"{}\" -p \"/fs:ntfs /q /y\" 2>&1 | Out-Host\n",
-        "if (Test-Path '{}\\\\'') {{ New-Item -ItemType Directory -Force '{}\\target', '{}\\tmp' | Out-Null }}\n"),
+        "Start-Sleep 2\n",
+        "if (Test-Path '{}\\\\'') {{ New-Item -ItemType Directory -Force '{}\\target', '{}\\tmp' | Out-Null }}\n",
+        "Stop-Transcript | Out-Null\n"),
         cfg.tamano_gb, cfg.letra, cfg.letra, cfg.letra, cfg.letra);
     elevar(&script, "ram-montar.ps1")?;
+    for _ in 0..10 {
+        if sesion_activa(cfg) { break; }
+        std::thread::sleep(Duration::from_millis(500));
+    }
     if !sesion_activa(cfg) {
-        anyhow::bail!("{} no quedo montado (UAC cancelado, imdisk ausente o error de formato)", cfg.letra);
+        anyhow::bail!("{} no quedo montado (UAC cancelado, imdisk ausente o fallo de formato; detalle en %TEMP%\\ram-montar.log)", cfg.letra);
     }
     // Crear el target del proyecto actual si se invoca desde un repo: el nombre manda en L2.
     println!("sesion RAM montada en {} ({} GB, RAM libre {:.2} GB)", cfg.letra, cfg.tamano_gb, ram_libre_gb().unwrap_or(0.0));
@@ -117,10 +125,12 @@ pub fn desmontar(cfg: &LocalRamCfg) -> anyhow::Result<()> {
     if !sesion_activa(cfg) { println!("{}", estado(cfg)); return Ok(()); }
     let script = format!(concat!(
         "$ErrorActionPreference='Continue'\n",
+        "Start-Transcript -Path \"$env:TEMP\\ram-desmontar.log\" -Force | Out-Null\n",
         "$unidad = $null\n",
         "foreach ($linea in (imdisk -l -m \"{}\" 2>&1)) {{ if ($linea -match 'ImDisk(\\d+)') {{ $unidad = $Matches[1]; break }} }}\n",
         "imdisk -d -m \"{}\" 2>&1 | Out-Host\n",
-        "if ($null -ne $unidad) {{ imdisk -D -u $unidad 2>&1 | Out-Host }}\n"),
+        "if ($null -ne $unidad) {{ imdisk -D -u $unidad 2>&1 | Out-Host }}\n",
+        "Stop-Transcript | Out-Null\n"),
         cfg.letra, cfg.letra);
     elevar(&script, "ram-desmontar.ps1")?;
     if sesion_activa(cfg) { anyhow::bail!("{} sigue montado tras `ram down`", cfg.letra); }
@@ -150,14 +160,16 @@ fn elevar(contenido: &str, nombre: &str) -> anyhow::Result<()> {
     let dentro = ruta.parent().and_then(|p| p.canonicalize().ok()).is_some_and(|c| c.starts_with(&base));
     if !dentro { anyhow::bail!("ruta de script fuera del dir de config: {}", ruta.display()); }
     std::fs::write(&ruta, contenido)?;
-    let ruta_txt = ruta.to_string_lossy().into_owned();
+    // `canonicalize` en Windows deja el prefijo verbatim `\\?\`, que `pwsh -File` puede no abrir.
+    let ruta_txt = ruta.to_string_lossy().strip_prefix(r"\\?\").unwrap_or(&ruta.to_string_lossy()).to_owned();
     let lista = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &ruta_txt]
         .iter().map(|a| crate::cita::cita(a)).collect::<Vec<_>>().join(", ");
     let orden = format!("Start-Process pwsh -Verb RunAs -Wait -ArgumentList {lista}");
     let estado = Command::new("pwsh").args(["-NoProfile", "-Command", &orden])
         .stdin(Stdio::null()).status();
     match estado {
-        Ok(_) => Ok(()),
+        Ok(s) if s.success() => Ok(()),
+        Ok(s) => anyhow::bail!("elevacion cancelada o el script elevado fallo (pwsh exit {})", s.code().unwrap_or(-1)),
         Err(e) => anyhow::bail!("no se pudo lanzar la sesion elevada: {e}"),
     }
 }
