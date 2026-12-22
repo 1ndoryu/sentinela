@@ -234,9 +234,16 @@ fn despertar(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::
         }
         "instabox" => {
             instabox_destino(env)?;
-            let codigo = ssh_cmd(env).arg("true").stdout(Stdio::null()).stderr(Stdio::null()).status()
-                .map(|s| s.code().unwrap_or(1)).unwrap_or(1);
-            if codigo == 0 { Ok(()) } else { anyhow::bail!("instabox no responde por SSH (máquina dormida sin API)") }
+            // E2: con INSTABOX_API_KEY se pide resume por API y se sondea ssh hasta 60 s;
+            // sin clave se conserva la sonda ssh (si esta dormida, el despachador salta al siguiente).
+            if env.contains_key("INSTABOX_API_KEY") { let _ = instabox_api(w, env, "resume"); }
+            for _ in 0..30 {
+                let codigo = ssh_cmd(env).arg("true").stdout(Stdio::null()).stderr(Stdio::null()).status()
+                    .map(|s| s.code().unwrap_or(1)).unwrap_or(1);
+                if codigo == 0 { return Ok(()); }
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            anyhow::bail!("instabox no responde por SSH tras resume (clave ausente o maquina dormida)")
         }
         otro => anyhow::bail!("tipo de trabajador desconocido: {otro}"),
     }
@@ -254,6 +261,23 @@ fn freestyle_en_marcha(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -
     false
 }
 fn pausar_despues(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) {
+    if w.tipo == "instabox" {
+        // Suspend desacoplado (10 s de gracia): sin clave, la maquina se autopausa por inactividad.
+        if let Some(clave) = env.get("INSTABOX_API_KEY") {
+            let url = format!("https://api.instabox.sh/v1/machines/{}/suspend", w.maquina);
+            let mut cmd = if cfg!(windows) {
+                let mut c = Command::new("cmd");
+                c.args(["/C", &format!("timeout /t 10 /nobreak >nul && curl.exe -s -o NUL -X POST -H \"X-API-Key: %INSTABOX_API_KEY%\" {}", url)]);
+                c
+            } else {
+                let mut c = Command::new("sh");
+                c.args(["-c", &format!("sleep 10; curl -s -o /dev/null -X POST -H \"X-API-Key: $INSTABOX_API_KEY\" {}", url)]);
+                c
+            };
+            let _ = cmd.env("INSTABOX_API_KEY", clave).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        }
+        return;
+    }
     if w.tipo != "freestyle" { return; }
     let clave = match env.get("FREESTYLE_API_KEY") { Some(k) => k.clone(), None => return };
     let orden = format!("npx -y freestyle@latest vm pause {}", cita(&w.maquina));
@@ -401,6 +425,25 @@ fn freestyle_cmd(env: &BTreeMap<String, String>) -> (Command, ()) {
     cmd.args(["-y", "freestyle@latest"]);
     if let Some(k) = env.get("FREESTYLE_API_KEY") { cmd.env("FREESTYLE_API_KEY", k); }
     (cmd, ())
+}
+
+/// POST a la API de Instabox (E2): `resume`, `start` o `suspend` sobre w.maquina.
+/// La clave viaja por stdin de curl (-K -), nunca en argv ni en config.toml.
+fn instabox_api(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, accion: &str) -> bool {
+    use std::io::Write;
+    let Some(clave) = env.get("INSTABOX_API_KEY") else { return false };
+    let url = format!("https://api.instabox.sh/v1/machines/{}/{}", w.maquina, accion);
+    let nulo = if cfg!(windows) { "NUL" } else { "/dev/null" };
+    let mut cmd = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
+    cmd.args(["-s", "-o", nulo, "-w", "%{http_code}", "-X", "POST", "-K", "-", &url])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut hijo = match cmd.spawn() { Ok(h) => h, Err(_) => return false };
+    if let Some(mut stdin) = hijo.stdin.take() {
+        let _ = write!(stdin, "header = \"X-API-Key: {}\"\n", clave);
+    }
+    let salida = hijo.wait_with_output().ok();
+    let codigo = salida.and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u32>().ok()).unwrap_or(0);
+    (200..300).contains(&codigo)
 }
 
 fn ssh_cmd(env: &BTreeMap<String, String>) -> Command {
