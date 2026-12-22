@@ -151,7 +151,6 @@ fn tomar_candado(config: &Config, comando: &[String], inicio: Instant) -> Option
         eprintln!("sentinela heavy: no se pudo abrir {}: {e}", ruta.display());
         return None;
     }
-    let dueno = candado::Dueno::actual(&candado::proyecto_por_defecto(), &comando.join(" "));
     // Turno FIFO: sin él, dos esperas se adelantan entre sí según la suerte del sondeo.
     let turno = cola::anotarse(ruta);
     let mut fin = Instant::now() + config.espera;
@@ -161,7 +160,7 @@ fn tomar_candado(config: &Config, comando: &[String], inicio: Instant) -> Option
         if primero {
             if let Resultado::Tomado(c) = candado::pedir(Nombre::Heavy, ruta, Duration::ZERO) {
                 if let Some(t) = &turno { cola::salir(ruta, t); }
-                return Some(c.con_dueno(dueno));
+                return Some(c.con_dueno(candado::Dueno::actual(&candado::proyecto_por_defecto(), &comando.join(" "))));
             }
         }
         if !avisado {
@@ -204,7 +203,6 @@ fn sin_espera_umbral() -> Option<Duration> {
 /// Sonda atomica SG-23: candado libre y sin cola viva se toma; ocupado mas alla del umbral (o con cola) sale Err(76). Nunca se anota en la FIFO.
 fn tomar_candado_sin_espera(config: &Config, comando: &[String], umbral: Duration) -> Result<candado::Candado, i32> {
     let ruta = &config.candado;
-    let dueno = candado::Dueno::actual(&candado::proyecto_por_defecto(), &comando.join(" "));
     let fin = Instant::now() + umbral;
     loop {
         // Sonda 0 s (E2): si el titular vivo ya lleva mas del umbral, se desborda al instante.
@@ -217,7 +215,7 @@ fn tomar_candado_sin_espera(config: &Config, comando: &[String], umbral: Duratio
             registrar(&config.log_esperas, Duration::ZERO, "desbordable", comando, "motivo=cola"); return Err(76);
         }
         match candado::pedir(Nombre::Heavy, ruta, Duration::ZERO) {
-            Resultado::Tomado(c) => return Ok(c.con_dueno(dueno)),
+            Resultado::Tomado(c) => return Ok(c.con_dueno(candado::Dueno::actual(&candado::proyecto_por_defecto(), &comando.join(" ")))),
             Resultado::Ocupado { .. } => {}
             Resultado::SinArchivo(e) => { eprintln!("sentinela heavy: no se pudo abrir {}: {e}", ruta.display()); return Err(75); }
         }

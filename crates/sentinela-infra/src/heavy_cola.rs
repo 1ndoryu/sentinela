@@ -29,7 +29,7 @@ pub fn foto_cola(config: &crate::heavy::Config) -> String {
     let mut salida = Vec::new();
     match candado::leer_dueno_completo(&config.candado) {
         Some(d) if candado::vive(d.pid) => {
-            let lleva = elapsed_pid(d.pid).map(|s| format!(", lleva {}", fmt_duracion(s))).unwrap_or_default();
+            let lleva = candado::edad_dueno(&config.candado).map(|s| format!(", lleva {}", fmt_duracion(s))).unwrap_or_default();
             salida.push(format!("titular: PID {} (proyecto: {}, cmd: {}) desde {}{}", d.pid, d.proyecto, d.cmd, d.desde, lleva));
         }
         _ => salida.push("titular: nadie (candado libre)".to_owned()),
@@ -47,4 +47,36 @@ pub fn foto_cola(config: &crate::heavy::Config) -> String {
     }
     salida.push(format!("expiradas recientes (ultimas 300 lineas del registro): {}", expiradas_recientes(&config.log_esperas)));
     salida.join("\n")
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn foto_cola_mide_al_titular_desde_el_buzon_no_desde_el_pid() {
+        let dir = std::env::temp_dir().join(format!("sentinela-cola-{}", std::process::id()));
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let buzon = dir.join("cm-heavy.lock.owner");
+        let pid = std::process::id();
+        assert!(std::fs::write(&buzon, format!("pid={pid}\tproyecto=demo\tcmd=sleep 1\tdesde=2026-12-22 23:00:00")).is_ok());
+        let Ok(archivo) = std::fs::OpenOptions::new().write(true).open(&buzon) else {
+            assert!(false);
+            return;
+        };
+        let hace = SystemTime::now() - Duration::from_secs(125);
+        assert!(archivo.set_times(std::fs::FileTimes::new().set_modified(hace)).is_ok());
+        let config = crate::heavy::Config {
+            candado: dir.join("cm-heavy.lock"),
+            log_esperas: dir.join("esperas.log"),
+            espera: Duration::from_secs(900),
+            espera_max: Duration::from_secs(14400),
+            ..crate::heavy::Config::default()
+        };
+        let foto = foto_cola(&config);
+        assert!(foto.contains("titular: PID"), "{foto}");
+        assert!(foto.contains("lleva 2:05"), "{foto}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

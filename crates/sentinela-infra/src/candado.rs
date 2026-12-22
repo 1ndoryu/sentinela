@@ -227,6 +227,12 @@ pub fn leer_dueno_completo(ruta: &Path) -> Option<Dueno> {
     Dueno::leer(&std::fs::read_to_string(buzon(ruta)).ok()?)
 }
 
+/// SG-42: segundos desde que se adquirió el candado (mtime del buzón, escrito al tomarlo).
+pub fn edad_dueno(ruta: &Path) -> Option<u64> {
+    let meta = std::fs::metadata(buzon(ruta)).ok()?;
+    meta.modified().ok()?.elapsed().ok().map(|d| d.as_secs())
+}
+
 /// Proyecto del proceso: `CM_PROYECTO` o el nombre de la carpeta actual.
 pub fn proyecto_por_defecto() -> String {
     if let Ok(p) = std::env::var("CM_PROYECTO") { if !p.trim().is_empty() { return p; } }
