@@ -49,7 +49,7 @@ no aplican —`sentinela cargo` siempre compila en el taller— y se avisan y de
   Límite conocido: un consumidor fuera de las carpetas hermanas, o que importe el CSS por ruta
   relativa sin declararlo en ningún manifiesto, no se detecta (pide excepción escrita con motivo).
 - `.sentinelaignore` (sintaxis `.gitignore`) excluye carpetas ajenas o legacy; una subcarpeta con `.sentinelaignore` vacío queda ignorada entera (en la raíz vacío no ignora el proyecto).
-- `sentinela guardia` (`on|off|estado|modo aviso|bloqueo|comprobar -- <cmd>|hook-claude`) bloquea `ssh`/`scp`/`sftp`, pesados locales, `git` destructivo y legacy; `coolify-manager` siempre pasa; escape `SENTINELA_PASAR=1`. Wrappers: `scripts/guardia.bash`, `scripts/guardia.ps1`.
+- `sentinela guardia` (`on|off|estado|modo aviso|bloqueo|comprobar -- <cmd>|hook-claude`) bloquea `ssh`/`scp`/`sftp`, pesados locales, `git` destructivo y legacy; `coolify-manager` siempre pasa; escape `SENTINELA_PASAR=1`. Wrappers: `scripts/guardia.bash`, `scripts/guardia.ps1` (los perfiles de PowerShell 5.1 y 7 cargan `guardia.ps1`). En OpenCode V2 el plugin local `~/.config/opencode/plugins/sentinela-guardia.js` (`sentinela.guardia`, hook `execute.before` → `hook-claude`) bloquea `shell` directo y `tools.shell` dentro de `execute`, sin aceptar `SENTINELA_PASAR` inline; su empaquetado y el shell directo de la API/UI están en `SG-27`.
 - `sentinela hook install --global` instala hooks de Git globales (`core.hooksPath`) acotados a `area-trabajo`: `pre-commit` (secretos + `privacidad --staged`) y `pre-push` (sello).
 
 ## Configuración
