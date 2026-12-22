@@ -166,7 +166,8 @@ fn elevar(contenido: &str, nombre: &str) -> anyhow::Result<()> {
     let ruta_txt = ruta.to_string_lossy().strip_prefix(r"\\?\").unwrap_or(&ruta.to_string_lossy()).to_owned();
     let lista = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &ruta_txt]
         .iter().map(|a| crate::cita::cita(a)).collect::<Vec<_>>().join(", ");
-    let orden = format!("Start-Process pwsh -Verb RunAs -Wait -ArgumentList {lista}");
+    // Ventana oculta: sin consola visible no hay modo seleccion que pause el script (visto en L3); el transcript deja el detalle.
+    let orden = format!("Start-Process pwsh -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList {lista}");
     let estado = Command::new("pwsh").args(["-NoProfile", "-Command", &orden])
         .stdin(Stdio::null()).status();
     match estado {
