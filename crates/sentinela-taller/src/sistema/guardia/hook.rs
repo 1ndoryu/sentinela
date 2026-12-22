@@ -88,6 +88,97 @@ fn es_asignacion(token: &str) -> bool {
     }
 }
 
+/// SG-34: salta los prefijos neutros que ejecutan otro comando (`timeout 5`, `env X=1`,
+/// `nice -n 5`, `command`, `xargs`, `nohup`, `setsid`, `exec`, `time`, `stdbuf`, `ionice`)
+/// y devuelve los tokens desde el comando real. `command -v`/`-V` solo consultan la ruta.
+fn desenvolver_prefijos(tokens: &[String]) -> &[String] {
+    let mut i = 0;
+    loop {
+        while i < tokens.len() && es_asignacion(&tokens[i]) { i += 1; }
+        let Some(tok) = tokens.get(i) else { break };
+        match base(tok).as_str() {
+            "env" => {
+                i += 1;
+                while i < tokens.len() {
+                    let b = tokens[i].as_str();
+                    if es_asignacion(b) { i += 1; continue; }
+                    if matches!(b, "-u" | "--unset" | "-C" | "--chdir" | "-S" | "--split-string") {
+                        i += 2; continue;
+                    }
+                    if b.starts_with('-') { i += 1; continue; }
+                    break;
+                }
+            }
+            "timeout" => {
+                i += 1;
+                while i < tokens.len() {
+                    let b = tokens[i].as_str();
+                    if b == "--" { i += 1; break; }
+                    if matches!(b, "-k" | "--kill-after" | "-s" | "--signal") { i += 2; continue; }
+                    if b.starts_with('-') { i += 1; continue; }
+                    break;
+                }
+                if i < tokens.len() { i += 1; }
+            }
+            "nice" => {
+                i += 1;
+                while i < tokens.len() {
+                    let b = tokens[i].as_str();
+                    if matches!(b, "-n" | "--adjustment") { i += 2; continue; }
+                    if b.starts_with('-') { i += 1; continue; }
+                    break;
+                }
+            }
+            "ionice" | "stdbuf" => {
+                i += 1;
+                while i < tokens.len() {
+                    let b = tokens[i].as_str();
+                    if matches!(b, "-c" | "-n" | "-p" | "-P" | "-u" | "-i" | "-o" | "-e"
+                        | "--input" | "--output" | "--error" | "--class" | "--classdata") {
+                        i += 2; continue;
+                    }
+                    if b.starts_with('-') { i += 1; continue; }
+                    break;
+                }
+            }
+            "time" => {
+                i += 1;
+                while i < tokens.len() && tokens[i].starts_with('-') {
+                    let b = tokens[i].as_str();
+                    if matches!(b, "-f" | "-o" | "--format" | "--output") { i += 2; continue; }
+                    i += 1;
+                }
+            }
+            "command" => {
+                if tokens.get(i + 1).is_some_and(|t| t.as_str() == "-v" || t.as_str() == "-V") { break; }
+                i += 1;
+                while i < tokens.len() && tokens[i].starts_with('-') { i += 1; }
+            }
+            "exec" | "nohup" | "setsid" => {
+                i += 1;
+                while i < tokens.len() && tokens[i].starts_with('-') { i += 1; }
+            }
+            "xargs" => {
+                i += 1;
+                while i < tokens.len() {
+                    let b = tokens[i].as_str();
+                    if b == "--" { i += 1; break; }
+                    if matches!(b, "-a" | "--arg-file" | "-d" | "--delimiter" | "-E" | "--eof"
+                        | "-I" | "--replace" | "-L" | "--max-lines" | "-n" | "--max-args"
+                        | "-P" | "--max-procs" | "-s" | "--max-chars") {
+                        i += 2; continue;
+                    }
+                    if b.starts_with('-') { i += 1; continue; }
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    let i = i.min(tokens.len());
+    &tokens[i..]
+}
+
 /// `sentinela guardia hook-claude`: lee el JSON de `PreToolUse` por stdin.
 ///
 /// Devuelve `2` (bloqueo de Claude Code) con una línea accionable en stderr si algún segmento
@@ -99,7 +190,17 @@ pub fn hook_claude(entrada_json: &str) -> i32 {
         registrar_bypass(&comando);
         return 0;
     }
-    hook_claude_con(&comando, &leer())
+    let estado = leer();
+    let codigo = hook_claude_con(&comando, &estado);
+    if codigo == 2 {
+        // SG-37: el motivo queda en guardia-bloqueos.log (sin el comando, por privacidad).
+        let mut bloqueos = Vec::new();
+        recolectar_bloqueos(&comando, 0, &mut bloqueos);
+        if let Some(b) = bloqueos.first() {
+            super::registrar_bloqueo(&b.motivo, &b.sugerencia);
+        }
+    }
+    codigo
 }
 
 /// Clasificación del hook con el estado ya leído (no acepta `SENTINELA_PASAR=1` inline).
@@ -132,19 +233,18 @@ fn recolectar_bloqueos(texto: &str, prof: u8, salida: &mut Vec<Bloqueo>) {
 }
 
 fn recolectar_en_tokens(tokens: &[String], prof: u8, salida: &mut Vec<Bloqueo>) {
-    let mut i = 0;
-    while i < tokens.len() && es_asignacion(&tokens[i]) { i += 1; }
-    if i >= tokens.len() { return; }
-    if let Some(bloqueo) = clasificar(&tokens[i..]) {
+    let tokens = desenvolver_prefijos(tokens);
+    if tokens.is_empty() { return; }
+    if let Some(bloqueo) = clasificar(tokens) {
         salida.push(bloqueo);
         return;
     }
     if prof >= 2 { return; }
-    if let Some(sub) = payload_subshell(&tokens[i..]) {
+    if let Some(sub) = payload_subshell(tokens) {
         recolectar_bloqueos(&sub, prof + 1, salida);
         return;
     }
-    if let Some(sub) = payload_run(&tokens[i..]) {
+    if let Some(sub) = payload_run(tokens) {
         if let Some(b) = bloqueo_en_payload(&sub, 0) {
             salida.push(b);
             return;
@@ -183,10 +283,8 @@ fn payload_run(tokens: &[String]) -> Option<String> {
 fn bloqueo_en_payload(texto: &str, prof: u8) -> Option<Bloqueo> {
     for segmento in segmentos(texto) {
         let tokens = tokenizar(&segmento);
-        let mut i = 0;
-        while i < tokens.len() && es_asignacion(&tokens[i]) { i += 1; }
-        if i >= tokens.len() { continue; }
-        let resto = &tokens[i..];
+        let resto = desenvolver_prefijos(&tokens);
+        if resto.is_empty() { continue; }
         let primero = base(&resto[0]);
         let bloq = |motivo: &str, sug: &str| Some(Bloqueo { motivo: motivo.to_owned(), sugerencia: sug.to_owned() });
         if matches!(primero.as_str(), "sleep" | "start-sleep") {

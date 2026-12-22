@@ -488,4 +488,14 @@ mod pruebas {
         assert!(bloqueo_run(&vecs(&["nohup", "mi-bin", "&"])).is_some());
         assert!(bloqueo_run(&vecs(&["cargo", "build", "--release"])).is_none());
     }
+
+    #[test]
+    fn los_prefijos_no_esquivan_el_bloqueo_en_run() {
+        let c = |v: &[&str]| sentinela_taller::guardia::bloqueo_en_run(&vecs(v));
+        assert!(c(&["bash", "-c", "timeout 5 sleep 5"]).is_some());
+        assert!(c(&["bash", "-c", "nice -n 5 cargo test"]).is_some());
+        assert!(c(&["env", "X=1", "ssh", "dev66", "ls"]).is_some());
+        assert!(c(&["timeout", "5", "tail", "-5", "/tmp/x"]).is_none());
+        assert!(c(&["env", "X=1", "grep", "-n", "x", "archivo"]).is_none());
+    }
 }

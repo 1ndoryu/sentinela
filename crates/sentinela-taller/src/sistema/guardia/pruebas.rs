@@ -190,6 +190,37 @@ fn sentinela_run_bloquea_sleep_tmux_y_base64() {
 }
 
 #[test]
+fn los_prefijos_neutros_no_esquivan_la_guardia() {
+    let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };
+    for cmd in [
+        "timeout 240 env X=1 colab new -s stems --gpu T4",
+        "env X=1 ssh dev66 true",
+        "timeout 5 cargo test",
+        "nice -n 5 cargo build",
+        "command cargo test",
+        "xargs -n 1 ssh dev66 true",
+        "nohup cargo test",
+        "sentinela run -- bash -c \"timeout 5 sleep 5\"",
+        "sentinela run -- bash -c \"timeout 5 cargo test\"",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 2, "debió bloquear: {cmd}");
+    }
+    for cmd in [
+        "timeout 5 tail -5 /tmp/x",
+        "env RUST_LOG=1 grep -n x archivo | tail -5",
+        "command -v cargo",
+        "nice -n 5 tail -5 /tmp/x",
+        "sentinela cargo test x",
+        "sentinela run -- tail -5 /tmp/x",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 0, "falso positivo en: {cmd}");
+    }
+    assert!(bloqueo_en_run(&vec_tokens(&["bash", "-c", "timeout 5 sleep 5"])).is_some_and(|m| m.contains("no se duerme")));
+    assert!(bloqueo_en_run(&vec_tokens(&["timeout", "5", "cargo", "test"])).is_some_and(|m| m.contains("cargo")));
+    assert!(bloqueo_en_run(&vec_tokens(&["sh", "-c", "timeout 40 env X=1 colab sessions"])).is_some_and(|m| m.contains("colab")));
+}
+
+#[test]
 fn el_plugin_de_opencode_se_instala_con_sus_dos_hooks() {
     assert!(PLUGIN_OPENCODE.contains("execute.before"));
     assert!(PLUGIN_OPENCODE.contains("create.before"));

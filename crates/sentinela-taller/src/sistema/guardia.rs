@@ -380,6 +380,20 @@ fn registrar_bypass(comando: &str) {
     }
 }
 
+/// SG-37: anota cada bloqueo del hook (fecha, motivo y sugerencia; sin el comando).
+pub(super) fn registrar_bloqueo(motivo: &str, sugerencia: &str) {
+    use std::io::Write;
+    let ruta = marca().with_file_name("guardia-bloqueos.log");
+    if let Some(p) = ruta.parent() { let _ = std::fs::create_dir_all(p); }
+    let ep = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let limpio = |s: &str| -> String {
+        s.chars().map(|c| if matches!(c, '\n' | '\r' | '\t') { ' ' } else { c }).collect()
+    };
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(ruta) {
+        let _ = writeln!(f, "{ep}\t{}\t{}", limpio(motivo), limpio(sugerencia));
+    }
+}
+
 /// Decisión del guard para un comando: `0` pasa, `75` se rechaza en modo bloqueo.
 pub fn comprobar(comando: &[String]) -> i32 {
     if std::env::var_os("SENTINELA_PASAR").is_some_and(|v| v == "1") {
