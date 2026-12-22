@@ -414,7 +414,7 @@ pub fn comprobar(comando: &[String]) -> i32 {
 mod hook;
 mod plugin;
 
-pub use hook::{bloqueo_en_run, hook_claude};
+pub use hook::{bloqueo_en_run, desenvolver_prefijos, hook_claude};
 
 /// `sentinela guardia instalar-opencode`: instala el plugin local y deja el siguiente paso.
 pub fn instalar_opencode() -> i32 { plugin::instalar() }

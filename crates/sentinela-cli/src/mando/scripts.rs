@@ -1,24 +1,53 @@
-//! SG-40: bloqueo de scripts (`bash foo.sh`) que invocan `cargo`/`rustc` directo dentro de
-//! `sentinela run` en la 66; el trabajo debe pasar por `sentinela cargo` (pool) o `--colab`.
+//! SG-40/SG-44/SG-46: bloqueo de scripts en `sentinela run` cuando invocan `cargo`/`rustc`
+//! directo o trabajo CPU pesado (render/auditar/npm/vite/pytest) en la 66; debe pasar por
+//! `sentinela cargo` (pool) o `sentinela run --colab`.
 
 use super::{binario_base, contiene_token, segmentos_shell};
+use sentinela_taller::guardia::desenvolver_prefijos;
 
-/// SG-40: rutas de scripts ejecutados con `bash`/`sh` (`bash script.sh`, `sh -e script.sh`),
-/// también dentro de un `bash -c`/`-lc`.
+const TRABAJO_PESADO: &[&str] = &["render", "auditar", "npm", "npx", "pnpm", "yarn", "vite", "pytest"];
+const MSG_CARGO: &str = "sentinela run: no ejecutes scripts con `cargo`/`rustc` directo en la 66; usa `sentinela cargo …` (va a colab-1) o `sentinela run --colab -- …`";
+const MSG_PESADO: &str = "sentinela run: el script ejecuta trabajo CPU pesado en la 66; usa `sentinela run --colab -- bash <script>` o `sentinela cargo …`";
+
+/// ¿El token iniicial parece una ruta a un script ejecutable (p. ej. `./build.sh`)?
+fn es_ruta_de_script(token: &str) -> bool {
+    token.contains('/') || token.starts_with('.') || token.ends_with(".sh")
+}
+
+fn agregar_payload(texto: &str, prof: u8, rutas: &mut Vec<String>) {
+    if prof >= 2 { return; }
+    for segmento in segmentos_shell(texto) {
+        let tokens: Vec<String> = segmento.split_whitespace().map(str::to_owned).collect();
+        rutas.extend(scripts_del_comando(&tokens, prof + 1));
+    }
+}
+
+/// SG-44: rutas de scripts en `bash`/`sh` (también con prefijos neutros/asignaciones,
+/// dentro de `bash -c`/`-lc`, `source`/`.`, redirección `< fichero` y ejecución `./script`).
 fn scripts_del_comando(comando: &[String], prof: u8) -> Vec<String> {
     let mut rutas = Vec::new();
-    let Some(primero) = comando.first() else { return rutas };
-    if !matches!(binario_base(primero).as_str(), "bash" | "sh") { return rutas; }
+    let tokens = desenvolver_prefijos(comando);
+    let Some(primero) = tokens.first() else { return rutas };
+    let nombre = binario_base(primero);
+    if matches!(nombre.as_str(), "source" | ".") {
+        if let Some(p) = tokens.get(1) {
+            if !p.is_empty() { rutas.push(p.clone()); }
+        }
+        return rutas;
+    }
+    if !matches!(nombre.as_str(), "bash" | "sh") {
+        if es_ruta_de_script(primero) { rutas.push(primero.clone()); }
+        return rutas;
+    }
     let mut i = 1;
-    let mut payload = None;
-    while i < comando.len() {
-        let t = &comando[i];
+    while i < tokens.len() {
+        let t = &tokens[i];
         if t == "--" { i += 1; break; }
         if t.starts_with('-') || t.starts_with('+') {
             let baja = t.to_ascii_lowercase();
             if baja.contains('c') && !baja.starts_with("--") {
-                payload = comando.get(i + 1).cloned();
-                break;
+                if let Some(texto) = tokens.get(i + 1) { agregar_payload(texto, prof, &mut rutas); }
+                return rutas;
             }
             let consume = (baja.ends_with('o') && !baja.starts_with("--"))
                 || matches!(baja.as_str(), "--rcfile" | "--init-file");
@@ -27,32 +56,42 @@ fn scripts_del_comando(comando: &[String], prof: u8) -> Vec<String> {
         }
         break;
     }
-    if let Some(texto) = payload {
-        if prof < 2 {
-            for segmento in segmentos_shell(&texto) {
-                let tokens: Vec<String> = segmento.split_whitespace().map(str::to_owned).collect();
-                rutas.extend(scripts_del_comando(&tokens, prof + 1));
-            }
+    if let Some(t) = tokens.get(i) {
+        if let Some(p) = t.strip_prefix('<') {
+            let destino = if p.is_empty() { tokens.get(i + 1).map(String::as_str).unwrap_or("") } else { p };
+            if !destino.is_empty() { rutas.push(destino.to_owned()); }
+        } else if !t.is_empty() {
+            rutas.push(t.clone());
         }
-        return rutas;
-    }
-    if let Some(t) = comando.get(i) {
-        if !t.is_empty() { rutas.push(t.clone()); }
     }
     rutas
 }
 
-/// SG-40: ¿el script llama a `cargo`/`rustc` directamente? Ignora líneas de comentario.
-fn texto_invoca_cargo(texto: &str) -> bool {
-    texto.lines().any(|linea| {
+fn lineas_utiles(texto: &str) -> impl Iterator<Item = &str> {
+    texto.lines().filter_map(|linea| {
         let limpia = linea.split(" #").next().unwrap_or(linea).trim();
-        if limpia.is_empty() || limpia.starts_with('#') { return false; }
-        let baja = limpia.to_ascii_lowercase();
-        contiene_token(&baja, "cargo") || contiene_token(&baja, "rustc")
+        (!limpia.is_empty() && !limpia.starts_with('#')).then_some(limpia)
     })
 }
 
-/// SG-40: un script (`bash foo.sh`) que invoca `cargo`/`rustc` directo no puede correr bajo
+fn texto_invoca(texto: &str, tokens: &[&str]) -> bool {
+    lineas_utiles(texto).any(|linea| {
+        let baja = linea.to_ascii_lowercase();
+        tokens.iter().any(|t| contiene_token(&baja, t))
+    })
+}
+
+/// SG-40: ¿el script llama a `cargo`/`rustc` directamente? Ignora líneas de comentario.
+fn texto_invoca_cargo(texto: &str) -> bool {
+    texto_invoca(texto, &["cargo", "rustc"])
+}
+
+/// SG-46: ¿el script ejecuta trabajo CPU no-cargo que deba ir a `--colab`?
+fn texto_trabajo_pesado(texto: &str) -> bool {
+    texto_invoca(texto, TRABAJO_PESADO)
+}
+
+/// SG-40/SG-44/SG-46: un script con `cargo`/`rustc` directo o trabajo pesado no puede correr bajo
 /// `sentinela run` en la 66: debe pasar por `sentinela cargo` (pool) o `--colab`.
 fn bloqueo_script_en(cwd: &std::path::Path, comando: &[String]) -> Option<&'static str> {
     for ruta in scripts_del_comando(comando, 0) {
@@ -66,9 +105,8 @@ fn bloqueo_script_en(cwd: &std::path::Path, comando: &[String]) -> Option<&'stat
         };
         let Some(candidato) = candidato else { continue };
         let Ok(texto) = std::fs::read_to_string(candidato) else { continue };
-        if texto_invoca_cargo(&texto) {
-            return Some("sentinela run: no ejecutes scripts con `cargo`/`rustc` directo en la 66; usa `sentinela cargo …` (va a colab-1) o `sentinela run --colab -- …`");
-        }
+        if texto_invoca_cargo(&texto) { return Some(MSG_CARGO); }
+        if texto_trabajo_pesado(&texto) { return Some(MSG_PESADO); }
     }
     None
 }
@@ -95,11 +133,36 @@ mod pruebas {
         assert!(bloqueo_script_en(&dir, &vecs(&["bash", "build.sh"])).is_some());
         assert!(bloqueo_script_en(&dir, &vecs(&["sh", "-e", "build.sh"])).is_some());
         assert!(bloqueo_script_en(&dir, &vecs(&["bash", "-lc", "bash build.sh"])).is_some());
+        assert!(bloqueo_script_en(&dir, &vecs(&["env", "X=1", "bash", "build.sh"])).is_some());
+        assert!(bloqueo_script_en(&dir, &vecs(&["timeout", "5", "bash", "build.sh"])).is_some());
+        assert!(bloqueo_script_en(&dir, &vecs(&["./build.sh"])).is_some());
+        assert!(bloqueo_script_en(&dir, &vecs(&["source", "build.sh"])).is_some());
+        assert!(bloqueo_script_en(&dir, &vecs(&["bash", "-c", "source build.sh"])).is_some());
+        assert!(bloqueo_script_en(&dir, &vecs(&["bash", "-c", "env X=1 bash build.sh"])).is_some());
+        assert!(bloqueo_script_en(&dir, &vecs(&["bash", "-c", "bash < build.sh"])).is_some());
         assert!(bloqueo_script_en(&dir, &vecs(&["bash", "diag.sh"])).is_none());
+        assert!(bloqueo_script_en(&dir, &vecs(&["env", "X=1", "bash", "diag.sh"])).is_none());
         assert!(bloqueo_script_en(&dir, &vecs(&["bash", "-c", "tail -5 x"])).is_none());
         assert_eq!(scripts_del_comando(&vecs(&["bash", "-euo", "pipefail", "build.sh"]), 0), vec!["build.sh".to_owned()]);
         assert!(texto_invoca_cargo("rustc --version"));
         assert!(!texto_invoca_cargo("# cargo test\necho listo"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bloquea_scripts_de_cpu_pesada_sugiere_colab() {
+        let dir = std::env::temp_dir().join(format!("sentinela-run-pesado-{}", std::process::id()));
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let audio = dir.join("sweep.sh");
+        assert!(std::fs::write(&audio, "#!/usr/bin/env bash\n\"$BIN\" render x.wav\n\"$BIN\" auditar x.wav\n").is_ok());
+        let msg = bloqueo_script_en(&dir, &vecs(&["bash", "sweep.sh"]));
+        assert!(msg.is_some_and(|m| m.contains("--colab")));
+        assert!(bloqueo_script_en(&dir, &vecs(&["bash", "-c", "source sweep.sh"])).is_some_and(|m| m.contains("--colab")));
+        let web = dir.join("web.sh");
+        assert!(std::fs::write(&web, "#!/bin/sh\nnpm --prefix interfaz run build\n").is_ok());
+        assert!(bloqueo_script_en(&dir, &vecs(&["bash", "web.sh"])).is_some());
+        assert!(texto_trabajo_pesado("vite build"));
+        assert!(!texto_trabajo_pesado("# render comentado\ntail -5 x"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

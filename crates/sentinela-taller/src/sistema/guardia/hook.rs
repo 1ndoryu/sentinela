@@ -91,7 +91,7 @@ fn es_asignacion(token: &str) -> bool {
 /// SG-34: salta los prefijos neutros que ejecutan otro comando (`timeout 5`, `env X=1`,
 /// `nice -n 5`, `command`, `xargs`, `nohup`, `setsid`, `exec`, `time`, `stdbuf`, `ionice`)
 /// y devuelve los tokens desde el comando real. `command -v`/`-V` solo consultan la ruta.
-fn desenvolver_prefijos(tokens: &[String]) -> &[String] {
+pub fn desenvolver_prefijos(tokens: &[String]) -> &[String] {
     let mut i = 0;
     loop {
         while i < tokens.len() && es_asignacion(&tokens[i]) { i += 1; }
