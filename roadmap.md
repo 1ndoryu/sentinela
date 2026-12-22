@@ -42,6 +42,12 @@ de 1.0 GB; al cierre `OK`, 13 comprobaciones y 0 fallos). Beta: todo error o fal
 
 
 
+- [ ] `SG-40` — **Impedir que `sentinela run -- bash <script>.sh` ejecute `cargo --profile release-rapido`/`--ignored` directo en la 66 y acapare `cm-heavy`.** Evidencia (2026-12-22 17:42–18:01 local): `motores.log` `1797976871 66 replica-sonido run bash ref/ckh6e/r2-e3.sh ok 1152` con `cargo test --profile release-rapido --lib rd_e3_auto_recuperacion -- --ignored` dentro (PID 2278682) y 6 esperas de hasta 15:41; `ref/ckh6e/r2-e3.sh` es un script que invoca cargo directo y su pipeline `tee|tail` devuelve `ok` aunque falle. Hecho cuando `sentinela run` rechace (75) o desvíe a `sentinela cargo`/`run --colab` los `bash <script>` con cargo/rustc, con prueba en `mando.rs` y mensaje que indique la alternativa, y una corrida real deje `colab-1` en `motores.log` con rc real y esperas ≤ 2 min. · prioridad: alta · urgencia: normal
+
+- [ ] `SG-41` — **Vigilar y limpiar la asignación Colab `[?]` (High-RAM CPU) y evitar duplicar `taller-cpu` al crearla.** Evidencia (2026-12-22 17:58): `sentinela colab status` muestra `[?] m-hm-euw4c0-7bxk40xhzwqu` y `[taller-cpu] m-hm-use4b0-a6y6nv5jtsvh`, `Active assignments: 2`, `0.52/h` (569,24 CU; a las 15:46 era 0); `colab_vigia.rs:121-137` ignora `[?]` porque `nombre_valido` exige alfanumérico/`-`/`_` y `colab.rs:162-166` crea `taller-cpu` sin candado entre jobs. Hecho cuando quede una sola asignación, el vigía registre en `taller-vigilante.log` nombres inválidos/`[?]` sin cerrar sesiones ajenas (test con `[?]` y `[stems]`) y la creación de `taller-cpu` esté serializada. · prioridad: alta · urgencia: normal
+
+- [ ] `SG-42` — **`sentinela cola`: mostrar el tiempo de titularidad desde la adquisición y no desde el inicio del PID.** Evidencia (2026-12-22 18:01–18:02): titular PID 2279763 «desde 22:42:25, lleva 19:01» y PID 2285253 «desde 22:44:51, lleva 17:20» recién `adquirido` según `esperas.log` (espera 1128/1040 s); `heavy_cola.rs:7-33` usa `elapsed_pid`. Hecho cuando `sentinela cola` separe «en cola X» de «titular hace Y» con test que use un PID viejo promovido de la cola. · prioridad: baja · urgencia: normal
+
 ## Bloqueos
 
 - La VPS 89 está fuera de servicio desde el 2026-12-14; el taller vive en la principal (66).
