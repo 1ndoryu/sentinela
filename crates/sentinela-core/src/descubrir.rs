@@ -193,6 +193,20 @@ pub fn filtrar_tocados(raiz: &Path, lineas: impl Iterator<Item = String>) -> Vec
     salida
 }
 
+/// ¿Existe al menos una de estas rutas dentro de `raiz` en disco (aunque no sea fuente)?
+///
+/// [por que] Si el alcance solo toca Dockerfiles, workflows YAML, TOML o JSON, `filtrar_tocados`
+/// devuelve vacío porque el escáner no tiene motor léxico para ellos; distinguir «no hay fuentes»
+/// de «la réplica no sincronizó nada» evita falsos rojos de `réplica incompleta`.
+pub fn alguna_existe_en_raiz<'a>(raiz: &Path, lineas: impl Iterator<Item = &'a str>) -> bool {
+    let base = raiz.canonicalize().unwrap_or_else(|_| raiz.to_path_buf());
+    lineas.map(str::trim).filter(|l| !l.is_empty()).any(|l| {
+        let pedida = PathBuf::from(l);
+        let absoluta = if pedida.is_absolute() { pedida } else { base.join(pedida) };
+        absoluta.canonicalize().is_ok_and(|abs| abs.starts_with(&base) && abs.exists())
+    })
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -287,6 +301,17 @@ mod pruebas {
         let encontradas = rutas(&base);
         assert!(encontradas.contains(&"src/a.rs".to_owned()), "{encontradas:?}");
         assert!(encontradas.contains(&".archivado/viejo.rs".to_owned()), "{encontradas:?}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn rutas_no_fuente_en_disco_se_distinguen_de_replica_vacia() {
+        let base = arbol("no-fuente");
+        std::fs::write(base.join("Dockerfile.rust"), "FROM rust:bookworm\n").ok();
+        let tocadas = filtrar_tocados(&base, ["Dockerfile.rust".to_owned()].into_iter());
+        assert!(tocadas.is_empty(), "Dockerfile no tiene motor léxico");
+        assert!(alguna_existe_en_raiz(&base, ["Dockerfile.rust"].into_iter()));
+        assert!(!alguna_existe_en_raiz(&base, ["no-existe.yml"].into_iter()));
         let _ = std::fs::remove_dir_all(&base);
     }
 }

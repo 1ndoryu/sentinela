@@ -62,6 +62,9 @@ pub(super) fn comprobar_aceleracion() -> Vec<Comprobacion> {
                 format!("faltan claves: {}", faltan.join(", "))
             },
         });
+        if let Some(snap) = comprobar_snapshot(&dir, super::diagnostico::dias_hoy()) {
+            salida.push(snap);
+        }
     } else {
         salida.push(Comprobacion {
             nombre: "overflow".into(),
@@ -94,6 +97,26 @@ fn resumen_overflow(dir: &Path) -> String {
 fn nombre_env(tipo: &str) -> String {
     let limpio: String = tipo.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
     format!("overflow-{limpio}.env")
+}
+
+/// C3: avisa si la snapshot dorada de Freestyle (30 días) está a < 5 días de caducar.
+fn comprobar_snapshot(dir: &Path, hoy: i64) -> Option<Comprobacion> {
+    let fecha_txt = std::fs::read_to_string(crate::ruta::dentro(dir, "freestyle-snapshot.fecha")).ok()?;
+    let token = fecha_txt.trim();
+    let mut p = token.split('-');
+    let dia = super::diagnostico::parsear_fecha(
+        p.next()?.parse().ok()?,
+        p.next()?.parse().ok()?,
+        p.next()?.parse().ok()?,
+    )?;
+    let restantes = 30 - (hoy - dia);
+    let ok = restantes >= 5;
+    let estado = if ok { "vigente" } else { "renovar ya" };
+    Some(Comprobacion {
+        nombre: "snapshot".into(),
+        ok,
+        detalle: format!("freestyle-1: {estado} ({restantes}d restantes, ciclo 30d desde {token})"),
+    })
 }
 
 /// G3: `sentinela ruta [proyecto]` — foto compacta del pool y qué motor elige cada acción.
@@ -133,7 +156,26 @@ pub fn ruta(proyecto: Option<&str>) -> i32 {
     println!("  sentinela cargo check|clippy|test <filtro> -> {motor_check}");
     println!("  sentinela check | sentinela test | close   -> 66 (sello oficial)");
     println!("  test --ignored / lote DSP >5 min           -> Colab Pro CPU High-RAM (privado) / Sengi Basic 8 (sintetico)");
-    println!("  sentinela app (.exe)                       -> 66 xwin (L4/C1 pendientes para acelerar)");
+    println!("  sentinela app (.exe)                       -> 66 xwin / Sengi Basic 8 (workflow build-exe)");
     println!("  coolify-manager deploy-service             -> Sengi Basic + GHCR (pull-only en 66, sin ssh -A)");
     0
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn snapshot_avisa_cuando_quedan_menos_de_5_dias() {
+        let dir = std::env::temp_dir().join(format!("sentinela-snap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        if std::fs::create_dir_all(&dir).is_err() { return; }
+        std::fs::write(dir.join("freestyle-snapshot.fecha"), "2026-12-01\n").ok();
+        let dia_creada = super::super::diagnostico::parsear_fecha(2026, 12, 1).unwrap();
+        let sana = comprobar_snapshot(&dir, dia_creada + 10).unwrap();
+        assert!(sana.ok, "{}", sana.detalle);
+        let por_vencer = comprobar_snapshot(&dir, dia_creada + 26).unwrap();
+        assert!(!por_vencer.ok, "{}", por_vencer.detalle);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

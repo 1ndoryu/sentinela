@@ -232,6 +232,9 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         descubrir::filtrar_tocados(&opciones.raiz, manifiesto.rutas.iter().cloned())
     };
     if archivos.is_empty() {
+        if !completa && descubrir::alguna_existe_en_raiz(&opciones.raiz, manifiesto.rutas.iter().map(String::as_str)) {
+            return responder_sin_fuentes(opciones, &plan, &manifiesto, version);
+        }
         eprintln!(
             "sentinela: ninguna de las {} rutas del alcance está en {}: réplica incompleta o desincronizada",
             manifiesto.rutas.len(), opciones.raiz.display()
@@ -315,6 +318,29 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         );
     }
     codigo
+}
+
+fn responder_sin_fuentes(
+    opciones: &Opciones,
+    plan: &sentinela_alcance::plan::Plan,
+    manifiesto: &Manifiesto,
+    version: &str,
+) -> i32 {
+    if opciones.json {
+        println!(
+            "{}",
+            serde_json::json!({"escaneados": "0", "archivos": 0, "bytes": 0, "hallazgos": [], "avisos": []})
+        );
+    } else {
+        println!("OK (sin archivos fuente que analizar en el alcance)");
+    }
+    if let Err(e) = cache::anotar(
+        &manifiesto.proyecto, &plan.huella.valor, &plan.huella.commit, &plan.huella.rama,
+        plan.nivel, &[Etapa::Analisis], version,
+    ) {
+        eprintln!("sentinela: sello no guardado: {e}");
+    }
+    0
 }
 
 fn imprimir_compacto(resultado: &Resultado) {

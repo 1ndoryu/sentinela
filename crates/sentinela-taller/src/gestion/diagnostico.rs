@@ -69,7 +69,8 @@ fn informe_remoto(host: &str) -> Result<Vec<Comprobacion>> {
     let orden = "echo cmheavy=$(test -x /usr/local/bin/cm-heavy && echo ok || echo falta); \
                  echo taller=$(test -d ~/taller && echo ok || echo falta); \
                  echo target=$(test -d /var/tmp/glory-target && echo ok || echo falta); \
-                 echo disco=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)";
+                 echo disco=$(df -BG --output=avail / | tail -1 | tr -dc 0-9); \
+                 echo lentos=$(test -f ~/.local/share/cm-heavy/esperas.log && tail -n 200 ~/.local/share/cm-heavy/esperas.log | awk '/estado=fin/ { for(i=1;i<=NF;i++) if ($i ~ /^espera=[0-9]+s$/) { s=$i; gsub(/[^0-9]/,\"\",s); if (s+0 >= 300) c++ } } END { print c+0 }' || echo 0)";
     let salida = std::process::Command::new("ssh")
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, orden])
         .output()?;
@@ -86,9 +87,17 @@ fn interpretar(texto: &str) -> Vec<Comprobacion> {
         let Some((clave, valor)) = linea.trim().split_once('=') else { continue };
         let ok = match clave {
             "disco" => valor.parse::<u64>().is_ok_and(|gb| gb >= 15),
+            "lentos" => true,
             _ => valor == "ok",
         };
-        let detalle = if clave == "disco" { format!("{valor} GB libres (mínimo 15)") } else { valor.to_owned() };
+        let detalle = match clave {
+            "disco" => format!("{valor} GB libres (mínimo 15)"),
+            "lentos" => match valor.parse::<u64>().unwrap_or(0) {
+                0 => "0 jobs >= 5 min en los últimos 200 de esperas.log".to_owned(),
+                n => format!("{n} jobs >= 5 min en esperas.log (candidatos a Colab Pro / Sengi Basic 8)"),
+            },
+            _ => valor.to_owned(),
+        };
         salida.push(Comprobacion { nombre: clave.to_owned(), ok, detalle });
     }
     salida
@@ -271,7 +280,7 @@ fn dias_sin_actualizar(nombre: &str, texto: &str, mtime: Option<i64>, hoy: i64) 
     candidatas.iter().max().map(|ultima| hoy - ultima)
 }
 
-fn dias_hoy() -> i64 {
+pub(super) fn dias_hoy() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
         .map(|d| (d.as_secs() / 86_400) as i64).unwrap_or(0)
 }
@@ -297,7 +306,7 @@ fn fecha_de_cabecera(texto: &str) -> Option<i64> {
     None
 }
 
-fn parsear_fecha(a: i64, m: u32, d: u32) -> Option<i64> {
+pub(super) fn parsear_fecha(a: i64, m: u32, d: u32) -> Option<i64> {
     if !(1970..=2100).contains(&a) || !(1..=12).contains(&m) || !(1..=31).contains(&d) { return None; }
     let dias = dias_desde_civil(a, m, d);
     if civil(dias) == (a, m, d) { Some(dias) } else { None }
