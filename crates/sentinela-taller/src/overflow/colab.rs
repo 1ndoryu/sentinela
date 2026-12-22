@@ -35,7 +35,7 @@ pub(crate) fn ejecutar_en_colab(
         .unwrap_or_else(|| plan.id.clone());
     let script = script_dev66(&ctx.ajustes.dir_remoto, &dir_local, hermanas, exclusiones, w, plan, timeout_s);
     let mut cmd = ssh_taller(&ctx.ajustes.host);
-    cmd.arg(format!("bash -lc {}", cita(&script)));
+    cmd.arg(format!("bash -lc {} 2>&1", cita(&script)));
     let (codigo, cola) = super::transmitir(cmd)?;
     let total_s = inicio.elapsed().as_secs();
     let bytes = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BYTES__=").unwrap_or(0);
@@ -44,7 +44,13 @@ pub(crate) fn ejecutar_en_colab(
         let clase = if rc == 0 { Clase::Codigo(0) } else { super::clasificar(rc, &cola) };
         return Ok((clase, total_s, boot_s, bytes));
     }
-    let clase = if codigo == 0 { Clase::Codigo(0) } else { Clase::Infra };
+    let clase = if codigo == 0 {
+        Clase::Codigo(0)
+    } else if super::es_cuota_agotada(&cola) {
+        Clase::CuotaAgotada
+    } else {
+        Clase::Infra
+    };
     Ok((clase, total_s, boot_s, bytes))
 }
 
@@ -79,15 +85,15 @@ fn script_dev66(
          tar -czf \"$TAR\"{excl} -C {} {tops_txt}; \
          echo \"__SENTINELA_COLAB_BYTES__=$(wc -c < \"$TAR\" | tr -d ' ')\"; \
          B0=$(date +%s); \
-         (colab status -s {ses} >/dev/null 2>&1 || colab new -s {ses} --high-mem >/dev/null); \
+         (! colab status -s {ses} 2>&1 | grep -qiE 'not found|error' || colab new -s {ses} --high-mem); \
          echo \"__SENTINELA_COLAB_BOOT__=$(($(date +%s)-B0))\"; \
-         colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null; \
+         colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; \
          rm -f \"$TAR\"; \
          printf '%s' {b64} | base64 -d > \"$SCR\"; \
          correr_celda() {{ cat \"$SCR\" | timeout {timeout_s} colab exec -s {ses} --timeout 0; }}; \
          correr_celda 2>&1 | tee \"$LOG\" || true; \
          if ! grep -q '__SENTINELA_COLAB_RC__=' \"$LOG\"; then \
-           if colab status -s {ses} >/dev/null 2>&1; then \
+           if ! colab status -s {ses} 2>&1 | grep -qiE 'not found|error'; then \
              echo 'colab: reconectando websocket (reintento 1/1)...' >&2; \
              correr_celda 2>&1 | tee \"$LOG\" || true; \
            fi; \
@@ -150,7 +156,7 @@ pub fn ejecutar_cli(accion: &str) -> i32 {
             "bash -lc {}",
             cita(&format!(
                 "{ENV_COLAB}; mkdir -p \"$HOME/.local/share/sentinela\"; \
-                 (colab status -s {SESION_DEFECTO} >/dev/null 2>&1 || colab new -s {SESION_DEFECTO} --high-mem); \
+                 (! colab status -s {SESION_DEFECTO} 2>&1 | grep -qiE 'not found|error' || colab new -s {SESION_DEFECTO} --high-mem); \
                  date +%s > \"$HOME/.local/share/sentinela/colab-actividad.ts\"; \
                  colab status -s {SESION_DEFECTO}; colab usage"
             ))

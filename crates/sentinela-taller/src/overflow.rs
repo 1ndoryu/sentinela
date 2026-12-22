@@ -21,7 +21,7 @@ use crate::transporte;
 pub mod colab;
 mod estado;
 mod hermanas;
-use estado::{Slot, anota_resultado, en_cooldown, leer_env, registrar, registrar_suelto, sanitiza_segmento};
+use estado::{Slot, anota_cuota_agotada, anota_resultado, en_cooldown, leer_env, registrar, registrar_suelto, sanitiza_segmento};
 use hermanas::{hermanas_de, hermanas_no_soportadas};
 
 /// Código dedicado de sentinela heavy en modo sin-espera: taller ocupado y desbordable.
@@ -36,6 +36,7 @@ const EXCLUSIONES_FIJAS: &[&str] = &[
 pub(crate) enum Clase {
     Codigo(i32),
     Infra,
+    CuotaAgotada,
 }
 
 /// Punto de entrada desde paquete::cargo::intentar: si el overflow no aplica, None y el
@@ -89,8 +90,16 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
                 registrar(w, plan, "infra", dur, 0, 0);
                 crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "infra", dur, 0, 0, cu_estimado(w, dur));
             }
+            Ok(Clase::CuotaAgotada) => {
+                anota_cuota_agotada(&w.id);
+                let dur = inicio.elapsed().as_secs();
+                registrar(w, plan, "cuota-agotada", dur, 0, 0);
+                crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "cuota-agotada", dur, 0, 0, cu_estimado(w, dur));
+                eprintln!("sentinela cargo: {} sin cuota; pausa 2 h y salta al siguiente motor", w.id);
+            }
             Err(e) => {
-                anota_resultado(&w.id, false);
+                let msg = format!("{e}");
+                if es_cuota_agotada(&msg) { anota_cuota_agotada(&w.id); } else { anota_resultado(&w.id, false); }
                 let dur = inicio.elapsed().as_secs();
                 registrar(w, plan, &format!("infra:{e}"), dur, 0, 0);
                 crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "infra", dur, 0, 0, cu_estimado(w, dur));
@@ -102,6 +111,12 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
     registrar_suelto(plan, "reencolado-66", dur);
     crate::uso::registrar_motor("pool", &plan.id, &cmd_txt, "reencolado", dur, 0, 0, 0.0);
     None
+}
+
+fn es_cuota_agotada(texto: &str) -> bool {
+    let l = texto.to_ascii_lowercase();
+    ["insufficient", "quota", "compute units", "billing", "limit exceeded", "usage limit"]
+        .iter().any(|p| l.contains(p))
 }
 
 fn cu_estimado(w: &TrabajadorOverflow, dur_s: u64) -> f64 {
@@ -175,6 +190,7 @@ fn ejecutar_en(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverflow, cfg: &Overfl
 }
 
 fn clasificar(codigo: i32, cola: &str) -> Clase {
+    if es_cuota_agotada(cola) { return Clase::CuotaAgotada; }
     match codigo {
         0 => Clase::Codigo(0),
         101 => {
@@ -464,6 +480,7 @@ mod pruebas {
         assert_eq!(clasificar(101, "failed to download serde"), Clase::Infra);
         assert_eq!(clasificar(255, ""), Clase::Infra);
         assert_eq!(clasificar(124, ""), Clase::Infra);
+        assert_eq!(clasificar(1, "Error: insufficient compute units / quota exceeded"), Clase::CuotaAgotada);
         let colab = crate::taller::TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), ..Default::default() };
         let free = crate::taller::TrabajadorOverflow { id: "f".into(), tipo: "freestyle".into(), ..Default::default() };
         let px = colab::pruebas_plan_xwin();

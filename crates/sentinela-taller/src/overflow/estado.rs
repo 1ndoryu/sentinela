@@ -76,6 +76,14 @@ pub(super) fn anota_resultado(id: &str, bien: bool) {
     guardar_estado(&mapa);
 }
 
+/// Si el proveedor reporta cuota/créditos agotados, entra directo a pausa de 2 h sin quemar
+/// intentos; al expirar la pausa reintenta solo por si ya recargaron créditos.
+pub(super) fn anota_cuota_agotada(id: &str) {
+    let mut mapa = leer_estado();
+    mapa.insert(id.to_owned(), (3, epoch() + 7200));
+    guardar_estado(&mapa);
+}
+
 pub(super) struct Slot { _archivo: std::fs::File }
 impl Slot {
     pub(super) fn tomar(id: &str) -> Option<Slot> {
