@@ -97,21 +97,22 @@ pub fn montar(cfg: &LocalRamCfg) -> anyhow::Result<()> {
     if libre < cfg.min_libre_gb as f64 {
         anyhow::bail!("RAM libre {libre:.2} GB < guarda de {} GB: sesion RAM no montada (anti-swap)", cfg.min_libre_gb);
     }
+    let log_txt = dir_config().join("ram-montar.log").to_string_lossy().into_owned();
     let script = format!(concat!(
         "$ErrorActionPreference='Continue'\n",
-        "Start-Transcript -Path \"$env:TEMP\\ram-montar.log\" -Force | Out-Null\n",
+        "Start-Transcript -Path '__LOG_MONTAR__' -Force | Out-Null\n",
         "imdisk -a -t vm -s {}G -m \"{}\" -p \"/fs:ntfs /q /y\" 2>&1 | Out-Host\n",
         "Start-Sleep 2\n",
-        "if (Test-Path '{}\\\\'') {{ New-Item -ItemType Directory -Force '{}\\target', '{}\\tmp' | Out-Null }}\n",
+        "if (Test-Path \"{}\") {{ New-Item -ItemType Directory -Force '{}\\target', '{}\\tmp' | Out-Null }}\n",
         "Stop-Transcript | Out-Null\n"),
-        cfg.tamano_gb, cfg.letra, cfg.letra, cfg.letra, cfg.letra);
+        cfg.tamano_gb, cfg.letra, cfg.letra, cfg.letra, cfg.letra).replace("__LOG_MONTAR__", &log_txt);
     elevar(&script, "ram-montar.ps1")?;
     for _ in 0..10 {
         if sesion_activa(cfg) { break; }
         std::thread::sleep(Duration::from_millis(500));
     }
     if !sesion_activa(cfg) {
-        anyhow::bail!("{} no quedo montado (UAC cancelado, imdisk ausente o fallo de formato; detalle en %TEMP%\\ram-montar.log)", cfg.letra);
+        anyhow::bail!("{} no quedo montado (UAC cancelado, imdisk ausente o fallo de formato; detalle en ram-montar.log del dir de config)", cfg.letra);
     }
     // Crear el target del proyecto actual si se invoca desde un repo: el nombre manda en L2.
     println!("sesion RAM montada en {} ({} GB, RAM libre {:.2} GB)", cfg.letra, cfg.tamano_gb, ram_libre_gb().unwrap_or(0.0));
@@ -123,15 +124,16 @@ pub fn desmontar(cfg: &LocalRamCfg) -> anyhow::Result<()> {
     if !cfg!(windows) { anyhow::bail!("la sesion RAM solo existe en Windows (portatil)"); }
     letra_valida(&cfg.letra)?;
     if !sesion_activa(cfg) { println!("{}", estado(cfg)); return Ok(()); }
+    let log_txt = dir_config().join("ram-desmontar.log").to_string_lossy().into_owned();
     let script = format!(concat!(
         "$ErrorActionPreference='Continue'\n",
-        "Start-Transcript -Path \"$env:TEMP\\ram-desmontar.log\" -Force | Out-Null\n",
+        "Start-Transcript -Path '__LOG_DESMONTAR__' -Force | Out-Null\n",
         "$unidad = $null\n",
         "foreach ($linea in (imdisk -l -m \"{}\" 2>&1)) {{ if ($linea -match 'ImDisk(\\d+)') {{ $unidad = $Matches[1]; break }} }}\n",
         "imdisk -d -m \"{}\" 2>&1 | Out-Host\n",
         "if ($null -ne $unidad) {{ imdisk -D -u $unidad 2>&1 | Out-Host }}\n",
         "Stop-Transcript | Out-Null\n"),
-        cfg.letra, cfg.letra);
+        cfg.letra, cfg.letra).replace("__LOG_DESMONTAR__", &log_txt);
     elevar(&script, "ram-desmontar.ps1")?;
     if sesion_activa(cfg) { anyhow::bail!("{} sigue montado tras `ram down`", cfg.letra); }
     println!("sesion RAM cerrada; RAM libre {:.2} GB", ram_libre_gb().unwrap_or(0.0));
