@@ -59,7 +59,7 @@ fn comando(cli: Cli) -> i32 {
         Comando::Ruta { proyecto, vivo } => sentinela_taller::gestion::pool::ruta(proyecto.as_deref(), vivo),
         Comando::Cola => cola(),
         Comando::Ram(accion) => {
-            let accion = match accion { RamComando::Up => "up", RamComando::Down => "down", RamComando::Status => "status" };
+            let accion = match accion { RamComando::Up => "up", RamComando::Down => "down", RamComando::Status => "status", RamComando::Limpiar => "limpiar" };
             uno(sentinela_taller::ram::ejecutar(accion))
         }
         Comando::Colab(accion) => {

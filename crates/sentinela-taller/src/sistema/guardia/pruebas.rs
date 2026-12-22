@@ -1,4 +1,6 @@
 use super::*;
+use super::hook::hook_claude_con;
+use super::plugin::{PLUGIN_OPENCODE, instalar_en as instalar_opencode_en};
 
 fn vec_tokens(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| (*s).to_owned()).collect()
@@ -132,6 +134,44 @@ fn el_hook_bloquea_ejecutables_reales_y_shells() {
     }
     let aviso = Estado { activo: true, modo: "aviso".to_owned() };
     assert_eq!(hook_claude_con("npm run build", &aviso), 0);
+}
+
+#[test]
+fn sentinela_run_no_esconde_cargo_ni_ssh() {
+    let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };
+    for cmd in [
+        "sentinela run -- bash -c \"cargo test x\"",
+        "sentinela run -- bash -c 'cargo build --profile release-rapido'",
+        "sentinela run -- ssh dev66 ls",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 2, "debió bloquear: {cmd}");
+    }
+    for cmd in [
+        "sentinela run -- bash -c \"test -f /var/tmp/x && echo ok\"",
+        "sentinela run -- tail -5 /tmp/x",
+        "sentinela cargo test x",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 0, "falso positivo en: {cmd}");
+    }
+    assert!(bloqueo_en_run(&vec_tokens(&["bash", "-c", "cargo test x"]))
+        .is_some_and(|m| m.contains("sentinela cargo test x")));
+    assert!(bloqueo_en_run(&vec_tokens(&["ssh", "dev66", "ls"]))
+        .is_some_and(|m| m.contains("sentinela run")));
+    assert!(bloqueo_en_run(&vec_tokens(&["bash", "-c", "test -f /var/tmp/x"])).is_none());
+    assert!(bloqueo_en_run(&vec_tokens(&["tail", "-5", "log"])).is_none());
+}
+
+#[test]
+fn el_plugin_de_opencode_se_instala_con_sus_dos_hooks() {
+    assert!(PLUGIN_OPENCODE.contains("execute.before"));
+    assert!(PLUGIN_OPENCODE.contains("create.before"));
+    assert!(PLUGIN_OPENCODE.contains("hook-claude"));
+    let dir = std::env::temp_dir().join(format!("sentinela-plugin-opencode-{}", std::process::id()));
+    let ruta = dir.join("plugins").join("sentinela-guardia.js");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(instalar_opencode_en(&ruta).is_ok());
+    assert_eq!(std::fs::read_to_string(&ruta).unwrap_or_default(), PLUGIN_OPENCODE);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

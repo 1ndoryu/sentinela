@@ -17,7 +17,8 @@ pub fn ejecutar(accion: &str) -> anyhow::Result<()> {
         "up" => montar(cfg),
         "down" => desmontar(cfg),
         "status" => { println!("{}", estado(cfg)); Ok(()) }
-        otro => anyhow::bail!("accion ram desconocida: {otro} (up|down|status)"),
+        "limpiar" => limpiar(cfg),
+        otro => anyhow::bail!("accion ram desconocida: {otro} (up|down|status|limpiar)"),
     }
 }
 
@@ -54,7 +55,10 @@ pub fn sesion_activa(cfg: &LocalRamCfg) -> bool {
 pub fn estado(cfg: &LocalRamCfg) -> String {
     let libre = ram_libre_gb().map(|g| format!("{g:.2}")).unwrap_or_else(|| "?".to_owned());
     if sesion_activa(cfg) {
-        format!("sesion RAM activa en {} (RAM libre {libre} GB)", cfg.letra)
+        let disco = espacio_libre_gb(&cfg.letra)
+            .map(|g| format!("{g:.2} GB libres, umbral {:.1} GB", guarda_disco_gb(cfg)))
+            .unwrap_or_else(|| "sin medicion".to_owned());
+        format!("sesion RAM activa en {} (RAM libre {libre} GB; disco {} {disco})", cfg.letra, cfg.letra)
     } else {
         format!("sesion RAM inactiva (RAM libre {libre} GB; guarda >= {} GB para `ram up`)", cfg.min_libre_gb)
     }
@@ -65,6 +69,12 @@ pub fn estado(cfg: &LocalRamCfg) -> String {
 /// (o la guarda de montaje si el usuario puso menos). Montar sigue exigiendo `min_libre_gb`.
 pub fn guarda_con_sesion(cfg: &LocalRamCfg) -> f64 {
     (cfg.min_libre_gb as f64).min(4.0)
+}
+
+/// Umbral de disco libre en `R:` para podar targets y avisar en `doctor`/`ram status` (SG-30).
+/// Nunca baja del minimo duro [`MIN_ESPACIO_R_GB`] para no romper un build en curso.
+pub fn guarda_disco_gb(cfg: &LocalRamCfg) -> f64 {
+    (cfg.min_disco_gb as f64).max(MIN_ESPACIO_R_GB)
 }
 
 /// Jobs de rustc segun RAM libre (L6): nunca los 8 hilos a la vez (swap a pagefile).
@@ -150,16 +160,29 @@ pub fn espacio_libre_gb(letra: &str) -> Option<f64> {
     { None }
 }
 
-/// Preflight de espacio en `R:` (L6): si falta, poda LRU (carpetas de otros proyectos mas
-/// viejas por mtime en `R:\target`) hasta alcanzar el minimo. `false` = no cabe ni podando.
-/// Sin medicion disponible no bloquea: el build falla visible si de verdad no cabe.
+/// Preflight de espacio en `R:` (L6/SG-30): poda LRU (`R:\target`) de otros proyectos hasta
+/// alcanzar `[local_ram] min_disco_gb` (nunca por debajo de `MIN_ESPACIO_R_GB`). `false` = no cabe
+/// ni podando por debajo del minimo duro. Sin medicion disponible no bloquea.
 pub fn asegurar_espacio(cfg: &LocalRamCfg, proyecto: &str) -> bool {
-    let libre = match espacio_libre_gb(&cfg.letra) { Some(g) => g, None => return true };
-    if libre >= MIN_ESPACIO_R_GB { return true; }
-    let base = Path::new(&cfg.letra).join("target");
+    let Some(libre) = espacio_libre_gb(&cfg.letra) else { return true };
+    let umbral = guarda_disco_gb(cfg);
     let actual = segmento_seguro(proyecto);
+    let base = Path::new(&cfg.letra).join("target");
+    if libre < umbral {
+        let _ = podar_targets(&base, &actual, umbral, || espacio_libre_gb(&cfg.letra));
+    }
+    espacio_libre_gb(&cfg.letra).is_none_or(|g| g >= MIN_ESPACIO_R_GB)
+}
+
+/// Poda LRU de `base` saltando el proyecto activo; para al alcanzar `umbral` GB libres.
+fn podar_targets(
+    base: &Path,
+    actual: &str,
+    umbral: f64,
+    mut libre: impl FnMut() -> Option<f64>,
+) -> Vec<PathBuf> {
     let mut viejas: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
-    if let Ok(leidas) = std::fs::read_dir(&base) {
+    if let Ok(leidas) = std::fs::read_dir(base) {
         for e in leidas.flatten() {
             let nombre = e.file_name().to_string_lossy().into_owned();
             if nombre == actual || !e.path().is_dir() { continue; }
@@ -168,11 +191,34 @@ pub fn asegurar_espacio(cfg: &LocalRamCfg, proyecto: &str) -> bool {
         }
     }
     viejas.sort_by_key(|(m, _)| *m);
+    let mut quitadas = Vec::new();
     for (_, ruta) in viejas {
-        if espacio_libre_gb(&cfg.letra).is_some_and(|g| g >= MIN_ESPACIO_R_GB) { break; }
-        let _ = std::fs::remove_dir_all(&ruta);
+        if libre().is_some_and(|g| g >= umbral) { break; }
+        if std::fs::remove_dir_all(&ruta).is_ok() { quitadas.push(ruta); }
     }
-    espacio_libre_gb(&cfg.letra).is_none_or(|g| g >= MIN_ESPACIO_R_GB)
+    quitadas
+}
+
+/// `sentinela ram limpiar`: poda targets viejos de otros proyectos en `R:` sin tocar el actual.
+fn limpiar(cfg: &LocalRamCfg) -> anyhow::Result<()> {
+    if !cfg!(windows) { anyhow::bail!("la sesion RAM solo existe en Windows (portatil)"); }
+    if !sesion_activa(cfg) { println!("{}", estado(cfg)); return Ok(()); }
+    let actual = std::env::current_dir().ok()
+        .and_then(|d| d.file_name().map(|n| segmento_seguro(&n.to_string_lossy())))
+        .unwrap_or_default();
+    let umbral = guarda_disco_gb(cfg);
+    let antes = espacio_libre_gb(&cfg.letra);
+    let base = Path::new(&cfg.letra).join("target");
+    let quitadas = podar_targets(&base, &actual, umbral, || espacio_libre_gb(&cfg.letra));
+    let despues = espacio_libre_gb(&cfg.letra);
+    let cuantas = quitadas.len();
+    let activo = if actual.is_empty() { "-".to_owned() } else { actual.clone() };
+    println!("ram limpiar: {cuantas} target(s) de otros proyectos podados en {} (activo: {activo})", cfg.letra);
+    if let Some(d) = despues {
+        let a = antes.map(|g| format!("{g:.2} GB")).unwrap_or_else(|| "?".to_owned());
+        println!("disco {}: {a} -> {d:.2} GB libres (umbral {umbral:.1} GB)", cfg.letra);
+    }
+    Ok(())
 }
 
 /// Monta la sesion: guarda de RAM, script elevado de ImDisk y verificacion posterior.
@@ -274,6 +320,29 @@ mod pruebas {
         assert_eq!(unidad_de("\\Device\\ImDisk0\nRAM libre"), Some(0));
         assert_eq!(unidad_de("\\Device\\ImDisk12"), Some(12));
         assert_eq!(unidad_de("No virtual disks."), None);
+    }
+
+    #[test]
+    fn la_poda_salta_el_proyecto_actual_y_para_en_el_umbral() {
+        let base = std::env::temp_dir().join(format!("sentinela-ram-poda-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        if std::fs::create_dir_all(base.join("actual")).is_err() { return; }
+        let _ = std::fs::create_dir_all(base.join("viejo-a"));
+        let _ = std::fs::create_dir_all(base.join("viejo-b"));
+        let llamadas = std::cell::Cell::new(0u32);
+        let quitadas = podar_targets(&base, "actual", 1.0, || {
+            llamadas.set(llamadas.get() + 1);
+            if llamadas.get() == 1 { Some(0.2) } else { Some(2.0) }
+        });
+        assert_eq!(quitadas.len(), 1);
+        assert!(base.join("actual").is_dir());
+        let quedan = [base.join("viejo-a"), base.join("viejo-b")].iter().filter(|p| p.exists()).count();
+        assert_eq!(quedan, 1);
+        let cfg2 = LocalRamCfg { min_disco_gb: 2, ..Default::default() };
+        assert_eq!(guarda_disco_gb(&cfg2), 2.0);
+        let cfg0 = LocalRamCfg { min_disco_gb: 0, ..Default::default() };
+        assert_eq!(guarda_disco_gb(&cfg0), MIN_ESPACIO_R_GB);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

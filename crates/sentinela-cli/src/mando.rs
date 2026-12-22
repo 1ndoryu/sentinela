@@ -236,6 +236,10 @@ pub fn run(comando: &[String], colab: bool, proyecto: &Option<String>, area: &Op
             eprintln!("{msg}");
             return 75;
         }
+        if let Some(msg) = sentinela_taller::guardia::bloqueo_en_run(comando) {
+            eprintln!("{msg}");
+            return 75;
+        }
     }
     if cfg!(target_os = "linux") && es_ligero(comando) {
         let st = std::process::Command::new(&comando[0]).args(&comando[1..]).status();
@@ -288,6 +292,9 @@ pub fn guardia(accion: &str, comando: &[String]) -> i32 {
             Ok(()) => 0,
             Err(e) => { eprintln!("sentinela: {e}"); 2 }
         };
+    }
+    if accion == "instalar-opencode" {
+        return sentinela_taller::guardia::instalar_opencode();
     }
     if accion == "hook-claude" {
         use std::io::Read as _;

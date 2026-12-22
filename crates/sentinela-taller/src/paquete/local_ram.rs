@@ -41,7 +41,10 @@ pub(super) fn correr_local_si_aplica(ctx: &Contexto, op: &Opciones, plan: &Plan,
         return None;
     };
     if !crate::ram::asegurar_espacio(cfg, &plan.id) {
-        eprintln!("sentinela cargo: {} con menos de {:.1} GB libres tras podar target viejos; via taller", cfg.letra, crate::ram::MIN_ESPACIO_R_GB);
+        let libre_r = crate::ram::espacio_libre_gb(&cfg.letra)
+            .map(|g| format!("{g:.2} GB"))
+            .unwrap_or_else(|| "?".to_owned());
+        eprintln!("sentinela cargo: {} con {libre_r} libres (< minimo {:.1} GB) tras podar target viejos; via taller", cfg.letra, crate::ram::MIN_ESPACIO_R_GB);
         return None;
     }
     correr_local(cfg, plan, libre)

@@ -42,6 +42,19 @@ pub(super) fn comprobar_aceleracion() -> Vec<Comprobacion> {
             lr.activo, lr.letra, if sesion { "montado" } else { "inactivo" }, lr.min_libre_gb, if lld { "si" } else { "no" }
         ),
     });
+    if lr.activo && sesion {
+        if let Some(libre_d) = crate::ram::espacio_libre_gb(&lr.letra) {
+            let umbral = crate::ram::guarda_disco_gb(lr);
+            salida.push(Comprobacion {
+                nombre: "ram_disco".into(),
+                ok: libre_d >= umbral,
+                detalle: format!(
+                    "{} {:.2} GB libres (umbral {:.1} GB, minimo duro {:.1} GB)",
+                    lr.letra, libre_d, umbral, crate::ram::MIN_ESPACIO_R_GB
+                ),
+            });
+        }
+    }
 
     // Estado de `[overflow]` y presencia de ficheros de clave por tipo.
     let ov = &taller.overflow;

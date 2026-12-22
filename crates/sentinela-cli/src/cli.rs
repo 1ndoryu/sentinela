@@ -169,7 +169,7 @@ pub enum Comando {
     },
     /// Foto rapida de la cola pesada: titular, esperas y expiraciones (SG-15).
     Cola,
-    /// Sesion RAM local del portatil: `ram up|down|status` (SG-22/L1).
+    /// Sesion RAM local del portatil: `ram up|down|status|limpiar` (SG-22/L1, SG-30).
     #[command(subcommand)]
     Ram(RamComando),
     /// Sesion Colab Pro CPU High-RAM en dev66: `colab up|status|stop` (SG-23/K3).
@@ -402,7 +402,7 @@ pub enum Comando {
     },
         /// Enciende, apaga o consulta el guard global de comandos pesados (§3.13).
     Guardia {
-        /// `on`, `off`, `estado` o `comprobar`.
+        /// `on`, `off`, `estado`, `modo`, `comprobar`, `hook-claude` o `instalar-opencode`.
         #[arg(default_value = "estado")]
         accion: String,
         /// Comando a comprobar (solo con `comprobar`); todo lo que va tras `--`.
@@ -433,8 +433,10 @@ pub enum RamComando {
     Up,
     /// Cierra la sesion: desmonta la letra y borra la unidad ImDisk.
     Down,
-    /// Estado de la sesion y RAM libre.
+    /// Estado de la sesion, RAM libre y disco de `R:`.
     Status,
+    /// Poda targets viejos de otros proyectos en `R:` sin tocar el proyecto actual.
+    Limpiar,
 }
 
 #[derive(clap::Subcommand)]

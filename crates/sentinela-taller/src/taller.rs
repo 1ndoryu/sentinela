@@ -72,11 +72,13 @@ pub struct LocalRamCfg {
     pub min_libre_gb: u64,
     pub tamano_gb: u64,
     pub letra: String,
+    /// Umbral de disco libre en `R:` para podar targets viejos y avisar en `doctor`/`ram status` (SG-30).
+    pub min_disco_gb: u64,
 }
 
 impl Default for LocalRamCfg {
     fn default() -> Self {
-        Self { activo: false, min_libre_gb: 5, tamano_gb: 3, letra: "R:".to_owned() }
+        Self { activo: false, min_libre_gb: 5, tamano_gb: 3, letra: "R:".to_owned(), min_disco_gb: 1 }
     }
 }
 
@@ -117,6 +119,7 @@ struct CrudoLocalRam {
     min_libre_gb: Option<u64>,
     tamano_gb: Option<u64>,
     letra: Option<String>,
+    min_disco_gb: Option<u64>,
 }
 
 #[derive(Deserialize, Default)]
@@ -226,6 +229,7 @@ fn local_ram_desde(c: CrudoLocalRam) -> LocalRamCfg {
         min_libre_gb: c.min_libre_gb.unwrap_or(d.min_libre_gb),
         tamano_gb: c.tamano_gb.unwrap_or(d.tamano_gb),
         letra: c.letra.unwrap_or(d.letra),
+        min_disco_gb: c.min_disco_gb.unwrap_or(d.min_disco_gb),
     }
 }
 
@@ -315,10 +319,12 @@ mod pruebas {
         assert_eq!(t.local_ram.min_libre_gb, 5);
         assert_eq!(t.local_ram.tamano_gb, 3);
         assert_eq!(t.local_ram.letra, "R:");
-        let Ok(t2) = desde_texto("[local_ram]\nactivo = true\nmin_libre_gb = 8\ntamano_gb = 4\nletra = \"S:\"\n", &ajustes()) else { return };
+        assert_eq!(t.local_ram.min_disco_gb, 1);
+        let Ok(t2) = desde_texto("[local_ram]\nactivo = true\nmin_libre_gb = 8\ntamano_gb = 4\nletra = \"S:\"\nmin_disco_gb = 2\n", &ajustes()) else { return };
         assert!(t2.local_ram.activo);
         assert_eq!(t2.local_ram.min_libre_gb, 8);
         assert_eq!(t2.local_ram.letra, "S:");
+        assert_eq!(t2.local_ram.min_disco_gb, 2);
     }
 
     #[test]

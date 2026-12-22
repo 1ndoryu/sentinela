@@ -355,6 +355,16 @@ mod pruebas {
     }
 
     #[test]
+    fn fallo_de_cargo_con_saldo_normal_no_es_cuota_agotada() {
+        let fixture = include_str!("../../tests/fixtures/colab_falso_cuota.txt");
+        assert_eq!(clasificar_salida_colab(0, fixture), Clase::Codigo(101));
+        let sin_marca = fixture.replace("__SENTINELA_COLAB_RC__=101\n", "");
+        assert_eq!(clasificar_salida_colab(1, &sin_marca), Clase::Infra);
+        let real = "error: build\n__SENTINELA_COLAB_RC__=1\nQuota exceeded: compute units exhausted";
+        assert_eq!(clasificar_salida_colab(1, real), Clase::CuotaAgotada);
+    }
+
+    #[test]
     fn extrae_marcadores_de_salida_colab() {
         let log = "compilando...\n__SENTINELA_COLAB_BYTES__=12345\n__SENTINELA_COLAB_RC__=0\n";
         assert_eq!(extraer_marcador_u64(log, "__SENTINELA_COLAB_BYTES__="), Some(12345));

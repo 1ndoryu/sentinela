@@ -1,0 +1,6 @@
+[colab] Creating session 'taller-cpu'...
+error: could not compile `replica-sonido` (bin "replica-sonido") due to 1 previous error
+__SENTINELA_COLAB_RC__=101
+Current balance: 570.59 compute units
+Usage rate: 0.26/hr
+Active assignments: 1 (taller-cpu)

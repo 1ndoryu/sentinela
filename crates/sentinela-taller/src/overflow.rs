@@ -105,10 +105,29 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
     None
 }
 
+/// Marcas reales de cuota agotada. No valen `compute units` ni `billing` sueltos: `colab usage`
+/// imprime el saldo normal al final de cada corrida y convertía cualquier fallo en cuota agotada.
+const MARCAS_CUOTA: &[&str] = &[
+    "quota exceeded",
+    "quota has been exceeded",
+    "exceeded your quota",
+    "exceeded your compute units",
+    "exceeded your compute unit limit",
+    "quota limit exceeded",
+    "usage limit exceeded",
+    "compute units exhausted",
+    "insufficient compute units",
+    "insufficient quota",
+    "insufficient credits",
+    "not enough compute units",
+    "out of compute units",
+    "out of credits",
+    "billing limit exceeded",
+];
+
 fn es_cuota_agotada(texto: &str) -> bool {
     let l = texto.to_ascii_lowercase();
-    ["insufficient", "quota", "compute units", "billing", "limit exceeded", "usage limit"]
-        .iter().any(|p| l.contains(p))
+    MARCAS_CUOTA.iter().any(|p| l.contains(p))
 }
 
 fn cu_estimado(w: &TrabajadorOverflow, dur_s: u64) -> f64 {
@@ -263,6 +282,15 @@ mod pruebas {
         assert!(!apto_trabajador(&free, &px));
         assert!(soporta_subcomando(std::slice::from_ref(&colab), &px));
         assert!(!soporta_subcomando(&[free], &px));
+    }
+
+    #[test]
+    fn el_uso_normal_de_colab_no_es_cuota_agotada() {
+        let fixture = include_str!("../tests/fixtures/colab_falso_cuota.txt");
+        assert!(!es_cuota_agotada(fixture));
+        assert_eq!(clasificar(101, fixture), Clase::Codigo(101));
+        assert!(es_cuota_agotada("Quota exceeded: you have no compute units left"));
+        assert!(es_cuota_agotada("ERROR: compute units exhausted for this workspace"));
     }
 
     #[test]
