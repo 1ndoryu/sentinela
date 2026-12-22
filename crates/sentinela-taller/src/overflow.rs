@@ -132,16 +132,26 @@ fn target_frio(ctx: &Contexto, plan: &Plan) -> bool {
 fn apto(ctx: &Contexto, plan: &Plan) -> bool {
     let cfg = &ctx.taller.overflow;
     if !cfg.activo || cfg.trabajadores.is_empty() || cfg.excluir.contains(&plan.id) { return false; }
-    let sub = plan.args.first().map(String::as_str).unwrap_or("");
-    let es_release = sub == "build" && plan.args.iter().any(|a| a == "--release");
-    if !matches!(sub, "check" | "clippy" | "build" | "test") { return false; }
-    if sub == "build" && !es_release { return false; }
-    if sub == "test" && !crate::cargo::tiene_filtro(&plan.args[1..]) { return false; }
+    if !soporta_subcomando(&cfg.trabajadores, plan) { return false; }
     if plan.nombre_bd.is_some() { return false; }
     let toml = std::fs::read_to_string(plan.raiz.join("Cargo.toml")).unwrap_or_default();
     if toml.contains("sqlx") && !crate::cargo::es_sqlx_offline(&plan.raiz) { return false; }
     if hermanas_no_soportadas(&plan.raiz) { return false; }
     true
+}
+
+fn soporta_subcomando(trabajadores: &[TrabajadorOverflow], plan: &Plan) -> bool {
+    let sub = plan.args.first().map(String::as_str).unwrap_or("");
+    if sub == "xwin" {
+        let xsub = plan.args.get(1).map(String::as_str).unwrap_or("");
+        if !matches!(xsub, "check" | "clippy" | "build" | "test") { return false; }
+        if xsub == "test" && !crate::cargo::tiene_filtro(&plan.args[2..]) { return false; }
+        return trabajadores.iter().any(|w| apto_trabajador(w, plan));
+    }
+    let es_release = sub == "build" && plan.args.iter().any(|a| a == "--release");
+    if !matches!(sub, "check" | "clippy" | "build" | "test") { return false; }
+    if sub == "build" && !es_release { return false; }
+    !(sub == "test" && !crate::cargo::tiene_filtro(&plan.args[1..]))
 }
 
 /// Capacidades por trabajador: solo `colab` soporta `cargo xwin` sobre árbol local.
@@ -486,6 +496,8 @@ mod pruebas {
         let px = colab::pruebas_plan_xwin();
         assert!(apto_trabajador(&colab, &px));
         assert!(!apto_trabajador(&free, &px));
+        assert!(soporta_subcomando(&[colab.clone()], &px));
+        assert!(!soporta_subcomando(&[free], &px));
     }
 
     #[test]

@@ -12,6 +12,9 @@ pub(super) fn correr_local_si_aplica(ctx: &Contexto, op: &Opciones, plan: &Plan)
     if !cfg!(windows) || !(op.local_ram || ctx.taller.local_ram.activo) { return None; }
     let sub = plan.args.first().map(String::as_str).unwrap_or("");
     if !matches!(sub, "check" | "clippy" | "build" | "test") { return None; }
+    // --release y --ignored van al pool remoto (colab-1 8 vCPU) salvo que pidan --local-ram.
+    let overflow_listo = ctx.taller.overflow.activo && !ctx.taller.overflow.trabajadores.is_empty();
+    if !op.local_ram && overflow_listo && cede_a_pool(&plan.args) { return None; }
     // BD explicita en config -> al taller (alli vive la base); el nombre derivado del paquete no excluye.
     let con_bd = ctx.taller.proyectos.get(&plan.id).and_then(|p| p.basedatos.as_ref()).is_some();
     if con_bd { return None; }
@@ -84,6 +87,13 @@ fn correr_local(cfg: &crate::taller::LocalRamCfg, plan: &Plan, libre: Option<f64
     }
 }
 
+fn cede_a_pool(args: &[String]) -> bool {
+    let es_release = args.first().map(String::as_str) == Some("build")
+        && args.iter().any(|a| a == "--release");
+    let es_ignored = args.iter().any(|a| a == "--ignored" || a == "--include-ignored");
+    es_release || es_ignored
+}
+
 /* L6: cerrojo exclusivo de un slot para el build local (mismo patron que el overflow). */
 struct CerrojoLocal { _archivo: std::fs::File }
 
@@ -115,5 +125,12 @@ mod pruebas {
         drop(a);
         assert!(CerrojoLocal::tomar_en(&ruta).is_some(), "liberado el slot, vuelve a tomarse");
         let _ = std::fs::remove_file(&ruta);
+    }
+
+    #[test]
+    fn cede_release_e_ignored_al_pool() {
+        assert!(super::cede_a_pool(&["build".into(), "--release".into()]));
+        assert!(super::cede_a_pool(&["test".into(), "algo".into(), "--".into(), "--ignored".into()]));
+        assert!(!super::cede_a_pool(&["check".into(), "--workspace".into()]));
     }
 }
