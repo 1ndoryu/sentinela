@@ -184,16 +184,16 @@ pub fn nombre_de_variable(par: &str) -> bool {
 
 /// Todo lo que hace falta para armar la orden: proyecto, árbol, rama y rutas.
 #[derive(Debug, Clone)]
-struct Plan {
-    id: String,
-    raiz: PathBuf,
-    rutas: Rutas,
-    args: Vec<String>,
-    env: Vec<String>,
-    prepath: Vec<String>,
-    nombre_bd: Option<String>,
-    base_bd: Option<String>,
-    semilla: Option<String>,
+pub(crate) struct Plan {
+    pub(crate) id: String,
+    pub(crate) raiz: PathBuf,
+    pub(crate) rutas: Rutas,
+    pub(crate) args: Vec<String>,
+    pub(crate) env: Vec<String>,
+    pub(crate) prepath: Vec<String>,
+    pub(crate) nombre_bd: Option<String>,
+    pub(crate) base_bd: Option<String>,
+    pub(crate) semilla: Option<String>,
 }
 
 fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i32> {
@@ -204,7 +204,11 @@ fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i3
     } else { None };
     if let Some(m) = mutagen { sync::asegurar(m, &plan.id, &plan.raiz, &ctx.taller.ignores(&plan.id), &ctx.ajustes)?; }
 
-    let orden = orden_remota(&plan, &ctx.ajustes, &ctx.taller.bd, es_sqlx_offline(&plan.raiz));
+    let sqlx_offline = es_sqlx_offline(&plan.raiz);
+    // Overflow SG-23: solo si aplica; si la 66 está libre, la sonda la ejecuta igual (atómico).
+    let orden_sin_espera = orden_remota(&plan, &ctx.ajustes, &ctx.taller.bd, sqlx_offline, Some(ctx.taller.overflow.umbral_cola_s));
+    if let Some(resultado) = crate::overflow::despachar(ctx, &plan, &orden_sin_espera) { return resultado; }
+    let orden = orden_remota(&plan, &ctx.ajustes, &ctx.taller.bd, sqlx_offline, None);
     // Los subcomandos que escriben `Cargo.lock` necesitan la sesión pausada para no perder el archivo.
     if escribe_lock(&plan.args) { return con_lock_pausado(ctx, mutagen, &plan, &orden); }
     let codigo = transporte::correr_heredando(&ctx.ajustes, &orden)?;
@@ -311,7 +315,7 @@ pub fn carpeta_del_lock(args: &[String]) -> String {
 }
 
 /// La orden que corre en el taller: base de datos de la rama, entorno del taller y `cm-heavy` delante.
-fn orden_remota(plan: &Plan, ajustes: &Ajustes, bd: &BaseDatos, sqlx_offline: bool) -> String {
+fn orden_remota(plan: &Plan, ajustes: &Ajustes, bd: &BaseDatos, sqlx_offline: bool, sin_espera: Option<u64>) -> String {
     let mut pasos = vec![format!("cd {}", cita(&plan.rutas.dir_remoto))];
     let mut entorno = vec![
         crate::comandos::SIN_RUSTC_WRAPPER.to_owned(),
@@ -319,6 +323,11 @@ fn orden_remota(plan: &Plan, ajustes: &Ajustes, bd: &BaseDatos, sqlx_offline: bo
     ];
     if plan.args.first().map(String::as_str) == Some("xwin") { entorno.push(XWIN_CACHE.to_owned()); }
     if sqlx_offline { entorno.push(crate::comandos::SQLX_OFFLINE.trim_end().to_owned()); }
+    // Modo sin-espera del overflow (SG-23): la 66 sale con 76 si está ocupada y desborda.
+    if let Some(umbral) = sin_espera {
+        entorno.push("CM_HEAVY_SIN_ESPERA=1".to_owned());
+        entorno.push(format!("CM_HEAVY_UMBRAL_S={umbral}"));
+    }
     // Lo que cada proyecto pide para su build: `--env` y `--prepath` son datos, así que se citan.
     for par in &plan.env {
         let (nombre, valor) = par.split_once('=').unwrap_or((par.as_str(), ""));
@@ -449,7 +458,7 @@ members = []
             lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(), dir_remoto: "/home/dev/taller".into(),
             target_base: "/var/tmp/glory-target".into(), lock: "/usr/local/bin/cm-heavy".into(),
         };
-        let orden = orden_remota(&p, &ajustes, &bd(), true);
+        let orden = orden_remota(&p, &ajustes, &bd(), true, None);
         let crear = orden.find("CREATE DATABASE").unwrap_or(usize::MAX);
         let clon = orden.find("pg_dump").unwrap_or(usize::MAX);
         let cargo = orden.find("cargo test").unwrap_or(usize::MAX);
@@ -464,7 +473,7 @@ members = []
         let mut main = p.clone();
         main.nombre_bd = Some("app".into());
         main.base_bd = None;
-        assert!(!orden_remota(&main, &ajustes, &bd(), false).contains("pg_dump"));
+        assert!(!orden_remota(&main, &ajustes, &bd(), false, None).contains("pg_dump"));
     }
 
     fn ajustes() -> Ajustes {
@@ -481,7 +490,7 @@ members = []
         let mut p = plan(&["xwin", "build"]);
         p.env = vec!["RUSTFLAGS=-C link-arg=a b".into()];
         p.prepath = vec!["/home/dev/.local/bin".into()];
-        let orden = orden_remota(&p, &ajustes(), &bd(), false);
+        let orden = orden_remota(&p, &ajustes(), &bd(), false, None);
         assert!(orden.contains("RUSTFLAGS=") && orden.contains("-C link-arg=a b"), "{orden}");
         // La orden va citada para `bash -lc` y las comillas salen escapadas: se comprueba el dato.
         assert!(orden.contains("/home/dev/.local/bin"), "{orden}");
@@ -511,7 +520,7 @@ members = []
             lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(), dir_remoto: "/home/dev/taller".into(),
             target_base: "/var/tmp/glory-target".into(), lock: "/usr/local/bin/cm-heavy".into(),
         };
-        let orden = orden_remota(&plan(&["check"]), &ajustes, &bd(), false);
+        let orden = orden_remota(&plan(&["check"]), &ajustes, &bd(), false, None);
         assert!(!orden.contains("DATABASE_URL"), "{orden}");
         assert!(!orden.contains("SQLX_OFFLINE"), "{orden}");
         assert!(orden.starts_with("bash -lc "), "{orden}");

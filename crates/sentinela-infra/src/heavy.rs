@@ -112,7 +112,12 @@ pub fn ejecutar(comando: &[String], config: &Config) -> i32 {
         return lanzar(comando, config, true);
     }
     let inicio = Instant::now();
-    let Some(candado) = tomar_candado(config, comando, inicio) else { return 75 };
+    // SG-23: con CM_HEAVY_SIN_ESPERA=1 la sonda es atomica (76 si ocupado o con cola; nunca se salta la fila).
+    let candado_opt = match sin_espera_umbral() {
+        Some(u) => match tomar_candado_sin_espera(config, comando, u) { Ok(c) => Some(c), Err(76) => return 76, Err(_) => return 75 },
+        None => tomar_candado(config, comando, inicio),
+    };
+    let Some(candado) = candado_opt else { return 75 };
     if inicio.elapsed() >= Duration::from_secs(1) {
         registrar(&config.log_esperas, inicio.elapsed(), "adquirido", comando, "");
     }
@@ -187,6 +192,34 @@ fn tomar_candado(config: &Config, comando: &[String], inicio: Instant) -> Option
     }
 }
 
+/// Umbral sin-espera SG-23 (CM_HEAVY_SIN_ESPERA=1 + CM_HEAVY_UMBRAL_S, 15 s si nadie dice otra cosa).
+fn sin_espera_umbral() -> Option<Duration> {
+    (std::env::var("CM_HEAVY_SIN_ESPERA").ok().as_deref() == Some("1"))
+        .then(|| Duration::from_secs(numero("CM_HEAVY_UMBRAL_S", 15).max(1)))
+}
+
+/// Sonda atomica SG-23: candado libre y sin cola viva se toma; ocupado mas alla del umbral (o con cola) sale Err(76). Nunca se anota en la FIFO.
+fn tomar_candado_sin_espera(config: &Config, comando: &[String], umbral: Duration) -> Result<candado::Candado, i32> {
+    let ruta = &config.candado;
+    let dueno = candado::Dueno::actual(&candado::proyecto_por_defecto(), &comando.join(" "));
+    let fin = Instant::now() + umbral;
+    loop {
+        if cola::leer_cola(ruta).iter().any(|t| t.pid != std::process::id() && candado::vive(t.pid)) {
+            registrar(&config.log_esperas, Duration::ZERO, "desbordable", comando, "motivo=cola"); return Err(76);
+        }
+        match candado::pedir(Nombre::Heavy, ruta, Duration::ZERO) {
+            Resultado::Tomado(c) => return Ok(c.con_dueno(dueno)),
+            Resultado::Ocupado { .. } => {}
+            Resultado::SinArchivo(e) => { eprintln!("sentinela heavy: no se pudo abrir {}: {e}", ruta.display()); return Err(75); }
+        }
+        if Instant::now() >= fin {
+            registrar(&config.log_esperas, umbral, "desbordable", comando, &format!("holder={}", quien(ruta)));
+            eprintln!("sentinela heavy: ocupado tras {} s ({}); desbordable (76)", umbral.as_secs(), quien(ruta)); return Err(76);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// «PID 1234 (proyecto, cmd)» con el buzón del candado, leído justo al fallar.
 fn quien(ruta: &Path) -> String {
     candado::leer_dueno_completo(ruta).map_or_else(|| "desconocido".to_owned(), |d| {
@@ -203,50 +236,7 @@ fn dentro_del_techo(esperado: Duration, techo: Duration) -> bool {
     esperado < techo
 }
 
-/// Segundos que lleva vivo un PID, desde /proc (el desde del buzon es texto, no calculable).
-fn elapsed_pid(pid: u32) -> Option<u64> {
-    let uptime: f64 = std::fs::read_to_string("/proc/uptime").ok()?.split_whitespace().next()?.parse().ok()?;
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let resto = stat.rsplit(')').next()?;
-    let arranque_ticks: u64 = resto.split_whitespace().nth(19)?.parse().ok()?;
-    let arranque = arranque_ticks as f64 / 100.0;
-    Some((uptime - arranque).max(0.0) as u64)
-}
-
-fn fmt_duracion(s: u64) -> String {
-    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60) }
-    else { format!("{}:{:02}", s / 60, s % 60) }
-}
-
-fn expiradas_recientes(log: &Path) -> usize {
-    let Ok(texto) = std::fs::read_to_string(log) else { return 0 };
-    texto.lines().rev().take(300).filter(|l| l.contains("estado=tiempo_agotado")).count()
-}
-
-/// SG-15: foto rapida de la cola (titular, esperas vivas con su techo y expiraciones recientes).
-pub fn foto_cola(config: &Config) -> String {
-    let mut salida = Vec::new();
-    match candado::leer_dueno_completo(&config.candado) {
-        Some(d) if candado::vive(d.pid) => {
-            let lleva = elapsed_pid(d.pid).map(|s| format!(", lleva {}", fmt_duracion(s))).unwrap_or_default();
-            salida.push(format!("titular: PID {} (proyecto: {}, cmd: {}) desde {}{}", d.pid, d.proyecto, d.cmd, d.desde, lleva));
-        }
-        _ => salida.push("titular: nadie (candado libre)".to_owned()),
-    }
-    let vivos: Vec<cola::Turno> = cola::leer_cola(&config.candado).into_iter().filter(|t| candado::vive(t.pid)).collect();
-    if vivos.is_empty() {
-        salida.push("cola: sin esperas".to_owned());
-    } else {
-        salida.push(format!("cola ({} esperando):", vivos.len()));
-        for (i, t) in vivos.iter().enumerate() {
-            let esperado = elapsed_pid(t.pid).unwrap_or(0);
-            let techo_restante = config.espera_max.as_secs().saturating_sub(esperado);
-            salida.push(format!("  {}. PID {} desde {}, esperado {}, techo en {}", i + 1, t.pid, t.desde, fmt_duracion(esperado), fmt_duracion(techo_restante)));
-        }
-    }
-    salida.push(format!("expiradas recientes (ultimas 300 lineas del registro): {}", expiradas_recientes(&config.log_esperas)));
-    salida.join("\n")
-}
+pub use crate::heavy_cola::foto_cola;
 
 /// `Some(motivo)` si no hay recursos para compilar; `None` si se puede.
 fn preflight(config: &Config) -> Option<String> {

@@ -13,6 +13,7 @@ pub mod candado;
 pub mod cola;
 pub mod disco;
 pub mod heavy;
+pub mod heavy_cola;
 pub mod poda;
 pub mod proteccion;
 pub mod sonda;

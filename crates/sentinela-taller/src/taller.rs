@@ -48,6 +48,36 @@ pub struct Taller {
     /// Subcomandos de cargo que tocan base de datos (`test`, `bench`, `nextest`, `run`).
     pub bd_subcomandos: Vec<String>,
     pub proyectos: BTreeMap<String, ProyectoTaller>,
+    /// Trabajadores efímeros de overflow (SG-23): apagado salvo activación expresa.
+    pub overflow: OverflowCfg,
+}
+
+/// `[overflow]` de la config: interruptor global y roster de Clase A. Sin secretos aquí
+/// (este archivo se sincroniza a la 66); las keys viven en ficheros locales por proveedor.
+#[derive(Debug, Clone, Default)]
+pub struct OverflowCfg {
+    pub activo: bool,
+    pub excluir: Vec<String>,
+    pub umbral_cola_s: u64,
+    pub timeout_s: u64,
+    pub trabajadores: Vec<TrabajadorOverflow>,
+}
+
+/// Un trabajador efímero (`[[overflow.trabajadores]]`): rutas y límites en su disco persistente.
+#[derive(Debug, Clone, Default)]
+pub struct TrabajadorOverflow {
+    pub id: String,
+    pub tipo: String,
+    pub prioridad: u64,
+    pub maquina: String,
+    pub workspace_dir: String,
+    pub target_dir: String,
+    pub cargo_home: String,
+    pub tmp_dir: String,
+    pub techo_disco_gb: u64,
+    pub min_libre_gb: u64,
+    pub jobs: u64,
+    pub timeout_s: Option<u64>,
 }
 
 #[derive(Deserialize, Default)]
@@ -58,6 +88,33 @@ struct Crudo {
     bd: CrudoBd,
     #[serde(default)]
     taller_proyectos: CrudoTallerProyectos,
+    #[serde(default)]
+    overflow: CrudoOverflow,
+}
+
+#[derive(Deserialize, Default)]
+struct CrudoOverflow {
+    activo: Option<bool>,
+    excluir: Option<Vec<String>>,
+    umbral_cola_s: Option<u64>,
+    timeout_s: Option<u64>,
+    trabajadores: Option<Vec<CrudoTrabajador>>,
+}
+
+#[derive(Deserialize, Default)]
+struct CrudoTrabajador {
+    id: Option<String>,
+    tipo: Option<String>,
+    prioridad: Option<u64>,
+    maquina: Option<String>,
+    workspace_dir: Option<String>,
+    target_dir: Option<String>,
+    cargo_home: Option<String>,
+    tmp_dir: Option<String>,
+    techo_disco_gb: Option<u64>,
+    min_libre_gb: Option<u64>,
+    jobs: Option<u64>,
+    timeout_s: Option<u64>,
 }
 
 #[derive(Deserialize, Default)]
@@ -116,6 +173,24 @@ pub fn leer_de(ruta: &Path, ajustes: &Ajustes) -> anyhow::Result<Taller> {
     desde_texto(&texto, ajustes).map_err(|e| anyhow::anyhow!("{} no es válido: {e}", ruta.display()))
 }
 
+/// `[overflow]` crudo -> tipado, con los defectos del contrato (apagado, umbral 15 s).
+fn overflow_cfg_desde(c: CrudoOverflow) -> OverflowCfg {
+    OverflowCfg {
+        activo: c.activo.unwrap_or(false),
+        excluir: c.excluir.unwrap_or_default(),
+        umbral_cola_s: c.umbral_cola_s.unwrap_or(15),
+        timeout_s: c.timeout_s.unwrap_or(900),
+        trabajadores: c.trabajadores.unwrap_or_default().into_iter().map(|t| TrabajadorOverflow {
+            id: t.id.unwrap_or_default(), tipo: t.tipo.unwrap_or_default(),
+            prioridad: t.prioridad.unwrap_or(0), maquina: t.maquina.unwrap_or_default(),
+            workspace_dir: t.workspace_dir.unwrap_or_default(),
+            target_dir: t.target_dir.unwrap_or_default(),
+            cargo_home: t.cargo_home.unwrap_or_default(), tmp_dir: t.tmp_dir.unwrap_or_default(),
+            techo_disco_gb: t.techo_disco_gb.unwrap_or(14), min_libre_gb: t.min_libre_gb.unwrap_or(2),
+            jobs: t.jobs.unwrap_or(4), timeout_s: t.timeout_s,
+        }).collect(),
+    }
+}
 /// Parsea el texto de la config. Puro: las pruebas no necesitan archivos.
 pub fn desde_texto(texto: &str, ajustes: &Ajustes) -> anyhow::Result<Taller> {
     let crudo: Crudo = toml::from_str(texto)?;
@@ -136,6 +211,7 @@ pub fn desde_texto(texto: &str, ajustes: &Ajustes) -> anyhow::Result<Taller> {
             basedatos: p.basedatos,
             semilla: p.bd_rama.and_then(|b| b.semilla),
         })).collect(),
+        overflow: overflow_cfg_desde(crudo.overflow),
     })
 }
 
@@ -174,6 +250,25 @@ mod pruebas {
         }
     }
 
+    #[test]
+    fn overflow_conserva_las_rutas_snake_case() {
+        let texto = "[taller]\nhost = \"dev66\"\ndir_remoto = \"/home/dev/taller\"\n"
+            .to_owned()
+            + "[overflow]\nactivo = true\numbral_cola_s = 20\n\n[[overflow.trabajadores]]\n"
+            + "id = \"w1\"\ntipo = \"freestyle\"\nprioridad = 1\nmaquina = \"m1\"\n"
+            + "workspace_dir = \"/home/ubuntu/ws\"\ntarget_dir = \"/home/ubuntu/targets\"\n"
+            + "cargo_home = \"/home/ubuntu/.cargo\"\ntmp_dir = \"/tmp\"\nmin_libre_gb = 3\njobs = 2\n";
+        let t = desde_texto(&texto, &ajustes()).unwrap();
+        assert!(t.overflow.activo);
+        assert_eq!(t.overflow.umbral_cola_s, 20);
+        let w = &t.overflow.trabajadores[0];
+        assert_eq!(w.workspace_dir, "/home/ubuntu/ws");
+        assert_eq!(w.target_dir, "/home/ubuntu/targets");
+        assert_eq!(w.cargo_home, "/home/ubuntu/.cargo");
+        assert_eq!(w.tmp_dir, "/tmp");
+        assert_eq!(w.min_libre_gb, 3);
+        assert_eq!(w.jobs, 2);
+    }
     #[test]
     fn los_ignores_suman_los_del_proyecto() {
         let mut por = BTreeMap::new();

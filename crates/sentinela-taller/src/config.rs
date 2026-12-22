@@ -80,7 +80,7 @@ pub fn doctor() -> anyhow::Result<()> {
     let conocidas = [
         "analisis", "taller", "disco", "guardia", "proyectos", "proyectos_ignorados",
         // Lo que añade `config migrar --aplicar` con la config privada completa.
-        "sync", "bd", "dev_publico", "registro", "taller_proyectos",
+        "sync", "bd", "dev_publico", "registro", "taller_proyectos", "overflow",
     ];
     for clave in raiz.keys() {
         if !conocidas.contains(&clave.as_str()) {

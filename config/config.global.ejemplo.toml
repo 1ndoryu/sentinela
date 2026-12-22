@@ -24,6 +24,43 @@ techo_gb = 16
 suelo_gb = 15
 tenedor_min_mb = 4096
 
+
+# Trabajadores efímeros de overflow (SG-23): cuando la 66 esta ocupada, sentinela cargo
+# desborda check/clippy/test con filtro a una caja Clase A. Sin secretos aqui (la config se
+# sincroniza a la 66): las keys viven en ~/.config/sentinela/overflow-<tipo>.env SOLO locales.
+# Apagado hasta superar F5; orden por velocidad medida en F1 (freestyle primero).
+[overflow]
+activo = false
+excluir = []
+umbral_cola_s = 15
+timeout_s = 900
+
+[[overflow.trabajadores]]
+id = "freestyle-1"
+tipo = "freestyle"
+prioridad = 1
+maquina = "overflow-1"
+workspace_dir = "/home/ubuntu/ws"
+target_dir = "/home/ubuntu/targets"
+cargo_home = "/home/ubuntu/.cargo"
+tmp_dir = "/tmp"
+techo_disco_gb = 14
+min_libre_gb = 2
+jobs = 4
+
+[[overflow.trabajadores]]
+id = "instabox-1"
+tipo = "instabox"
+prioridad = 2
+maquina = "wan"
+workspace_dir = "/data/workspace"
+target_dir = "/data/targets"
+cargo_home = "/data/home/.cargo"
+tmp_dir = "/data/tmp"
+techo_disco_gb = 14
+min_libre_gb = 2
+jobs = 4
+
 # Proyectos que nunca se analizan ni se gestionan.
 proyectos_ignorados = ["Agente", "data", "respaldos", "TRABAJOS CLIENTES", "opencode-propio*", ".archivado"]
 
