@@ -5,7 +5,7 @@ use std::path::Path;
 use crate::{candado, cola};
 
 /// Segundos que lleva vivo un PID, desde /proc (el desde del buzon es texto, no calculable).
-fn elapsed_pid(pid: u32) -> Option<u64> {
+pub(crate) fn elapsed_pid(pid: u32) -> Option<u64> {
     let uptime: f64 = std::fs::read_to_string("/proc/uptime").ok()?.split_whitespace().next()?.parse().ok()?;
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let resto = stat.rsplit(')').next()?;

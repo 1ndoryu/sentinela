@@ -192,10 +192,23 @@ fn proyecto_actual() -> String {
 /// comando pesado lanzado a mano no tiene ni la cola ni el techo de disco, y ese es el fallo que
 /// este verbo existe para evitar.
 #[allow(clippy::needless_pass_by_value)] // `Vec` opcional de clap: la firma la fija el contrato.
+/// E1: typechecks/lints de front son ligeros y no deben esperar el candado Rust (cm-heavy).
+fn es_ligero(comando: &[String]) -> bool {
+    comando.iter().any(|a| {
+        let a = a.as_str();
+        a == "tsc" || a.contains("typecheck") || a.contains("type-check")
+            || a == "lint" || a.ends_with("lint") || a.contains("eslint")
+    })
+}
+
 pub fn run(comando: &[String], proyecto: &Option<String>, area: &Option<String>) -> i32 {
     if comando.is_empty() {
         eprintln!("sentinela: falta el comando; ejemplo: sentinela run -- npm run build");
         return 2;
+    }
+    if cfg!(target_os = "linux") && es_ligero(comando) {
+        let st = std::process::Command::new(&comando[0]).args(&comando[1..]).status();
+        return st.map(|s| s.code().unwrap_or(1)).unwrap_or(2);
     }
     if cfg!(target_os = "linux") {
         return sentinela_infra::heavy::ejecutar(comando, &sentinela_infra::heavy::Config::default());
@@ -215,11 +228,15 @@ pub fn run(comando: &[String], proyecto: &Option<String>, area: &Option<String>)
     let cita_dir = sentinela_taller::cita::cita_remota(&dir)
         .unwrap_or_else(|_| sentinela_taller::cita::cita(&dir));
     let linea = sentinela_taller::cita::unir(comando);
-    let orden = format!(
-        "cd {} && cm-heavy bash -lc {}",
+    let orden = if es_ligero(comando) {
+        format!("cd {} && bash -lc {}", cita_dir, sentinela_taller::cita::cita(&linea))
+    } else {
+        format!(
+        "cd {} && timeout -k 10s 1200s cm-heavy bash -lc {}",
         cita_dir,
         sentinela_taller::cita::cita(&linea),
-    );
+    )
+    };
     // El `area` no se usa aquí: el proyecto sale del directorio o de `--proyecto`; se acepta por
     // simetría con el resto de los verbos y para no romper un alias que ya lo pase.
     let _ = area;

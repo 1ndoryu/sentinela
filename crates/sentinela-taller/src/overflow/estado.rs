@@ -1,0 +1,94 @@
+//! Estado local del overflow: ficheros .env por proveedor, log TSV, circuit breaker y slot locks.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+use crate::taller::TrabajadorOverflow;
+
+use crate::paquete::cargo::Plan;
+
+pub(super) fn dir_estado() -> PathBuf {
+    crate::config::ruta_config().parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+}
+
+pub(super) fn leer_env(tipo: &str) -> BTreeMap<String, String> {
+    let nombre = sanitiza_segmento(&format!("overflow-{tipo}.env"));
+    let ruta = dir_estado().join(nombre);
+    let mut mapa = BTreeMap::new();
+    if let Ok(texto) = std::fs::read_to_string(&ruta) {
+        for linea in texto.lines() {
+            if let Some((k, v)) = linea.split_once('=') { mapa.insert(k.trim().to_owned(), v.trim().to_owned()); }
+        }
+    }
+    mapa
+}
+
+fn epoch() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
+
+pub(super) fn registrar(w: &TrabajadorOverflow, plan: &Plan, resultado: &str, total_s: u64, boot_s: u64, bytes: u64) {
+    registrar_linea(&[&epoch().to_string(), &w.id, &plan.id, &plan.args.join(" "), resultado,
+        &total_s.to_string(), &boot_s.to_string(), &bytes.to_string(), "0"]);
+}
+
+pub(super) fn registrar_suelto(plan: &Plan, resultado: &str, total_s: u64) {
+    registrar_linea(&[&epoch().to_string(), "-", &plan.id, &plan.args.join(" "), resultado,
+        &total_s.to_string(), "0", "0", "1"]);
+}
+
+fn registrar_linea(campos: &[&str]) {
+    use std::io::Write;
+    let ruta = dir_estado().join("overflow.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&ruta) {
+        let _ = writeln!(f, "{}", campos.join("\t"));
+    }
+}
+
+fn leer_estado() -> BTreeMap<String, (u64, u64)> {
+    let mut mapa = BTreeMap::new();
+    if let Ok(texto) = std::fs::read_to_string(dir_estado().join("overflow-estado.tsv")) {
+        for linea in texto.lines() {
+            let p: Vec<&str> = linea.split('\t').collect();
+            if p.len() == 3 {
+                if let (Ok(f), Ok(c)) = (p[1].parse(), p[2].parse()) { mapa.insert(p[0].to_owned(), (f, c)); }
+            }
+        }
+    }
+    mapa
+}
+
+fn guardar_estado(mapa: &BTreeMap<String, (u64, u64)>) {
+    let cuerpo: Vec<String> = mapa.iter().map(|(id, (f, c))| format!("{id}\t{f}\t{c}")).collect();
+    let _ = std::fs::write(dir_estado().join("overflow-estado.tsv"), cuerpo.join("\n"));
+}
+
+pub(super) fn en_cooldown(id: &str) -> bool {
+    leer_estado().get(id).is_some_and(|(_, hasta)| *hasta > epoch())
+}
+
+pub(super) fn anota_resultado(id: &str, bien: bool) {
+    let mut mapa = leer_estado();
+    let (fallos, _) = mapa.get(id).copied().unwrap_or((0, 0));
+    let (fallos, hasta) = if bien { (0, 0) } else {
+        let f = fallos + 1;
+        (f, if f >= 3 { epoch() + 7200 } else { 0 })
+    };
+    mapa.insert(id.to_owned(), (fallos, hasta));
+    guardar_estado(&mapa);
+}
+
+pub(super) struct Slot { _archivo: std::fs::File }
+impl Slot {
+    pub(super) fn tomar(id: &str) -> Option<Slot> {
+        let nombre = sanitiza_segmento(&format!("overflow-{id}.lock"));
+        let ruta = dir_estado().join(nombre);
+        let archivo = std::fs::OpenOptions::new().create(true).write(true).open(ruta).ok()?;
+        archivo.try_lock().ok()?;
+        Some(Slot { _archivo: archivo })
+    }
+}
+
+/// Segmento de nombre de fichero seguro: fuera [A-Za-z0-9._-] pasa a `-`, y `..` se neutraliza.
+pub(super) fn sanitiza_segmento(s: &str) -> String {
+    let limpia: String = s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '-' }).collect();
+    limpia.replace("..", "-")
+}

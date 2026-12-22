@@ -11,13 +11,15 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use crate::cita::cita;
 use crate::contexto::Contexto;
 use crate::paquete::cargo::Plan;
 use crate::taller::{OverflowCfg, TrabajadorOverflow};
 use crate::transporte;
+mod estado;
+use estado::{Slot, anota_resultado, en_cooldown, leer_env, registrar, registrar_suelto, sanitiza_segmento};
 
 /// Código dedicado de sentinela heavy en modo sin-espera: taller ocupado y desbordable.
 pub const CODIGO_DESBORDABLE: i32 = 76;
@@ -39,12 +41,17 @@ enum Clase {
 pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> Option<anyhow::Result<i32>> {
     if !apto(ctx, plan) { return None; }
     let cfg = &ctx.taller.overflow;
-    let probe = match transporte::correr_heredando(&ctx.ajustes, orden_sin_espera) {
-        Ok(c) => c,
-        Err(_) => return None,
-    };
-    if probe != CODIGO_DESBORDABLE {
-        return if probe == 255 { None } else { Some(Ok(probe)) };
+    // E3: builds --release y targets frios en la 66 van directos al worker (sin CPUQuota).
+    let es_release = plan.args.first().map(String::as_str) == Some("build")
+        && plan.args.iter().any(|a| a == "--release");
+    if !es_release && !target_frio(ctx, plan) {
+        let probe = match transporte::correr_heredando(&ctx.ajustes, orden_sin_espera) {
+            Ok(c) => c,
+            Err(_) => return None,
+        };
+        if probe != CODIGO_DESBORDABLE {
+            return if probe == 255 { None } else { Some(Ok(probe)) };
+        }
     }
     eprintln!("sentinela cargo: taller ocupado (76); desbordando a trabajador efímero...");
     let inicio = Instant::now();
@@ -77,16 +84,24 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
     None
 }
 
+/// E3: true si el target remoto del proyecto no existe (build frio: la 66 lo paga caro).
+fn target_frio(ctx: &Contexto, plan: &Plan) -> bool {
+    let orden = format!("test -d {}", cita(&plan.rutas.target));
+    transporte::correr_heredando(&ctx.ajustes, &orden).is_ok_and(|c| c == 1)
+}
+
 fn apto(ctx: &Contexto, plan: &Plan) -> bool {
     let cfg = &ctx.taller.overflow;
     if !cfg.activo || cfg.trabajadores.is_empty() || cfg.excluir.contains(&plan.id) { return false; }
     let sub = plan.args.first().map(String::as_str).unwrap_or("");
-    if !matches!(sub, "check" | "clippy" | "test") { return false; }
+    let es_release = sub == "build" && plan.args.iter().any(|a| a == "--release");
+    if !matches!(sub, "check" | "clippy" | "build" | "test") { return false; }
+    if sub == "build" && !es_release { return false; }
     if sub == "test" && !crate::cargo::tiene_filtro(&plan.args[1..]) { return false; }
     if plan.nombre_bd.is_some() { return false; }
     let toml = std::fs::read_to_string(plan.raiz.join("Cargo.toml")).unwrap_or_default();
     if toml.contains("sqlx") && !crate::cargo::es_sqlx_offline(&plan.raiz) { return false; }
-    if tiene_path_deps_hermanas(&plan.raiz) { return false; }
+    if hermanas_no_soportadas(&plan.raiz) { return false; }
     // Plataforma Windows (xwin/--target): el trabajador es Linux, no desborda.
     if plan.args.iter().any(|a| a == "xwin" || a.contains("x86_64-pc-windows")) { return false; }
     true
@@ -95,23 +110,64 @@ fn apto(ctx: &Contexto, plan: &Plan) -> bool {
 /// Path-deps que escapan de la raiz: `../`-hermanas dentro del workspace son legitimas
 /// (p. ej. `crates/sentinela-taller` -> `../sentinela-core`); solo escapa si al normalizar
 /// la ruta sale del arbol (el arbol no viaja entero al trabajador).
-fn tiene_path_deps_hermanas(raiz: &Path) -> bool {
-    let mut manifiestos: Vec<(usize, String)> = vec![(0,
+fn manifiestos(raiz: &Path) -> Vec<(Vec<String>, String)> {
+    let mut v: Vec<(Vec<String>, String)> = vec![(Vec::new(),
         std::fs::read_to_string(raiz.join("Cargo.toml")).unwrap_or_default())];
     if let Ok(le) = std::fs::read_dir(raiz.join("crates")) {
         for e in le.flatten() {
+            let nom = e.file_name().to_string_lossy().into_owned();
             let txt = std::fs::read_to_string(e.path().join("Cargo.toml")).unwrap_or_default();
-            manifiestos.push((2, txt));
+            v.push((vec!["crates".to_owned(), nom], txt));
         }
     }
-    manifiestos.iter().any(|(profundidad, txt)| {
+    v
+}
+
+/// Ruta normalizada de un path-dep como pila de componentes desde la raiz (`..` si sale).
+fn normaliza(dir_rel: &[String], ruta: &str) -> Vec<String> {
+    let mut pila: Vec<String> = dir_rel.to_vec();
+    for seg in ruta.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => { if pila.last().is_some_and(|u| u != "..") { pila.pop(); } else { pila.push("..".to_owned()); } }
+            s => pila.push(s.to_owned()),
+        }
+    }
+    pila
+}
+
+/// Nombres de carpetas hermanas (un nivel sobre la raiz) a empaquetar con el proyecto (E0).
+fn hermanas_de(raiz: &Path) -> Vec<String> {
+    let padre = raiz.parent();
+    let mut nombres: Vec<String> = Vec::new();
+    for (dir_rel, txt) in manifiestos(raiz) {
+        for linea in txt.lines().filter(|l| l.contains("path")) {
+            let Some(ruta) = linea.split('"').nth(1) else { continue };
+            let pila = normaliza(&dir_rel, ruta);
+            if pila.len() >= 2 && pila[0] == ".." && pila[1] != ".." && !nombres.contains(&pila[1]) {
+                let padre_real = padre.and_then(|p| p.canonicalize().ok());
+                let existe = padre_real.is_some_and(|pr| pr.join(&pila[1]).canonicalize().is_ok_and(|c| c.starts_with(&pr)));
+                if existe { nombres.push(pila[1].clone()); }
+            }
+        }
+    }
+    nombres
+}
+
+/// Escapes de dos o mas niveles: el tar no los cubre (estructura inesperada) -> no desborda.
+fn hermanas_no_soportadas(raiz: &Path) -> bool {
+    manifiestos(raiz).iter().any(|(dir_rel, txt)| {
         txt.lines().filter(|l| l.contains("path")).any(|l| {
-            l.split('"').nth(1).is_some_and(|ruta| escapa_raiz(*profundidad, ruta))
+            l.split('"').nth(1).is_some_and(|ruta| {
+                let pila = normaliza(dir_rel, ruta);
+                pila.len() >= 2 && pila[0] == ".." && pila[1] == ".."
+            })
         })
     })
 }
 
 /// Normaliza `ruta` desde un manifiesto a `profundidad` bajo la raiz: true si sale del arbol.
+#[allow(dead_code)] // testigo de la normalizacion: lo ejercita la prueba de abajo
 fn escapa_raiz(profundidad: usize, ruta: &str) -> bool {
     let mut nivel = profundidad as i64;
     for seg in ruta.split('/') {
@@ -170,6 +226,9 @@ fn despertar(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::
             let (mut cmd, _) = freestyle_cmd(env);
             cmd.args(["vm", "start", &w.maquina]).stdout(Stdio::null()).stderr(Stdio::null());
             let _ = cmd.status();
+            // Pausa fiable: timeout de inactividad en la VM (el hijo desacoplado puede morir con la sesion).
+            let (mut upd, _) = freestyle_cmd(env);
+            let _ = upd.args(["vm", "update", &w.maquina, "--idle-timeout-seconds", "120"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
             if freestyle_en_marcha(w, env) { return Ok(()); }
             anyhow::bail!("freestyle {} no llegó a running", w.maquina)
         }
@@ -228,18 +287,25 @@ fn extraer_disponible(salida: &str) -> Option<u64> {
     salida.split_whitespace().rev().find_map(|t| t.trim_end_matches(|c: char| !c.is_ascii_digit()).parse().ok())
 }
 
-/// Segmento de nombre de fichero seguro: fuera [A-Za-z0-9_-] pasa a `-` (sin puntos: nada de `..`).
-fn sanitiza_segmento(s: &str) -> String {
-    s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect()
-}
 fn empaquetar(ctx: &Contexto, plan: &Plan, trabajador: &str) -> anyhow::Result<PathBuf> {
     let nombre = sanitiza_segmento(&format!("sentinela-overflow-{trabajador}-{}.tar.gz", plan.id));
     let destino = std::env::temp_dir().join(nombre);
     let mut cmd = Command::new("tar");
     cmd.arg("-czf").arg(&destino);
-    for p in EXCLUSIONES_FIJAS { cmd.arg(format!("--exclude={p}")); }
+    let dir_proy = plan.raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| plan.id.clone());
+    let mut tops_excl = vec![dir_proy.clone()];
+    tops_excl.extend(hermanas_de(&plan.raiz));
+    for p in EXCLUSIONES_FIJAS {
+        if p.contains('/') { for top in &tops_excl { cmd.arg(format!("--exclude={top}/{p}")); } }
+        cmd.arg(format!("--exclude={p}"));
+    }
     for p in ctx.taller.ignores(&plan.id) { cmd.arg(format!("--exclude={}", p.trim_matches('/'))); }
-    cmd.arg("-C").arg(&plan.raiz).arg(".");
+    let padre = plan.raiz.parent().ok_or_else(|| anyhow::anyhow!("el proyecto no tiene carpeta padre"))?;
+    let dir_proy = plan.raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| plan.id.clone());
+    let mut tops = vec![dir_proy];
+    tops.extend(hermanas_de(&plan.raiz));
+    cmd.arg("-C").arg(padre);
+    for top in &tops { cmd.arg(top); }
     let out = cmd.output().map_err(|e| anyhow::anyhow!("no se pudo abrir tar: {e}"))?;
     if !out.status.success() {
         anyhow::bail!("tar del árbol salió {}: {}", out.status, String::from_utf8_lossy(&out.stderr).trim());
@@ -273,14 +339,15 @@ fn transferir(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, tar: &Path
 }
 
 fn correr_remoto(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, plan: &Plan, timeout_s: u64) -> anyhow::Result<(i32, String)> {
-    let proyecto_dir = format!("{}/{}", w.workspace_dir.trim_end_matches('/'), plan.id);
+    let dir_local = plan.raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| plan.id.clone());
+    let proyecto_dir = format!("{}/{}", w.workspace_dir.trim_end_matches('/'), dir_local);
     let target = format!("{}/{}", w.target_dir.trim_end_matches('/'), plan.id);
     let args = plan.args.iter().map(|a| cita(a)).collect::<Vec<_>>().join(" ");
     let script = format!(
         "export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR={} CARGO_HOME={} TMPDIR={} RUSTC_WRAPPER= CARGO_BUILD_JOBS={}; mkdir -p {} {} {} {}; tar -xzf {}/src.tar.gz -C {}; cd {}; cargo {args} 2>&1",
         cita(&target), cita(&w.cargo_home), cita(&w.tmp_dir), w.jobs,
         cita(&proyecto_dir), cita(&target), cita(&w.cargo_home), cita(&w.tmp_dir),
-        cita(w.workspace_dir.trim_end_matches('/')), cita(&proyecto_dir), cita(&proyecto_dir),
+        cita(w.workspace_dir.trim_end_matches('/')), cita(w.workspace_dir.trim_end_matches('/')), cita(&proyecto_dir),
     );
     match w.tipo.as_str() {
         "freestyle" => {
@@ -352,86 +419,6 @@ fn instabox_destino(env: &BTreeMap<String, String>) -> anyhow::Result<(String, S
         env.get("INSTABOX_SSH_PORT").cloned().unwrap_or_else(|| "2222".into())))
 }
 
-fn dir_estado() -> PathBuf {
-    crate::config::ruta_config().parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
-}
-
-fn leer_env(tipo: &str) -> BTreeMap<String, String> {
-    let nombre = sanitiza_segmento(&format!("overflow-{tipo}.env"));
-    let ruta = dir_estado().join(nombre);
-    let mut mapa = BTreeMap::new();
-    if let Ok(texto) = std::fs::read_to_string(&ruta) {
-        for linea in texto.lines() {
-            if let Some((k, v)) = linea.split_once('=') { mapa.insert(k.trim().to_owned(), v.trim().to_owned()); }
-        }
-    }
-    mapa
-}
-
-fn epoch() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
-
-fn registrar(w: &TrabajadorOverflow, plan: &Plan, resultado: &str, total_s: u64, boot_s: u64, bytes: u64) {
-    registrar_linea(&[&epoch().to_string(), &w.id, &plan.id, &plan.args.join(" "), resultado,
-        &total_s.to_string(), &boot_s.to_string(), &bytes.to_string(), "0"]);
-}
-
-fn registrar_suelto(plan: &Plan, resultado: &str, total_s: u64) {
-    registrar_linea(&[&epoch().to_string(), "-", &plan.id, &plan.args.join(" "), resultado,
-        &total_s.to_string(), "0", "0", "1"]);
-}
-
-fn registrar_linea(campos: &[&str]) {
-    use std::io::Write;
-    let ruta = dir_estado().join("overflow.log");
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&ruta) {
-        let _ = writeln!(f, "{}", campos.join("\t"));
-    }
-}
-
-fn leer_estado() -> BTreeMap<String, (u64, u64)> {
-    let mut mapa = BTreeMap::new();
-    if let Ok(texto) = std::fs::read_to_string(dir_estado().join("overflow-estado.tsv")) {
-        for linea in texto.lines() {
-            let p: Vec<&str> = linea.split('\t').collect();
-            if p.len() == 3 {
-                if let (Ok(f), Ok(c)) = (p[1].parse(), p[2].parse()) { mapa.insert(p[0].to_owned(), (f, c)); }
-            }
-        }
-    }
-    mapa
-}
-
-fn guardar_estado(mapa: &BTreeMap<String, (u64, u64)>) {
-    let cuerpo: Vec<String> = mapa.iter().map(|(id, (f, c))| format!("{id}\t{f}\t{c}")).collect();
-    let _ = std::fs::write(dir_estado().join("overflow-estado.tsv"), cuerpo.join("\n"));
-}
-
-fn en_cooldown(id: &str) -> bool {
-    leer_estado().get(id).is_some_and(|(_, hasta)| *hasta > epoch())
-}
-
-fn anota_resultado(id: &str, bien: bool) {
-    let mut mapa = leer_estado();
-    let (fallos, _) = mapa.get(id).copied().unwrap_or((0, 0));
-    let (fallos, hasta) = if bien { (0, 0) } else {
-        let f = fallos + 1;
-        (f, if f >= 3 { epoch() + 7200 } else { 0 })
-    };
-    mapa.insert(id.to_owned(), (fallos, hasta));
-    guardar_estado(&mapa);
-}
-
-struct Slot { _archivo: std::fs::File }
-impl Slot {
-    fn tomar(id: &str) -> Option<Slot> {
-        let nombre = sanitiza_segmento(&format!("overflow-{id}.lock"));
-        let ruta = dir_estado().join(nombre);
-        let archivo = std::fs::OpenOptions::new().create(true).write(true).open(ruta).ok()?;
-        archivo.try_lock().ok()?;
-        Some(Slot { _archivo: archivo })
-    }
-}
-
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -455,5 +442,11 @@ mod pruebas {
         assert_eq!(extraer_disponible("Avail\n 12\n}"), Some(12));
         assert_eq!(extraer_disponible("Avail\n 24G"), Some(24));
         assert_eq!(extraer_disponible("sin numeros"), None);
+        assert_eq!(sanitiza_segmento("overflow-instabox.env"), "overflow-instabox.env");
+        assert!(!sanitiza_segmento("../../etc/passwd").contains(".."));
+        assert_eq!(normaliza(&[], "../plugin-base"), vec!["..", "plugin-base"]);
+        assert_eq!(normaliza(&["crates".into(), "x".into()], "../sentinela-core"), vec!["crates", "sentinela-core"]);
+        assert_eq!(normaliza(&["crates".into(), "x".into()], "../../plugin-base"), vec!["plugin-base"]);
+        assert_eq!(normaliza(&["crates".into(), "x".into()], "../../../plugin-base"), vec!["..", "plugin-base"]);
     }
 }

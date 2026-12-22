@@ -54,6 +54,8 @@ pub struct Config {
     pub nice: i32,
     pub oom_score_adj: i32,
     pub cargo_jobs: String,
+    /// E4: timeout duro del comando (0 = sin tope); CM_HEAVY_TIMEOUT_S, defecto 1200 s.
+    pub timeout_duro: Duration,
     /// `false` (o `CM_HEAVY_SIN_AISLAMIENTO`) quita `oom_score_adj` e `ionice` del envoltorio:
     /// la caja de pruebas no necesita tocar el kernel; producción lo deja puesto.
     pub aislar: bool,
@@ -83,6 +85,7 @@ impl Default for Config {
             nice: entero("CM_HEAVY_NICE", 15),
             oom_score_adj: entero("CM_HEAVY_OOM_SCORE_ADJ", 500),
             cargo_jobs: std::env::var("CM_HEAVY_CARGO_JOBS").unwrap_or_else(|_| "3".to_owned()),
+            timeout_duro: Duration::from_secs(numero("CM_HEAVY_TIMEOUT_S", 1200)),
             aislar: std::env::var("CM_HEAVY_SIN_AISLAMIENTO").is_err(),
         }
     }
@@ -204,6 +207,12 @@ fn tomar_candado_sin_espera(config: &Config, comando: &[String], umbral: Duratio
     let dueno = candado::Dueno::actual(&candado::proyecto_por_defecto(), &comando.join(" "));
     let fin = Instant::now() + umbral;
     loop {
+        // Sonda 0 s (E2): si el titular vivo ya lleva mas del umbral, se desborda al instante.
+        if let Some(pid) = candado::leer_dueno(ruta) {
+            if candado::vive(pid) && crate::heavy_cola::elapsed_pid(pid).is_some_and(|e| e >= umbral.as_secs()) {
+                registrar(&config.log_esperas, umbral, "desbordable", comando, &format!("holder={}", quien(ruta))); return Err(76);
+            }
+        }
         if cola::leer_cola(ruta).iter().any(|t| t.pid != std::process::id() && candado::vive(t.pid)) {
             registrar(&config.log_esperas, Duration::ZERO, "desbordable", comando, "motivo=cola"); return Err(76);
         }
@@ -346,6 +355,11 @@ fn envoltorio(config: &Config) -> String {
 /// arrancar systemd.
 fn orden_de_lanzamiento(comando: &[String], config: &Config, scope: bool) -> (String, Vec<String>) {
     if !scope {
+        if config.timeout_duro.as_secs() > 0 {
+            let mut envuelta = vec!["-k".to_owned(), "10".to_owned(), config.timeout_duro.as_secs().to_string(), comando[0].clone()];
+            envuelta.extend(comando[1..].iter().cloned());
+            return ("timeout".to_owned(), envuelta);
+        }
         return (comando[0].clone(), comando[1..].to_vec());
     }
     let mut args = vec![
@@ -369,6 +383,11 @@ fn orden_de_lanzamiento(comando: &[String], config: &Config, scope: bool) -> (St
         args.extend(["sh".to_owned(), "-c".to_owned(), envoltorio(config), "sh".to_owned()]);
     }
     args.extend(comando.iter().cloned());
+    if config.timeout_duro.as_secs() > 0 {
+        let mut envuelta = vec!["-k".to_owned(), "10".to_owned(), config.timeout_duro.as_secs().to_string(), "systemd-run".to_owned()];
+        envuelta.extend(args);
+        return ("timeout".to_owned(), envuelta);
+    }
     ("systemd-run".to_owned(), args)
 }
 
@@ -462,7 +481,8 @@ mod pruebas {
 
     #[test]
     fn el_scope_entra_en_taller_slice_con_su_aislamiento() {
-        let config = Config::default();
+        let mut config = Config::default();
+        config.timeout_duro = Duration::ZERO; // sin tope: se prueba el contrato del scope pelado
         let comando: Vec<String> = ["cargo", "check"].iter().map(|s| (*s).to_owned()).collect();
         let (programa, args) = orden_de_lanzamiento(&comando, &config, true);
         assert_eq!(programa, "systemd-run");
@@ -484,11 +504,23 @@ mod pruebas {
 
     #[test]
     fn sin_scope_el_comando_va_directo() {
-        let config = Config::default();
+        let mut config = Config::default();
+        config.timeout_duro = Duration::ZERO;
         let comando: Vec<String> = ["true"].iter().map(|s| (*s).to_owned()).collect();
         let (programa, args) = orden_de_lanzamiento(&comando, &config, false);
         assert_eq!(programa, "true");
         assert!(args.is_empty());
+    }
+
+    #[test]
+    fn el_timeout_duro_envuelve_la_orden() {
+        let config = Config::default(); // defecto: 1200 s (E4)
+        let comando: Vec<String> = ["true"].iter().map(|s| (*s).to_owned()).collect();
+        let (programa, args) = orden_de_lanzamiento(&comando, &config, false);
+        assert_eq!(programa, "timeout");
+        assert_eq!(args[0], "-k");
+        assert_eq!(args[2], config.timeout_duro.as_secs().to_string());
+        assert_eq!(args[3], "true");
     }
 
     #[test]
