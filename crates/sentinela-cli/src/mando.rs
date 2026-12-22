@@ -247,7 +247,11 @@ fn es_typecheck(comando: &[String]) -> bool {
 }
 
 fn sin_escritura(texto: &str) -> bool {
-    let l = texto.to_ascii_lowercase();
+    let mut l = texto.to_ascii_lowercase();
+    // Descartar salida a `/dev/null` o unir stderr no escribe archivos: sigue siendo lectura pura.
+    for inocuo in ["2>/dev/null", "1>/dev/null", ">/dev/null", "&>/dev/null", "2>&1"] {
+        l = l.replace(inocuo, "");
+    }
     !l.contains('>') && !l.contains('`') && !l.contains("$(")
         && !contiene_token(&l, "tee") && !l.contains("sed -i")
 }
@@ -293,7 +297,12 @@ fn segmentos_shell(texto: &str) -> Vec<String> {
         }
         match c {
             '\'' | '"' => { comilla = Some(c); actual.push(c); }
-            '&' | '|' => { if it.peek() == Some(&c) { it.next(); } salida.push(std::mem::take(&mut actual)); }
+            '&' | '|' => {
+                let es_redireccion = c == '&' && (actual.ends_with('>') || it.peek() == Some(&'>'));
+                if es_redireccion { actual.push(c); continue; }
+                if it.peek() == Some(&c) { it.next(); }
+                salida.push(std::mem::take(&mut actual));
+            }
             ';' | '\n' => salida.push(std::mem::take(&mut actual)),
             _ => actual.push(c),
         }
@@ -432,6 +441,9 @@ mod pruebas {
         assert!(es_ligero(&vecs(&["bash", "-c", "grep -n x | tail -12"])));
         assert!(es_ligero(&vecs(&["bash", "-c", "test -f /var/tmp/x && echo ok"])));
         assert!(es_ligero(&vecs(&["bash", "-lc", "tail -5 log"])));
+        assert!(es_ligero(&vecs(&["bash", "-c", "md5sum /var/tmp/x 2>/dev/null; tail -3 /var/tmp/f.log"])));
+        assert!(es_ligero(&vecs(&["bash", "-c", "grep -n x f 2>&1 | tail -5"])));
+        assert!(!es_ligero(&vecs(&["bash", "-c", "tail a >> b"])));
         for malo in [
             ["bash", "-c", "while true; do sleep 1; tail a; done"],
             ["bash", "-c", "sleep 290; tail -3 a"],
