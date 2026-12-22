@@ -299,7 +299,7 @@ mod pruebas {
 
     #[test]
     fn el_uso_normal_de_colab_no_es_cuota_agotada() {
-        let fixture = include_str!("../tests/fixtures/colab_falso_cuota.txt");
+        let fixture = include_str!("../../tests/fixtures/colab_falso_cuota.txt");
         assert!(!es_cuota_agotada(fixture));
         assert_eq!(clasificar(101, fixture), Clase::Codigo(101));
         assert!(es_cuota_agotada("Quota exceeded: you have no compute units left"));
