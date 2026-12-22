@@ -73,7 +73,7 @@ fn informe_remoto(host: &str) -> Result<Vec<Comprobacion>> {
                  echo colab=$(test -f ~/.local/share/python_keyring/keyring_pass.cfg && echo ok || echo falta); \
                  echo colab_cu=$(PATH=\"$HOME/.local/bin:$PATH\" PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring colab usage 2>/dev/null | tr '\\n' '|' | sed 's/|$//' || echo sin-datos); \
                  echo lentos=$(test -f ~/.local/share/cm-heavy/esperas.log && tail -n 200 ~/.local/share/cm-heavy/esperas.log | awk '/estado=fin/ { for(i=1;i<=NF;i++) if ($i ~ /^espera=[0-9]+s$/) { s=$i; gsub(/[^0-9]/,\"\",s); if (s+0 >= 300) c++ } } END { print c+0 }' || echo 0)";
-    let salida = std::process::Command::new("ssh")
+    let salida = std::process::Command::new(crate::transporte::cliente())
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, orden])
         .output()?;
     if !salida.status.success() {
