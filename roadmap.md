@@ -35,8 +35,6 @@ real se corrige aquí en la misma tarea.
 
 - [ ] `SG-20` — **`sentinela app` no soporta el standalone GUI de los plugins de la base.** La ficha de `separador-vst` no declara `appEscritorio` (la ruta Tauri exige `src-tauri/`, que un VST de `plugin-base` no tiene) y un `appCli` se prueba con `--version`, que un binario `windows_subsystem = "windows"` no contesta (y `probar` usa `output()` sin timeout: abriría la ventana y colgaría). Hoy el `.exe` se saca a mano con front + `sentinela cargo xwin build` y se trae por `sentinela run`. Hecho cuando `app` acepte una declaración para binario GUI (paquete + binario + instalado): compila en el taller con `cargo xwin` (front previo si el plugin empotra `dist`), verifica por tamaño/hash sin lanzar la ventana e instala atómico; `sentinela app separador-vst` deja el ejecutable listo sin pasos manuales.
 
-- [ ] `SG-23` — **Trabajadores efímeros, despliegues rápidos y endurecimiento de RAM local para eliminar esperas largas (`sentinela`, Pistas 1, 1.5, 3, 4 y 5; `coolify-manager-rs`, Pista 2 / `CM-BUILD-EFIMERO`).** Ya completadas: **Pista 1** (F0–F7, Freestyle/Instabox), **Pista 1.5** (`E0–E4`), **Pista 2** (`D0–D3`, `CM-BUILD-EFIMERO` cerrada con piloto real en `inmobiliaria`), **Pista 4** (`SG-22` + `L4` + `L6`, `rust-lld.exe` en `R:`) y **Pista 5** (`G0–G4`); de **Pista 3** ya cerrados `C0` (Colab Pro CPU High-RAM: `8 vCPU`, `50 GiB`, `0,26 CU/h`, `570,66 CU`), `C1` (`build-exe.yml` en Sengi Basic 8, **64 s** caliente), `C2` (`rd_e3_auto_recuperacion` bajó de **46,3 min** a **5 m 37,8 s** en Colab Pro gastando **0,04 CU**) y `C3`. Pendiente en `Agente/planes/plan-trabajadores-efimeros-2026-12-21.md`: **`K1–K4`** (integrar `colab-1` prioridad `0` en `sentinela`, guardas anti-fuga de créditos/SSD, enrutado automático con `--help`/sugerencias para agentes, telemetría unificada `motores.log` + `sentinela uso --motores` y sincronización de todos los `.md`/skills). Hecho cuando `K1–K4` queden verificados según el DoD del plan maestro.
-
 
 ## Bloqueos
 
@@ -46,6 +44,6 @@ real se corrige aquí en la misma tarea.
 
 ## Planes activos
 
-- `Agente/planes/plan-trabajadores-efimeros-2026-12-21.md` — `SG-23` — Pistas 1, 1.5, 2, 4, 5 y `C0–C3` cerrados (`rd_e3`: 46,3 min → 5 m 38 s en Colab por 0,04 CU); solo queda `K1–K4` (`colab-1` prioridad `0`, anti-fuga, guías `--help` y telemetría `motores.log`).
+- (ninguno)
 
 
