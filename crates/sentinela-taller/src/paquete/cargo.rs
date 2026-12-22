@@ -41,6 +41,8 @@ pub struct Opciones {
     pub env: Vec<String>,
     /// Directorios que se anteponen al `PATH` del taller (`--prepath`).
     pub prepath: Vec<String>,
+    /// Pista local en RAM (SG-22/L2): opt-in por --local-ram en los args o [local_ram] activo.
+    pub local_ram: bool,
 }
 
 /// Ejecuta cargo en el taller y devuelve su código, sin traducirlo: quien llama decide.
@@ -49,7 +51,7 @@ pub fn ejecutar(ctx: &Contexto, op: &Opciones, args: &[String]) -> i32 {
     // detrás del subcomando y perderlos cambiaría el build en silencio.
     let (completa, motivo, args) = partir_completa(args);
     let args: &[String] = &args;
-    let (env, prepath, proyecto, cargo_args) = match partir_flags(args) {
+    let (env, prepath, proyecto, cargo_args, local_ram) = match partir_flags(args) {
         Ok(partes) => partes,
         Err(e) => {
             eprintln!("sentinela cargo: {e}");
@@ -64,6 +66,7 @@ pub fn ejecutar(ctx: &Contexto, op: &Opciones, args: &[String]) -> i32 {
     op.env.extend(env);
     op.prepath.extend(prepath);
     op.proyecto = op.proyecto.clone().or(proyecto);
+    op.local_ram = op.local_ram || local_ram;
     // Candado SG-12: `cargo test` sin filtro es la suite entera (ver `candado_suite`).
     if let Some(codigo) = candado_suite(ctx, &op, &cargo_args, completa, motivo.as_deref()) {
         return codigo;
@@ -105,14 +108,15 @@ fn candado_suite(ctx: &Contexto, op: &Opciones, cargo_args: &[String], completa:
 ///
 /// `--local`, `--remoto` y `--dry-run` no existen aquí: `sentinela cargo` siempre compila en el
 /// taller. Se aceptan para no romper un script viejo, se avisa y no llegan a cargo.
-/// `(env, prepath, proyecto, args de cargo)` ya separados.
-pub type FlagsCargo = (Vec<String>, Vec<String>, Option<String>, Vec<String>);
+/// `(env, prepath, proyecto, args de cargo, --local-ram)` ya separados.
+pub type FlagsCargo = (Vec<String>, Vec<String>, Option<String>, Vec<String>, bool);
 
 pub fn partir_flags(args: &[String]) -> anyhow::Result<FlagsCargo> {
     let mut env = Vec::new();
     let mut prepath = Vec::new();
     let mut proyecto = None;
     let mut cargo_args = Vec::new();
+    let mut local_ram = false;
     for a in args {
         if let Some(id) = a.strip_prefix("--proyecto=") {
             if id.is_empty() { anyhow::bail!("--proyecto espera un id"); }
@@ -127,13 +131,15 @@ pub fn partir_flags(args: &[String]) -> anyhow::Result<FlagsCargo> {
                 anyhow::bail!("--prepath espera un directorio");
             }
             prepath.push(dir.to_owned());
+        } else if a == "--local-ram" {
+            local_ram = true;
         } else if matches!(a.as_str(), "--local" | "--remoto" | "--dry-run") {
             eprintln!("sentinela cargo: {a} no aplica; siempre compila en el taller");
         } else {
             cargo_args.push(a.clone());
         }
     }
-    Ok((env, prepath, proyecto, cargo_args))
+    Ok((env, prepath, proyecto, cargo_args, local_ram))
 }
 
 /// Separa `--completa`/`--motivo` (del candado SG-12) de los argumentos de cargo.
@@ -198,6 +204,8 @@ pub(crate) struct Plan {
 
 fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i32> {
     let plan = planificar(ctx, op, args)?;
+    // Pista 4 (L2): sesion RAM local si aplica; si no, la cascada normal (66/overflow) sigue intacta.
+    if let Some(codigo) = super::local_ram::correr_local_si_aplica(ctx, op, &plan) { return Ok(codigo); }
     // Réplica al día: compilar sobre un árbol viejo da un verde que no corresponde a este código.
     let mutagen = if cfg!(target_os = "windows") {
         Some(ctx.taller.mutagen.as_deref().ok_or_else(|| anyhow::anyhow!("config.toml no declara [sync] binario (Mutagen)"))?)
@@ -502,11 +510,12 @@ members = []
     fn los_flags_del_taller_no_llegan_a_cargo() {
         let args: Vec<String> = ["--env=A=1", "--prepath=/x", "--proyecto=app", "--local", "--dry-run", "test", "-p", "app"]
             .iter().map(|s| (*s).to_owned()).collect();
-        let Ok((env, prepath, proyecto, cargo)) = partir_flags(&args) else { return };
+        let Ok((env, prepath, proyecto, cargo, _local_ram)) = partir_flags(&args) else { return };
         assert_eq!(proyecto.as_deref(), Some("app"));
         assert_eq!(env, vec!["A=1".to_owned()]);
         assert_eq!(prepath, vec!["/x".to_owned()]);
         assert_eq!(cargo, vec!["test".to_owned(), "-p".to_owned(), "app".to_owned()]);
+        assert!(partir_flags(&["--local-ram".into(), "check".into()]).is_ok_and(|f| f.4 && f.3 == vec!["check".to_owned()]));
         // Un `--env` sin `NOMBRE=` válido es un error, no un argumento que cargo no entiende.
         assert!(partir_flags(&["--env=1A=x".into()]).is_err());
         assert!(partir_flags(&["--env=SOLO".into()]).is_err());

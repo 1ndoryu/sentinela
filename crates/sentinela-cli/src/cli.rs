@@ -292,6 +292,7 @@ pub enum Comando {
         area: Option<String>,
     },
     /// Corre cargo en el taller con el entorno, el target y la base de datos de la rama.
+    /// Con --local-ram entre los args compila en la sesion RAM del portatil si aplica (SG-22/L2).
     Cargo {
         /// Subcomando y argumentos de cargo; todo lo que va detrás.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]

@@ -140,6 +140,7 @@ pub fn cargo(args: &[String], env: &[String], prepath: &[String], proyecto: &Opt
         proyecto: proyecto.clone(),
         env: env.to_vec(),
         prepath: prepath.to_vec(),
+        local_ram: false,
     };
     sentinela_taller::cargo::ejecutar(&ctx, &op, args)
 }
