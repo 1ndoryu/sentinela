@@ -23,7 +23,9 @@ aplicado desde el 2026-12-14; queda la migración de los wrappers por proyecto (
 
 ## Compilar
 
-Todo el cómputo va a la VPS principal, nunca al portátil:
+Nunca `cargo` directo: `sentinela cargo` enruta solo (`R:` local → 66 → Colab Pro → Freestyle →
+Instabox → 66). El binario Linux se instala con `sentinela self-install`; el `.exe` de Windows se
+compila con `sentinela cargo xwin` o el workflow `build-exe.yml` (Sengi Basic 8).
 
 ```
 sentinela cargo check
