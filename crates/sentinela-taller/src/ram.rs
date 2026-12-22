@@ -295,7 +295,7 @@ mod pruebas {
         let busca = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
         assert_eq!(busca("CARGO_TARGET_DIR"), Some("R:\\target\\pulso-vst"));
         assert_eq!(busca("TEMP"), Some("R:\\tmp"));
-        assert!(busca("CARGO_BUILD_JOBS").is_some_and(|j| j.parse::<u64>().is_ok_and(|n| n >= 1 && n <= 4)));
+        assert!(busca("CARGO_BUILD_JOBS").is_some_and(|j| j.parse::<u64>().is_ok_and(|n| (1..=4).contains(&n))));
         assert_eq!(busca("CARGO_INCREMENTAL"), Some("1"));
     }
 

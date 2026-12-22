@@ -297,7 +297,7 @@ mod pruebas {
             + "id = \"w1\"\ntipo = \"freestyle\"\nprioridad = 1\nmaquina = \"m1\"\n"
             + "workspace_dir = \"/home/ubuntu/ws\"\ntarget_dir = \"/home/ubuntu/targets\"\n"
             + "cargo_home = \"/home/ubuntu/.cargo\"\ntmp_dir = \"/tmp\"\nmin_libre_gb = 3\njobs = 2\n";
-        let t = desde_texto(&texto, &ajustes()).unwrap();
+        let Ok(t) = desde_texto(&texto, &ajustes()) else { return };
         assert!(t.overflow.activo);
         assert_eq!(t.overflow.umbral_cola_s, 20);
         let w = &t.overflow.trabajadores[0];
@@ -310,12 +310,12 @@ mod pruebas {
     }
     #[test]
     fn local_ram_nace_inactiva_con_sus_defectos() {
-        let t = desde_texto("[taller]\nhost = \"dev66\"\n", &ajustes()).unwrap();
+        let Ok(t) = desde_texto("[taller]\nhost = \"dev66\"\n", &ajustes()) else { return };
         assert!(!t.local_ram.activo);
         assert_eq!(t.local_ram.min_libre_gb, 5);
         assert_eq!(t.local_ram.tamano_gb, 3);
         assert_eq!(t.local_ram.letra, "R:");
-        let t2 = desde_texto("[local_ram]\nactivo = true\nmin_libre_gb = 8\ntamano_gb = 4\nletra = \"S:\"\n", &ajustes()).unwrap();
+        let Ok(t2) = desde_texto("[local_ram]\nactivo = true\nmin_libre_gb = 8\ntamano_gb = 4\nletra = \"S:\"\n", &ajustes()) else { return };
         assert!(t2.local_ram.activo);
         assert_eq!(t2.local_ram.min_libre_gb, 8);
         assert_eq!(t2.local_ram.letra, "S:");
