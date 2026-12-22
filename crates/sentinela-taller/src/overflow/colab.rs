@@ -196,7 +196,10 @@ pub(crate) fn script_colab_remoto(id: &str, dir_local: &str, jobs: u64, plan: &P
            cargo install --locked cargo-xwin >/dev/null 2>&1; \
          fi; export XWIN_CACHE_DIR=/content/xwin-cache; "
     } else { "" };
-    script_colab_shell(id, dir_local, jobs, xwin_setup, sqlx, &format!("cargo {args}"))
+    let clippy_setup = if plan.args.iter().take(2).any(|a| a == "clippy") {
+        "rustup component add clippy >/dev/null 2>&1 || /content/cargo/bin/rustup component add clippy >/dev/null 2>&1 || true; "
+    } else { "" };
+    script_colab_shell(id, dir_local, jobs, &format!("{xwin_setup}{clippy_setup}"), sqlx, &format!("cargo {args}"))
 }
 
 fn script_colab_shell(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sqlx: &str, cmd_linea: &str) -> String {
@@ -366,6 +369,14 @@ mod pruebas {
             reescribir_rutas_target("/var/tmp/glory-target/replica-sonido_main/release-rapido/replica-sonido copiar", "replica-sonido"),
             "/content/target/replica-sonido/release-rapido/replica-sonido copiar"
         );
+    }
+
+    #[test]
+    fn clippy_en_colab_instala_el_componente_solo_si_se_pide() {
+        let con = script_colab_remoto("sentinela", "sentinela", 8, &plan_demo(&["clippy", "--all-targets", "--", "-D", "warnings"]));
+        assert!(con.contains("rustup component add clippy"));
+        let sin = script_colab_remoto("sentinela", "sentinela", 8, &plan_demo(&["check"]));
+        assert!(!sin.contains("rustup component add clippy"));
     }
 
     #[test]
