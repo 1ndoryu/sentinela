@@ -150,6 +150,7 @@ fn heavy_se_rinde_con_75_si_el_candado_esta_ocupado() -> Result<(), Box<dyn Erro
     let salida = caja.sentinela()?
         .arg("heavy").args(["true"])
         .env("CM_HEAVY_ESPERA", "1")
+        .env("CM_HEAVY_ESPERA_MAX_S", "1")
         .output()?;
     let codigo = salida.status.code();
     let _ = bloqueador.kill();
