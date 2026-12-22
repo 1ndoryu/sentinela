@@ -132,38 +132,36 @@ pub fn extraer_asignaciones(usage: &str) -> Option<u64> {
     None
 }
 
+fn nombre_valido(nombre: &str) -> bool {
+    !nombre.is_empty()
+        && !nombre.eq_ignore_ascii_case("colab")
+        && nombre.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn agregar_sesion(salida: &mut Vec<String>, nombre: &str) {
+    if nombre_valido(nombre) && !salida.iter().any(|n| n == nombre) {
+        salida.push(nombre.to_owned());
+    }
+}
+
 fn extraer_nombres_sesiones(texto: &str) -> Vec<String> {
     let mut salida = Vec::new();
-    let valido = |nombre: &str| {
-        !nombre.is_empty()
-            && !nombre.eq_ignore_ascii_case("colab")
-            && nombre.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    };
     for linea in texto.lines() {
         let t = linea.trim();
         // Formato del CLI actual: `[stems] gpu-t4... | Hardware: ...`; `[colab] ...` son avisos.
         if let Some(resto) = t.strip_prefix('[') {
             if let Some((nombre, _)) = resto.split_once(']') {
-                let nombre = nombre.trim();
-                if valido(nombre) && !salida.iter().any(|n| n == nombre) {
-                    salida.push(nombre.to_owned());
-                }
+                agregar_sesion(&mut salida, nombre.trim());
             }
             continue;
         }
         let limpia = linea.replace(['│', '┃', '|'], " ");
-        let t = limpia.trim();
-        if t.is_empty() || t.chars().all(|c| "─━-+=".contains(c)) {
-            continue;
-        }
-        let Some(primero) = t.split_whitespace().next() else { continue };
+        let Some(primero) = limpia.trim().split_whitespace().next() else { continue };
         let baja = primero.to_ascii_lowercase();
         if matches!(baja.as_str(), "name" | "session" | "sesión" | "sesion" | "id") {
             continue;
         }
-        if valido(primero) && !salida.iter().any(|n| n == primero) {
-            salida.push(primero.to_owned());
-        }
+        agregar_sesion(&mut salida, primero);
     }
     salida
 }

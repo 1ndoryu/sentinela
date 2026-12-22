@@ -96,87 +96,59 @@ fn desenvolver_prefijos(tokens: &[String]) -> &[String] {
     loop {
         while i < tokens.len() && es_asignacion(&tokens[i]) { i += 1; }
         let Some(tok) = tokens.get(i) else { break };
-        match base(tok).as_str() {
-            "env" => {
-                i += 1;
-                while i < tokens.len() {
-                    let b = tokens[i].as_str();
-                    if es_asignacion(b) { i += 1; continue; }
-                    if matches!(b, "-u" | "--unset" | "-C" | "--chdir" | "-S" | "--split-string") {
-                        i += 2; continue;
-                    }
-                    if b.starts_with('-') { i += 1; continue; }
-                    break;
-                }
-            }
-            "timeout" => {
-                i += 1;
-                while i < tokens.len() {
-                    let b = tokens[i].as_str();
-                    if b == "--" { i += 1; break; }
-                    if matches!(b, "-k" | "--kill-after" | "-s" | "--signal") { i += 2; continue; }
-                    if b.starts_with('-') { i += 1; continue; }
-                    break;
-                }
-                if i < tokens.len() { i += 1; }
-            }
-            "nice" => {
-                i += 1;
-                while i < tokens.len() {
-                    let b = tokens[i].as_str();
-                    if matches!(b, "-n" | "--adjustment") { i += 2; continue; }
-                    if b.starts_with('-') { i += 1; continue; }
-                    break;
-                }
-            }
-            "ionice" | "stdbuf" => {
-                i += 1;
-                while i < tokens.len() {
-                    let b = tokens[i].as_str();
-                    if matches!(b, "-c" | "-n" | "-p" | "-P" | "-u" | "-i" | "-o" | "-e"
-                        | "--input" | "--output" | "--error" | "--class" | "--classdata") {
-                        i += 2; continue;
-                    }
-                    if b.starts_with('-') { i += 1; continue; }
-                    break;
-                }
-            }
-            "time" => {
-                i += 1;
-                while i < tokens.len() && tokens[i].starts_with('-') {
-                    let b = tokens[i].as_str();
-                    if matches!(b, "-f" | "-o" | "--format" | "--output") { i += 2; continue; }
-                    i += 1;
-                }
-            }
-            "command" => {
-                if tokens.get(i + 1).is_some_and(|t| t.as_str() == "-v" || t.as_str() == "-V") { break; }
-                i += 1;
-                while i < tokens.len() && tokens[i].starts_with('-') { i += 1; }
-            }
-            "exec" | "nohup" | "setsid" => {
-                i += 1;
-                while i < tokens.len() && tokens[i].starts_with('-') { i += 1; }
-            }
-            "xargs" => {
-                i += 1;
-                while i < tokens.len() {
-                    let b = tokens[i].as_str();
-                    if b == "--" { i += 1; break; }
-                    if matches!(b, "-a" | "--arg-file" | "-d" | "--delimiter" | "-E" | "--eof"
-                        | "-I" | "--replace" | "-L" | "--max-lines" | "-n" | "--max-args"
-                        | "-P" | "--max-procs" | "-s" | "--max-chars") {
-                        i += 2; continue;
-                    }
-                    if b.starts_with('-') { i += 1; continue; }
-                    break;
-                }
-            }
-            _ => break,
-        }
+        let Some(j) = saltar_prefijo(&base(tok), tokens, i) else { break };
+        if j <= i { break; }
+        i = j;
     }
     let i = i.min(tokens.len());
     &tokens[i..]
+}
+
+/// Salta opciones de un prefijo neutro: `--` corta y las opciones con valor consumen dos tokens.
+fn saltar_opciones(tokens: &[String], mut i: usize, con_valor: &[&str], asignaciones: bool) -> usize {
+    while i < tokens.len() {
+        let b = tokens[i].as_str();
+        if asignaciones && es_asignacion(b) { i += 1; continue; }
+        if b == "--" { return i + 1; }
+        if con_valor.contains(&b) { i += 2; continue; }
+        if b.starts_with('-') { i += 1; continue; }
+        break;
+    }
+    i
+}
+
+/// Devuelve el índice del comando real tras un prefijo neutro, o `None` si `nombre` no lo es.
+fn saltar_prefijo(nombre: &str, tokens: &[String], i: usize) -> Option<usize> {
+    let j = i + 1;
+    match nombre {
+        "env" => Some(saltar_opciones(tokens, j, &["-u", "--unset", "-C", "--chdir", "-S", "--split-string"], true)),
+        "timeout" => {
+            let k = saltar_opciones(tokens, j, &["-k", "--kill-after", "-s", "--signal"], false);
+            Some((k + 1).min(tokens.len()))
+        }
+        "nice" => Some(saltar_opciones(tokens, j, &["-n", "--adjustment"], false)),
+        "ionice" | "stdbuf" => Some(saltar_opciones(
+            tokens, j,
+            &["-c", "-n", "-p", "-P", "-u", "-i", "-o", "-e", "--input", "--output", "--error", "--class", "--classdata"],
+            false,
+        )),
+        "time" => Some(saltar_opciones(tokens, j, &["-f", "-o", "--format", "--output"], false)),
+        "command" => {
+            if tokens.get(j).is_some_and(|t| t.as_str() == "-v" || t.as_str() == "-V") {
+                Some(i)
+            } else {
+                Some(saltar_opciones(tokens, j, &[], false))
+            }
+        }
+        "exec" | "nohup" | "setsid" => Some(saltar_opciones(tokens, j, &[], false)),
+        "xargs" => Some(saltar_opciones(
+            tokens, j,
+            &["-a", "--arg-file", "-d", "--delimiter", "-E", "--eof", "-I", "--replace", "-L", "--max-lines",
+              "-n", "--max-args", "-P", "--max-procs", "-s", "--max-chars"],
+            false,
+        )),
+        _ => None,
+    }
 }
 
 /// `sentinela guardia hook-claude`: lee el JSON de `PreToolUse` por stdin.

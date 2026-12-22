@@ -249,25 +249,11 @@ fn planificar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<
     let rutas = crate::rutas::de(&ctx.ajustes, &id, &rama);
 
     let proyecto = ctx.taller.proyectos.get(&id).cloned().unwrap_or_default();
-    let mut nombre_bd = None;
-    let mut base_bd = None;
-    let mut semilla = None;
-    if ctx.taller.bd_subcomandos.iter().any(|s| s == &args[0]) {
-        // El nombre sale de la misma función que usa el `up`: dos derivaciones distintas acabarían
-        // apuntando a bases diferentes y los tests correrían contra una que el `up` no prepara.
-        let toml = std::fs::read_to_string(raiz.join("Cargo.toml")).unwrap_or_default();
-        if usa_bd(&proyecto, &toml) {
-            if let Some(nombre) = entorno::nombre_base(&toml, &rama, proyecto.basedatos.as_deref())? {
-                // En `main` la base de rama ES la de trabajo: no hay nada que clonar ni sembrar.
-                let base = entorno::nombre_base(&toml, "main", proyecto.basedatos.as_deref())?;
-                if base.as_deref() != Some(nombre.as_str()) {
-                    base_bd = base;
-                    semilla = proyecto.semilla.clone();
-                }
-                nombre_bd = Some(nombre);
-            }
-        }
-    }
+    let (nombre_bd, base_bd, semilla) = if ctx.taller.bd_subcomandos.iter().any(|s| s == &args[0]) {
+        datos_bd_de(&proyecto, &raiz, &rama)?
+    } else {
+        (None, None, None)
+    };
     Ok(Plan {
         id, raiz, rutas, args: con_target(args),
         env: op.env.clone(), prepath: op.prepath.clone(),
@@ -281,6 +267,25 @@ fn planificar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<
 pub fn usa_bd(proyecto: &crate::taller::ProyectoTaller, cargo_toml: &str) -> bool {
     if proyecto.bd == Some(false) { return false; }
     proyecto.basedatos.is_some() || proyecto.bd == Some(true) || cargo_toml.contains("sqlx")
+}
+
+/// Nombre de base, base de rama y semilla solo cuando el proyecto usa BD de verdad.
+/// El nombre sale de la misma función que usa el `up`: dos derivaciones distintas acabarían
+/// apuntando a bases diferentes y los tests correrían contra una que el `up` no prepara.
+fn datos_bd_de(
+    proyecto: &crate::taller::ProyectoTaller,
+    raiz: &std::path::Path,
+    rama: &str,
+) -> anyhow::Result<(Option<String>, Option<String>, Option<String>)> {
+    let toml = std::fs::read_to_string(raiz.join("Cargo.toml")).unwrap_or_default();
+    if !usa_bd(proyecto, &toml) { return Ok((None, None, None)); }
+    let Some(nombre) = entorno::nombre_base(&toml, rama, proyecto.basedatos.as_deref())? else {
+        return Ok((None, None, None));
+    };
+    // En `main` la base de rama ES la de trabajo: no hay nada que clonar ni sembrar.
+    let base = entorno::nombre_base(&toml, "main", proyecto.basedatos.as_deref())?;
+    if base.as_deref() == Some(nombre.as_str()) { return Ok((Some(nombre), None, None)); }
+    Ok((Some(nombre), base, proyecto.semilla.clone()))
 }
 
 /// Proyecto y árbol local: el `--proyecto` del registro manda; si no, el repositorio actual.
