@@ -39,6 +39,10 @@ de 1.0 GB; al cierre `OK`, 13 comprobaciones y 0 fallos). Beta: todo error o fal
 
 - [ ] `SG-26` — **Que una lectura pura por `sentinela run -- bash -c "..."` no pague `cm-heavy`, `mutagen flush` ni registro pesado (`mando.rs`).** Hoy `es_ligero` (mando.rs:197) solo exime por primer token (`tail/head/cat/ls/stat/ps/pgrep/wc/du/df` directos; ni `grep`/`rg`/`test`/`md5sum`), asi que `bash -c "grep | tail -12"`, `test -f ... && echo ...` o `date; tmux ls; ps ...` entran pesados: `cm-heavy` (mando.rs:268), `mutagen flush` incondicional incluso en ligeros (mando.rs:255) y asiento en `motores.log` como motor `66` (mando.rs:272). Evidencia (replica-sonido, 2026-12-22): decenas de `run bash -c test -f /var/tmp/replica-v2/v22-all-done && echo` de 1-2 s en `motores.log`, cada una con SSH+flush+candado para un `test -f`. Hecho cuando: (1) `es_ligero` analice `bash -c/-lc` por segmentos (`;`, `&&`, `||`, `|`): ligero solo si todo segmento empieza por binario de lectura (`echo`, `grep`, `rg`, `tail`, `head`, `cat`, `ls`, `stat`, `ps`, `pgrep`, `wc`, `du`, `df`, `test`, `md5sum`, `jq`) y no hay redireccion de salida, `tee`, `sed -i`, `while`, `sleep`, `nohup`, `setsid`, sustitucion `$(...)` ni backticks; (2) en el portatil lo ligero se salte tambien el `mutagen flush` (una lectura en `/var/tmp` no depende del arbol sincronizado), ademas de `cm-heavy` y el registro en `motores.log`; (3) pruebas: `bash -c` con `grep | tail -12` ligero, con `while/sleep` no, con `>` no, `grep` directo ligero; (4) binario instalado en la 66 y el portatil y una lectura tipo replica ya no aparece en `motores.log` ni toma la cola. · prioridad: media · urgencia: normal
 
+- [ ] `SG-32` — **Bloquear `sleep` suelto, `tmux new-session` y scripts en base64 dentro de `sentinela run` (`mando.rs`, `guardia/hook.rs`).** Evidencia (auditoría 2026-12-22): 65 `sentinela run -- bash -c "sleep N; tail …"` ocuparon `cm-heavy` 9.497 s y 30 `tmux new-session -d` (con `cargo` entre comillas o en base64) corrieron builds, tests y corridas en la 66 fuera de `sentinela cargo`. Hecho cuando `guardia::bloqueo_en_run` devuelva `75` para `sleep`/`Start-Sleep`, `tmux new-session`/`new` y `base64 -d`, permita `tmux ls` y lecturas puras, con pruebas en `guardia/pruebas.rs` y `mando.rs`, y el mensaje indique `sentinela cargo`/`sentinela run --colab`. · prioridad: alta · urgencia: alta
+
+- [ ] `SG-33` — **Limpiar el aviso caducado de `colab-1` y re-verificar el overflow tras SG-28 (`overflow/creditos.rs`, `overflow/estado.rs`).** Hoy `overflow-estado.tsv` queda `colab-1 3 <hasta vencido>` y `sentinela ruta` muestra `[aviso 3f]` para siempre; una pausa vencida no reinicia el contador de fallos. Hecho cuando una pausa vencida muestre `disponible`, la siguiente falla empiece en 1 (pruebas unitarias) y una corrida `release-rapido` o `--release` real entre por `colab-1` sin `cuota-agotada` falso con línea `ok` en `motores.log`. · prioridad: alta · urgencia: normal
+
 ## Bloqueos
 
 - La VPS 89 está fuera de servicio desde el 2026-12-14; el taller vive en la principal (66).
@@ -47,4 +51,4 @@ de 1.0 GB; al cierre `OK`, 13 comprobaciones y 0 fallos). Beta: todo error o fal
 
 ## Planes activos
 
-- (ninguno)
+- `Agente/planes/plan-auditoria-flujo-2026-12-22.md` — `SG-26`, `SG-32`, `SG-33` — lecturas puras sin candado, barreras de `sentinela run` y aviso caducado de Colab.
