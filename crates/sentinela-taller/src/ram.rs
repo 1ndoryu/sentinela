@@ -144,6 +144,10 @@ pub fn lld_link() -> Option<PathBuf> {
 /// Espacio libre minimo en `R:` para compilar sin quedarse sin disco a mitad (L6).
 pub const MIN_ESPACIO_R_GB: f64 = 0.5;
 
+/// Antigüedad minima de un target de otro proyecto para podarlo (SG-30): no toca un proyecto
+/// que otra sesión acaba de usar.
+const EDAD_MIN_PODA_S: u64 = 3600;
+
 /// Espacio libre de una letra en GB (`sysinfo::Disks` y respaldo `fsutil` para unidades RAM);
 /// `None` fuera de Windows o si no monta.
 #[cfg_attr(not(windows), allow(unused_variables))]
@@ -198,24 +202,30 @@ pub fn asegurar_espacio(cfg: &LocalRamCfg, proyecto: &str) -> bool {
     let actual = segmento_seguro(proyecto);
     let base = Path::new(&cfg.letra).join("target");
     if libre < umbral {
-        let _ = podar_targets(&base, &actual, umbral, || espacio_libre_gb(&cfg.letra));
+        let _ = podar_targets(&base, &actual, umbral, Duration::from_secs(EDAD_MIN_PODA_S), || {
+            espacio_libre_gb(&cfg.letra)
+        });
     }
     espacio_libre_gb(&cfg.letra).is_none_or(|g| g >= MIN_ESPACIO_R_GB)
 }
 
-/// Poda LRU de `base` saltando el proyecto activo; para al alcanzar `umbral` GB libres.
+/// Poda LRU de `base` saltando el proyecto activo y los targets mas recientes que `edad_min`;
+/// para al alcanzar `umbral` GB libres.
 fn podar_targets(
     base: &Path,
     actual: &str,
     umbral: f64,
+    edad_min: Duration,
     mut libre: impl FnMut() -> Option<f64>,
 ) -> Vec<PathBuf> {
+    let ahora = std::time::SystemTime::now();
     let mut viejas: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
     if let Ok(leidas) = std::fs::read_dir(base) {
         for e in leidas.flatten() {
             let nombre = e.file_name().to_string_lossy().into_owned();
             if nombre == actual || !e.path().is_dir() { continue; }
             let mtime = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+            if !poda_permitida(mtime, ahora, edad_min) { continue; }
             viejas.push((mtime, e.path()));
         }
     }
@@ -228,6 +238,11 @@ fn podar_targets(
     quitadas
 }
 
+/// `true` si `mtime` tiene al menos `edad_min` respecto a `ahora`.
+fn poda_permitida(mtime: std::time::SystemTime, ahora: std::time::SystemTime, edad_min: Duration) -> bool {
+    ahora.duration_since(mtime).is_ok_and(|edad| edad >= edad_min)
+}
+
 /// `sentinela ram limpiar`: poda targets viejos de otros proyectos en `R:` sin tocar el actual.
 fn limpiar(cfg: &LocalRamCfg) -> anyhow::Result<()> {
     if !cfg!(windows) { anyhow::bail!("la sesion RAM solo existe en Windows (portatil)"); }
@@ -238,7 +253,9 @@ fn limpiar(cfg: &LocalRamCfg) -> anyhow::Result<()> {
     let umbral = guarda_disco_gb(cfg);
     let antes = espacio_libre_gb(&cfg.letra);
     let base = Path::new(&cfg.letra).join("target");
-    let quitadas = podar_targets(&base, &actual, umbral, || espacio_libre_gb(&cfg.letra));
+    let quitadas = podar_targets(&base, &actual, umbral, Duration::from_secs(EDAD_MIN_PODA_S), || {
+        espacio_libre_gb(&cfg.letra)
+    });
     let despues = espacio_libre_gb(&cfg.letra);
     let cuantas = quitadas.len();
     let activo = if actual.is_empty() { "-".to_owned() } else { actual.clone() };
@@ -359,7 +376,7 @@ mod pruebas {
         let _ = std::fs::create_dir_all(base.join("viejo-a"));
         let _ = std::fs::create_dir_all(base.join("viejo-b"));
         let llamadas = std::cell::Cell::new(0u32);
-        let quitadas = podar_targets(&base, "actual", 1.0, || {
+        let quitadas = podar_targets(&base, "actual", 1.0, Duration::ZERO, || {
             llamadas.set(llamadas.get() + 1);
             if llamadas.get() == 1 { Some(0.2) } else { Some(2.0) }
         });
@@ -367,6 +384,11 @@ mod pruebas {
         assert!(base.join("actual").is_dir());
         let quedan = [base.join("viejo-a"), base.join("viejo-b")].iter().filter(|p| p.exists()).count();
         assert_eq!(quedan, 1);
+        let ahora = std::time::SystemTime::now();
+        assert!(poda_permitida(ahora - Duration::from_secs(7200), ahora, Duration::from_secs(EDAD_MIN_PODA_S)));
+        assert!(!poda_permitida(ahora - Duration::from_secs(60), ahora, Duration::from_secs(EDAD_MIN_PODA_S)));
+        let recientes = podar_targets(&base, "actual", 1.0, Duration::from_secs(EDAD_MIN_PODA_S), || Some(0.2));
+        assert!(recientes.is_empty(), "no debe podar targets recientes de otro proyecto");
         let cfg2 = LocalRamCfg { min_disco_gb: 2, ..Default::default() };
         assert_eq!(guarda_disco_gb(&cfg2), 2.0);
         let cfg0 = LocalRamCfg { min_disco_gb: 0, ..Default::default() };
