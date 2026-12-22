@@ -168,7 +168,8 @@ mod pruebas {
     /// El manifiesto de una copia de terceros no se revisa: no es deuda propia.
     #[test]
     fn el_manifiesto_de_una_copia_ajena_no_entra() {
-        let dir = temporal("ajeno", "[package]\nname = \"x\"\nversion = \"0.1.0\"\n[dependencies]\na = { version = \"*\" }\n");
+        let base = "[package]\nname = \"x\"\nversion = \"0.1.0\"\n[workspace]\nresolver = \"2\"\n[profile.dev]\ndebug = \"line-tables-only\"\n[profile.dev.package.\"*\"]\nopt-level = 1\n[dependencies]\na = { version = \"*\" }\n";
+        let dir = temporal("ajeno", base);
         let ajeno = dir.join("data").join("referencias-cli").join("lib");
         std::fs::create_dir_all(&ajeno).ok();
         std::fs::write(ajeno.join("Cargo.toml"), "[package]\nname = \"a\"\nversion = \"*\"\n").ok();
@@ -182,7 +183,8 @@ mod pruebas {
     /// `Cargo.toml` no puede aparecer en cada `check` de un cambio que no lo toca.
     #[test]
     fn en_pasada_parcial_solo_mira_los_manifiestos_tocados() {
-        let dir = temporal("parcial", "[package]\nname = \"x\"\nversion = \"0.1.0\"\n");
+        let base = "[package]\nname = \"x\"\nversion = \"0.1.0\"\n[workspace]\nresolver = \"2\"\n[profile.dev]\ndebug = \"line-tables-only\"\n[profile.dev.package.\"*\"]\nopt-level = 1\n";
+        let dir = temporal("parcial", base);
         let sub = dir.join("sub");
         std::fs::create_dir_all(&sub).ok();
         std::fs::write(sub.join("Cargo.toml"), "[package]\nname = \"s\"\nversion = \"*\"\n").ok();

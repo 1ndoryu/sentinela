@@ -97,20 +97,14 @@ pub fn asegurar(mutagen: &str, proyecto: &str, ruta_local: &Path, ignores: &[Str
     // y no hay binario que invocar (la ruta de config es la del portatil: os error 2).
     if cfg!(not(target_os = "windows")) { return Ok(false); }
     let sesion = nombre_sesion(proyecto);
-    let existe = correr(mutagen, &["sync", "list", &sesion])?;
-    // `sync list <sesion>` sale con 1 cuando no existe: ese 1 es la señal de crearla, no un fallo.
-    let vivos = if existe.codigo == 0 {
-        correr(mutagen, &["sync", "list", "--template", "{{json .}}", &sesion]).ok()
-            .and_then(|s| ignores_de_salida(&s.stdout))
-    } else {
-        None
-    };
+    let listado = correr(mutagen, &["sync", "list", "--template", "{{json .}}", &sesion])?;
+    let vivos = if listado.codigo == 0 { ignores_de_salida(&listado.stdout) } else { None };
     let desalineada = vivos.as_ref().is_some_and(|v| !ignores_al_dia(ignores, v));
     if desalineada {
         let _ = correr(mutagen, &["sync", "terminate", &sesion])?;
     }
     let mut creada = false;
-    if existe.codigo != 0 || desalineada {
+    if listado.codigo != 0 || desalineada {
         // El directorio remoto tiene que existir antes de que Mutagen cree la sesión: si no, el CLI
         // falla y la sesión queda a medias.
         let dir = format!("{}/{}", ajustes.dir_remoto.trim_end_matches('/'), proyecto);

@@ -41,18 +41,76 @@ pub(crate) fn ejecutar_en_colab(
     let total_s = inicio.elapsed().as_secs();
     let bytes = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BYTES__=").unwrap_or(0);
     let boot_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BOOT__=").unwrap_or(0);
-    if let Some(rc) = extraer_marcador_i32(&cola, "__SENTINELA_COLAB_RC__=") {
-        let clase = if rc == 0 { Clase::Codigo(0) } else { super::clasificar(rc, &cola) };
-        return Ok((clase, total_s, boot_s, bytes));
+    Ok((clasificar_salida_colab(codigo, &cola), total_s, boot_s, bytes))
+}
+
+fn clasificar_salida_colab(codigo: i32, cola: &str) -> Clase {
+    if let Some(rc) = extraer_marcador_i32(cola, "__SENTINELA_COLAB_RC__=") {
+        return if rc == 0 { Clase::Codigo(0) } else { super::clasificar(rc, cola) };
     }
-    let clase = if codigo == 0 {
+    if codigo == 0 {
         Clase::Codigo(0)
-    } else if super::es_cuota_agotada(&cola) {
+    } else if super::es_cuota_agotada(cola) {
         Clase::CuotaAgotada
     } else {
         Clase::Infra
+    }
+}
+
+/// A0.3: ejecuta un comando arbitrario (`sentinela run --colab -- ...`) sobre árbol local en Colab Pro (8 vCPU).
+pub fn correr_run_en_colab(
+    ctx: &Contexto,
+    id: &str,
+    raiz: &std::path::Path,
+    comando: &[String],
+) -> i32 {
+    if !transporte::host_permitido(&ctx.ajustes.host, &ctx.ajustes.host) {
+        eprintln!("sentinela run --colab: host '{}' no permitido", ctx.ajustes.host);
+        return 2;
+    }
+    let dir_local = raiz.file_name().map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| id.to_owned());
+    let mut excl: Vec<String> = super::EXCLUSIONES_FIJAS.iter().map(|s| (*s).to_owned()).collect();
+    for p in ctx.taller.ignores(id) { excl.push(p.trim_matches('/').to_owned()); }
+    let hermanas = super::hermanas_de(raiz);
+    let colab_w = ctx.taller.overflow.trabajadores.iter().find(|w| w.tipo == "colab").cloned()
+        .unwrap_or_else(|| TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() });
+    let timeout_s = colab_w.timeout_s.unwrap_or(ctx.taller.overflow.timeout_s).max(3600);
+    let seguro = super::estado::sanitiza_segmento(id);
+    let linea = reescribir_rutas_target(&crate::cita::unir(comando), &seguro);
+    let remoto = script_colab_shell(id, &dir_local, colab_w.jobs, "", "", &linea);
+    let dest = DestinoColab { dir_remoto: &ctx.ajustes.dir_remoto, id, dir_local: &dir_local, hermanas: &hermanas, exclusiones: &excl };
+    let script = script_dev66_con(&dest, &colab_w, &remoto, timeout_s);
+    let mut cmd = ssh_taller(&ctx.ajustes.host);
+    cmd.arg(format!("bash -lc {} 2>&1", cita(&script)));
+    let inicio = Instant::now();
+    eprintln!("[sentinela -> {} (colab) | run --colab | 0 bytes SSD]", colab_w.id);
+    let Ok((codigo, cola)) = super::transmitir(cmd) else { return 2 };
+    super::creditos::guardar_colab_si_presente(&cola);
+    let dur = inicio.elapsed().as_secs();
+    let res = match clasificar_salida_colab(codigo, &cola) {
+        Clase::Codigo(0) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), "ok", dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 0 }
+        Clase::Codigo(n) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), &format!("error:{n}"), dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); n }
+        Clase::CuotaAgotada => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), "cuota-agotada", dur, 0, 0, 0.0); 75 }
+        Clase::Infra => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), "infra", dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 1 }
     };
-    Ok((clase, total_s, boot_s, bytes))
+    res
+}
+
+/// Adapta rutas `/var/tmp/glory-target/<proy_rama>/...` al `/content/target/<id>/...` dentro de Colab.
+fn reescribir_rutas_target(linea: &str, seguro: &str) -> String {
+    let mut out = String::with_capacity(linea.len());
+    let mut resto = linea;
+    while let Some(pos) = resto.find("/var/tmp/glory-target/") {
+        out.push_str(&resto[..pos]);
+        let tras = &resto[pos + "/var/tmp/glory-target/".len()..];
+        let fin = tras.find('/').unwrap_or(tras.len());
+        out.push_str("/content/target/");
+        out.push_str(seguro);
+        resto = &tras[fin..];
+    }
+    out.push_str(resto);
+    out
 }
 
 fn script_dev66(
@@ -64,15 +122,28 @@ fn script_dev66(
     plan: &Plan,
     timeout_s: u64,
 ) -> String {
+    let remoto = script_colab_remoto(&plan.id, dir_local, w.jobs, plan);
+    let dest = DestinoColab { dir_remoto, id: &plan.id, dir_local, hermanas, exclusiones };
+    script_dev66_con(&dest, w, &remoto, timeout_s)
+}
+
+struct DestinoColab<'a> {
+    dir_remoto: &'a str,
+    id: &'a str,
+    dir_local: &'a str,
+    hermanas: &'a [String],
+    exclusiones: &'a [String],
+}
+
+fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &str, timeout_s: u64) -> String {
     let sesion = if w.maquina.is_empty() { SESION_DEFECTO } else { w.maquina.as_str() };
     let mut excl = String::new();
-    for p in exclusiones {
+    for p in dest.exclusiones {
         excl.push_str(&format!(" --exclude={}", cita(p)));
     }
-    let mut tops = vec![cita(dir_local)];
-    for h in hermanas { tops.push(cita(h)); }
+    let mut tops = vec![cita(dest.dir_local)];
+    for h in dest.hermanas { tops.push(cita(h)); }
     let tops_txt = tops.join(" ");
-    let remoto = script_colab_remoto(&plan.id, dir_local, w.jobs, plan);
     let b64_remoto = base64_ascii(remoto.as_bytes());
     format!(
         "set -e; {ENV_COLAB}; \
@@ -86,9 +157,14 @@ fn script_dev66(
          tar -czf \"$TAR\"{excl} -C {} {tops_txt}; \
          echo \"__SENTINELA_COLAB_BYTES__=$(wc -c < \"$TAR\" | tr -d ' ')\"; \
          B0=$(date +%s); \
-         (! colab status -s {ses} 2>&1 | grep -qiE 'not found|error' || colab new -s {ses} --high-mem); \
+         ACT=$(cat \"$BASE/colab-actividad.ts\" 2>/dev/null || echo 0); \
+         if [ $(($(date +%s) - ACT)) -ge 300 ]; then \
+           (! colab status -s {ses} 2>&1 | grep -qiE 'not found|error' || colab new -s {ses} --high-mem); \
+         fi; \
          echo \"__SENTINELA_COLAB_BOOT__=$(($(date +%s)-B0))\"; \
-         colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; \
+         if ! colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; then \
+           colab new -s {ses} --high-mem && colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; \
+         fi; \
          rm -f \"$TAR\"; \
          printf '%s' {b64} | base64 -d > \"$SCR\"; \
          correr_celda() {{ cat \"$SCR\" | timeout {timeout_s} colab exec -s {ses} --timeout 0; }}; \
@@ -100,8 +176,8 @@ fn script_dev66(
            fi; \
          fi; \
          colab usage 2>/dev/null || true",
-        cita(dir_remoto),
-        id_s = super::estado::sanitiza_segmento(&plan.id),
+        cita(dest.dir_remoto),
+        id_s = super::estado::sanitiza_segmento(dest.id),
         ses = cita(sesion),
         b64 = cita(&b64_remoto),
     )
@@ -120,13 +196,19 @@ pub(crate) fn script_colab_remoto(id: &str, dir_local: &str, jobs: u64, plan: &P
            cargo install --locked cargo-xwin >/dev/null 2>&1; \
          fi; export XWIN_CACHE_DIR=/content/xwin-cache; "
     } else { "" };
+    script_colab_shell(id, dir_local, jobs, xwin_setup, sqlx, &format!("cargo {args}"))
+}
+
+fn script_colab_shell(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sqlx: &str, cmd_linea: &str) -> String {
     let seguro = super::estado::sanitiza_segmento(id);
     format!(
         "!bash -lc {}",
         cita(&format!(
             "set -o pipefail; mkdir -p /content/cargo /content/rustup /content/target /content/ws /tmp; \
-             export CARGO_HOME=/content/cargo RUSTUP_HOME=/content/rustup PATH=/content/cargo/bin:$PATH \
-                    CARGO_TARGET_DIR=/content/target/{seguro} TMPDIR=/tmp RUSTC_WRAPPER= CARGO_BUILD_JOBS={jobs}; \
+             export CARGO_HOME=/content/cargo RUSTUP_HOME=/content/rustup \
+                    PATH=/content/target/{seguro}/release-rapido:/content/target/{seguro}/release:/content/cargo/bin:$PATH \
+                    CARGO_TARGET_DIR=/content/target/{seguro} TMPDIR=/tmp RUSTC_WRAPPER= CARGO_BUILD_JOBS={jobs} \
+                    NO_COLOR=1 CARGO_TERM_PROGRESS_WHEN=never; \
              if [ ! -x /content/cargo/bin/cargo ]; then \
                if [ -f /content/drive/MyDrive/sentinela-colab/cargo-cache.tar ]; then \
                  tar -xf /content/drive/MyDrive/sentinela-colab/cargo-cache.tar -C /content >/dev/null 2>&1 || true; \
@@ -137,7 +219,7 @@ pub(crate) fn script_colab_remoto(id: &str, dir_local: &str, jobs: u64, plan: &P
              fi; \
              {xwin_setup}{sqlx}\
              rm -rf /content/ws/{dir}; tar -xzf /content/src.tar.gz -C /content/ws; \
-             cd /content/ws/{dir} && cargo {args}; RC=$?; echo \"__SENTINELA_COLAB_RC__=$RC\"",
+             cd /content/ws/{dir} && {cmd_linea}; RC=$?; echo \"__SENTINELA_COLAB_RC__=$RC\"",
             dir = dir_local.replace('\'', ""),
         ))
     )
@@ -265,6 +347,11 @@ mod pruebas {
         assert!(!s.contains("--gpu"));
         let sx = script_colab_remoto("sentinela", "sentinela", 8, &plan_demo(&["xwin", "build"]));
         assert!(sx.contains("cargo-xwin"));
+        assert!(sx.contains("NO_COLOR=1"));
+        assert_eq!(
+            reescribir_rutas_target("/var/tmp/glory-target/replica-sonido_main/release-rapido/replica-sonido copiar", "replica-sonido"),
+            "/content/target/replica-sonido/release-rapido/replica-sonido copiar"
+        );
     }
 
     #[test]

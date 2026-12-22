@@ -148,27 +148,38 @@ const RED: &[&str] = &["ssh", "scp", "sftp"];
 /// Herramientas retiradas (legacy): se redirigen a `sentinela`.
 const LEGACY: &[&str] = &["workspace-manager", "glory-sentinel", "varsense", "arranque"];
 
+/// Workers/runners/killers que no deben invocarse directo fuera de `sentinela` o `coolify-manager`.
+const PROHIBIDOS: &[&str] = &[
+    "colab", "freestyle", "docker", "docker-compose", "podman",
+    "pkill", "taskkill", "cmake", "ninja", "msbuild", "tauri", "pytest",
+];
+
 /// Subcomandos de `npm`/`npx` que compilan o prueban aunque el binario ejecutado sea ligero
-/// (`npx vitest run`, `npm exec tsc`): mandan el segundo y el tercer token, no solo el primero.
-const NPM_EJECUTA: &[&str] = &["vitest", "tsc", "eslint", "jest", "playwright"];
+/// (`npx vitest run`, `npx -y vitest`): se saltan flags previos antes de clasificar.
+const NPM_EJECUTA: &[&str] = &["vitest", "tsc", "eslint", "jest", "playwright", "vite"];
 
 /// `npm`/`npx`/`pnpm`/`yarn` con subcomando pesado (`test`, `run`, `ci`, `exec`, `dlx`, `install`).
 const NPM_PESADOS: &[&str] = &["test", "ci", "exec", "dlx", "install"];
 
-/// ¿Un token intermedio es un ejecutable pesado tras `npm exec`/`npx`? Mira los dos primeros
-/// tokens tras el lanzador: `npx vitest run` es pesado por `vitest`, no por `run`.
+/// ¿Un token tras los flags (`-y`, `--yes`, `-p pkg`, `--prefix dir`) es un subcomando/binario pesado?
 fn npm_es_pesado(comando: &[String]) -> bool {
     let primero = base(&comando[0]);
-    let segundo = comando.get(1).map(|s| base(s));
-    let Some(segundo) = segundo else {
-        // `pnpm` o `yarn` pelados instalan y compilan; `npm` solo muestra la ayuda.
+    let mut pos = Vec::new();
+    let mut i = 1usize;
+    while i < comando.len() {
+        let t = comando[i].as_str();
+        if matches!(t, "-p" | "--package" | "--prefix" | "--cwd" | "-C") { i += 2; continue; }
+        if t.starts_with('-') { i += 1; continue; }
+        pos.push(base(t));
+        i += 1;
+        if pos.len() >= 2 { break; }
+    }
+    let Some(segundo) = pos.first() else {
         return matches!(primero.as_str(), "pnpm" | "yarn");
     };
     if NPM_PESADOS.contains(&segundo.as_str()) || segundo == "run" { return true; }
-    // `npx vitest run`: el ejecutable pesado va en el segundo token, no en el tercero.
     if PESADOS.contains(&segundo.as_str()) || NPM_EJECUTA.contains(&segundo.as_str()) { return true; }
-    let tercero = comando.get(2).map(|s| base(s)).unwrap_or_default();
-    NPM_EJECUTA.contains(&tercero.as_str())
+    pos.get(1).is_some_and(|t| PESADOS.contains(&t.as_str()) || NPM_EJECUTA.contains(&t.as_str()))
 }
 
 /// Motivo del rechazo y comando exacto que lo sustituye.
@@ -212,19 +223,17 @@ fn bloqueo_git(tokens: &[String]) -> Option<Bloqueo> {
     };
     match sub.as_str() {
         "push" => {
-            if fuerza_push(&args) {
-                return Some(bloqueo("git push con force está prohibido", "git push"));
-            }
+            if fuerza_push(&args) { return Some(bloqueo("git push con force está prohibido", "git push")); }
             if args.iter().any(|t| t.as_str() == "--no-verify") {
                 return Some(bloqueo("git push --no-verify está prohibido", "git push"));
             }
             None
         }
-        "reset" => {
-            if args.iter().any(|t| t.as_str() == "--hard") {
-                return Some(bloqueo("git reset --hard está prohibido", "git reset --soft HEAD~1"));
-            }
-            None
+        "commit" if args.iter().any(|t| matches!(t.as_str(), "--no-verify" | "-n")) => {
+            Some(bloqueo("git commit --no-verify salta el hook de secretos", "git commit -m \"...\""))
+        }
+        "reset" if args.iter().any(|t| t.as_str() == "--hard") => {
+            Some(bloqueo("git reset --hard está prohibido", "git reset --soft HEAD~1"))
         }
         "clean" => {
             let hay = args.iter().any(|t| {
@@ -232,16 +241,22 @@ fn bloqueo_git(tokens: &[String]) -> Option<Bloqueo> {
                 (s.starts_with('-') && !s.starts_with("--") && s.contains('f') && s.contains('d'))
                     || (s == "-f" && args.iter().any(|o| o.as_str() == "-d"))
             });
-            if hay {
-                return Some(bloqueo("git clean -fd está prohibido", "git clean -i"));
-            }
-            None
+            hay.then(|| bloqueo("git clean -fd está prohibido", "git clean -i"))
         }
-        "add" => {
-            if args.iter().any(|t| matches!(t.as_str(), "." | "-A" | "--all")) {
-                return Some(bloqueo("git add con punto o -A está prohibido", "git add <archivo1> <archivo2>"));
-            }
-            None
+        "add" if args.iter().any(|t| matches!(t.as_str(), "." | "-A" | "--all" | "-u" | "--update" | "*")) => {
+            Some(bloqueo("git add global (. / -A / -u / *) está prohibido", "git add <archivo1> <archivo2>"))
+        }
+        "restore" | "checkout" if args.iter().any(|t| t.as_str() == ".") => {
+            Some(bloqueo(&format!("git {sub} . descarta cambios del árbol"), &format!("git {sub} -- <archivo>")))
+        }
+        "stash" if !args.first().is_some_and(|t| matches!(t.as_str(), "list" | "show")) => {
+            Some(bloqueo("git stash está prohibido (no muevas trabajo ajeno)", "git status"))
+        }
+        "branch" if args.iter().any(|t| t.as_str() == "-D") => {
+            Some(bloqueo("git branch -D borra ramas sin validar merge", "git branch -d <rama>"))
+        }
+        "rebase" if args.iter().any(|t| matches!(t.as_str(), "-i" | "--interactive")) => {
+            Some(bloqueo("git rebase interactivo está prohibido para agentes", "git merge --ff-only"))
         }
         _ => None,
     }
@@ -285,10 +300,42 @@ pub fn clasificar(comando: &[String]) -> Option<Bloqueo> {
         };
         return bloq(&format!("{primero} está retirado (legacy)"), sug.to_owned());
     }
+    if PROHIBIDOS.contains(&primero.as_str())
+        || (matches!(primero.as_str(), "bun" | "deno") && tokens.get(1).is_some_and(|s| matches!(base(s).as_str(), "run" | "test" | "install" | "build" | "compile")))
+    {
+        return bloq(&format!("{primero} directo no debe usarse fuera del flujo del taller"), sugerencia_prohibido(&primero, &tokens));
+    }
+    if primero == "rm" && tokens.iter().any(|t| t.contains("/var/tmp/glory-target")) {
+        return bloq("prohibido borrar /var/tmp/glory-target a mano (poda cm-sweep)", "sentinela sweep-dev --dry-run".to_owned());
+    }
+    if matches!(primero.as_str(), "curl" | "wget") && apunta_a_produccion(&tokens) {
+        return bloq("prohibido consultar la IP de producción directo", "coolify-manager health --name <sitio>".to_owned());
+    }
     if primero == "git" {
         return bloqueo_git(&tokens);
     }
     None
+}
+
+fn apunta_a_produccion(tokens: &[String]) -> bool {
+    static IP_PROD: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let ip = IP_PROD.get_or_init(|| {
+        let host = config::ajustes().ok()?.host;
+        let out = std::process::Command::new(crate::transporte::cliente()).args(["-G", &host]).output().ok()?;
+        String::from_utf8_lossy(&out.stdout).lines()
+            .find_map(|l| l.trim().strip_prefix("hostname ").map(|h| h.trim().to_owned()))
+    });
+    ip.as_deref().is_some_and(|h| !h.is_empty() && tokens.iter().any(|t| t.contains(h)))
+}
+
+fn sugerencia_prohibido(primero: &str, tokens: &[String]) -> String {
+    match primero {
+        "colab" => format!("sentinela colab {}", tokens.get(1).map(String::as_str).unwrap_or("status")),
+        "freestyle" => "sentinela cargo <args>".to_owned(),
+        "docker" | "docker-compose" | "podman" => "coolify-manager deploy-service --image ...".to_owned(),
+        "pkill" | "taskkill" => "sentinela stop <id>".to_owned(),
+        _ => format!("sentinela run -- {}", tokens.join(" ")),
+    }
 }
 
 /// ¿Es un comando que el guard bloquea?
@@ -305,10 +352,11 @@ pub fn sugerencia(comando: &[String]) -> String {
     if primero == "cargo" {
         let sub = tokens.get(1).map(|s| base(s)).unwrap_or_default();
         if sub == "test" {
-            let filtro = tokens.get(2).filter(|s| !s.starts_with('-'));
-            return match filtro {
-                Some(f) => format!("sentinela test {f}"),
-                None => "sentinela test".to_owned(),
+            let resto = tokens[2..].join(" ");
+            return if resto.is_empty() {
+                "sentinela cargo test <filtro>".to_owned()
+            } else {
+                format!("sentinela cargo test {resto}")
             };
         }
         return format!("sentinela cargo {}", tokens[1..].join(" "));
@@ -320,13 +368,24 @@ pub fn sugerencia(comando: &[String]) -> String {
     format!("sentinela run -- {linea}")
 }
 
+/// Registra cada uso de `SENTINELA_PASAR=1` desde entorno para auditoría.
+fn registrar_bypass(comando: &str) {
+    use std::io::Write;
+    let ruta = marca().with_file_name("guardia-bypass.log");
+    if let Some(p) = ruta.parent() { let _ = std::fs::create_dir_all(p); }
+    let ep = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let limpio: String = comando.chars().map(|c| if matches!(c, '\n' | '\r' | '\t') { ' ' } else { c }).collect();
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(ruta) {
+        let _ = writeln!(f, "{ep}\t{limpio}");
+    }
+}
+
 /// Decisión del guard para un comando: `0` pasa, `75` se rechaza en modo bloqueo.
-///
-/// En `aviso` deja pasar y avisa por stderr; en `bloqueo` no deja pasar y dice el comando
-/// exacto. `SENTINELA_PASAR=1` es el escape humano (§3.13): pasa siempre, y queda en el
-/// historial de la shell quién lo usó.
 pub fn comprobar(comando: &[String]) -> i32 {
-    if std::env::var_os("SENTINELA_PASAR").is_some_and(|v| v == "1") { return 0; }
+    if std::env::var_os("SENTINELA_PASAR").is_some_and(|v| v == "1") {
+        registrar_bypass(&comando.join(" "));
+        return 0;
+    }
     let Some(bloqueo) = clasificar(comando) else { return 0 };
     let estado = leer();
     if !estado.activo { return 0; }
@@ -431,30 +490,52 @@ fn es_asignacion(token: &str) -> bool {
 /// de comillas (`git commit -m "..."`, `rg "ssh"`, `node -e "..."`) nunca dispara.
 pub fn hook_claude(entrada_json: &str) -> i32 {
     let Some(comando) = comando_de_pretooluse(entrada_json) else { return 0 };
-    if std::env::var_os("SENTINELA_PASAR").is_some_and(|v| v == "1") { return 0; }
+    if std::env::var_os("SENTINELA_PASAR").is_some_and(|v| v == "1") {
+        registrar_bypass(&comando);
+        return 0;
+    }
     hook_claude_con(&comando, &leer())
 }
 
-/// Clasificación del hook con el estado ya leído (separado para probar sin tocar la config).
+/// Clasificación del hook con el estado ya leído (no acepta `SENTINELA_PASAR=1` inline).
 fn hook_claude_con(comando: &str, estado: &Estado) -> i32 {
+    hook_claude_nivel(comando, estado, 0)
+}
+
+fn hook_claude_nivel(comando: &str, estado: &Estado, prof: u8) -> i32 {
     for segmento in segmentos(comando) {
         let tokens = tokenizar(&segmento);
         let mut i = 0;
-        let mut pasa_inline = false;
-        while i < tokens.len() && es_asignacion(&tokens[i]) {
-            if tokens[i] == "SENTINELA_PASAR=1" { pasa_inline = true; }
-            i += 1;
+        while i < tokens.len() && es_asignacion(&tokens[i]) { i += 1; }
+        if i >= tokens.len() { continue; }
+        if prof < 2 {
+            if let Some(sub) = payload_subshell(&tokens[i..]) {
+                let r = hook_claude_nivel(&sub, estado, prof + 1);
+                if r != 0 { return r; }
+            }
         }
-        if pasa_inline || i >= tokens.len() { continue; }
         let Some(bloqueo) = clasificar(&tokens[i..]) else { continue };
         if !estado.activo { continue; }
         if estado.modo == "bloqueo" {
-            eprintln!("guardia: {}. Usa: {} (o SENTINELA_PASAR=1)", bloqueo.motivo, bloqueo.sugerencia);
+            eprintln!("guardia: {}. Usa: {} (o SENTINELA_PASAR=1 fuera de inline)", bloqueo.motivo, bloqueo.sugerencia);
             return 2;
         }
         eprintln!("guardia: aviso: {}. Usa: {}", bloqueo.motivo, bloqueo.sugerencia);
     }
     0
+}
+
+fn payload_subshell(tokens: &[String]) -> Option<String> {
+    let primero = base(tokens.first()?);
+    if !matches!(primero.as_str(), "bash" | "sh" | "pwsh" | "powershell" | "cmd") { return None; }
+    for (idx, t) in tokens.iter().enumerate().skip(1) {
+        let baja = t.to_ascii_lowercase();
+        if matches!(baja.as_str(), "-c" | "-lc" | "/c" | "-command") {
+            let resto = &tokens[idx + 1..];
+            if !resto.is_empty() { return Some(resto.join(" ")); }
+        }
+    }
+    None
 }
 
 #[cfg(test)]

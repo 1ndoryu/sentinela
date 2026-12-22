@@ -193,19 +193,49 @@ fn proyecto_actual() -> String {
 /// comando pesado lanzado a mano no tiene ni la cola ni el techo de disco, y ese es el fallo que
 /// este verbo existe para evitar.
 #[allow(clippy::needless_pass_by_value)] // `Vec` opcional de clap: la firma la fija el contrato.
-/// E1: typechecks/lints de front son ligeros y no deben esperar el candado Rust (cm-heavy).
+/// E1 + A0.3: typechecks/lints y lecturas puras no deben esperar el candado Rust (`cm-heavy`).
 fn es_ligero(comando: &[String]) -> bool {
-    comando.iter().any(|a| {
-        let a = a.as_str();
-        a == "tsc" || a.contains("typecheck") || a.contains("type-check")
-            || a == "lint" || a.ends_with("lint") || a.contains("eslint")
-    })
+    let Some(primero) = comando.first() else { return false };
+    let bin = primero.rsplit(['/', '\\']).next().unwrap_or(primero).to_ascii_lowercase();
+    if matches!(bin.as_str(), "tsc" | "eslint" | "prettier" | "biome" | "tail" | "head" | "cat" | "ls" | "stat" | "ps" | "pgrep" | "wc" | "du" | "df") {
+        return true;
+    }
+    if matches!(bin.as_str(), "npm" | "pnpm" | "yarn") {
+        let mut i = 1;
+        while let Some(a) = comando.get(i) {
+            if a == "--prefix" { i += 2; continue; }
+            if a.starts_with('-') { i += 1; continue; }
+            let paso = if a == "run" { comando.get(i + 1).map(String::as_str).unwrap_or("") } else { a.as_str() };
+            return matches!(paso, "typecheck" | "type-check" | "lint" | "lint:check");
+        }
+    }
+    false
 }
 
-pub fn run(comando: &[String], proyecto: &Option<String>, area: &Option<String>) -> i32 {
+/// A0.3: evita que bucles de polling (`while ... sleep`) o daemons (`nohup`/`setsid`) tomen o escapen de `cm-heavy`.
+fn bloqueo_run(comando: &[String]) -> Option<&'static str> {
+    let linea = comando.join(" ").to_ascii_lowercase();
+    let es_polling = linea.contains("while ") && (linea.contains("sleep ") || linea.contains("sleep\t"));
+    if es_polling {
+        return Some("sentinela run: prohibido polling con `while ... sleep` en cm-heavy; usa `sentinela logs` o una lectura puntual (`tail`/`cat`)");
+    }
+    let es_daemon = ["nohup ", "setsid ", "disown"].iter().any(|p| linea.contains(p));
+    if es_daemon {
+        return Some("sentinela run: prohibido desacoplar procesos en la 66 (`nohup`/`setsid`); usa `sentinela up` o `sentinela run --colab -- ...`");
+    }
+    None
+}
+
+pub fn run(comando: &[String], colab: bool, proyecto: &Option<String>, area: &Option<String>) -> i32 {
     if comando.is_empty() {
         eprintln!("sentinela: falta el comando; ejemplo: sentinela run -- npm run build");
         return 2;
+    }
+    if !colab {
+        if let Some(msg) = bloqueo_run(comando) {
+            eprintln!("{msg}");
+            return 75;
+        }
     }
     if cfg!(target_os = "linux") && es_ligero(comando) {
         let st = std::process::Command::new(&comando[0]).args(&comando[1..]).status();
@@ -214,35 +244,37 @@ pub fn run(comando: &[String], proyecto: &Option<String>, area: &Option<String>)
     if cfg!(target_os = "linux") {
         return sentinela_infra::heavy::ejecutar(comando, &sentinela_infra::heavy::Config::default());
     }
-    let ajustes = match sentinela_taller::config::ajustes() {
-        Ok(a) => a,
-        Err(e) => { eprintln!("sentinela: {e}"); return 2; }
-    };
+    let ctx = match contexto(area) { Ok(c) => c, Err(c) => return c };
     let id = proyecto.clone().unwrap_or_else(proyecto_actual);
+    if colab {
+        let raiz = ctx.ficha(&id).map(|f| ctx.raiz(f))
+            .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+        return sentinela_taller::overflow::colab::correr_run_en_colab(&ctx, &id, &raiz, comando);
+    }
     // La réplica al día antes de compilar: un `cargo` sobre un árbol viejo da errores que no existen.
     if let Err(e) = sentinela_taller::mutagen::flush(&sentinela_taller::mutagen::binario(), &id) {
         eprintln!("sentinela: la réplica de {id} no se pudo sincronizar: {e}");
     }
-    let dir = format!("{}/{id}", ajustes.dir_remoto.trim_end_matches('/'));
-    // `~` entre comillas no lo expande bash: se pasa como `$HOME`, que el taller sí resuelve.
+    let dir = format!("{}/{id}", ctx.ajustes.dir_remoto.trim_end_matches('/'));
     let dir = dir.strip_prefix("~/").map_or_else(|| dir.clone(), |resto| format!("$HOME/{resto}"));
     let cita_dir = sentinela_taller::cita::cita_remota(&dir)
         .unwrap_or_else(|_| sentinela_taller::cita::cita(&dir));
     let linea = sentinela_taller::cita::unir(comando);
-    let orden = if es_ligero(comando) {
+    let ligero = es_ligero(comando);
+    let orden = if ligero {
         format!("cd {} && bash -lc {}", cita_dir, sentinela_taller::cita::cita(&linea))
     } else {
-        format!(
-        "cd {} && timeout -k 10s 1200s cm-heavy bash -lc {}",
-        cita_dir,
-        sentinela_taller::cita::cita(&linea),
-    )
+        format!("cd {} && timeout -k 10s 1200s cm-heavy bash -lc {}", cita_dir, sentinela_taller::cita::cita(&linea))
     };
-    // El `area` no se usa aquí: el proyecto sale del directorio o de `--proyecto`; se acepta por
-    // simetría con el resto de los verbos y para no romper un alias que ya lo pase.
-    let _ = area;
-    match sentinela_taller::transporte::correr_heredando(&ajustes, &orden) {
-        Ok(codigo) => codigo,
+    let inicio = std::time::Instant::now();
+    match sentinela_taller::transporte::correr_heredando(&ctx.ajustes, &orden) {
+        Ok(c) => {
+            if !ligero {
+                let res = if c == 0 { "ok".to_owned() } else { format!("error:{c}") };
+                sentinela_taller::uso::registrar_motor("66", &id, &format!("run {}", comando.join(" ")), &res, inicio.elapsed().as_secs(), 0, 0, 0.0);
+            }
+            c
+        }
         Err(e) => { eprintln!("sentinela: {e}"); 2 }
     }
 }
@@ -276,4 +308,25 @@ pub fn publicar_host(a: &PublicarArgs) -> i32 {
         host: a.host.clone(), puerto: a.puerto, proyecto: a.proyecto.clone(),
         copiar_acceso: a.copiar_acceso.clone(), repuntar: a.repuntar, aplicar: a.aplicar,
     }))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn vecs(s: &[&str]) -> Vec<String> { s.iter().map(|x| (*x).to_owned()).collect() }
+
+    #[test]
+    fn ligero_solo_lecturas_y_typecheck_real() {
+        assert!(es_ligero(&vecs(&["tail", "-1", "/var/tmp/a.log"])));
+        assert!(es_ligero(&vecs(&["npm", "--prefix", "interfaz", "run", "typecheck"])));
+        assert!(!es_ligero(&vecs(&["cargo", "build", "--bin", "splint"])));
+    }
+
+    #[test]
+    fn bloquea_polling_y_daemons_en_run() {
+        assert!(bloqueo_run(&vecs(&["bash", "-c", "while true; do sleep 60; tail a; done"])).is_some());
+        assert!(bloqueo_run(&vecs(&["nohup", "mi-bin", "&"])).is_some());
+        assert!(bloqueo_run(&vecs(&["cargo", "build", "--release"])).is_none());
+    }
 }

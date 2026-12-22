@@ -102,10 +102,8 @@ fn auditar_huerfanas(
     if asignadas <= 1 && !sin_uso_reciente { return; }
     let Some(lista) = correr_colab(colab, &["sessions"]) else { return };
     for nombre in extraer_nombres_sesiones(&lista) {
-        if (asignadas > 1 && nombre != SESION) || sin_uso_reciente {
-            if detener_sesion(colab, &nombre) {
-                log(&format!("colab vigía: cerrada sesión huérfana/duplicada '{nombre}' (asignadas={asignadas})"));
-            }
+        if ((asignadas > 1 && nombre != SESION) || sin_uso_reciente) && detener_sesion(colab, &nombre) {
+            log(&format!("colab vigía: cerrada sesión huérfana/duplicada '{nombre}' (asignadas={asignadas})"));
         }
     }
     if sin_uso_reciente { let _ = std::fs::remove_file(act_path); }
@@ -114,7 +112,7 @@ fn auditar_huerfanas(
 pub fn extraer_asignaciones(usage: &str) -> Option<u64> {
     for linea in usage.lines() {
         if let Some(resto) = linea.trim().strip_prefix("Active assignments:") {
-            return resto.trim().parse::<u64>().ok();
+            return resto.split_whitespace().next()?.parse::<u64>().ok();
         }
     }
     None
@@ -123,14 +121,18 @@ pub fn extraer_asignaciones(usage: &str) -> Option<u64> {
 fn extraer_nombres_sesiones(texto: &str) -> Vec<String> {
     let mut salida = Vec::new();
     for linea in texto.lines() {
-        let t = linea.trim();
-        if t.is_empty() || t.starts_with('[') || t.starts_with("Name") || t.starts_with('-') {
+        let limpia = linea.replace(['│', '┃', '|'], " ");
+        let t = limpia.trim();
+        if t.is_empty() || t.starts_with('[') || t.chars().all(|c| "─━-+=".contains(c)) {
             continue;
         }
-        if let Some(primero) = t.split_whitespace().next() {
-            if primero.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-                salida.push(primero.to_owned());
-            }
+        let Some(primero) = t.split_whitespace().next() else { continue };
+        let baja = primero.to_ascii_lowercase();
+        if matches!(baja.as_str(), "name" | "session" | "sesión" | "sesion" | "id") {
+            continue;
+        }
+        if primero.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            salida.push(primero.to_owned());
         }
     }
     salida
@@ -170,9 +172,9 @@ mod pruebas {
 
     #[test]
     fn lee_asignaciones_y_sesiones() {
-        let u = "Current balance: 570.62 compute units\nUsage rate: 0.26/hr\nActive assignments: 2\n";
+        let u = "Current balance: 570.62 compute units\nUsage rate: 0.26/hr\nActive assignments: 2 (taller-cpu)\n";
         assert_eq!(extraer_asignaciones(u), Some(2));
-        let s = "[colab] Sessions:\nName   Status\n------ ------\ntaller-cpu READY\nextra READY\n";
+        let s = "[colab] Sessions:\n│ Name       │ Status │\n│────────────┼────────│\n│ taller-cpu │ READY  │\n│ extra      │ READY  │\n";
         assert_eq!(extraer_nombres_sesiones(s), vec!["taller-cpu", "extra"]);
     }
 }

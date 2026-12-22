@@ -110,10 +110,7 @@ fn comando(cli: Cli) -> i32 {
         Comando::App { id, area } => con_bloqueo(&id, || mando::app(&id, &area)),
         Comando::Artefactos { json, area } => mando::artefactos(json, &area),
         Comando::Puertos { json, area } => mando::puertos(json, &area),
-        Comando::Cargo { args, env, prepath, proyecto, area } => {
-            let id = proyecto.clone().unwrap_or_else(|| nombre_de_proyecto(&PathBuf::from(".")));
-            con_bloqueo(&id, || mando::cargo(&args, &env, &prepath, &proyecto, &area))
-        }
+        Comando::Cargo { args, env, prepath, proyecto, area } => comando_cargo(&args, &env, &prepath, &proyecto, &area),
         Comando::Audit { proyecto, json, fresco, area } => mando::audit(&proyecto, json, fresco, &area),
         Comando::Privacidad { staged, todo, historial, raiz: r, config } => {
             mando::privacidad(staged, todo, historial, &r, &config)
@@ -121,7 +118,7 @@ fn comando(cli: Cli) -> i32 {
         Comando::PublicarHost { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area } => {
             mando::publicar_host(&mando::PublicarArgs { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area })
         }
-        Comando::Run { comando, proyecto, area } => mando::run(&comando, &proyecto, &area),
+        Comando::Run { comando, colab, proyecto, area } => mando::run(&comando, colab, &proyecto, &area),
         Comando::Guardia { accion, comando } => mando::guardia(&accion, &comando),
         Comando::Config(ConfigComando::Doctor) => resultado(sentinela_taller::config::doctor()),
         Comando::Config(ConfigComando::Migrar { area, aplicar }) => {
@@ -130,6 +127,18 @@ fn comando(cli: Cli) -> i32 {
         Comando::Taller(TallerComando::CambiarHost { alias, modo, sin_mutagen, area }) => {
             mando::cambiar_host(&alias, &modo, sin_mutagen, &area)
         }
+    }
+}
+
+/// A2.1: solo serializa `Cargo.lock` (`update`/`generate-lockfile`); check/clippy/test corren en paralelo por motor.
+fn comando_cargo(args: &[String], env: &[String], prepath: &[String], proyecto: &Option<String>, area: &Option<String>) -> i32 {
+    let id = proyecto.clone().unwrap_or_else(|| nombre_de_proyecto(&PathBuf::from(".")));
+    let muta_lock = args.iter().find(|a| !a.starts_with('-'))
+        .is_some_and(|s| matches!(s.as_str(), "update" | "generate-lockfile"));
+    if muta_lock {
+        con_bloqueo(&id, || mando::cargo(args, env, prepath, proyecto, area))
+    } else {
+        mando::cargo(args, env, prepath, proyecto, area)
     }
 }
 

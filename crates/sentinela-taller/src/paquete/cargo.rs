@@ -203,11 +203,12 @@ pub(crate) struct Plan {
 }
 
 fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i32> {
-    eprintln!("{}", crate::overflow::creditos::linea_pool(&ctx.taller));
+    let ram_libre = if cfg!(windows) && ctx.taller.local_ram.activo { crate::ram::ram_libre_gb() } else { None };
+    eprintln!("{}", crate::overflow::creditos::linea_pool_con_ram(&ctx.taller, ram_libre));
     let mut plan = planificar(ctx, op, args)?;
     plan.args = crate::uso::con_perfil_rapido_si_ignored(&plan.raiz, plan.args);
     // Pista 4 (L2): sesion RAM local si aplica; si no, la cascada normal (66/overflow) sigue intacta.
-    if let Some(codigo) = super::local_ram::correr_local_si_aplica(ctx, op, &plan) { return Ok(codigo); }
+    if let Some(codigo) = super::local_ram::correr_local_si_aplica(ctx, op, &plan, ram_libre) { return Ok(codigo); }
     // Réplica al día: compilar sobre un árbol viejo da un verde que no corresponde a este código.
     let mutagen = if cfg!(target_os = "windows") {
         Some(ctx.taller.mutagen.as_deref().ok_or_else(|| anyhow::anyhow!("config.toml no declara [sync] binario (Mutagen)"))?)
@@ -342,8 +343,9 @@ fn orden_remota(plan: &Plan, ajustes: &Ajustes, bd: &BaseDatos, sqlx_offline: bo
     ];
     if plan.args.first().map(String::as_str) == Some("xwin") { entorno.push(XWIN_CACHE.to_owned()); }
     if sqlx_offline { entorno.push(crate::comandos::SQLX_OFFLINE.trim_end().to_owned()); }
-    // Modo sin-espera del overflow (SG-23): la 66 sale con 76 si está ocupada y desborda.
+    // Modo sin-espera del overflow (SG-23 + A1.2): si la 66 está ocupada o el target está frío, sale 76 en el mismo SSH.
     if let Some(umbral) = sin_espera {
+        pasos.push(format!("[ -d {} ] || {{ echo 'sentinela: target frio -> pool' >&2; exit 76; }}", cita(&plan.rutas.target)));
         entorno.push("CM_HEAVY_SIN_ESPERA=1".to_owned());
         entorno.push(format!("CM_HEAVY_UMBRAL_S={umbral}"));
     }
@@ -409,166 +411,4 @@ fn pausar(mutagen: &str, sesion: &str, accion: &str) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
-mod pruebas {
-    use super::*;
-
-    fn bd() -> BaseDatos {
-        BaseDatos { usuario: "dev".into(), socket: "/var/run/postgresql".into(), pg_dump_local: None }
-    }
-
-    fn plan(args: &[&str]) -> Plan {
-        Plan {
-            id: "app".into(), raiz: PathBuf::from("/area/app"),
-            rutas: Rutas {
-                dir_remoto: "~/taller/app".into(), dir_logs: "~/taller/_logs/app".into(),
-                target: "/var/tmp/glory-target/app_main".into(),
-            },
-            args: args.iter().map(|s| (*s).to_owned()).collect(),
-            env: Vec::new(), prepath: Vec::new(),
-            nombre_bd: None, base_bd: None, semilla: None,
-        }
-    }
-
-    #[test]
-    fn la_base_del_subcomando_es_la_del_up() {
-        // El nombre se deriva con `entorno::nombre_base`, la misma que usa `up`: una segunda
-        // derivación acabaría apuntando a otra base y los tests correrían contra lo que no se preparó.
-        let toml = "[package]
-name = \"glory-backend\"
-";
-        assert_eq!(entorno::nombre_base(toml, "feat/x-1", None).ok().flatten().as_deref(), Some("glory_backend_feat_x_1"));
-        // `basedatos` del taller gana: dos proyectos del mismo template no comparten base.
-        assert_eq!(entorno::nombre_base(toml, "main", Some("kamples")).ok().flatten().as_deref(), Some("kamples"));
-        // Sin `[package]` ni `basedatos` (workspace virtual): no hay base que nombrar.
-        assert_eq!(entorno::nombre_base("[workspace]
-members = []
-", "main", None).ok().flatten(), None);
-    }
-
-    #[test]
-    fn xwin_lleva_su_target_si_o_si() {
-        let sin = con_target(&["xwin".into(), "build".into()]);
-        assert_eq!(sin.last().map(String::as_str), Some(TARGET_WINDOWS));
-        assert!(sin.contains(&"--target".to_owned()));
-        let con = vec!["xwin".to_owned(), "build".to_owned(), "--target".to_owned(), "aarch64-pc-windows-msvc".to_owned()];
-        assert_eq!(con_target(&con), con, "un target explícito no se toca");
-        // `cargo test` no se toca: el target de Windows en tests corrientes duplicaría el build.
-        let test = vec!["test".to_owned()];
-        assert_eq!(con_target(&test), test);
-    }
-
-    #[test]
-    fn el_lock_sale_de_la_carpeta_de_su_manifiesto() {
-        assert_eq!(carpeta_del_lock(&["update".into()]), ".");
-        assert_eq!(carpeta_del_lock(&["update".into(), "--manifest-path".into(), "pulse/Cargo.toml".into()]), "pulse");
-        assert_eq!(carpeta_del_lock(&["update".into(), "--manifest-path=pulse/Cargo.toml".into()]), "pulse");
-        assert_eq!(carpeta_del_lock(&["update".into(), "--manifest-path".into(), r"pulse\Cargo.toml".into()]), "pulse");
-        assert!(escribe_lock(&["update".into()]));
-        assert!(!escribe_lock(&["test".into()]));
-    }
-
-    #[test]
-    fn la_orden_crea_la_base_antes_de_cargo() {
-        let mut p = plan(&["test"]);
-        p.nombre_bd = Some("app_feat".into());
-        p.base_bd = Some("app".into());
-        p.semilla = Some("scripts/s.sql".into());
-        let ajustes = Ajustes {
-            lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(), dir_remoto: "/home/dev/taller".into(),
-            target_base: "/var/tmp/glory-target".into(), lock: "/usr/local/bin/cm-heavy".into(),
-        };
-        let orden = orden_remota(&p, &ajustes, &bd(), true, None);
-        let crear = orden.find("CREATE DATABASE").unwrap_or(usize::MAX);
-        let clon = orden.find("pg_dump").unwrap_or(usize::MAX);
-        let cargo = orden.find("cargo test").unwrap_or(usize::MAX);
-        assert!(crear < clon && clon < cargo, "{orden}");
-        assert!(orden.contains("SQLX_OFFLINE=true"), "{orden}");
-        // La orden entera va citada para `bash -lc`, así que las comillas internas quedan escapadas:
-        // se comprueba el dato, no su cita.
-        // Misma URL que arma `up` (socket codificado): si difiriera, la prueba iría a otra base.
-        assert!(orden.contains("postgres://dev@%2Fvar%2Frun%2Fpostgresql/app_feat"), "{orden}");
-        assert!(orden.contains("/usr/local/bin/cm-heavy cargo"), "{orden}");
-        // En `main` no se clona la base de trabajo sobre sí misma: no hay ningún `pg_dump`.
-        let mut main = p.clone();
-        main.nombre_bd = Some("app".into());
-        main.base_bd = None;
-        assert!(!orden_remota(&main, &ajustes, &bd(), false, None).contains("pg_dump"));
-    }
-
-    fn ajustes() -> Ajustes {
-        Ajustes {
-            lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(), dir_remoto: "/home/dev/taller".into(),
-            target_base: "/var/tmp/glory-target".into(), lock: "/usr/local/bin/cm-heavy".into(),
-        }
-    }
-
-    #[test]
-    fn el_entorno_extra_llega_al_taller_citado() {
-        // [por que] Un build cruzado necesita RUSTFLAGS y el llvm de lld-link; sin ellos cada
-        // proyecto abrió su propio `ssh … cargo` fuera de `cm-heavy` (caso 2026-10-19).
-        let mut p = plan(&["xwin", "build"]);
-        p.env = vec!["RUSTFLAGS=-C link-arg=a b".into()];
-        p.prepath = vec!["/home/dev/.local/bin".into()];
-        let orden = orden_remota(&p, &ajustes(), &bd(), false, None);
-        assert!(orden.contains("RUSTFLAGS=") && orden.contains("-C link-arg=a b"), "{orden}");
-        // La orden va citada para `bash -lc` y las comillas salen escapadas: se comprueba el dato.
-        assert!(orden.contains("/home/dev/.local/bin"), "{orden}");
-        assert!(orden.contains(":\"$PATH\""), "{orden}");
-        assert!(orden.contains("XWIN_CACHE_DIR=~"), "{orden}");
-    }
-
-    #[test]
-    fn los_flags_del_taller_no_llegan_a_cargo() {
-        let args: Vec<String> = ["--env=A=1", "--prepath=/x", "--proyecto=app", "--local", "--dry-run", "test", "-p", "app"]
-            .iter().map(|s| (*s).to_owned()).collect();
-        let Ok((env, prepath, proyecto, cargo, _local_ram)) = partir_flags(&args) else { return };
-        assert_eq!(proyecto.as_deref(), Some("app"));
-        assert_eq!(env, vec!["A=1".to_owned()]);
-        assert_eq!(prepath, vec!["/x".to_owned()]);
-        assert_eq!(cargo, vec!["test".to_owned(), "-p".to_owned(), "app".to_owned()]);
-        assert!(partir_flags(&["--local-ram".into(), "check".into()]).is_ok_and(|f| f.4 && f.3 == vec!["check".to_owned()]));
-        // Un `--env` sin `NOMBRE=` válido es un error, no un argumento que cargo no entiende.
-        assert!(partir_flags(&["--env=1A=x".into()]).is_err());
-        assert!(partir_flags(&["--env=SOLO".into()]).is_err());
-        assert!(nombre_de_variable("A=1"));
-        assert!(!nombre_de_variable("A"));
-    }
-
-    #[test]
-    fn sin_base_de_datos_la_orden_no_lleva_sqlx_ni_url() {
-        let ajustes = Ajustes {
-            lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(), dir_remoto: "/home/dev/taller".into(),
-            target_base: "/var/tmp/glory-target".into(), lock: "/usr/local/bin/cm-heavy".into(),
-        };
-        let orden = orden_remota(&plan(&["check"]), &ajustes, &bd(), false, None);
-        assert!(!orden.contains("DATABASE_URL"), "{orden}");
-        assert!(!orden.contains("SQLX_OFFLINE"), "{orden}");
-        assert!(orden.starts_with("bash -lc "), "{orden}");
-        assert!(orden.contains("RUSTC_WRAPPER= "), "{orden}");
-    }
-
-    #[test]
-    fn la_suite_sin_filtro_se_detecta_entre_flags() {
-        let v = |xs: &[&str]| xs.iter().map(|s| (*s).to_owned()).collect::<Vec<String>>();
-        assert!(!tiene_filtro(&v(&["--workspace"])));
-        assert!(!tiene_filtro(&v(&["-p", "app", "--no-default-features"])));
-        assert!(!tiene_filtro(&v(&["--features", "x", "--", "--nocapture"])));
-        assert!(tiene_filtro(&v(&["mi_filtro"])));
-        assert!(tiene_filtro(&v(&["-p", "app", "mi_filtro"])));
-        assert!(tiene_filtro(&v(&["--", "mi_filtro"])));
-    }
-
-    #[test]
-    fn completa_y_motivo_no_llegan_a_cargo() {
-        let args: Vec<String> = ["test", "--completa", "--motivo", "pre-deploy v2", "-p", "app"]
-            .iter().map(|s| (*s).to_owned()).collect();
-        let (completa, motivo, resto) = partir_completa(&args);
-        assert!(completa);
-        assert_eq!(motivo.as_deref(), Some("pre-deploy v2"));
-        assert_eq!(resto, vec!["test".to_owned(), "-p".to_owned(), "app".to_owned()]);
-        let (c2, m2, r2) = partir_completa(&["test".to_owned(), "--motivo=porque sí".to_owned()]);
-        assert!(!c2);
-        assert_eq!(m2.as_deref(), Some("porque sí"));
-        assert_eq!(r2, vec!["test".to_owned()]);
-    }
-}
+mod pruebas;

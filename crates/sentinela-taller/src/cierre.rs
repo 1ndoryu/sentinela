@@ -128,13 +128,7 @@ fn cerrar(op: &Opciones) -> Result<String> {
     );
 
     let stack = Stack::detectar(&raiz);
-    let mut nivel = clasificador::clasificar(&rutas, &stack, false);
-    // SG-3: si el ultimo commit es solo docs (rango HEAD~1..HEAD), el sello de codigo se sigue
-    // exigiendo cuando hubo commits de codigo recientes en la tarea.
-    if nivel == Nivel::Docs && rango == "HEAD~1..HEAD" {
-        let reciente = clasificador::clasificar(&rutas_recientes(&raiz, 10), &stack, false);
-        if reciente != Nivel::Docs { nivel = reciente; }
-    }
+    let nivel = resolver_nivel_cierre(&raiz, &proyecto, &rutas, &rango, &stack, version);
     let resumen_base = if nivel == Nivel::Docs {
         format!("OK (close {proyecto}: {} archivos de documentación, sin sello)", rutas.len())
     } else {
@@ -174,6 +168,23 @@ fn cerrar(op: &Opciones) -> Result<String> {
         resumen = format!("{resumen}; exclusiones nuevas: {}", exclusiones.join(", "));
     }
     Ok(resumen)
+}
+
+/// Determina el nivel requerido al cerrar, evitando exigir `Completo` si el commit de docs ya
+/// hereda un sello vigente para la huella de código (SG-3/SG-21/A1.4).
+fn resolver_nivel_cierre(raiz: &Path, proyecto: &str, rutas: &[String], rango: &str, stack: &Stack, version: &str) -> Nivel {
+    let nivel = clasificador::clasificar(rutas, stack, false);
+    if nivel != Nivel::Docs || rango != "HEAD~1..HEAD" {
+        return nivel;
+    }
+    let sello_ok = Huella::calcular(raiz, version).ok()
+        .and_then(|h| cache::leer(proyecto, &h.valor))
+        .filter(|s| s.nivel != Nivel::Docs && s.basta_para(s.nivel, stack, version));
+    if let Some(s) = sello_ok {
+        return s.nivel;
+    }
+    let reciente = clasificador::clasificar(&rutas_recientes(raiz, 10), stack, false);
+    if reciente != Nivel::Docs { reciente } else { nivel }
 }
 
 /// Asuntos de problemas que bloquean este cierre: solo si su archivo está en el diff

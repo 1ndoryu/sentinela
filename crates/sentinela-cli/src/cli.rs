@@ -385,11 +385,14 @@ pub enum Comando {
         #[arg(long)]
         area: Option<String>,
     },
-    /// Corre un comando pesado puntual en el taller, bajo `cm-heavy`, con la réplica al día.
+    /// Corre un comando pesado puntual en el taller, bajo `cm-heavy`, con la réplica al día (`--colab` va a Colab Pro 8 vCPU).
     Run {
         /// Comando y argumentos; todo lo que va detrás de `--`.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         comando: Vec<String>,
+        /// Ejecuta en Colab Pro CPU High-RAM (`8 vCPU / 50 GiB`) fuera de la `66` y de `cm-heavy`.
+        #[arg(long)]
+        colab: bool,
         /// Proyecto del taller; por defecto, el del directorio actual.
         #[arg(long)]
         proyecto: Option<String>,

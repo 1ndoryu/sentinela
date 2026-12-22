@@ -35,9 +35,11 @@ fn un_pesado_fuera_de_run_se_reconoce() {
     assert!(c(&["npm", "run", "build"]));
     assert!(c(&["npm", "install"]));
     assert!(c(&["npx", "vitest", "run"]));
+    assert!(c(&["npx", "-y", "vitest", "run"]));
     assert!(c(&["pnpm", "test"]));
     assert!(c(&["pnpm"]));
     assert!(c(&["yarn", "run", "build"]));
+    assert!(c(&["bun", "test"]));
     assert!(c(&["vite", "build"]));
     assert!(c(&["./node_modules/.bin/vite", "build"]));
     assert!(!c(&["npm", "--version"]));
@@ -65,10 +67,12 @@ fn git_destructivo_se_bloquea_con_alternativa() {
     for malo in [
         vec!["git", "push", "--force"], vec!["git", "push", "-f"], vec!["git", "push", "--force-with-lease"],
         vec!["git", "reset", "--hard"], vec!["git", "clean", "-fd"], vec!["git", "add", "."],
-        vec!["git", "add", "-A"], vec!["git", "push", "--no-verify"],
+        vec!["git", "add", "-A"], vec!["git", "push", "--no-verify"], vec!["git", "commit", "--no-verify", "-m", "x"],
+        vec!["git", "add", "-u"], vec!["git", "restore", "."], vec!["git", "stash"], vec!["git", "branch", "-D", "x"],
     ] {
         assert!(c(&malo).is_some(), "{malo:?}");
     }
+    assert!(c(&["git", "stash", "list"]).is_none());
     assert_eq!(c(&["git", "add", "."]).map(|b| b.sugerencia).as_deref(), Some("git add <archivo1> <archivo2>"));
     assert!(c(&["git", "status"]).is_none());
     assert!(c(&["git", "add", "archivo.rs"]).is_none());
@@ -86,7 +90,8 @@ fn legacy_se_redirige_a_sentinela() {
 
 #[test]
 fn la_sugerencia_es_el_comando_exacto() {
-    assert_eq!(sugerencia(&vec_tokens(&["cargo", "test", "foo"])), "sentinela test foo");
+    assert_eq!(sugerencia(&vec_tokens(&["cargo", "test", "foo"])), "sentinela cargo test foo");
+    assert_eq!(sugerencia(&vec_tokens(&["cargo", "test"])), "sentinela cargo test <filtro>");
     assert_eq!(sugerencia(&vec_tokens(&["cargo", "check"])), "sentinela cargo check");
     assert_eq!(sugerencia(&vec_tokens(&["npm", "run", "build"])), "sentinela run -- npm run build");
     assert_eq!(sugerencia(&vec_tokens(&["npm", "test"])), "sentinela test");
@@ -118,6 +123,10 @@ fn el_hook_bloquea_ejecutables_reales_y_shells() {
         "git push --force",
         "git add .",
         "workspace-manager status",
+        "bash -c 'cargo test'",
+        "cmd /c ssh dev66 ls",
+        "colab status",
+        "pkill -f node",
     ] {
         assert_eq!(hook_claude_con(cmd, &bloqueo), 2, "debió bloquear: {cmd}");
     }
@@ -126,8 +135,8 @@ fn el_hook_bloquea_ejecutables_reales_y_shells() {
 }
 
 #[test]
-fn el_hook_respeta_el_escape_inline() {
+fn el_hook_no_acepta_escape_inline_de_agente() {
     let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };
-    assert_eq!(hook_claude_con("FOO=1 SENTINELA_PASAR=1 npm run build", &bloqueo), 0);
+    assert_eq!(hook_claude_con("FOO=1 SENTINELA_PASAR=1 npm run build", &bloqueo), 2);
     assert_eq!(hook_claude("no es json"), 0);
 }

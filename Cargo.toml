@@ -25,6 +25,7 @@ serde_json = "1"
 toml = "0.8"
 toml_edit = "0.22"
 clap = { version = "4", features = ["derive"] }
+sysinfo = { version = "0.33", default-features = false, features = ["system", "disk"] }
 
 # [por que] Mismo criterio que los VST: el build de desarrollo no necesita símbolos completos y
 # las dependencias compilan mejor con un nivel mínimo de optimización.

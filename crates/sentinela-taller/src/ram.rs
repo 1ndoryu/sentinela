@@ -21,27 +21,14 @@ pub fn ejecutar(accion: &str) -> anyhow::Result<()> {
     }
 }
 
-/// Pregunta a WMI por la RAM libre (KB -> GB). Sin FFI: el workspace prohibe `unsafe_code`;
-/// una llamada por invocacion es suficiente (`ram up`/`status` no son caminos calientes).
-#[cfg(windows)]
-fn consulta_ram_wmi() -> Option<f64> {
-    for exe in ["pwsh", "powershell"] {
-        let Ok(s) = Command::new(exe)
-            .args(["-NoProfile", "-Command", "(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory"])
-            .stdout(Stdio::piped()).stderr(Stdio::null()).output() else { continue };
-        if !s.status.success() { continue; }
-        if let Ok(kb) = String::from_utf8_lossy(&s.stdout).trim().parse::<f64>() {
-            return Some(kb / 1_048_576.0);
-        }
-    }
-    None
-}
-
-/// RAM fisica libre en GB (Windows, via WMI); `None` fuera de Windows o si WMI falla.
+/// RAM fisica libre en GB (sin spawns de pwsh/WMI, usando `sysinfo`).
 pub fn ram_libre_gb() -> Option<f64> {
     #[cfg(windows)]
     {
-        consulta_ram_wmi()
+        use sysinfo::{MemoryRefreshKind, RefreshKind, System};
+        let sys = System::new_with_specifics(RefreshKind::nothing().with_memory(MemoryRefreshKind::everything()));
+        let bytes = sys.available_memory();
+        (bytes > 0).then_some(bytes as f64 / 1_073_741_824.0)
     }
     #[cfg(not(windows))]
     { None }
@@ -118,13 +105,23 @@ pub fn entorno_para_con(cfg: &LocalRamCfg, proyecto: &str, libre: Option<f64>, l
     env
 }
 
-/// Ruta a `rust-lld.exe` del toolchain MSVC (en `bin/`), si existe (L6). Solo Windows.
-///
-/// [por que `rust-lld.exe` y no `gcc-ld/lld-link.exe`] Al fijar un linker con `lld` en el
-/// nombre, `rustc` invoca con `-flavor link`; `rust-lld.exe` lo acepta, mientras que
-/// `gcc-ld/lld-link.exe` ya fijó el sabor por `argv[0]` y rechaza `link` como fichero.
+/// Ruta a `rust-lld.exe` del toolchain MSVC (`~/.rustup` directo primero; fallback `rustc`). Solo Windows.
 pub fn lld_link() -> Option<PathBuf> {
     if !cfg!(windows) { return None; }
+    if let Some(casa) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+        let toolchains = PathBuf::from(&casa).join(".rustup").join("toolchains");
+        if let Ok(leidas) = std::fs::read_dir(&toolchains) {
+            let mut dirs: Vec<PathBuf> = leidas.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+            dirs.sort_by_key(|p| {
+                let n = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                (!n.starts_with("stable-"), n.to_owned())
+            });
+            for d in dirs {
+                let cand = d.join("lib").join("rustlib").join("x86_64-pc-windows-msvc").join("bin").join("rust-lld.exe");
+                if cand.is_file() { return Some(cand); }
+            }
+        }
+    }
     let rustc = std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".cargo").join("bin").join("rustc.exe"))
         .filter(|p| p.is_file()).unwrap_or_else(|| PathBuf::from("rustc"));
     let salida = Command::new(rustc).args(["--print", "sysroot"]).output().ok()?;
@@ -137,19 +134,17 @@ pub fn lld_link() -> Option<PathBuf> {
 /// Espacio libre minimo en `R:` para compilar sin quedarse sin disco a mitad (L6).
 pub const MIN_ESPACIO_R_GB: f64 = 0.5;
 
-/// Espacio libre de una letra en GB (via WMI); `None` fuera de Windows o si WMI falla.
+/// Espacio libre de una letra en GB (`sysinfo::Disks`, sin `pwsh`); `None` fuera de Windows o si no monta.
 #[cfg_attr(not(windows), allow(unused_variables))]
 pub fn espacio_libre_gb(letra: &str) -> Option<f64> {
     #[cfg(windows)]
     {
-        for exe in ["pwsh", "powershell"] {
-            let orden = format!("(Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='{letra}'\").FreeSpace");
-            let Ok(s) = Command::new(exe).args(["-NoProfile", "-Command", &orden]).stdout(Stdio::piped()).stderr(Stdio::null()).output() else { continue };
-            if s.status.success() {
-                if let Ok(b) = String::from_utf8_lossy(&s.stdout).trim().parse::<f64>() { return Some(b / 1_073_741_824.0); }
-            }
-        }
-        None
+        use sysinfo::Disks;
+        let prefijo = format!("{}\\", letra.trim_end_matches(['\\', '/']).to_ascii_uppercase());
+        let discos = Disks::new_with_refreshed_list();
+        discos.list().iter().find(|d| {
+            d.mount_point().to_string_lossy().to_ascii_uppercase().starts_with(&prefijo)
+        }).map(|d| d.available_space() as f64 / 1_073_741_824.0)
     }
     #[cfg(not(windows))]
     { None }

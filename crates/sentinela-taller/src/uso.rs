@@ -182,9 +182,12 @@ struct ResumenMotor {
     cu: f64,
 }
 
-fn resumir_motores(texto: &str, desde: i64) -> (BTreeMap<String, ResumenMotor>, Vec<(u64, String, String, String)>) {
+type TopLento = (u64, String, String, String);
+type ResumenMotores = (BTreeMap<String, ResumenMotor>, Vec<TopLento>);
+
+fn resumir_motores(texto: &str, desde: i64) -> ResumenMotores {
     let mut por_motor: BTreeMap<String, ResumenMotor> = BTreeMap::new();
-    let mut top: Vec<(u64, String, String, String)> = Vec::new();
+    let mut top: Vec<TopLento> = Vec::new();
     for linea in texto.lines() {
         let c: Vec<&str> = linea.split('\t').collect();
         if c.len() < 9 { continue; }
@@ -199,7 +202,7 @@ fn resumir_motores(texto: &str, desde: i64) -> (BTreeMap<String, ResumenMotor>, 
         entry.cu += c[8].parse::<f64>().unwrap_or(0.0);
         top.push((dur, c[2].to_owned(), c[1].to_owned(), c[3].to_owned()));
     }
-    top.sort_by(|a, b| b.0.cmp(&a.0));
+    top.sort_by_key(|a| std::cmp::Reverse(a.0));
     top.truncate(5);
     (por_motor, top)
 }

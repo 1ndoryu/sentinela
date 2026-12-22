@@ -60,13 +60,26 @@ fn auto_alcance(opciones: &Opciones, raiz: &Path) -> i32 {
     let proyecto = raiz.canonicalize().ok()
         .and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "proyecto".to_owned());
-    let plan = match plan::calcular(raiz, &proyecto, version, false, None) {
+    let mut plan = match plan::calcular(raiz, &proyecto, version, false, None) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("sentinela: {e}");
             return 2;
         }
     };
+    // SG-3/A1.4: si el arbol esta en docs (p. ej. tras commitear roadmap) pero hay un sello
+    // parcial o incompleto para esta huella de codigo, se corre el nivel que falta en vez de salir.
+    if plan.sin_etapas() {
+        let pendiente_codigo = cache::leer(&proyecto, &plan.huella.valor)
+            .filter(|s| s.nivel != Nivel::Docs && !s.basta_para(s.nivel, &plan.stack, version))
+            .map(|s| s.nivel)
+            .or_else(|| opciones.completa.then_some(Nivel::Completo));
+        if let Some(nivel_faltante) = pendiente_codigo {
+            if let Ok(p2) = plan::calcular(raiz, &proyecto, version, false, Some(nivel_faltante)) {
+                plan = p2;
+            }
+        }
+    }
     if plan.sin_etapas() {
         println!("{}", plan.resumen());
         return 0;
@@ -105,15 +118,19 @@ fn auto_alcance(opciones: &Opciones, raiz: &Path) -> i32 {
         sentinela_taller::rutas::slug_rama(&manifiesto.rama),
     );
     // `dir_remoto` en Opciones ya es la carpeta del proyecto: se reconstruye el target con la raíz base.
-    delegar_desde(&delegadas, &manifiesto)
+    delegar_con(&delegadas, &manifiesto, false)
 }
 
 /// `delegar` con un manifiesto ya calculado (evita leerlo del disco otra vez).
 fn delegar_desde(opciones: &Opciones, manifiesto: &Manifiesto) -> i32 {
+    delegar_con(opciones, manifiesto, true)
+}
+
+fn delegar_con(opciones: &Opciones, manifiesto: &Manifiesto, comprobar_uso: bool) -> i32 {
     let version = env!("CARGO_PKG_VERSION");
     let proyecto = opciones.proyecto.clone().unwrap_or_else(|| manifiesto.proyecto.clone());
     let plan = plan::desde_manifiesto(manifiesto, &opciones.raiz, version);
-    if manifiesto.nivel == Nivel::Completo {
+    if comprobar_uso && manifiesto.nivel == Nivel::Completo {
         let real = sentinela_alcance::clasificador::clasificar(&manifiesto.rutas, &sentinela_alcance::stack::Stack::detectar(&opciones.raiz), false);
         let sugerencia = sentinela_alcance::clasificador::filtro_de_modulo(&manifiesto.rutas).map(|f| format!("sentinela test {f}")).unwrap_or_else(|| "sentinela test <filtro>".to_owned());
         let corta: String = manifiesto.huella.chars().take(12).collect();
@@ -135,7 +152,11 @@ fn delegar_desde(opciones: &Opciones, manifiesto: &Manifiesto) -> i32 {
         cita(&remoto), cita(&proyecto),
     );
     let orden = crate::remoto::orden_con_manifiesto(&destino, &sub);
+    let inicio = std::time::Instant::now();
     let codigo = crate::remoto::delegar_manifiesto(&opciones.host, &orden, manifiesto);
+    let res = if codigo == 0 { "ok".to_owned() } else { format!("error:{codigo}") };
+    let cmd_txt = format!("test{}", opciones.filtro.as_ref().map(|f| format!(" {f}")).unwrap_or_default());
+    sentinela_taller::uso::registrar_motor("66", &proyecto, &cmd_txt, &res, inicio.elapsed().as_secs(), 0, 0, 0.0);
     if codigo == 0 {
         if let Err(e) = cache::anotar(
             &proyecto, &manifiesto.huella, &manifiesto.commit, &manifiesto.rama,

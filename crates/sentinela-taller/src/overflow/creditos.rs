@@ -185,14 +185,19 @@ pub fn linea_pool_desde_config() -> String {
 
 /// 1 línea compacta leída solo desde caché/estado local (~0 ms) al lanzar `sentinela cargo`.
 pub fn linea_pool(taller: &Taller) -> String {
+    linea_pool_con_ram(taller, crate::ram::ram_libre_gb())
+}
+
+/// Igual que [`linea_pool`], reutilizando la RAM ya medida para evitar lecturas duplicadas.
+pub fn linea_pool_con_ram(taller: &Taller, libre: Option<f64>) -> String {
     let cache = leer_cache();
     let seg = consumo_30d_segundos();
     let mut partes = Vec::new();
     let lr = &taller.local_ram;
     if cfg!(windows) && lr.activo {
         let ok = crate::ram::sesion_activa(lr);
-        let gb = crate::ram::ram_libre_gb().map(|g| format!("{g:.1}GB")).unwrap_or_else(|| "?".into());
-        partes.push(format!("{}:({}{gb})", lr.letra, if ok { "" } else { "off/" }));
+        let gb = libre.map(|g| format!("{g:.1}GB")).unwrap_or_else(|| "?".into());
+        partes.push(format!("{}({}{gb})", lr.letra, if ok { "" } else { "off/" }));
     }
     partes.push("66(taller)".to_owned());
     let mut lista: Vec<&TrabajadorOverflow> = taller.overflow.trabajadores.iter().collect();
@@ -223,10 +228,8 @@ mod pruebas {
     #[test]
     fn parsea_salida_colab_usage() {
         let muestra = "Current balance: 570.61 compute units\nUsage rate: 0.26/hr\nActive assignments: 1 (taller-cpu)\n";
-        let s = parsear_colab_usage(muestra).unwrap();
-        assert!((s.unidades - 570.61).abs() < 0.01);
-        assert_eq!(s.tasa_hr, "0.26");
-        assert_eq!(s.sesiones, 1);
+        let s = parsear_colab_usage(muestra);
+        assert!(s.as_ref().is_some_and(|v| (v.unidades - 570.61).abs() < 0.01 && v.tasa_hr == "0.26" && v.sesiones == 1));
     }
 
     #[test]

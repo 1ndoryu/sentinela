@@ -1,0 +1,253 @@
+//! Ejecución en cajas SSH persistentes (Freestyle e Instabox) y su pausa diferida.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use crate::cita::cita;
+use crate::contexto::Contexto;
+use crate::paquete::cargo::Plan;
+use crate::taller::{OverflowCfg, TrabajadorOverflow};
+
+use super::estado::{leer_env, registrar, sanitiza_segmento};
+use super::hermanas::hermanas_de;
+use super::{clasificar, empaquetar, transmitir, Clase};
+
+pub(super) fn ejecutar_en_caja(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverflow, cfg: &OverflowCfg) -> anyhow::Result<Clase> {
+    let env = leer_env(&w.tipo);
+    let inicio = Instant::now();
+    despertar(w, &env)?;
+    let boot_s = inicio.elapsed().as_secs();
+    let resultado = (|| -> anyhow::Result<Clase> {
+        let mut libre_gb = preflight(w, &env)?;
+        if libre_gb < w.min_libre_gb {
+            libre_gb = preflight(w, &env)?;
+            if libre_gb < w.min_libre_gb { anyhow::bail!("disco en {}: {libre_gb} GB tras podar", w.id); }
+        }
+        let tar = empaquetar(ctx, plan, &w.id)?;
+        let bytes = std::fs::metadata(&tar).map(|m| m.len()).unwrap_or(0);
+        let subido = transferir(w, &env, &tar);
+        let _ = std::fs::remove_file(&tar);
+        subido?;
+        let timeout_s = w.timeout_s.unwrap_or(cfg.timeout_s);
+        let (codigo, cola) = correr_remoto(w, &env, plan, timeout_s)?;
+        registrar(w, plan, "ejecutado", inicio.elapsed().as_secs(), boot_s, bytes);
+        Ok(clasificar(codigo, &cola))
+    })();
+    pausar_despues(w, &env);
+    resultado
+}
+
+fn despertar(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::Result<()> {
+    match w.tipo.as_str() {
+        "freestyle" => {
+            let (mut cmd, _) = freestyle_cmd(env);
+            cmd.args(["vm", "start", &w.maquina]).stdout(Stdio::null()).stderr(Stdio::null());
+            let _ = cmd.status();
+            let (mut upd, _) = freestyle_cmd(env);
+            let _ = upd.args(["vm", "update", &w.maquina, "--idle-timeout-seconds", "120"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            if freestyle_en_marcha(w, env) { return Ok(()); }
+            anyhow::bail!("freestyle {} no llegó a running", w.maquina)
+        }
+        "instabox" => {
+            instabox_destino(env)?;
+            if env.contains_key("INSTABOX_API_KEY") { let _ = instabox_api(w, env, "resume"); }
+            for _ in 0..30 {
+                let codigo = ssh_cmd(env).arg("true").stdout(Stdio::null()).stderr(Stdio::null()).status()
+                    .map(|s| s.code().unwrap_or(1)).unwrap_or(1);
+                if codigo == 0 { return Ok(()); }
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            anyhow::bail!("instabox no responde por SSH tras resume (clave ausente o maquina dormida)")
+        }
+        otro => anyhow::bail!("tipo de trabajador desconocido: {otro}"),
+    }
+}
+
+fn freestyle_en_marcha(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> bool {
+    for _ in 0..30 {
+        let (mut cmd, _) = freestyle_cmd(env);
+        let out = cmd.args(["--output", "json", "vm", "get", &w.maquina]).output();
+        let en_marcha = out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("\"running\""));
+        if en_marcha { return true; }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    false
+}
+
+fn instabox_id<'a>(w: &'a TrabajadorOverflow, env: &'a BTreeMap<String, String>) -> &'a str {
+    env.get("INSTABOX_MACHINE_ID").map(String::as_str).filter(|s| !s.is_empty()).unwrap_or(&w.maquina)
+}
+
+fn idempotency_key(accion: &str) -> String {
+    let ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("sentinela-{accion}-{ns}")
+}
+
+fn pausar_despues(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) {
+    if w.tipo == "instabox" {
+        if let Some(clave) = env.get("INSTABOX_API_KEY") {
+            let url = format!("https://api.instabox.sh/v1/machines/{}/suspend", instabox_id(w, env));
+            let idem = idempotency_key("suspend");
+            let win = format!("curl.exe -s -o NUL -X POST -H \"X-API-Key: %INSTABOX_API_KEY%\" -H \"Idempotency-Key: {idem}\" {url}");
+            let unix = format!("curl -s -o /dev/null -X POST -H \"X-API-Key: $INSTABOX_API_KEY\" -H \"Idempotency-Key: {idem}\" {url}");
+            lanzar_pausa_diferida(&win, &unix, "INSTABOX_API_KEY", clave);
+        }
+        return;
+    }
+    if w.tipo != "freestyle" { return; }
+    if let Some(clave) = env.get("FREESTYLE_API_KEY") {
+        let orden = format!("freestyle vm pause {} 2>/dev/null || npx -y freestyle@latest vm pause {}", cita(&w.maquina), cita(&w.maquina));
+        let win = format!("freestyle.cmd vm pause {} >nul 2>&1 || npx -y freestyle@latest vm pause {}", cita(&w.maquina), cita(&w.maquina));
+        lanzar_pausa_diferida(&win, &orden, "FREESTYLE_API_KEY", clave);
+    }
+}
+
+/// Pausa diferida 10 s: usa `ping -n 11` en Windows porque `timeout.exe` falla con stdin nulo.
+fn lanzar_pausa_diferida(orden_win: &str, orden_unix: &str, env_k: &str, env_v: &str) {
+    let mut cmd = if cfg!(windows) {
+        let mut c = Command::new("cmd");
+        c.args(["/C", &format!("ping -n 11 127.0.0.1 >nul && {orden_win}")]);
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.args(["-c", &format!("sleep 10; {orden_unix}")]);
+        c
+    };
+    let _ = cmd.env(env_k, env_v).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+}
+
+fn preflight(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::Result<u64> {
+    let script = format!(
+        "mkdir -p {} {}; find {} -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {{}} + 2>/dev/null; df -BG --output=avail {} | tail -1",
+        cita(&w.workspace_dir), cita(&w.target_dir), cita(&w.target_dir), cita(&w.tmp_dir));
+    let (codigo, cola) = correr_script(w, env, &script)?;
+    if codigo != 0 { anyhow::bail!("preflight en {} salió {codigo}", w.id); }
+    extraer_disponible(&cola).ok_or_else(|| anyhow::anyhow!(
+        "preflight en {} sin número legible (cola={:?})", w.id, &cola[cola.len().saturating_sub(200)..]))
+}
+
+pub(super) fn extraer_disponible(salida: &str) -> Option<u64> {
+    salida.split_whitespace().rev().find_map(|t| t.trim_end_matches(|c: char| !c.is_ascii_digit()).parse().ok())
+}
+
+fn transferir(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, tar: &std::path::Path) -> anyhow::Result<()> {
+    match w.tipo.as_str() {
+        "freestyle" => {
+            let (mut cmd, _) = freestyle_cmd(env);
+            let destino = format!("{}:{}/src.tar.gz", w.maquina, w.workspace_dir.trim_end_matches('/'));
+            let nombre = tar.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if let Some(padre) = tar.parent() { cmd.current_dir(padre); }
+            let st = cmd.args(["vm", "scp", &nombre, &destino])
+                .stdout(Stdio::null()).stderr(Stdio::null()).status()
+                .map_err(|e| anyhow::anyhow!("scp de freestyle: {e}"))?;
+            if st.success() { Ok(()) } else { anyhow::bail!("scp de freestyle salió {st}") }
+        }
+        "instabox" => {
+            let (host, user, port) = instabox_destino(env)?;
+            let destino = format!("{user}@{host}:/data/workspace/src.tar.gz");
+            let st = Command::new("scp").args(["-P", &port, "-o", "BatchMode=yes", "-o", "ConnectTimeout=20"])
+                .arg(tar).arg(&destino).stdout(Stdio::null()).stderr(Stdio::null()).status()
+                .map_err(|e| anyhow::anyhow!("scp de instabox: {e}"))?;
+            if st.success() { Ok(()) } else { anyhow::bail!("scp de instabox salió {st}") }
+        }
+        otro => anyhow::bail!("tipo desconocido: {otro}"),
+    }
+}
+
+fn correr_remoto(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, plan: &Plan, timeout_s: u64) -> anyhow::Result<(i32, String)> {
+    let dir_local = plan.raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| plan.id.clone());
+    let proyecto_dir = format!("{}/{}", w.workspace_dir.trim_end_matches('/'), dir_local);
+    let target = format!("{}/{}", w.target_dir.trim_end_matches('/'), plan.id);
+    let args = plan.args.iter().map(|a| cita(a)).collect::<Vec<_>>().join(" ");
+    let _ = hermanas_de(&plan.raiz);
+    let script = format!(
+        "export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR={} CARGO_HOME={} TMPDIR={} RUSTC_WRAPPER= CARGO_BUILD_JOBS={}; mkdir -p {} {} {} {}; tar -xzf {}/src.tar.gz -C {}; cd {}; cargo {args} 2>&1",
+        cita(&target), cita(&w.cargo_home), cita(&w.tmp_dir), w.jobs,
+        cita(&proyecto_dir), cita(&target), cita(&w.cargo_home), cita(&w.tmp_dir),
+        cita(w.workspace_dir.trim_end_matches('/')), cita(w.workspace_dir.trim_end_matches('/')), cita(&proyecto_dir),
+    );
+    correr_script_largo(w, env, &script, timeout_s)
+}
+
+fn correr_script(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, script: &str) -> anyhow::Result<(i32, String)> {
+    correr_script_largo(w, env, script, 120)
+}
+
+fn correr_script_largo(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, script: &str, timeout_s: u64) -> anyhow::Result<(i32, String)> {
+    match w.tipo.as_str() {
+        "freestyle" => {
+            let (mut cmd, _) = freestyle_cmd(env);
+            cmd.args(["vm", "exec", &w.maquina, "--timeout-ms", &(timeout_s * 1000).to_string(), "--", "bash", "-lc", script]);
+            transmitir(cmd)
+        }
+        "instabox" => {
+            let remota = format!("timeout -k 10 {timeout_s} bash -lc {}", cita(script));
+            let mut cmd = ssh_cmd(env);
+            cmd.arg(format!("bash -lc {}", cita(&remota)));
+            transmitir(cmd)
+        }
+        otro => anyhow::bail!("tipo desconocido: {otro}"),
+    }
+}
+
+fn freestyle_cmd(env: &BTreeMap<String, String>) -> (Command, ()) {
+    let mut cmd = if let Some(bin) = freestyle_global() {
+        Command::new(bin)
+    } else {
+        let mut c = if cfg!(windows) { Command::new("npx.cmd") } else { Command::new("npx") };
+        c.args(["-y", "freestyle@latest"]);
+        c
+    };
+    if let Some(k) = env.get("FREESTYLE_API_KEY") { cmd.env("FREESTYLE_API_KEY", k); }
+    (cmd, ())
+}
+
+fn freestyle_global() -> Option<PathBuf> {
+    if cfg!(windows) {
+        if let Some(app) = std::env::var_os("APPDATA") {
+            let p = PathBuf::from(app).join("npm").join("freestyle.cmd");
+            if p.is_file() { return Some(p); }
+        }
+        return None;
+    }
+    let st = Command::new("sh").args(["-c", "command -v freestyle >/dev/null 2>&1"]).status().ok()?;
+    st.success().then(|| PathBuf::from("freestyle"))
+}
+
+fn instabox_api(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, accion: &str) -> bool {
+    use std::io::Write;
+    let Some(clave) = env.get("INSTABOX_API_KEY") else { return false };
+    let id = instabox_id(w, env);
+    let idem = idempotency_key(accion);
+    let url = format!("https://api.instabox.sh/v1/machines/{id}/{accion}");
+    let nulo = if cfg!(windows) { "NUL" } else { "/dev/null" };
+    let mut cmd = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
+    cmd.args(["-s", "-o", nulo, "-w", "%{http_code}", "-X", "POST", "-H", &format!("Idempotency-Key: {idem}"), "-K", "-", &url])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut hijo = match cmd.spawn() { Ok(h) => h, Err(_) => return false };
+    if let Some(mut stdin) = hijo.stdin.take() {
+        let _ = writeln!(stdin, "header = \"X-API-Key: {clave}\"");
+    }
+    let salida = hijo.wait_with_output().ok();
+    let codigo = salida.and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u32>().ok()).unwrap_or(0);
+    (200..300).contains(&codigo)
+}
+
+fn ssh_cmd(env: &BTreeMap<String, String>) -> Command {
+    let (host, user, port) = instabox_destino(env).unwrap_or_else(|_| ("ssh.instabox.sh".into(), String::new(), "2222".into()));
+    let mut cmd = Command::new("ssh");
+    cmd.args(["-p", &port, "-o", "BatchMode=yes", "-o", "ConnectTimeout=20"])
+        .arg(format!("{user}@{host}"));
+    cmd
+}
+
+fn instabox_destino(env: &BTreeMap<String, String>) -> anyhow::Result<(String, String, String)> {
+    let user = env.get("INSTABOX_SSH_USER").cloned()
+        .ok_or_else(|| anyhow::anyhow!("overflow-instabox.env sin INSTABOX_SSH_USER"))?;
+    let _ = sanitiza_segmento(&user);
+    Ok((env.get("INSTABOX_SSH_HOST").cloned().unwrap_or_else(|| "ssh.instabox.sh".into()),
+        user,
+        env.get("INSTABOX_SSH_PORT").cloned().unwrap_or_else(|| "2222".into())))
+}

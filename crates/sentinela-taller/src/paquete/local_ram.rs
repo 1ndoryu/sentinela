@@ -8,11 +8,12 @@ use super::cargo::{Opciones, Plan};
 /// L2: compila en el portatil dentro de la sesion RAM si todo aplica; None = via taller.
 /// Aplica con --local-ram (opt-in) o [local_ram] activo; exige Windows, sesion montada, RAM
 /// libre sobre la guarda, subcomando apto y proyecto sin BD (esos van siempre al taller).
-pub(super) fn correr_local_si_aplica(ctx: &Contexto, op: &Opciones, plan: &Plan) -> Option<i32> {
+pub(super) fn correr_local_si_aplica(ctx: &Contexto, op: &Opciones, plan: &Plan, libre: Option<f64>) -> Option<i32> {
     if !cfg!(windows) || !(op.local_ram || ctx.taller.local_ram.activo) { return None; }
     let sub = plan.args.first().map(String::as_str).unwrap_or("");
     if !matches!(sub, "check" | "clippy" | "build" | "test") { return None; }
-    // --release y --ignored van al pool remoto (colab-1 8 vCPU) salvo que pidan --local-ram.
+    if sub == "clippy" && !clippy_local_disponible() { return None; }
+    // --release, --profile release* y --ignored van al pool remoto (colab-1 8 vCPU) salvo que pidan --local-ram.
     let overflow_listo = ctx.taller.overflow.activo && !ctx.taller.overflow.trabajadores.is_empty();
     if !op.local_ram && overflow_listo && cede_a_pool(&plan.args) { return None; }
     // BD explicita en config -> al taller (alli vive la base); el nombre derivado del paquete no excluye.
@@ -26,7 +27,7 @@ pub(super) fn correr_local_si_aplica(ctx: &Contexto, op: &Opciones, plan: &Plan)
         return None;
     }
     // L6: con la sesion ya montada basta la guarda diferenciada (4 GB); aviso en 1 linea al caer.
-    let libre = crate::ram::ram_libre_gb();
+    let libre = libre.or_else(crate::ram::ram_libre_gb);
     let guarda = crate::ram::guarda_con_sesion(cfg);
     if let Some(l) = libre {
         if l < guarda {
@@ -57,7 +58,7 @@ fn correr_local(cfg: &crate::taller::LocalRamCfg, plan: &Plan, libre: Option<f64
     let jobs = crate::ram::jobs_para(libre);
     let ram_txt = libre.map(|g| format!("{g:.1} GB libres")).unwrap_or_else(|| "? GB".to_owned());
     let linker = if lld.is_some() { "lld-link" } else { "msvc" };
-    eprintln!("[sentinela -> {}: local | {} | jobs={} | {linker}]", cfg.letra, ram_txt, jobs);
+    eprintln!("[sentinela -> {} local | {} | jobs={} | {linker}]", cfg.letra, ram_txt, jobs);
     for (k, v) in crate::ram::entorno_para_con(cfg, &plan.id, libre, lld.as_deref()) { cmd.env(k, v); }
     for par in &plan.env {
         if let Some((k, v)) = par.split_once('=') { cmd.env(k, v); }
@@ -87,9 +88,16 @@ fn correr_local(cfg: &crate::taller::LocalRamCfg, plan: &Plan, libre: Option<f64
     }
 }
 
+fn clippy_local_disponible() -> bool {
+    let Some(casa) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) else { return false };
+    let toolchains = std::path::PathBuf::from(casa).join(".rustup").join("toolchains");
+    let Ok(leidas) = std::fs::read_dir(toolchains) else { return false };
+    leidas.flatten().any(|e| e.path().join("bin").join("cargo-clippy.exe").is_file())
+}
+
 fn cede_a_pool(args: &[String]) -> bool {
     let es_release = args.first().map(String::as_str) == Some("build")
-        && args.iter().any(|a| a == "--release");
+        && crate::overflow::es_perfil_release(args);
     let es_ignored = args.iter().any(|a| a == "--ignored" || a == "--include-ignored");
     es_release || es_ignored
 }
@@ -130,6 +138,7 @@ mod pruebas {
     #[test]
     fn cede_release_e_ignored_al_pool() {
         assert!(super::cede_a_pool(&["build".into(), "--release".into()]));
+        assert!(super::cede_a_pool(&["build".into(), "--profile".into(), "release-rapido".into()]));
         assert!(super::cede_a_pool(&["test".into(), "algo".into(), "--".into(), "--ignored".into()]));
         assert!(!super::cede_a_pool(&["check".into(), "--workspace".into()]));
     }

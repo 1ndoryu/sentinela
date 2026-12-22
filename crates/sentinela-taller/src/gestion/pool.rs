@@ -67,6 +67,9 @@ pub(super) fn comprobar_aceleracion() -> Vec<Comprobacion> {
         if let Some(snap) = comprobar_snapshot(&dir, super::diagnostico::dias_hoy()) {
             salida.push(snap);
         }
+        if let Some(gates) = comprobar_gates_recursivos() {
+            salida.push(gates);
+        }
     } else {
         salida.push(Comprobacion {
             nombre: "overflow".into(),
@@ -99,6 +102,21 @@ fn resumen_overflow(dir: &Path) -> String {
 fn nombre_env(tipo: &str) -> String {
     let limpio: String = tipo.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
     format!("overflow-{limpio}.env")
+}
+
+/// A0.3: detecta `comandos.gate` que invocan `sentinela cargo` dentro de `dev66`.
+fn comprobar_gates_recursivos() -> Option<Comprobacion> {
+    let reg = crate::ficha::Registro::leer().ok()?;
+    let malas: Vec<String> = reg.proyectos.iter()
+        .filter(|f| f.comandos.get("gate").is_some_and(|g| g.contains("sentinela cargo")))
+        .map(|f| f.id.clone())
+        .collect();
+    if malas.is_empty() { return None; }
+    Some(Comprobacion {
+        nombre: "gates".into(),
+        ok: false,
+        detalle: format!("comandos.gate con `sentinela cargo` recursivo (corre en 66, usa cargo directo): {}", malas.join(", ")),
+    })
 }
 
 /// C3: avisa si la snapshot dorada de Freestyle (30 días) está a < 5 días de caducar.
@@ -193,11 +211,14 @@ mod pruebas {
         let _ = std::fs::remove_dir_all(&dir);
         if std::fs::create_dir_all(&dir).is_err() { return; }
         std::fs::write(dir.join("freestyle-snapshot.fecha"), "2026-12-01\n").ok();
-        let dia_creada = super::super::diagnostico::parsear_fecha(2026, 12, 1).unwrap();
-        let sana = comprobar_snapshot(&dir, dia_creada + 10).unwrap();
-        assert!(sana.ok, "{}", sana.detalle);
-        let por_vencer = comprobar_snapshot(&dir, dia_creada + 26).unwrap();
-        assert!(!por_vencer.ok, "{}", por_vencer.detalle);
+        let dia_creada = super::super::diagnostico::parsear_fecha(2026, 12, 1);
+        assert!(dia_creada.is_some());
+        if let Some(dia) = dia_creada {
+            let sana = comprobar_snapshot(&dir, dia + 10);
+            assert!(sana.as_ref().is_some_and(|c| c.ok));
+            let por_vencer = comprobar_snapshot(&dir, dia + 26);
+            assert!(por_vencer.as_ref().is_some_and(|c| !c.ok));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
