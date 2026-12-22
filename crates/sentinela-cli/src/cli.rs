@@ -151,6 +151,11 @@ pub enum Comando {
         #[arg(long)]
         horas: Option<u64>,
     },
+    /// Foto viva del pool y que motor elegira sentinela para cada accion (G3).
+    Ruta {
+        /// Proyecto del taller; por defecto, la carpeta actual.
+        proyecto: Option<String>,
+    },
     /// Foto rapida de la cola pesada: titular, esperas y expiraciones (SG-15).
     Cola,
     /// Sesion RAM local del portatil: `ram up|down|status` (SG-22/L1).

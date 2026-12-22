@@ -22,21 +22,40 @@ pub(super) fn correr_local_si_aplica(ctx: &Contexto, op: &Opciones, plan: &Plan)
         if op.local_ram { eprintln!("sentinela cargo: --local-ram sin sesion RAM (sentinela ram up); via taller"); }
         return None;
     }
-    if let Some(libre) = crate::ram::ram_libre_gb() {
-        if libre < cfg.min_libre_gb as f64 {
-            if op.local_ram { eprintln!("sentinela cargo: RAM libre {libre:.2} GB bajo la guarda; via taller"); }
+    // L6: con la sesion ya montada basta la guarda diferenciada (4 GB); aviso en 1 linea al caer.
+    let libre = crate::ram::ram_libre_gb();
+    let guarda = crate::ram::guarda_con_sesion(cfg);
+    if let Some(l) = libre {
+        if l < guarda {
+            eprintln!("sentinela cargo: RAM libre {l:.2} GB < guarda {guarda:.1} GB con sesion montada; via taller");
             return None;
         }
     }
-    correr_local(cfg, plan)
+    // L6: un solo build local a la vez (con 8 hilos x 2 agentes la RAM no da).
+    let Some(_cerrojo) = CerrojoLocal::tomar() else {
+        eprintln!("sentinela cargo: un build local ya esta en curso; via taller");
+        return None;
+    };
+    if !crate::ram::asegurar_espacio(cfg, &plan.id) {
+        eprintln!("sentinela cargo: {} con menos de {:.1} GB libres tras podar target viejos; via taller", cfg.letra, crate::ram::MIN_ESPACIO_R_GB);
+        return None;
+    }
+    correr_local(cfg, plan, libre)
 }
 
 /// Lanza cargo en el arbol local con el entorno de la sesion (target/TEMP en la RAM, jobs = hilos).
 /// Quita RUSTC_WRAPPER: sccache no esta en el portatil (ver L0) y con el ausente cargo falla antes de empezar.
-fn correr_local(cfg: &crate::taller::LocalRamCfg, plan: &Plan) -> Option<i32> {
+fn correr_local(cfg: &crate::taller::LocalRamCfg, plan: &Plan, libre: Option<f64>) -> Option<i32> {
     let mut cmd = std::process::Command::new("cargo");
     cmd.current_dir(&plan.raiz).args(&plan.args).env_remove("RUSTC_WRAPPER");
-    for (k, v) in crate::ram::entorno_para(cfg, &plan.id) { cmd.env(k, v); }
+    // L6: lld-link del toolchain si existe y el usuario no fijo ya otro linker MSVC.
+    let lld = (std::env::var_os("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER").is_none())
+        .then(crate::ram::lld_link).flatten();
+    let jobs = crate::ram::jobs_para(libre);
+    let ram_txt = libre.map(|g| format!("{g:.1} GB libres")).unwrap_or_else(|| "? GB".to_owned());
+    let linker = if lld.is_some() { "lld-link" } else { "msvc" };
+    eprintln!("[sentinela -> {}: local | {} | jobs={} | {linker}]", cfg.letra, ram_txt, jobs);
+    for (k, v) in crate::ram::entorno_para_con(cfg, &plan.id, libre, lld.as_deref()) { cmd.env(k, v); }
     for par in &plan.env {
         if let Some((k, v)) = par.split_once('=') { cmd.env(k, v); }
     }
@@ -56,5 +75,39 @@ fn correr_local(cfg: &crate::taller::LocalRamCfg, plan: &Plan) -> Option<i32> {
             eprintln!("sentinela cargo: local-ram no pudo lanzar cargo ({e}); via taller");
             None
         }
+    }
+}
+
+/* L6: cerrojo exclusivo de un slot para el build local (mismo patron que el overflow). */
+struct CerrojoLocal { _archivo: std::fs::File }
+
+impl CerrojoLocal {
+    fn tomar() -> Option<Self> {
+        let ruta = crate::config::ruta_config().parent().map(|d| d.join("local-ram.lock"))?;
+        Self::tomar_en(&ruta)
+    }
+
+    fn tomar_en(ruta: &std::path::Path) -> Option<Self> {
+        if let Some(dir) = ruta.parent() { std::fs::create_dir_all(dir).ok()?; }
+        let archivo = std::fs::OpenOptions::new().create(true).write(true).open(ruta).ok()?;
+        archivo.try_lock().ok()?;
+        Some(Self { _archivo: archivo })
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::CerrojoLocal;
+
+    #[test]
+    fn un_solo_slot_local() {
+        let ruta = std::env::temp_dir().join(format!("sentinela-local-ram-{}.lock", std::process::id()));
+        let _ = std::fs::remove_file(&ruta);
+        let a = CerrojoLocal::tomar_en(&ruta);
+        assert!(a.is_some(), "el primer slot debe tomarse");
+        assert!(CerrojoLocal::tomar_en(&ruta).is_none(), "el segundo a la vez no");
+        drop(a);
+        assert!(CerrojoLocal::tomar_en(&ruta).is_some(), "liberado el slot, vuelve a tomarse");
+        let _ = std::fs::remove_file(&ruta);
     }
 }

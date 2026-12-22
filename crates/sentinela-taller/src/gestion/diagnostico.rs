@@ -33,6 +33,7 @@ pub fn doctor(json: bool) -> i32 {
         }
     };
     let mut lista = vec![comprobar_config()];
+    lista.extend(super::pool::comprobar_aceleracion());
     match informe_remoto(&ajustes.host) {
         Ok(remotas) => lista.extend(remotas),
         Err(e) => {

@@ -216,6 +216,10 @@ fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i3
     // Overflow SG-23: solo si aplica; si la 66 está libre, la sonda la ejecuta igual (atómico).
     let orden_sin_espera = orden_remota(&plan, &ctx.ajustes, &ctx.taller.bd, sqlx_offline, Some(ctx.taller.overflow.umbral_cola_s));
     if let Some(resultado) = crate::overflow::despachar(ctx, &plan, &orden_sin_espera) { return resultado; }
+    // G2: aviso proactivo para tests pesados (`--ignored`) que suelen bloquear la 66 decenas de min.
+    if plan.args.iter().any(|a| a == "--ignored" || a == "--include-ignored") {
+        eprintln!("[sentinela -> aviso] test --ignored detectado: si dura >5 min usa --profile release-rapido en Colab Pro (CPU High-RAM, datos privados) o Sengi Basic 8 (sinteticos) para no bloquear la 66.");
+    }
     let orden = orden_remota(&plan, &ctx.ajustes, &ctx.taller.bd, sqlx_offline, None);
     // Los subcomandos que escriben `Cargo.lock` necesitan la sesión pausada para no perder el archivo.
     if escribe_lock(&plan.args) { return con_lock_pausado(ctx, mutagen, &plan, &orden); }

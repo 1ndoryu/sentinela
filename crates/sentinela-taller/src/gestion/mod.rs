@@ -7,4 +7,5 @@
 pub mod bloqueo;
 pub mod diagnostico;
 pub mod hook;
+pub mod pool;
 pub mod proyectos;

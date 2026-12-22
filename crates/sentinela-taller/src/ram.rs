@@ -73,18 +73,106 @@ pub fn estado(cfg: &LocalRamCfg) -> String {
     }
 }
 
-/// Variables para compilar dentro de la sesion: target y temporales en `R:`, jobs = hilos.
-/// El target va por proyecto (`R:\target\<proyecto>`) para no pisar builds entre proyectos.
+/// Guarda de RAM para compilar con la sesion YA montada (L6): los `tamano_gb` reservados en
+/// `R:` no deben disparar falsos fallbacks, asi que basta `4 GB` libres para `rustc`
+/// (o la guarda de montaje si el usuario puso menos). Montar sigue exigiendo `min_libre_gb`.
+pub fn guarda_con_sesion(cfg: &LocalRamCfg) -> f64 {
+    (cfg.min_libre_gb as f64).min(4.0)
+}
+
+/// Jobs de rustc segun RAM libre (L6): nunca los 8 hilos a la vez (swap a pagefile).
+pub fn jobs_para(libre: Option<f64>) -> u64 {
+    match libre {
+        Some(g) if g >= 7.0 => 4,
+        Some(g) if g >= 5.0 => 3,
+        Some(g) if g >= 4.0 => 2,
+        Some(_) => 1,
+        None => 2,
+    }
+}
+
+/// Segmento seguro para el subdirectorio del proyecto en `R:`.
+fn segmento_seguro(proyecto: &str) -> String {
+    proyecto.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect()
+}
+
+/// Variables para compilar dentro de la sesion; consulta la RAM libre para acotar los jobs.
 pub fn entorno_para(cfg: &LocalRamCfg, proyecto: &str) -> Vec<(String, String)> {
-    let seguro: String = proyecto.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
-    let jobs = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-    vec![
+    entorno_para_con(cfg, proyecto, ram_libre_gb(), None)
+}
+
+/// Como [`entorno_para`] con la RAM ya medida y el enlazador rapido ya resuelto (L6).
+/// Incremental activo: la sesion `R:` es permanente y reutilizable (en efimeros sigue `0`).
+pub fn entorno_para_con(cfg: &LocalRamCfg, proyecto: &str, libre: Option<f64>, lld: Option<&Path>) -> Vec<(String, String)> {
+    let seguro = segmento_seguro(proyecto);
+    let mut env = vec![
         ("CARGO_TARGET_DIR".to_owned(), format!("{}\\target\\{seguro}", cfg.letra)),
         ("TEMP".to_owned(), format!("{}\\tmp", cfg.letra)),
         ("TMP".to_owned(), format!("{}\\tmp", cfg.letra)),
-        ("CARGO_INCREMENTAL".to_owned(), "0".to_owned()),
-        ("CARGO_BUILD_JOBS".to_owned(), jobs.to_string()),
-    ]
+        ("CARGO_INCREMENTAL".to_owned(), "1".to_owned()),
+        ("CARGO_BUILD_JOBS".to_owned(), jobs_para(libre).to_string()),
+    ];
+    if let Some(p) = lld {
+        env.push(("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER".to_owned(), p.to_string_lossy().into_owned()));
+    }
+    env
+}
+
+/// Ruta a `lld-link.exe` del toolchain MSVC (en `gcc-ld/`), si existe (L6). Solo Windows.
+pub fn lld_link() -> Option<PathBuf> {
+    if !cfg!(windows) { return None; }
+    let rustc = std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".cargo").join("bin").join("rustc.exe"))
+        .filter(|p| p.is_file()).unwrap_or_else(|| PathBuf::from("rustc"));
+    let salida = Command::new(rustc).args(["--print", "sysroot"]).output().ok()?;
+    if !salida.status.success() { return None; }
+    let sysroot = String::from_utf8_lossy(&salida.stdout).trim().to_owned();
+    let candidato = PathBuf::from(sysroot).join("lib").join("rustlib").join("x86_64-pc-windows-msvc").join("bin").join("gcc-ld").join("lld-link.exe");
+    candidato.is_file().then_some(candidato)
+}
+
+/// Espacio libre minimo en `R:` para compilar sin quedarse sin disco a mitad (L6).
+pub const MIN_ESPACIO_R_GB: f64 = 0.5;
+
+/// Espacio libre de una letra en GB (via WMI); `None` fuera de Windows o si WMI falla.
+pub fn espacio_libre_gb(letra: &str) -> Option<f64> {
+    #[cfg(windows)]
+    {
+        for exe in ["pwsh", "powershell"] {
+            let orden = format!("(Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='{letra}'\").FreeSpace");
+            let Ok(s) = Command::new(exe).args(["-NoProfile", "-Command", &orden]).stdout(Stdio::piped()).stderr(Stdio::null()).output() else { continue };
+            if s.status.success() {
+                if let Ok(b) = String::from_utf8_lossy(&s.stdout).trim().parse::<f64>() { return Some(b / 1_073_741_824.0); }
+            }
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    { None }
+}
+
+/// Preflight de espacio en `R:` (L6): si falta, poda LRU (carpetas de otros proyectos mas
+/// viejas por mtime en `R:\target`) hasta alcanzar el minimo. `false` = no cabe ni podando.
+/// Sin medicion disponible no bloquea: el build falla visible si de verdad no cabe.
+pub fn asegurar_espacio(cfg: &LocalRamCfg, proyecto: &str) -> bool {
+    let libre = match espacio_libre_gb(&cfg.letra) { Some(g) => g, None => return true };
+    if libre >= MIN_ESPACIO_R_GB { return true; }
+    let base = Path::new(&cfg.letra).join("target");
+    let actual = segmento_seguro(proyecto);
+    let mut viejas: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    if let Ok(leidas) = std::fs::read_dir(&base) {
+        for e in leidas.flatten() {
+            let nombre = e.file_name().to_string_lossy().into_owned();
+            if nombre == actual || !e.path().is_dir() { continue; }
+            let mtime = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+            viejas.push((mtime, e.path()));
+        }
+    }
+    viejas.sort_by_key(|(m, _)| *m);
+    for (_, ruta) in viejas {
+        if espacio_libre_gb(&cfg.letra).is_some_and(|g| g >= MIN_ESPACIO_R_GB) { break; }
+        let _ = std::fs::remove_dir_all(&ruta);
+    }
+    espacio_libre_gb(&cfg.letra).is_none_or(|g| g >= MIN_ESPACIO_R_GB)
 }
 
 /// Monta la sesion: guarda de RAM, script elevado de ImDisk y verificacion posterior.
@@ -206,6 +294,24 @@ mod pruebas {
         let busca = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
         assert_eq!(busca("CARGO_TARGET_DIR"), Some("R:\\target\\pulso-vst"));
         assert_eq!(busca("TEMP"), Some("R:\\tmp"));
-        assert!(busca("CARGO_BUILD_JOBS").is_some_and(|j| j.parse::<u64>().is_ok_and(|n| n >= 1)));
+        assert!(busca("CARGO_BUILD_JOBS").is_some_and(|j| j.parse::<u64>().is_ok_and(|n| n >= 1 && n <= 4)));
+        assert_eq!(busca("CARGO_INCREMENTAL"), Some("1"));
+    }
+
+    #[test]
+    fn la_guarda_con_sesion_baja_a_4_gb_y_los_jobs_se_acotan() {
+        let cfg5 = LocalRamCfg { min_libre_gb: 5, ..Default::default() };
+        assert_eq!(guarda_con_sesion(&cfg5), 4.0);
+        let cfg3 = LocalRamCfg { min_libre_gb: 3, ..Default::default() };
+        assert_eq!(guarda_con_sesion(&cfg3), 3.0);
+        assert_eq!(jobs_para(Some(7.5)), 4);
+        assert_eq!(jobs_para(Some(6.0)), 3);
+        assert_eq!(jobs_para(Some(4.5)), 2);
+        assert_eq!(jobs_para(Some(2.0)), 1);
+        assert_eq!(jobs_para(None), 2);
+        let env = entorno_para_con(&cfg5, "pulso-vst", Some(7.5), Some(Path::new("C:\\lld-link.exe")));
+        let busca = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        assert_eq!(busca("CARGO_BUILD_JOBS"), Some("4"));
+        assert_eq!(busca("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"), Some("C:\\lld-link.exe"));
     }
 }

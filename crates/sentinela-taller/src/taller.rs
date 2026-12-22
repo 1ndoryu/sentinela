@@ -76,7 +76,7 @@ pub struct LocalRamCfg {
 
 impl Default for LocalRamCfg {
     fn default() -> Self {
-        Self { activo: false, min_libre_gb: 6, tamano_gb: 3, letra: "R:".to_owned() }
+        Self { activo: false, min_libre_gb: 5, tamano_gb: 3, letra: "R:".to_owned() }
     }
 }
 
@@ -218,7 +218,7 @@ fn overflow_cfg_desde(c: CrudoOverflow) -> OverflowCfg {
         }).collect(),
     }
 }
-/// `[local_ram]` crudo -> tipado, con los defectos del contrato (inactivo, guarda 6 GB, 3 GB en `R:`).
+/// `[local_ram]` crudo -> tipado, con los defectos del contrato (inactivo, guarda 5 GB, 3 GB en `R:`).
 fn local_ram_desde(c: CrudoLocalRam) -> LocalRamCfg {
     let d = LocalRamCfg::default();
     LocalRamCfg {
@@ -312,7 +312,7 @@ mod pruebas {
     fn local_ram_nace_inactiva_con_sus_defectos() {
         let t = desde_texto("[taller]\nhost = \"dev66\"\n", &ajustes()).unwrap();
         assert!(!t.local_ram.activo);
-        assert_eq!(t.local_ram.min_libre_gb, 6);
+        assert_eq!(t.local_ram.min_libre_gb, 5);
         assert_eq!(t.local_ram.tamano_gb, 3);
         assert_eq!(t.local_ram.letra, "R:");
         let t2 = desde_texto("[local_ram]\nactivo = true\nmin_libre_gb = 8\ntamano_gb = 4\nletra = \"S:\"\n", &ajustes()).unwrap();
