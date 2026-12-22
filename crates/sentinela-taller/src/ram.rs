@@ -144,7 +144,8 @@ pub fn lld_link() -> Option<PathBuf> {
 /// Espacio libre minimo en `R:` para compilar sin quedarse sin disco a mitad (L6).
 pub const MIN_ESPACIO_R_GB: f64 = 0.5;
 
-/// Espacio libre de una letra en GB (`sysinfo::Disks`, sin `pwsh`); `None` fuera de Windows o si no monta.
+/// Espacio libre de una letra en GB (`sysinfo::Disks` y respaldo `fsutil` para unidades RAM);
+/// `None` fuera de Windows o si no monta.
 #[cfg_attr(not(windows), allow(unused_variables))]
 pub fn espacio_libre_gb(letra: &str) -> Option<f64> {
     #[cfg(windows)]
@@ -152,12 +153,40 @@ pub fn espacio_libre_gb(letra: &str) -> Option<f64> {
         use sysinfo::Disks;
         let prefijo = format!("{}\\", letra.trim_end_matches(['\\', '/']).to_ascii_uppercase());
         let discos = Disks::new_with_refreshed_list();
-        discos.list().iter().find(|d| {
+        let por_sysinfo = discos.list().iter().find(|d| {
             d.mount_point().to_string_lossy().to_ascii_uppercase().starts_with(&prefijo)
-        }).map(|d| d.available_space() as f64 / 1_073_741_824.0)
+        }).map(|d| d.available_space() as f64 / 1_073_741_824.0);
+        por_sysinfo.or_else(|| espacio_fsutil_gb(letra))
     }
     #[cfg(not(windows))]
     { None }
+}
+
+/// Respaldo para unidades que `sysinfo` no lista (ImDisk `R:`): `fsutil volume diskfree`.
+#[cfg(windows)]
+fn espacio_fsutil_gb(letra: &str) -> Option<f64> {
+    let raiz = format!("{}\\", letra.trim_end_matches(['\\', '/']).to_ascii_uppercase());
+    let salida = Command::new("fsutil").args(["volume", "diskfree", &raiz]).output().ok()?;
+    if !salida.status.success() { return None; }
+    parsear_fsutil_gb(&String::from_utf8_lossy(&salida.stdout))
+}
+
+/// Primer importe "libres/free" de `fsutil` (es/en), sin la línea de cuota.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn parsear_fsutil_gb(texto: &str) -> Option<f64> {
+    for linea in texto.lines() {
+        let Some((etiqueta, resto)) = linea.split_once(':') else { continue; };
+        let baja = etiqueta.to_ascii_lowercase();
+        let es_libre = (baja.contains("libres") || baja.contains("free"))
+            && !baja.contains("cuota") && !baja.contains("quota");
+        if !es_libre { continue; }
+        let digitos: String = resto.split('(').next().unwrap_or("").chars()
+            .filter(|c| c.is_ascii_digit()).collect();
+        if let Ok(bytes) = digitos.parse::<u64>() {
+            return Some(bytes as f64 / 1_073_741_824.0);
+        }
+    }
+    None
 }
 
 /// Preflight de espacio en `R:` (L6/SG-30): poda LRU (`R:\target`) de otros proyectos hasta
@@ -343,6 +372,15 @@ mod pruebas {
         let cfg0 = LocalRamCfg { min_disco_gb: 0, ..Default::default() };
         assert_eq!(guarda_disco_gb(&cfg0), MIN_ESPACIO_R_GB);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn fsutil_parsea_bytes_libres_en_es_y_en() {
+        let es = "Error 1: Función incorrecta.\nTotal de bytes libres:   837,607,424 (798.8 MB)\nTotal de bytes: 3,221,221,376 (  3.0 GB)\nCuota total de bytes libres:   837,607,424 (798.8 MB)\n";
+        assert!((parsear_fsutil_gb(es).unwrap_or(0.0) - 837_607_424.0 / 1_073_741_824.0).abs() < 1e-9);
+        let en = "Total free bytes:   1,073,741,824 (1.0 GB)\nTotal bytes: 3,221,221,376 (3.0 GB)\nTotal quota free bytes: 0\n";
+        assert!((parsear_fsutil_gb(en).unwrap_or(0.0) - 1.0).abs() < 1e-9);
+        assert!(parsear_fsutil_gb("sin datos").is_none());
     }
 
     #[test]
