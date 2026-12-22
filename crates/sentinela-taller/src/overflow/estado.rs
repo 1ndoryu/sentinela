@@ -75,14 +75,19 @@ pub(crate) fn estado_worker(id: &str) -> (u64, u64) {
     leer_estado().get(id).copied().unwrap_or((0, 0))
 }
 
+/// SG-33: una pausa vencida reinicia el contador; el éxito lo limpia y la tercera falla seguida
+/// abre 2 h de cooldown.
+fn transicion(fallos: u64, hasta_prev: u64, ahora: u64, bien: bool) -> (u64, u64) {
+    if bien { return (0, 0); }
+    let previos = if hasta_prev > 0 && hasta_prev <= ahora { 0 } else { fallos };
+    let f = previos + 1;
+    (f, if f >= 3 { ahora + 7200 } else { 0 })
+}
+
 pub(super) fn anota_resultado(id: &str, bien: bool) {
     let mut mapa = leer_estado();
-    let (fallos, _) = mapa.get(id).copied().unwrap_or((0, 0));
-    let (fallos, hasta) = if bien { (0, 0) } else {
-        let f = fallos + 1;
-        (f, if f >= 3 { epoch() + 7200 } else { 0 })
-    };
-    mapa.insert(id.to_owned(), (fallos, hasta));
+    let (fallos, hasta) = mapa.get(id).copied().unwrap_or((0, 0));
+    mapa.insert(id.to_owned(), transicion(fallos, hasta, epoch(), bien));
     guardar_estado(&mapa);
 }
 
@@ -109,4 +114,18 @@ impl Slot {
 pub(super) fn sanitiza_segmento(s: &str) -> String {
     let limpia: String = s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '-' }).collect();
     limpia.replace("..", "-")
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::transicion;
+
+    #[test]
+    fn la_pausa_vencida_reinicia_el_contador_y_el_exito_limpia() {
+        assert_eq!(transicion(3, 100, 100, false), (1, 0));
+        assert_eq!(transicion(3, 100, 101, false), (1, 0));
+        assert_eq!(transicion(2, 0, 500, false), (3, 7700));
+        assert_eq!(transicion(2, 0, 500, true), (0, 0));
+        assert_eq!(transicion(3, 900, 800, false), (4, 800 + 7200));
+    }
 }

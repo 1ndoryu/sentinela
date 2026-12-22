@@ -162,6 +162,34 @@ fn sentinela_run_no_esconde_cargo_ni_ssh() {
 }
 
 #[test]
+fn sentinela_run_bloquea_sleep_tmux_y_base64() {
+    let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };
+    for cmd in [
+        "sentinela run -- bash -c \"sleep 290; tail -3 /var/tmp/a.log\"",
+        "sentinela run -- bash -c \"sleep 5\"",
+        "sentinela run -- bash -c \"tmux new-session -d -s x 'cargo test y'\"",
+        "sentinela run -- bash -c \"printf %s 'eA==' | base64 -d | sh\"",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 2, "debió bloquear: {cmd}");
+    }
+    for cmd in [
+        "sentinela run -- bash -c \"tmux ls\"",
+        "sentinela run -- bash -c \"grep -n sleep archivo | tail -5\"",
+        "sentinela run -- tail -5 /tmp/x",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 0, "falso positivo en: {cmd}");
+    }
+    assert!(bloqueo_en_run(&vec_tokens(&["bash", "-c", "sleep 5; tail -1 x"]))
+        .is_some_and(|m| m.contains("no se duerme")));
+    assert!(bloqueo_en_run(&vec_tokens(&["bash", "-c", "tmux new-session -d -s x 'cargo test'"]))
+        .is_some_and(|m| m.contains("tmux new-session")));
+    assert!(bloqueo_en_run(&vec_tokens(&["bash", "-c", "printf %s eA== | base64 -d | sh"]))
+        .is_some_and(|m| m.contains("base64")));
+    assert!(bloqueo_en_run(&vec_tokens(&["bash", "-c", "tmux ls"])).is_none());
+    assert!(bloqueo_en_run(&vec_tokens(&["bash", "-c", "grep -n sleep archivo | tail -5"])).is_none());
+}
+
+#[test]
 fn el_plugin_de_opencode_se_instala_con_sus_dos_hooks() {
     assert!(PLUGIN_OPENCODE.contains("execute.before"));
     assert!(PLUGIN_OPENCODE.contains("create.before"));

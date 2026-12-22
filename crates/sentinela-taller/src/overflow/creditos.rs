@@ -156,12 +156,15 @@ pub fn resumen_trabajador(w: &TrabajadorOverflow, cache: &BTreeMap<String, (u64,
     if estado == "disponible" { base } else { format!("{base} [{estado}]") }
 }
 
+/// SG-33: `aviso Nf` solo si hubo fallos sin pausa; una pausa vencida ya no deja aviso.
 pub fn etiqueta_disponibilidad(id: &str) -> String {
-    if let Some(s) = cooldown_restante_s(id) {
-        return format!("cooldown {}m", s.div_ceil(60));
-    }
-    let (fallos, _) = estado_worker(id);
-    if fallos > 0 { format!("aviso {fallos}f") } else { "disponible".to_owned() }
+    let (fallos, hasta) = estado_worker(id);
+    etiqueta_de_estado(fallos, hasta, ahora_ep())
+}
+
+fn etiqueta_de_estado(fallos: u64, hasta: u64, ahora: u64) -> String {
+    if hasta > ahora { return format!("cooldown {}m", (hasta - ahora).div_ceil(60)); }
+    if fallos > 0 && hasta == 0 { format!("aviso {fallos}f") } else { "disponible".to_owned() }
 }
 
 fn sufijo_edad(ep: u64) -> String {
@@ -238,5 +241,13 @@ mod pruebas {
         let map = resumir_segundos_30d(log, 0);
         assert_eq!(map.get("freestyle-1"), Some(&180));
         assert!(resumir_segundos_30d(log, 1500).get("freestyle-1") == Some(&60));
+    }
+
+    #[test]
+    fn el_aviso_caducado_deja_de_mostrarse() {
+        assert_eq!(etiqueta_de_estado(3, 200, 100), "cooldown 2m");
+        assert_eq!(etiqueta_de_estado(3, 100, 200), "disponible");
+        assert_eq!(etiqueta_de_estado(2, 0, 200), "aviso 2f");
+        assert_eq!(etiqueta_de_estado(0, 0, 200), "disponible");
     }
 }

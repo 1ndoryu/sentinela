@@ -192,27 +192,119 @@ fn proyecto_actual() -> String {
 /// portátil sincroniza la réplica de Mutagen del proyecto y lanza la misma orden por `ssh`. Un
 /// comando pesado lanzado a mano no tiene ni la cola ni el techo de disco, y ese es el fallo que
 /// este verbo existe para evitar.
-#[allow(clippy::needless_pass_by_value)] // `Vec` opcional de clap: la firma la fija el contrato.
-/// E1 + A0.3: typechecks/lints y lecturas puras no deben esperar el candado Rust (`cm-heavy`).
-fn es_ligero(comando: &[String]) -> bool {
-    let Some(primero) = comando.first() else { return false };
-    let bin = primero.rsplit(['/', '\\']).next().unwrap_or(primero).to_ascii_lowercase();
-    if matches!(bin.as_str(), "tsc" | "eslint" | "prettier" | "biome" | "tail" | "head" | "cat" | "ls" | "stat" | "ps" | "pgrep" | "wc" | "du" | "df") {
-        return true;
-    }
-    if matches!(bin.as_str(), "npm" | "pnpm" | "yarn") {
-        let mut i = 1;
-        while let Some(a) = comando.get(i) {
-            if a == "--prefix" { i += 2; continue; }
-            if a.starts_with('-') { i += 1; continue; }
-            let paso = if a == "run" { comando.get(i + 1).map(String::as_str).unwrap_or("") } else { a.as_str() };
-            return matches!(paso, "typecheck" | "type-check" | "lint" | "lint:check");
-        }
+/// Binarios de lectura pura que no deben esperar el candado Rust (`cm-heavy`).
+const LECTURA: &[&str] = &["echo", "grep", "rg", "tail", "head", "cat", "ls", "stat", "ps", "pgrep", "wc", "du", "df", "test", "md5sum", "jq", "printf", "true"];
+
+fn binario_base(token: &str) -> String {
+    token.rsplit(['/', '\\']).next().unwrap_or(token).to_ascii_lowercase()
+}
+
+fn contiene_token(texto: &str, token: &str) -> bool {
+    let bytes = texto.as_bytes();
+    let mut desde = 0;
+    while let Some(rel) = texto[desde..].find(token) {
+        let i = desde + rel;
+        let antes = i == 0 || !es_parte_token(bytes[i - 1]);
+        let fin = i + token.len();
+        let despues = fin >= bytes.len() || !es_parte_token(bytes[fin]);
+        if antes && despues { return true; }
+        desde = i + 1;
     }
     false
 }
 
-/// A0.3: evita que bucles de polling (`while ... sleep`) o daemons (`nohup`/`setsid`) tomen o escapen de `cm-heavy`.
+fn es_parte_token(b: u8) -> bool { b.is_ascii_alphanumeric() || b == b'_' || b == b'-' }
+
+/// E1 + SG-26: typechecks y lecturas puras no esperan `cm-heavy`. Dentro de `bash -c`/`-lc`
+/// todos los segmentos deben empezar por binario de lectura, sin salida redirigida ni `tee`.
+fn es_ligero(comando: &[String]) -> bool {
+    let Some(primero) = comando.first() else { return false };
+    let bin = binario_base(primero);
+    if matches!(bin.as_str(), "tsc" | "eslint" | "prettier" | "biome") {
+        return true;
+    }
+    if matches!(bin.as_str(), "npm" | "pnpm" | "yarn") {
+        return es_typecheck(comando);
+    }
+    if LECTURA.contains(&bin.as_str()) {
+        return sin_escritura(&comando.join(" "));
+    }
+    if matches!(bin.as_str(), "bash" | "sh") {
+        return cuerpo_shell(comando).is_some_and(|cuerpo| es_ligero_shell(&cuerpo));
+    }
+    false
+}
+
+fn es_typecheck(comando: &[String]) -> bool {
+    let mut i = 1;
+    while let Some(a) = comando.get(i) {
+        if a == "--prefix" { i += 2; continue; }
+        if a.starts_with('-') { i += 1; continue; }
+        let paso = if a == "run" { comando.get(i + 1).map(String::as_str).unwrap_or("") } else { a.as_str() };
+        return matches!(paso, "typecheck" | "type-check" | "lint" | "lint:check");
+    }
+    false
+}
+
+fn sin_escritura(texto: &str) -> bool {
+    let l = texto.to_ascii_lowercase();
+    !l.contains('>') && !l.contains('`') && !l.contains("$(")
+        && !contiene_token(&l, "tee") && !l.contains("sed -i")
+}
+
+fn cuerpo_shell(comando: &[String]) -> Option<String> {
+    let mut i = 1;
+    while i < comando.len() {
+        let baja = comando[i].to_ascii_lowercase();
+        if baja == "-c" || baja == "-lc" {
+            let resto = comando.get(i + 1..)?;
+            return (!resto.is_empty()).then(|| resto.join(" "));
+        }
+        i += 1;
+    }
+    None
+}
+
+fn es_ligero_shell(texto: &str) -> bool {
+    let segmentos = segmentos_shell(texto);
+    !segmentos.is_empty() && segmentos.iter().all(|s| es_ligero_segmento(s))
+}
+
+fn es_ligero_segmento(segmento: &str) -> bool {
+    let tokens: Vec<&str> = segmento.split_whitespace().collect();
+    let mut i = 0;
+    while i < tokens.len() && tokens[i].contains('=') && !tokens[i].starts_with('-') && !tokens[i].contains('/') { i += 1; }
+    let Some(primero) = tokens.get(i) else { return false };
+    LECTURA.contains(&binario_base(primero).as_str()) && sin_escritura(segmento)
+}
+
+/// Divide por operadores fuera de comillas (`&&`, `||`, `;`, `|`, `&`, salto de línea).
+fn segmentos_shell(texto: &str) -> Vec<String> {
+    let mut salida = Vec::new();
+    let mut actual = String::new();
+    let mut comilla: Option<char> = None;
+    let mut it = texto.chars().peekable();
+    while let Some(c) = it.next() {
+        if let Some(q) = comilla {
+            actual.push(c);
+            if c == '\\' && q == '"' { if let Some(sig) = it.next() { actual.push(sig); } }
+            else if c == q { comilla = None; }
+            continue;
+        }
+        match c {
+            '\'' | '"' => { comilla = Some(c); actual.push(c); }
+            '&' | '|' => { if it.peek() == Some(&c) { it.next(); } salida.push(std::mem::take(&mut actual)); }
+            ';' | '\n' => salida.push(std::mem::take(&mut actual)),
+            _ => actual.push(c),
+        }
+    }
+    if !actual.trim().is_empty() { salida.push(actual); }
+    salida.into_iter().filter(|s| !s.trim().is_empty()).collect()
+}
+
+/// A0.3 + SG-32: evita que bucles de polling (`while ... sleep`) o daemons (`nohup`/`setsid`)
+/// tomen o escapen de `cm-heavy`; `sleep` suelto, `tmux new-session` y `base64 -d` los bloquea
+/// `guardia::bloqueo_en_run`.
 fn bloqueo_run(comando: &[String]) -> Option<&'static str> {
     let linea = comando.join(" ").to_ascii_lowercase();
     let es_polling = linea.contains("while ") && (linea.contains("sleep ") || linea.contains("sleep\t"));
@@ -241,7 +333,8 @@ pub fn run(comando: &[String], colab: bool, proyecto: &Option<String>, area: &Op
             return 75;
         }
     }
-    if cfg!(target_os = "linux") && es_ligero(comando) {
+    let ligero = es_ligero(comando);
+    if cfg!(target_os = "linux") && ligero {
         let st = std::process::Command::new(&comando[0]).args(&comando[1..]).status();
         return st.map(|s| s.code().unwrap_or(1)).unwrap_or(2);
     }
@@ -256,15 +349,17 @@ pub fn run(comando: &[String], colab: bool, proyecto: &Option<String>, area: &Op
         return sentinela_taller::overflow::colab::correr_run_en_colab(&ctx, &id, &raiz, comando);
     }
     // La réplica al día antes de compilar: un `cargo` sobre un árbol viejo da errores que no existen.
-    if let Err(e) = sentinela_taller::mutagen::flush(&sentinela_taller::mutagen::binario(), &id) {
-        eprintln!("sentinela: la réplica de {id} no se pudo sincronizar: {e}");
+    // SG-26: una lectura pura sobre `/var/tmp` no depende del árbol sincronizado.
+    if !ligero {
+        if let Err(e) = sentinela_taller::mutagen::flush(&sentinela_taller::mutagen::binario(), &id) {
+            eprintln!("sentinela: la réplica de {id} no se pudo sincronizar: {e}");
+        }
     }
     let dir = format!("{}/{id}", ctx.ajustes.dir_remoto.trim_end_matches('/'));
     let dir = dir.strip_prefix("~/").map_or_else(|| dir.clone(), |resto| format!("$HOME/{resto}"));
     let cita_dir = sentinela_taller::cita::cita_remota(&dir)
         .unwrap_or_else(|_| sentinela_taller::cita::cita(&dir));
     let linea = sentinela_taller::cita::unir(comando);
-    let ligero = es_ligero(comando);
     let orden = if ligero {
         format!("cd {} && bash -lc {}", cita_dir, sentinela_taller::cita::cita(&linea))
     } else {
@@ -326,8 +421,27 @@ mod pruebas {
     #[test]
     fn ligero_solo_lecturas_y_typecheck_real() {
         assert!(es_ligero(&vecs(&["tail", "-1", "/var/tmp/a.log"])));
+        assert!(es_ligero(&vecs(&["grep", "-n", "x", "archivo"])));
         assert!(es_ligero(&vecs(&["npm", "--prefix", "interfaz", "run", "typecheck"])));
         assert!(!es_ligero(&vecs(&["cargo", "build", "--bin", "splint"])));
+        assert!(!es_ligero(&vecs(&["grep", "x", "archivo", ">", "salida"])));
+    }
+
+    #[test]
+    fn bash_c_es_ligero_solo_con_lecturas_puras() {
+        assert!(es_ligero(&vecs(&["bash", "-c", "grep -n x | tail -12"])));
+        assert!(es_ligero(&vecs(&["bash", "-c", "test -f /var/tmp/x && echo ok"])));
+        assert!(es_ligero(&vecs(&["bash", "-lc", "tail -5 log"])));
+        for malo in [
+            ["bash", "-c", "while true; do sleep 1; tail a; done"],
+            ["bash", "-c", "sleep 290; tail -3 a"],
+            ["bash", "-c", "tail a > b"],
+            ["bash", "-c", "tail a | tee b"],
+            ["bash", "-c", "date; tmux ls; ps aux"],
+            ["bash", "-c", "echo $(cat a)"],
+        ] {
+            assert!(!es_ligero(&vecs(&malo)), "debió ser pesado: {malo:?}");
+        }
     }
 
     #[test]

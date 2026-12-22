@@ -145,6 +145,10 @@ fn recolectar_en_tokens(tokens: &[String], prof: u8, salida: &mut Vec<Bloqueo>) 
         return;
     }
     if let Some(sub) = payload_run(&tokens[i..]) {
+        if let Some(b) = bloqueo_en_payload(&sub, 0) {
+            salida.push(b);
+            return;
+        }
         let mut del_run = Vec::new();
         recolectar_bloqueos(&sub, prof + 1, &mut del_run);
         let primero = tokenizar(&sub).first().map(|t| base(t)).unwrap_or_default();
@@ -174,8 +178,44 @@ fn payload_run(tokens: &[String]) -> Option<String> {
     (!resto.is_empty()).then(|| resto.join(" "))
 }
 
+/// SG-32: dentro de `sentinela run` no se duerme (`sleep`), no se desacopla trabajo con
+/// `tmux new-session`/`new` y no se oculta el comando en `base64 -d`. Mira subshells `bash -c`.
+fn bloqueo_en_payload(texto: &str, prof: u8) -> Option<Bloqueo> {
+    for segmento in segmentos(texto) {
+        let tokens = tokenizar(&segmento);
+        let mut i = 0;
+        while i < tokens.len() && es_asignacion(&tokens[i]) { i += 1; }
+        if i >= tokens.len() { continue; }
+        let resto = &tokens[i..];
+        let primero = base(&resto[0]);
+        let bloq = |motivo: &str, sug: &str| Some(Bloqueo { motivo: motivo.to_owned(), sugerencia: sug.to_owned() });
+        if matches!(primero.as_str(), "sleep" | "start-sleep") {
+            return bloq("no se duerme dentro de cm-heavy", "espera en el portátil y haz una lectura puntual (`tail`/`sentinela logs`)");
+        }
+        if primero == "tmux" && resto.get(1).is_some_and(|t| t.to_ascii_lowercase().starts_with("new")) {
+            return bloq("prohibido desacoplar trabajo en la 66 con `tmux new-session`", "sentinela cargo <args> o sentinela run --colab -- <comando>; para servidores, sentinela up");
+        }
+        let decodifica = resto.iter().skip(1).any(|t| {
+            let b = t.to_ascii_lowercase();
+            b == "--decode" || (b.starts_with("-d") && !b.starts_with("--"))
+        });
+        if primero == "base64" && decodifica {
+            return bloq("comando codificado en base64 dentro de sentinela run", "pasa el comando directo por `sentinela cargo` o `sentinela run --colab -- ...`");
+        }
+        if prof < 2 {
+            if let Some(sub) = payload_subshell(resto) {
+                if let Some(b) = bloqueo_en_payload(&sub, prof + 1) { return Some(b); }
+            }
+        }
+    }
+    None
+}
+
 /// Bloqueo del payload de `sentinela run` para `mando::run` (defensa aunque no pase el hook).
 pub fn bloqueo_en_run(comando: &[String]) -> Option<String> {
+    if let Some(b) = bloqueo_en_payload(&comando.join(" "), 0) {
+        return Some(format!("sentinela run: {}. Usa: {}", b.motivo, b.sugerencia));
+    }
     let mut bloqueos = Vec::new();
     recolectar_en_tokens(comando, 0, &mut bloqueos);
     let b = bloqueos.into_iter().next()?;
