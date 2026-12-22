@@ -131,6 +131,7 @@ pub fn ejecutar() -> i32 {
             pasada.recreadas, pasada.vivas, pasada.sin_directorio, pasada.ilegibles, pasada.fallidas,
         ));
     }
+    crate::colab_vigia::vigilar(&casa, &mut anotar);
     0
 }
 

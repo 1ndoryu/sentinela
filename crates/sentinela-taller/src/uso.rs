@@ -103,8 +103,9 @@ fn resumir(texto: &str, desde: i64) -> BTreeMap<(String, String), usize> {
     conteo
 }
 
-/// `sentinela uso [--horas N]`: cuántas suites completas se pidieron, corrieron o cortaron.
-pub fn ejecutar(horas: Option<u64>) -> i32 {
+/// `sentinela uso [--horas N] [--motores]`: auditoría de suites completas y telemetría por motor.
+pub fn ejecutar(horas: Option<u64>, motores: bool) -> i32 {
+    if motores { return ejecutar_motores(horas); }
     let ruta = ruta_log();
     let texto = match std::fs::read_to_string(&ruta) {
         Ok(t) => t,
@@ -118,6 +119,114 @@ pub fn ejecutar(horas: Option<u64>) -> i32 {
         total += n;
     }
     println!("total {total}");
+    0
+}
+
+/// K2: si `cargo test -- --ignored` corre sin perfil explícito y `Cargo.toml` define
+/// `[profile.release-rapido]` (`opt-level = 3`), lo inyecta automático para no ir a `opt-level=1`.
+pub fn con_perfil_rapido_si_ignored(raiz: &Path, args: Vec<String>) -> Vec<String> {
+    if args.first().map(String::as_str) != Some("test") { return args; }
+    if !args.iter().any(|a| a == "--ignored" || a == "--include-ignored") { return args; }
+    if args.iter().any(|a| a == "--profile" || a.starts_with("--profile=") || a == "--release") { return args; }
+    let toml = std::fs::read_to_string(raiz.join("Cargo.toml")).unwrap_or_default();
+    if !toml.contains("[profile.release-rapido]") { return args; }
+    eprintln!("[sentinela -> perfil] inyectando --profile release-rapido (opt-level=3) para --ignored");
+    let mut salida = Vec::with_capacity(args.len() + 2);
+    salida.push(args[0].clone());
+    salida.push("--profile".to_owned());
+    salida.push("release-rapido".to_owned());
+    salida.extend_from_slice(&args[1..]);
+    salida
+}
+
+/// Ruta del registro unificado de ejecuciones por motor; `SENTINELA_MOTORES_LOG` lo redirige.
+pub fn ruta_motores_log() -> PathBuf {
+    if let Some(ruta) = std::env::var_os("SENTINELA_MOTORES_LOG") { return PathBuf::from(ruta); }
+    let casa = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
+        .map_or_else(|| PathBuf::from("."), PathBuf::from);
+    casa.join(".local").join("share").join("sentinela").join("motores.log")
+}
+
+/// Registra cualquier corrida (`R:`, `66`, `colab-1`, `freestyle-1`, `instabox-1`) en `motores.log`.
+#[allow(clippy::too_many_arguments)]
+pub fn registrar_motor(
+    motor: &str,
+    proyecto: &str,
+    cmd: &str,
+    resultado: &str,
+    duracion_s: u64,
+    boot_s: u64,
+    bytes: u64,
+    cu_estimado: f64,
+) {
+    let limpio: String = cmd.chars().map(|c| if matches!(c, '\t' | '\n' | '\r') { ' ' } else { c }).collect();
+    let linea = format!(
+        "{}\t{motor}\t{proyecto}\t{limpio}\t{resultado}\t{duracion_s}\t{boot_s}\t{bytes}\t{cu_estimado:.4}\n",
+        ahora()
+    );
+    let ruta = ruta_motores_log();
+    if let Some(padre) = ruta.parent() { let _ = std::fs::create_dir_all(padre); }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&ruta) {
+        let _ = f.write_all(linea.as_bytes());
+    }
+}
+
+#[derive(Default)]
+struct ResumenMotor {
+    runs: usize,
+    ok: usize,
+    fallos: usize,
+    duraciones: Vec<u64>,
+    bytes: u64,
+    cu: f64,
+}
+
+fn resumir_motores(texto: &str, desde: i64) -> (BTreeMap<String, ResumenMotor>, Vec<(u64, String, String, String)>) {
+    let mut por_motor: BTreeMap<String, ResumenMotor> = BTreeMap::new();
+    let mut top: Vec<(u64, String, String, String)> = Vec::new();
+    for linea in texto.lines() {
+        let c: Vec<&str> = linea.split('\t').collect();
+        if c.len() < 9 { continue; }
+        let Ok(ep) = c[0].parse::<i64>() else { continue; };
+        if ep < desde { continue; }
+        let dur = c[5].parse::<u64>().unwrap_or(0);
+        let entry = por_motor.entry(c[1].to_owned()).or_default();
+        entry.runs += 1;
+        if c[4] == "ok" { entry.ok += 1; } else { entry.fallos += 1; }
+        entry.duraciones.push(dur);
+        entry.bytes = entry.bytes.saturating_add(c[7].parse::<u64>().unwrap_or(0));
+        entry.cu += c[8].parse::<f64>().unwrap_or(0.0);
+        top.push((dur, c[2].to_owned(), c[1].to_owned(), c[3].to_owned()));
+    }
+    top.sort_by(|a, b| b.0.cmp(&a.0));
+    top.truncate(5);
+    (por_motor, top)
+}
+
+fn ejecutar_motores(horas: Option<u64>) -> i32 {
+    let ruta = ruta_motores_log();
+    let Ok(texto) = std::fs::read_to_string(&ruta) else {
+        println!("sin registros en {} todavía", ruta.display());
+        return 0;
+    };
+    let desde = horas.map(|h| ahora().saturating_sub((h * 3600) as i64)).unwrap_or(i64::MIN);
+    let (por_motor, top) = resumir_motores(&texto, desde);
+    if por_motor.is_empty() { println!("sin corridas en el rango pedido"); return 0; }
+    println!("{:<12} {:>4} {:>4} {:>6} {:>7} {:>7} {:>7} {:>8}", "motor", "runs", "ok", "fallo", "med_s", "p95_s", "MB", "CU_est");
+    for (m, mut r) in por_motor {
+        r.duraciones.sort_unstable();
+        let n = r.duraciones.len().max(1);
+        let media = r.duraciones.iter().sum::<u64>() as f64 / n as f64;
+        let p95 = r.duraciones[(n * 95 / 100).min(n - 1)];
+        println!("{m:<12} {:>4} {:>4} {:>6} {:>7.1} {:>7} {:>7.1} {:>8.3}",
+            r.runs, r.ok, r.fallos, media, p95, r.bytes as f64 / 1_048_576.0, r.cu);
+    }
+    if !top.is_empty() {
+        println!("\ntop 5 comandos mas lentos:");
+        for (dur, proy, m, cmd) in top {
+            println!("  {dur:>4}s  {proy:<18} {m:<12} {cmd}");
+        }
+    }
     0
 }
 
@@ -151,6 +260,31 @@ mod pruebas {
         assert_eq!(conteo.get(&("demo".to_owned(), PERMITIDA.to_owned())), Some(&1));
         assert_eq!(conteo.get(&("otro".to_owned(), PERMITIDA.to_owned())), Some(&1));
         assert_eq!(resumir(&texto, i64::MAX).len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resume_motores_y_top_lentos() {
+        let muestra = "100\tR:\tsentinela\tcheck\tok\t1\t0\t0\t0.0000\n\
+                       200\tcolab-1\treplica-sonido\ttest --ignored\tok\t338\t4\t1048576\t0.0244\n\
+                       300\tfreestyle-1\tpulso-vst\tclippy\tinfra\t45\t10\t524288\t0.0000\n";
+        let (res, top) = resumir_motores(muestra, 0);
+        assert_eq!(res.get("colab-1").map(|r| r.ok), Some(1));
+        assert_eq!(res.get("freestyle-1").map(|r| r.fallos), Some(1));
+        assert_eq!(top.first().map(|t| t.0), Some(338));
+    }
+
+    #[test]
+    fn inyecta_release_rapido_solo_cuando_hay_ignored_y_perfil() {
+        let dir = std::env::temp_dir().join(format!("sentinela-prof-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).ok();
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname=\"x\"\n[profile.release-rapido]\ninherits=\"release\"\n").ok();
+        let a: Vec<String> = ["test", "rd_e3", "--", "--ignored"].iter().map(|s| (*s).to_owned()).collect();
+        let res = con_perfil_rapido_si_ignored(&dir, a);
+        assert_eq!(&res[..4], &["test", "--profile", "release-rapido", "rd_e3"]);
+        let ya_con: Vec<String> = ["test", "--profile", "release", "rd_e3", "--", "--ignored"].iter().map(|s| (*s).to_owned()).collect();
+        assert_eq!(con_perfil_rapido_si_ignored(&dir, ya_con.clone()), ya_con);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

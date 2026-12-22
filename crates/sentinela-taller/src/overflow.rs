@@ -18,8 +18,11 @@ use crate::contexto::Contexto;
 use crate::paquete::cargo::Plan;
 use crate::taller::{OverflowCfg, TrabajadorOverflow};
 use crate::transporte;
+pub mod colab;
 mod estado;
+mod hermanas;
 use estado::{Slot, anota_resultado, en_cooldown, leer_env, registrar, registrar_suelto, sanitiza_segmento};
+use hermanas::{hermanas_de, hermanas_no_soportadas};
 
 /// Código dedicado de sentinela heavy en modo sin-espera: taller ocupado y desbordable.
 pub const CODIGO_DESBORDABLE: i32 = 76;
@@ -30,7 +33,7 @@ const EXCLUSIONES_FIJAS: &[&str] = &[
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Clase {
+pub(crate) enum Clase {
     Codigo(i32),
     Infra,
 }
@@ -41,10 +44,13 @@ enum Clase {
 pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> Option<anyhow::Result<i32>> {
     if !apto(ctx, plan) { return None; }
     let cfg = &ctx.taller.overflow;
-    // E3: builds --release y targets frios en la 66 van directos al worker (sin CPUQuota).
+    // E3 + K2: release, xwin, --ignored o target frio van directo al pool rapido (colab-1 primero).
     let es_release = plan.args.first().map(String::as_str) == Some("build")
         && plan.args.iter().any(|a| a == "--release");
-    if !es_release && !target_frio(ctx, plan) {
+    let es_ignored = plan.args.iter().any(|a| a == "--ignored" || a == "--include-ignored");
+    let es_xwin = plan.args.iter().any(|a| a == "xwin" || a.contains("x86_64-pc-windows"));
+    let mut motivo = if es_release { "--release" } else if es_ignored { "--ignored" } else if es_xwin { "xwin" } else { "cola-66" };
+    if !es_release && !es_ignored && !es_xwin && !target_frio(ctx, plan) {
         let probe = match transporte::correr_heredando(&ctx.ajustes, orden_sin_espera) {
             Ok(c) => c,
             Err(_) => return None,
@@ -52,36 +58,54 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
         if probe != CODIGO_DESBORDABLE {
             return if probe == 255 { None } else { Some(Ok(probe)) };
         }
+    } else if !es_release && !es_ignored && !es_xwin {
+        motivo = "target-frio";
     }
-    eprintln!("sentinela cargo: taller ocupado (76); desbordando a trabajador efímero...");
+    eprintln!("sentinela cargo: taller ocupado o carga pesada ({motivo}); enrutando al pool...");
     let inicio = Instant::now();
     let mut roster: Vec<&TrabajadorOverflow> = cfg.trabajadores.iter().collect();
     roster.sort_by_key(|w| w.prioridad);
+    let cmd_txt = plan.args.join(" ");
     for w in roster {
+        if !apto_trabajador(w, plan) { continue; }
         if en_cooldown(&w.id) { registrar(w, plan, "saltado-cooldown", 0, 0, 0); continue; }
         let Some(_slot) = Slot::tomar(&w.id) else {
             registrar(w, plan, "saltado-ocupado", 0, 0, 0);
             continue;
         };
+        eprintln!("[sentinela -> {} ({}) | {motivo} | 0 bytes SSD]", w.id, w.tipo);
         match ejecutar_en(ctx, plan, w, cfg) {
             Ok(Clase::Codigo(n)) => {
                 anota_resultado(&w.id, true);
-                registrar(w, plan, "codigo", inicio.elapsed().as_secs(), 0, 0);
+                let dur = inicio.elapsed().as_secs();
+                registrar(w, plan, "codigo", dur, 0, 0);
+                let res = if n == 0 { "ok".to_owned() } else { format!("error:{n}") };
+                crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, &res, dur, 0, 0, cu_estimado(w, dur));
                 return Some(Ok(n));
             }
             Ok(Clase::Infra) => {
                 anota_resultado(&w.id, false);
-                registrar(w, plan, "infra", inicio.elapsed().as_secs(), 0, 0);
+                let dur = inicio.elapsed().as_secs();
+                registrar(w, plan, "infra", dur, 0, 0);
+                crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "infra", dur, 0, 0, cu_estimado(w, dur));
             }
             Err(e) => {
                 anota_resultado(&w.id, false);
-                registrar(w, plan, &format!("infra:{e}"), inicio.elapsed().as_secs(), 0, 0);
+                let dur = inicio.elapsed().as_secs();
+                registrar(w, plan, &format!("infra:{e}"), dur, 0, 0);
+                crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "infra", dur, 0, 0, cu_estimado(w, dur));
                 eprintln!("sentinela cargo: trabajador {} no disponible ({e}); siguiente", w.id);
             }
         }
     }
-    registrar_suelto(plan, "reencolado-66", inicio.elapsed().as_secs());
+    let dur = inicio.elapsed().as_secs();
+    registrar_suelto(plan, "reencolado-66", dur);
+    crate::uso::registrar_motor("pool", &plan.id, &cmd_txt, "reencolado", dur, 0, 0, 0.0);
     None
+}
+
+fn cu_estimado(w: &TrabajadorOverflow, dur_s: u64) -> f64 {
+    if w.tipo == "colab" { (dur_s as f64) * colab::CU_POR_HORA / 3600.0 } else { 0.0 }
 }
 
 /// E3: true si el target remoto del proyecto no existe (build frio: la 66 lo paga caro).
@@ -102,85 +126,26 @@ fn apto(ctx: &Contexto, plan: &Plan) -> bool {
     let toml = std::fs::read_to_string(plan.raiz.join("Cargo.toml")).unwrap_or_default();
     if toml.contains("sqlx") && !crate::cargo::es_sqlx_offline(&plan.raiz) { return false; }
     if hermanas_no_soportadas(&plan.raiz) { return false; }
-    // Plataforma Windows (xwin/--target): el trabajador es Linux, no desborda.
-    if plan.args.iter().any(|a| a == "xwin" || a.contains("x86_64-pc-windows")) { return false; }
     true
 }
 
-/// Path-deps que escapan de la raiz: `../`-hermanas dentro del workspace son legitimas
-/// (p. ej. `crates/sentinela-taller` -> `../sentinela-core`); solo escapa si al normalizar
-/// la ruta sale del arbol (el arbol no viaja entero al trabajador).
-fn manifiestos(raiz: &Path) -> Vec<(Vec<String>, String)> {
-    let mut v: Vec<(Vec<String>, String)> = vec![(Vec::new(),
-        std::fs::read_to_string(raiz.join("Cargo.toml")).unwrap_or_default())];
-    if let Ok(le) = std::fs::read_dir(raiz.join("crates")) {
-        for e in le.flatten() {
-            let nom = e.file_name().to_string_lossy().into_owned();
-            let txt = std::fs::read_to_string(e.path().join("Cargo.toml")).unwrap_or_default();
-            v.push((vec!["crates".to_owned(), nom], txt));
-        }
-    }
-    v
-}
-
-/// Ruta normalizada de un path-dep como pila de componentes desde la raiz (`..` si sale).
-fn normaliza(dir_rel: &[String], ruta: &str) -> Vec<String> {
-    let mut pila: Vec<String> = dir_rel.to_vec();
-    for seg in ruta.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => { if pila.last().is_some_and(|u| u != "..") { pila.pop(); } else { pila.push("..".to_owned()); } }
-            s => pila.push(s.to_owned()),
-        }
-    }
-    pila
-}
-
-/// Nombres de carpetas hermanas (un nivel sobre la raiz) a empaquetar con el proyecto (E0).
-fn hermanas_de(raiz: &Path) -> Vec<String> {
-    let padre = raiz.parent();
-    let mut nombres: Vec<String> = Vec::new();
-    for (dir_rel, txt) in manifiestos(raiz) {
-        for linea in txt.lines().filter(|l| l.contains("path")) {
-            let Some(ruta) = linea.split('"').nth(1) else { continue };
-            let pila = normaliza(&dir_rel, ruta);
-            if pila.len() >= 2 && pila[0] == ".." && pila[1] != ".." && !nombres.contains(&pila[1]) {
-                let padre_real = padre.and_then(|p| p.canonicalize().ok());
-                let existe = padre_real.is_some_and(|pr| pr.join(&pila[1]).canonicalize().is_ok_and(|c| c.starts_with(&pr)));
-                if existe { nombres.push(pila[1].clone()); }
-            }
-        }
-    }
-    nombres
-}
-
-/// Escapes de dos o mas niveles: el tar no los cubre (estructura inesperada) -> no desborda.
-fn hermanas_no_soportadas(raiz: &Path) -> bool {
-    manifiestos(raiz).iter().any(|(dir_rel, txt)| {
-        txt.lines().filter(|l| l.contains("path")).any(|l| {
-            l.split('"').nth(1).is_some_and(|ruta| {
-                let pila = normaliza(dir_rel, ruta);
-                pila.len() >= 2 && pila[0] == ".." && pila[1] == ".."
-            })
-        })
-    })
-}
-
-/// Normaliza `ruta` desde un manifiesto a `profundidad` bajo la raiz: true si sale del arbol.
-#[allow(dead_code)] // testigo de la normalizacion: lo ejercita la prueba de abajo
-fn escapa_raiz(profundidad: usize, ruta: &str) -> bool {
-    let mut nivel = profundidad as i64;
-    for seg in ruta.split('/') {
-        match seg {
-            ".." => { nivel -= 1; if nivel < 0 { return true; } }
-            "" | "." => {}
-            _ => nivel += 1,
-        }
-    }
-    false
+/// Capacidades por trabajador: solo `colab` soporta `cargo xwin` sobre árbol local.
+pub(crate) fn apto_trabajador(w: &TrabajadorOverflow, plan: &Plan) -> bool {
+    let es_xwin = plan.args.iter().any(|a| a == "xwin" || a.contains("x86_64-pc-windows"));
+    if es_xwin { return w.tipo == "colab"; }
+    true
 }
 
 fn ejecutar_en(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverflow, cfg: &OverflowCfg) -> anyhow::Result<Clase> {
+    if w.tipo == "colab" {
+        let mut excl: Vec<String> = EXCLUSIONES_FIJAS.iter().map(|s| (*s).to_owned()).collect();
+        for p in ctx.taller.ignores(&plan.id) { excl.push(p.trim_matches('/').to_owned()); }
+        let hermanas = hermanas_de(&plan.raiz);
+        let timeout_s = w.timeout_s.unwrap_or(cfg.timeout_s);
+        let (clase, dur_s, boot_s, bytes) = colab::ejecutar_en_colab(ctx, plan, w, &excl, &hermanas, timeout_s)?;
+        registrar(w, plan, "ejecutado", dur_s, boot_s, bytes);
+        return Ok(clase);
+    }
     let env = leer_env(&w.tipo);
     let inicio = Instant::now();
     despertar(w, &env)?;
@@ -197,7 +162,9 @@ fn ejecutar_en(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverflow, cfg: &Overfl
         let _ = correr_script(w, &env, &format!("mkdir -p {}", cita(&w.workspace_dir)));
         let tar = empaquetar(ctx, plan, &w.id)?;
         let bytes = std::fs::metadata(&tar).map(|m| m.len()).unwrap_or(0);
-        transferir(w, &env, &tar)?;
+        let subido = transferir(w, &env, &tar);
+        let _ = std::fs::remove_file(&tar);
+        subido?;
         let timeout_s = w.timeout_s.unwrap_or(cfg.timeout_s);
         let (codigo, cola) = correr_remoto(w, &env, plan, timeout_s)?;
         registrar(w, plan, "ejecutado", inicio.elapsed().as_secs(), boot_s, bytes);
@@ -324,7 +291,7 @@ fn extraer_disponible(salida: &str) -> Option<u64> {
 
 fn empaquetar(ctx: &Contexto, plan: &Plan, trabajador: &str) -> anyhow::Result<PathBuf> {
     let nombre = sanitiza_segmento(&format!("sentinela-overflow-{trabajador}-{}.tar.gz", plan.id));
-    let destino = std::env::temp_dir().join(nombre);
+    let destino = ruta_tar_temporal(ctx, &nombre);
     let mut cmd = Command::new("tar");
     cmd.arg("-czf").arg(&destino);
     let dir_proy = plan.raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| plan.id.clone());
@@ -346,6 +313,17 @@ fn empaquetar(ctx: &Contexto, plan: &Plan, trabajador: &str) -> anyhow::Result<P
         anyhow::bail!("tar del árbol salió {}: {}", out.status, String::from_utf8_lossy(&out.stderr).trim());
     }
     Ok(destino)
+}
+
+/// K1 anti-desgaste SSD: escribe el `.tar.gz` temporal en `R:\tmp` si la sesión RAM está activa.
+fn ruta_tar_temporal(ctx: &Contexto, nombre: &str) -> PathBuf {
+    let limpio = sanitiza_segmento(nombre);
+    if crate::ram::sesion_activa(&ctx.taller.local_ram) {
+        let dir = PathBuf::from(&ctx.taller.local_ram.letra).join("tmp");
+        let _ = std::fs::create_dir_all(&dir);
+        return crate::ruta::dentro(&dir, &limpio);
+    }
+    crate::ruta::dentro(&std::env::temp_dir(), &limpio)
 }
 
 fn transferir(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, tar: &Path) -> anyhow::Result<()> {
@@ -416,7 +394,7 @@ fn correr_script(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, script:
     }
 }
 
-fn transmitir(mut cmd: Command) -> anyhow::Result<(i32, String)> {
+pub(super) fn transmitir(mut cmd: Command) -> anyhow::Result<(i32, String)> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null());
     let mut hijo = cmd.spawn().map_err(|e| anyhow::anyhow!("no se pudo lanzar el ejecutor: {e}"))?;
     let stdout = hijo.stdout.take().ok_or_else(|| anyhow::anyhow!("sin stdout del ejecutor"))?;
@@ -486,23 +464,19 @@ mod pruebas {
         assert_eq!(clasificar(101, "failed to download serde"), Clase::Infra);
         assert_eq!(clasificar(255, ""), Clase::Infra);
         assert_eq!(clasificar(124, ""), Clase::Infra);
+        let colab = crate::taller::TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), ..Default::default() };
+        let free = crate::taller::TrabajadorOverflow { id: "f".into(), tipo: "freestyle".into(), ..Default::default() };
+        let px = colab::pruebas_plan_xwin();
+        assert!(apto_trabajador(&colab, &px));
+        assert!(!apto_trabajador(&free, &px));
     }
 
     #[test]
     fn escapa_solo_fuera_de_la_raiz() {
-        assert!(!escapa_raiz(2, "../sentinela-core"));
-        assert!(!escapa_raiz(0, "crates/sentinela-core"));
-        assert!(!escapa_raiz(2, "../../dentro"));
-        assert!(escapa_raiz(0, "../vecina"));
-        assert!(escapa_raiz(2, "../../../vecina"));
         assert_eq!(extraer_disponible("Avail\n 12\n}"), Some(12));
         assert_eq!(extraer_disponible("Avail\n 24G"), Some(24));
         assert_eq!(extraer_disponible("sin numeros"), None);
         assert_eq!(sanitiza_segmento("overflow-instabox.env"), "overflow-instabox.env");
         assert!(!sanitiza_segmento("../../etc/passwd").contains(".."));
-        assert_eq!(normaliza(&[], "../plugin-base"), vec!["..", "plugin-base"]);
-        assert_eq!(normaliza(&["crates".into(), "x".into()], "../sentinela-core"), vec!["crates", "sentinela-core"]);
-        assert_eq!(normaliza(&["crates".into(), "x".into()], "../../plugin-base"), vec!["plugin-base"]);
-        assert_eq!(normaliza(&["crates".into(), "x".into()], "../../../plugin-base"), vec!["..", "plugin-base"]);
     }
 }

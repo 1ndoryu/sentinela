@@ -203,7 +203,8 @@ pub(crate) struct Plan {
 }
 
 fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i32> {
-    let plan = planificar(ctx, op, args)?;
+    let mut plan = planificar(ctx, op, args)?;
+    plan.args = crate::uso::con_perfil_rapido_si_ignored(&plan.raiz, plan.args);
     // Pista 4 (L2): sesion RAM local si aplica; si no, la cascada normal (66/overflow) sigue intacta.
     if let Some(codigo) = super::local_ram::correr_local_si_aplica(ctx, op, &plan) { return Ok(codigo); }
     // Réplica al día: compilar sobre un árbol viejo da un verde que no corresponde a este código.
@@ -216,14 +217,19 @@ fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i3
     // Overflow SG-23: solo si aplica; si la 66 está libre, la sonda la ejecuta igual (atómico).
     let orden_sin_espera = orden_remota(&plan, &ctx.ajustes, &ctx.taller.bd, sqlx_offline, Some(ctx.taller.overflow.umbral_cola_s));
     if let Some(resultado) = crate::overflow::despachar(ctx, &plan, &orden_sin_espera) { return resultado; }
-    // G2: aviso proactivo para tests pesados (`--ignored`) que suelen bloquear la 66 decenas de min.
-    if plan.args.iter().any(|a| a == "--ignored" || a == "--include-ignored") {
-        eprintln!("[sentinela -> aviso] test --ignored detectado: si dura >5 min usa --profile release-rapido en Colab Pro (CPU High-RAM, datos privados) o Sengi Basic 8 (sinteticos) para no bloquear la 66.");
-    }
+    let motivo_66 = if plan.nombre_bd.is_some() { "con-BD" } else { "taller-66" };
+    eprintln!("[sentinela -> 66 | {motivo_66} | 0 bytes SSD]");
     let orden = orden_remota(&plan, &ctx.ajustes, &ctx.taller.bd, sqlx_offline, None);
+    let inicio_66 = std::time::Instant::now();
     // Los subcomandos que escriben `Cargo.lock` necesitan la sesión pausada para no perder el archivo.
-    if escribe_lock(&plan.args) { return con_lock_pausado(ctx, mutagen, &plan, &orden); }
-    let codigo = transporte::correr_heredando(&ctx.ajustes, &orden)?;
+    let codigo = if escribe_lock(&plan.args) {
+        con_lock_pausado(ctx, mutagen, &plan, &orden)?
+    } else {
+        transporte::correr_heredando(&ctx.ajustes, &orden)?
+    };
+    let dur = inicio_66.elapsed().as_secs();
+    let res = if codigo == 0 { "ok".to_owned() } else { format!("error:{codigo}") };
+    crate::uso::registrar_motor("66", &plan.id, &plan.args.join(" "), &res, dur, 0, 0, 0.0);
     if codigo == 255 {
         eprintln!("cargo: no se pudo conectar al taller ({}); reintenta cuando responda", ctx.ajustes.host);
     }

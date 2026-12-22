@@ -49,6 +49,8 @@ pub(super) fn comprobar_aceleracion() -> Vec<Comprobacion> {
         let dir = ruta.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
         let mut faltan = Vec::new();
         for w in &ov.trabajadores {
+            // `colab` autentica via OAuth keyring en `dev66` (comprobado en `informe_remoto`), nunca en laptop.
+            if w.tipo == "colab" { continue; }
             let nombre = nombre_env(&w.tipo);
             let env = crate::ruta::dentro(&dir, &nombre);
             if !env.is_file() { faltan.push(format!("{}(falta {nombre})", w.id)); }
@@ -155,9 +157,11 @@ pub fn ruta(proyecto: Option<&str>) -> i32 {
     let motor_check = if local_ok { format!("{} local", lr.letra) } else if ov.activo && !con_bd { format!("66 -> overflow ({primero_ov})") } else { "66".into() };
     println!("  sentinela cargo check|clippy|test <filtro> -> {motor_check}");
     println!("  sentinela check | sentinela test | close   -> 66 (sello oficial)");
-    println!("  test --ignored / lote DSP >5 min           -> Colab Pro CPU High-RAM (privado) / Sengi Basic 8 (sintetico)");
-    println!("  sentinela app (.exe)                       -> 66 xwin / Sengi Basic 8 (workflow build-exe)");
-    println!("  coolify-manager deploy-service             -> Sengi Basic + GHCR (pull-only en 66, sin ssh -A)");
+    println!("  cargo --release / --ignored / target frio  -> {primero_ov} -> Freestyle -> Instabox -> 66");
+    println!("  cargo xwin (arbol local)                   -> colab-1 (8 vCPU) -> 66 xwin");
+    println!("  sentinela app (.exe en main)               -> Sengi Basic 8 (64s) / 66 xwin");
+    println!("  coolify-manager deploy-service             -> Sengi Basic + GHCR (pull 5s en 66, sin ssh -A)");
+    println!("  auditoria de tiempos / control Colab       -> sentinela uso --motores | sentinela colab status");
     0
 }
 

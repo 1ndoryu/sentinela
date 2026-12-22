@@ -11,6 +11,7 @@ implementación que se mide en sombra; el corte lo decide la usuaria. */
 
 pub mod candado;
 pub mod cola;
+pub mod colab_vigia;
 pub mod disco;
 pub mod heavy;
 pub mod heavy_cola;

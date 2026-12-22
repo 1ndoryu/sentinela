@@ -1,0 +1,178 @@
+/*! Vigía anti-fuga de sesiones Colab Pro en `dev66` (K1).
+
+[por que en `sentinela vigilar` y no solo un proceso hijo] Un `sleep` suelto muere si cae el
+terminal o la conexión SSH. El cron `sentinela vigilar` ya corre cada minuto en `dev66`: si no
+hay trabajos activos y la última actividad supera 45 min (o hay sesiones duplicadas), apaga la VM. */
+
+use std::path::Path;
+use std::process::Command;
+
+/// Inactividad máxima sin trabajos activos antes de apagar Colab Pro (45 min).
+pub const INACTIVIDAD_MAX_S: u64 = 2700;
+/// Cada cuánto auditar directamente `colab sessions`/`usage` por si hubo sesiones huérfanas (10 min).
+pub const AUDITORIA_CADA_S: u64 = 600;
+const SESION: &str = "taller-cpu";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Accion {
+    Esperar,
+    ApagarPorInactividad,
+    AuditarSesiones,
+}
+
+/// Decisión pura sobre si toca esperar, apagar por inactividad o auditar sesiones remotas.
+pub fn evaluar_inactividad(
+    actividad_ts: Option<u64>,
+    hay_trabajos: bool,
+    ultima_auditoria_ts: Option<u64>,
+    ahora_s: u64,
+) -> Accion {
+    if hay_trabajos {
+        return Accion::Esperar;
+    }
+    if actividad_ts.is_some_and(|ts| ahora_s.saturating_sub(ts) >= INACTIVIDAD_MAX_S) {
+        return Accion::ApagarPorInactividad;
+    }
+    if ultima_auditoria_ts.is_none_or(|u| ahora_s.saturating_sub(u) >= AUDITORIA_CADA_S) {
+        return Accion::AuditarSesiones;
+    }
+    Accion::Esperar
+}
+
+/// Vigila la sesión Colab de `dev66`: solo actúa si `colab` y su keyring están instalados.
+pub fn vigilar(casa: &Path, log: &mut dyn FnMut(&str)) {
+    let colab = casa.join(".local/bin/colab");
+    let keyring = casa.join(".local/share/python_keyring/keyring_pass.cfg");
+    if !colab.is_file() || !keyring.is_file() {
+        return;
+    }
+    let dir = casa.join(".local/share/sentinela");
+    let act_path = dir.join("colab-actividad.ts");
+    let audit_path = dir.join("colab-auditoria.ts");
+    let trabajos_dir = dir.join("colab-trabajos");
+
+    let hay_trabajos = hay_marcas_activas(&trabajos_dir);
+    let act_ts = leer_u64(&act_path);
+    let audit_ts = leer_u64(&audit_path);
+    let ahora_s = crate::ahora();
+
+    match evaluar_inactividad(act_ts, hay_trabajos, audit_ts, ahora_s) {
+        Accion::Esperar => {}
+        Accion::ApagarPorInactividad => {
+            if detener_sesion(&colab, SESION) {
+                let _ = std::fs::remove_file(&act_path);
+                log(&format!("colab: sesión {SESION} apagada tras {INACTIVIDAD_MAX_S}s sin uso"));
+            }
+        }
+        Accion::AuditarSesiones => {
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(&audit_path, ahora_s.to_string());
+            auditar_huerfanas(&colab, &act_path, act_ts, ahora_s, log);
+        }
+    }
+}
+
+fn hay_marcas_activas(dir: &Path) -> bool {
+    let Ok(entradas) = std::fs::read_dir(dir) else { return false };
+    entradas.flatten().any(|e| {
+        let p = e.path();
+        if !p.is_file() { return false; }
+        // Marca de PID viva (si murió sin `trap`, la marca vieja de >2h caduca).
+        let fresca = e.metadata().and_then(|m| m.modified()).ok()
+            .and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() < 7200);
+        if !fresca { let _ = std::fs::remove_file(&p); }
+        fresca
+    })
+}
+
+fn auditar_huerfanas(
+    colab: &Path,
+    act_path: &Path,
+    act_ts: Option<u64>,
+    ahora_s: u64,
+    log: &mut dyn FnMut(&str),
+) {
+    let Some(salida) = correr_colab(colab, &["usage"]) else { return };
+    let asignadas = extraer_asignaciones(&salida).unwrap_or(0);
+    if asignadas == 0 {
+        let _ = std::fs::remove_file(act_path);
+        return;
+    }
+    let sin_uso_reciente = act_ts.is_none_or(|ts| ahora_s.saturating_sub(ts) >= INACTIVIDAD_MAX_S);
+    if asignadas <= 1 && !sin_uso_reciente { return; }
+    let Some(lista) = correr_colab(colab, &["sessions"]) else { return };
+    for nombre in extraer_nombres_sesiones(&lista) {
+        if (asignadas > 1 && nombre != SESION) || sin_uso_reciente {
+            if detener_sesion(colab, &nombre) {
+                log(&format!("colab vigía: cerrada sesión huérfana/duplicada '{nombre}' (asignadas={asignadas})"));
+            }
+        }
+    }
+    if sin_uso_reciente { let _ = std::fs::remove_file(act_path); }
+}
+
+pub fn extraer_asignaciones(usage: &str) -> Option<u64> {
+    for linea in usage.lines() {
+        if let Some(resto) = linea.trim().strip_prefix("Active assignments:") {
+            return resto.trim().parse::<u64>().ok();
+        }
+    }
+    None
+}
+
+fn extraer_nombres_sesiones(texto: &str) -> Vec<String> {
+    let mut salida = Vec::new();
+    for linea in texto.lines() {
+        let t = linea.trim();
+        if t.is_empty() || t.starts_with('[') || t.starts_with("Name") || t.starts_with('-') {
+            continue;
+        }
+        if let Some(primero) = t.split_whitespace().next() {
+            if primero.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                salida.push(primero.to_owned());
+            }
+        }
+    }
+    salida
+}
+
+fn detener_sesion(colab: &Path, sesion: &str) -> bool {
+    Command::new(colab)
+        .args(["stop", "-s", sesion])
+        .env("PYTHON_KEYRING_BACKEND", "keyrings.alt.file.PlaintextKeyring")
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+fn correr_colab(colab: &Path, args: &[&str]) -> Option<String> {
+    let out = Command::new(colab)
+        .args(args)
+        .env("PYTHON_KEYRING_BACKEND", "keyrings.alt.file.PlaintextKeyring")
+        .output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn leer_u64(ruta: &Path) -> Option<u64> {
+    std::fs::read_to_string(ruta).ok()?.trim().parse::<u64>().ok()
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn vigia_respeta_trabajos_y_corta_inactividad() {
+        assert_eq!(evaluar_inactividad(Some(100), true, None, 5000), Accion::Esperar);
+        assert_eq!(evaluar_inactividad(Some(1000), false, Some(1500), 1800), Accion::Esperar);
+        assert_eq!(evaluar_inactividad(Some(1000), false, Some(1000), 1700), Accion::AuditarSesiones);
+        assert_eq!(evaluar_inactividad(Some(1000), false, Some(3600), 1000 + INACTIVIDAD_MAX_S), Accion::ApagarPorInactividad);
+    }
+
+    #[test]
+    fn lee_asignaciones_y_sesiones() {
+        let u = "Current balance: 570.62 compute units\nUsage rate: 0.26/hr\nActive assignments: 2\n";
+        assert_eq!(extraer_asignaciones(u), Some(2));
+        let s = "[colab] Sessions:\nName   Status\n------ ------\ntaller-cpu READY\nextra READY\n";
+        assert_eq!(extraer_nombres_sesiones(s), vec!["taller-cpu", "extra"]);
+    }
+}

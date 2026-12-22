@@ -8,7 +8,7 @@ use std::path::PathBuf;
 mod cli;
 
 use clap::Parser;
-use cli::{Cli, Comando, ConfigComando, HookComando, RamComando, TallerComando};
+use cli::{Cli, ColabComando, Comando, ConfigComando, HookComando, RamComando, TallerComando};
 
 mod alcance;
 mod check;
@@ -55,12 +55,16 @@ fn comando(cli: Cli) -> i32 {
         Comando::Problemas { proyecto, json, area } => {
             sentinela_taller::diagnostico::problemas(proyecto.as_deref(), json, area.as_deref())
         }
-        Comando::Uso { horas } => sentinela_taller::uso::ejecutar(horas),
+        Comando::Uso { horas, motores } => sentinela_taller::uso::ejecutar(horas, motores),
         Comando::Ruta { proyecto } => sentinela_taller::gestion::pool::ruta(proyecto.as_deref()),
         Comando::Cola => cola(),
         Comando::Ram(accion) => {
             let accion = match accion { RamComando::Up => "up", RamComando::Down => "down", RamComando::Status => "status" };
             uno(sentinela_taller::ram::ejecutar(accion))
+        }
+        Comando::Colab(accion) => {
+            let accion = match accion { ColabComando::Up => "up", ColabComando::Status => "status", ColabComando::Stop => "stop" };
+            sentinela_taller::overflow::colab::ejecutar_cli(accion)
         }
         Comando::Alta { objetivo, area, aplicar } => {
             uno(sentinela_taller::proyectos::alta(objetivo.as_deref(), area.as_deref(), aplicar))

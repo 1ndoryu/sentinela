@@ -6,7 +6,12 @@
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "sentinela", version, about = "Gate y mando del taller en un solo binario")]
+#[command(
+    name = "sentinela",
+    version,
+    about = "Gate y mando del taller en un solo binario",
+    after_help = "GUÍA RÁPIDA POR INTENCIÓN (no elijas máquinas a mano):\n  sentinela cargo check | test <filtro>  -> enruta solo (R: 0,7s -> 66 -> Colab 8vCPU -> Freestyle)\n  sentinela cargo test <f> -- --ignored  -> inyecta --profile release-rapido y corre en Colab (8 vCPU)\n  sentinela check | sentinela test       -> análisis/pruebas oficiales en la 66 (emite sello)\n  sentinela colab up | status | stop     -> gestiona sesión Colab Pro (auto-apagado 45 min)\n  sentinela ruta | doctor | uso --motores -> foto del pool, salud/CU y top comandos lentos"
+)]
 pub struct Cli {
     #[command(subcommand)]
     pub comando: Comando,
@@ -145,11 +150,14 @@ pub enum Comando {
         #[arg(long)]
         area: Option<String>,
     },
-    /// Suites completas pedidas: ejecutadas con motivo o cortadas por el candado (SG-12).
+    /// Suites completas pedidas y telemetría unificada por motor (`--motores`).
     Uso {
         /// Solo los registros de las últimas N horas.
         #[arg(long)]
         horas: Option<u64>,
+        /// Tabla de runs, tiempos med/p95, MB, CU y top 5 lentos de `motores.log`.
+        #[arg(long)]
+        motores: bool,
     },
     /// Foto viva del pool y que motor elegira sentinela para cada accion (G3).
     Ruta {
@@ -161,6 +169,12 @@ pub enum Comando {
     /// Sesion RAM local del portatil: `ram up|down|status` (SG-22/L1).
     #[command(subcommand)]
     Ram(RamComando),
+    /// Sesion Colab Pro CPU High-RAM en dev66: `colab up|status|stop` (SG-23/K3).
+    #[command(
+        subcommand,
+        after_help = "Usa `taller-cpu` (--high-mem, 8 vCPU / 50 GiB, 0,26 CU/h). Se apaga sola tras 45 min sin uso."
+    )]
+    Colab(ColabComando),
     /// Da de alta un proyecto en `[[registro.proyectos]]` de `config.toml` (plan; escribe con `--aplicar`).
     Alta {
         /// Carpeta o id del proyecto; por defecto, el directorio actual.
@@ -296,8 +310,8 @@ pub enum Comando {
         #[arg(long)]
         area: Option<String>,
     },
-    /// Corre cargo en el taller con el entorno, el target y la base de datos de la rama.
-    /// Con --local-ram entre los args compila en la sesion RAM del portatil si aplica (SG-22/L2).
+    /// Corre cargo con enrutado automático (R: -> 66 -> Colab Pro 8vCPU -> Freestyle -> Instabox).
+    #[command(after_help = "EJEMPLOS:\n  sentinela cargo check -p mi-crate\n  sentinela cargo test mi_modulo\n  sentinela cargo test rd_e3 -- --ignored    (usa release-rapido en Colab 8vCPU)\n  sentinela cargo xwin build --release       (compila .exe fuera de la 66)")]
     Cargo {
         /// Subcomando y argumentos de cargo; todo lo que va detrás.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -395,6 +409,16 @@ pub enum Comando {
     /// Gestiona el taller (host remoto y modo) sin editar la config a mano.
     #[command(subcommand)]
     Taller(TallerComando),
+}
+
+#[derive(Subcommand)]
+pub enum ColabComando {
+    /// Enciende o mantiene viva la sesión `taller-cpu` (--high-mem, nunca GPU).
+    Up,
+    /// Muestra keyring, sesiones activas y balance de compute units.
+    Status,
+    /// Apaga la sesión `taller-cpu` al instante y confirma 0.00 CU/hr.
+    Stop,
 }
 
 #[derive(Subcommand)]

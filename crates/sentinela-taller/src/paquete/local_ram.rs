@@ -69,8 +69,14 @@ fn correr_local(cfg: &crate::taller::LocalRamCfg, plan: &Plan, libre: Option<f64
     if !path.is_empty() && !previa.is_empty() { path.push(';'); }
     path.push_str(&previa);
     cmd.env("PATH", path);
+    let inicio = std::time::Instant::now();
     match cmd.status() {
-        Ok(s) => Some(s.code().unwrap_or(1)),
+        Ok(s) => {
+            let codigo = s.code().unwrap_or(1);
+            let res = if codigo == 0 { "ok".to_owned() } else { format!("error:{codigo}") };
+            crate::uso::registrar_motor(&cfg.letra, &plan.id, &plan.args.join(" "), &res, inicio.elapsed().as_secs(), 0, 0, 0.0);
+            Some(codigo)
+        }
         Err(e) => {
             eprintln!("sentinela cargo: local-ram no pudo lanzar cargo ({e}); via taller");
             None

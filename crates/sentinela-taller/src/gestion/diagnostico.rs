@@ -70,6 +70,8 @@ fn informe_remoto(host: &str) -> Result<Vec<Comprobacion>> {
                  echo taller=$(test -d ~/taller && echo ok || echo falta); \
                  echo target=$(test -d /var/tmp/glory-target && echo ok || echo falta); \
                  echo disco=$(df -BG --output=avail / | tail -1 | tr -dc 0-9); \
+                 echo colab=$(test -f ~/.local/share/python_keyring/keyring_pass.cfg && echo ok || echo falta); \
+                 echo colab_cu=$(PATH=\"$HOME/.local/bin:$PATH\" PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring colab usage 2>/dev/null | tr '\\n' '|' | sed 's/|$//' || echo sin-datos); \
                  echo lentos=$(test -f ~/.local/share/cm-heavy/esperas.log && tail -n 200 ~/.local/share/cm-heavy/esperas.log | awk '/estado=fin/ { for(i=1;i<=NF;i++) if ($i ~ /^espera=[0-9]+s$/) { s=$i; gsub(/[^0-9]/,\"\",s); if (s+0 >= 300) c++ } } END { print c+0 }' || echo 0)";
     let salida = std::process::Command::new("ssh")
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, orden])
@@ -87,14 +89,16 @@ fn interpretar(texto: &str) -> Vec<Comprobacion> {
         let Some((clave, valor)) = linea.trim().split_once('=') else { continue };
         let ok = match clave {
             "disco" => valor.parse::<u64>().is_ok_and(|gb| gb >= 15),
-            "lentos" => true,
+            "lentos" | "colab_cu" => true,
             _ => valor == "ok",
         };
         let detalle = match clave {
             "disco" => format!("{valor} GB libres (mínimo 15)"),
+            "colab" => if valor == "ok" { "keyring OAuth presente en dev66".into() } else { "falta keyring en dev66 (`sentinela colab status`)".into() },
+            "colab_cu" => valor.replace('|', " | "),
             "lentos" => match valor.parse::<u64>().unwrap_or(0) {
                 0 => "0 jobs >= 5 min en los últimos 200 de esperas.log".to_owned(),
-                n => format!("{n} jobs >= 5 min en esperas.log (candidatos a Colab Pro / Sengi Basic 8)"),
+                n => format!("{n} jobs >= 5 min en esperas.log (enrutar con `sentinela cargo`)"),
             },
             _ => valor.to_owned(),
         };
