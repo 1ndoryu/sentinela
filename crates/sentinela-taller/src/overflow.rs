@@ -260,18 +260,29 @@ fn freestyle_en_marcha(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -
     }
     false
 }
+fn instabox_id<'a>(w: &'a TrabajadorOverflow, env: &'a BTreeMap<String, String>) -> &'a str {
+    env.get("INSTABOX_MACHINE_ID").map(String::as_str).filter(|s| !s.is_empty()).unwrap_or(&w.maquina)
+}
+
+fn idempotency_key(accion: &str) -> String {
+    let ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("sentinela-{accion}-{ns}")
+}
+
 fn pausar_despues(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) {
     if w.tipo == "instabox" {
-        // Suspend desacoplado (10 s de gracia): sin clave, la maquina se autopausa por inactividad.
+        // Suspend desacoplado (10 s de gracia): requiere ID de maquina e Idempotency-Key.
         if let Some(clave) = env.get("INSTABOX_API_KEY") {
-            let url = format!("https://api.instabox.sh/v1/machines/{}/suspend", w.maquina);
+            let id = instabox_id(w, env);
+            let idem = idempotency_key("suspend");
+            let url = format!("https://api.instabox.sh/v1/machines/{id}/suspend");
             let mut cmd = if cfg!(windows) {
                 let mut c = Command::new("cmd");
-                c.args(["/C", &format!("timeout /t 10 /nobreak >nul && curl.exe -s -o NUL -X POST -H \"X-API-Key: %INSTABOX_API_KEY%\" {}", url)]);
+                c.args(["/C", &format!("timeout /t 10 /nobreak >nul && curl.exe -s -o NUL -X POST -H \"X-API-Key: %INSTABOX_API_KEY%\" -H \"Idempotency-Key: {idem}\" {url}")]);
                 c
             } else {
                 let mut c = Command::new("sh");
-                c.args(["-c", &format!("sleep 10; curl -s -o /dev/null -X POST -H \"X-API-Key: $INSTABOX_API_KEY\" {}", url)]);
+                c.args(["-c", &format!("sleep 10; curl -s -o /dev/null -X POST -H \"X-API-Key: $INSTABOX_API_KEY\" -H \"Idempotency-Key: {idem}\" {url}")]);
                 c
             };
             let _ = cmd.env("INSTABOX_API_KEY", clave).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
@@ -432,10 +443,12 @@ fn freestyle_cmd(env: &BTreeMap<String, String>) -> (Command, ()) {
 fn instabox_api(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, accion: &str) -> bool {
     use std::io::Write;
     let Some(clave) = env.get("INSTABOX_API_KEY") else { return false };
-    let url = format!("https://api.instabox.sh/v1/machines/{}/{}", w.maquina, accion);
+    let id = instabox_id(w, env);
+    let idem = idempotency_key(accion);
+    let url = format!("https://api.instabox.sh/v1/machines/{id}/{accion}");
     let nulo = if cfg!(windows) { "NUL" } else { "/dev/null" };
     let mut cmd = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
-    cmd.args(["-s", "-o", nulo, "-w", "%{http_code}", "-X", "POST", "-K", "-", &url])
+    cmd.args(["-s", "-o", nulo, "-w", "%{http_code}", "-X", "POST", "-H", &format!("Idempotency-Key: {idem}"), "-K", "-", &url])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut hijo = match cmd.spawn() { Ok(h) => h, Err(_) => return false };
     if let Some(mut stdin) = hijo.stdin.take() {
