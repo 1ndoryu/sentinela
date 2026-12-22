@@ -9,6 +9,8 @@ Mantener el contrato en un sitio deja las dos mitades probables por separado.
 parado» (0) y de «está en deriva» (2): el gate y el tablero deciden por el número, no por el texto. */
 
 use std::path::PathBuf;
+mod scripts;
+use scripts::bloqueo_script;
 
 use sentinela_taller::ciclo::{self, arranque, Informe};
 use sentinela_taller::contexto::Contexto;
@@ -358,6 +360,10 @@ pub fn run(comando: &[String], colab: bool, proyecto: &Option<String>, area: &Op
     }
     if !colab {
         if let Some(msg) = bloqueo_run(comando) {
+            eprintln!("{msg}");
+            return 75;
+        }
+        if let Some(msg) = bloqueo_script(comando) {
             eprintln!("{msg}");
             return 75;
         }
