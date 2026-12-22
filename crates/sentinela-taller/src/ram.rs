@@ -118,7 +118,11 @@ pub fn entorno_para_con(cfg: &LocalRamCfg, proyecto: &str, libre: Option<f64>, l
     env
 }
 
-/// Ruta a `lld-link.exe` del toolchain MSVC (en `gcc-ld/`), si existe (L6). Solo Windows.
+/// Ruta a `rust-lld.exe` del toolchain MSVC (en `bin/`), si existe (L6). Solo Windows.
+///
+/// [por que `rust-lld.exe` y no `gcc-ld/lld-link.exe`] Al fijar un linker con `lld` en el
+/// nombre, `rustc` invoca con `-flavor link`; `rust-lld.exe` lo acepta, mientras que
+/// `gcc-ld/lld-link.exe` ya fijó el sabor por `argv[0]` y rechaza `link` como fichero.
 pub fn lld_link() -> Option<PathBuf> {
     if !cfg!(windows) { return None; }
     let rustc = std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".cargo").join("bin").join("rustc.exe"))
@@ -126,7 +130,7 @@ pub fn lld_link() -> Option<PathBuf> {
     let salida = Command::new(rustc).args(["--print", "sysroot"]).output().ok()?;
     if !salida.status.success() { return None; }
     let sysroot = String::from_utf8_lossy(&salida.stdout).trim().to_owned();
-    let candidato = PathBuf::from(sysroot).join("lib").join("rustlib").join("x86_64-pc-windows-msvc").join("bin").join("gcc-ld").join("lld-link.exe");
+    let candidato = PathBuf::from(sysroot).join("lib").join("rustlib").join("x86_64-pc-windows-msvc").join("bin").join("rust-lld.exe");
     candidato.is_file().then_some(candidato)
 }
 
