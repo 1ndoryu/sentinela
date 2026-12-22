@@ -253,7 +253,7 @@ fn fin_redireccion_inocua(c: &[char], i: usize) -> Option<usize> {
     const NULO: [char; 9] = ['/', 'd', 'e', 'v', '/', 'n', 'u', 'l', 'l'];
     if c.get(j..j + NULO.len()) == Some(&NULO) {
         let fin = j + NULO.len();
-        let sigue_ok = c.get(fin).map_or(true, |x| !x.is_ascii_alphanumeric() && *x != '_' && *x != '/');
+        let sigue_ok = c.get(fin).is_none_or(|x| !x.is_ascii_alphanumeric() && *x != '_' && *x != '/');
         if sigue_ok { return Some(fin); }
     }
     if c.get(j) == Some(&'&') {
