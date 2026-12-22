@@ -35,7 +35,7 @@ real se corrige aquí en la misma tarea.
 
 - [ ] `SG-20` — **`sentinela app` no soporta el standalone GUI de los plugins de la base.** La ficha de `separador-vst` no declara `appEscritorio` (la ruta Tauri exige `src-tauri/`, que un VST de `plugin-base` no tiene) y un `appCli` se prueba con `--version`, que un binario `windows_subsystem = "windows"` no contesta (y `probar` usa `output()` sin timeout: abriría la ventana y colgaría). Hoy el `.exe` se saca a mano con front + `sentinela cargo xwin build` y se trae por `sentinela run`. Hecho cuando `app` acepte una declaración para binario GUI (paquete + binario + instalado): compila en el taller con `cargo xwin` (front previo si el plugin empotra `dist`), verifica por tamaño/hash sin lanzar la ventana e instala atómico; `sentinela app separador-vst` deja el ejecutable listo sin pasos manuales.
 
-- [ ] `SG-23` — **Trabajadores efímeros, despliegues rápidos y endurecimiento de RAM local para eliminar esperas largas (`sentinela`, Pistas 1, 1.5, 3, 4 y 5; `coolify-manager-rs`, Pista 2 / `CM-BUILD-EFIMERO`).** Ya completadas: **Pista 1** (F0–F7, Freestyle/Instabox), **Pista 1.5** (`E0–E4`), **Pista 2** (`D0–D3`, `CM-BUILD-EFIMERO` cerrada con piloto real en `inmobiliaria`), **Pista 4** (`L0–L3, L5, L6`, activa en `R:`) y **Pista 5** (`G0–G4`); de **Pista 3** ya cerrados `C1` (`build-exe.yml` en Sengi Basic 8 verificado con `.exe` + `sha256`) y `C3` (observabilidad y alertas en `doctor`). Pendiente en `Agente/planes/plan-trabajadores-efimeros-2026-12-21.md`: **`C0`/`C2`** (verificación `!nproc` en Colab Pro CPU High-RAM desde navegador + benchmark DSP `--ignored` con `opt-level = 3`) y **`L4`** (evaluación `.exe` nativo en `R:` cuando el portátil tenga `>= 5 GB` libres). Hecho cuando `C0`/`C2` queden verificados según el DoD del plan maestro.
+- [ ] `SG-23` — **Trabajadores efímeros, despliegues rápidos y endurecimiento de RAM local para eliminar esperas largas (`sentinela`, Pistas 1, 1.5, 3, 4 y 5; `coolify-manager-rs`, Pista 2 / `CM-BUILD-EFIMERO`).** Ya completadas: **Pista 1** (F0–F7, Freestyle/Instabox), **Pista 1.5** (`E0–E4`), **Pista 2** (`D0–D3`, `CM-BUILD-EFIMERO` cerrada con piloto real en `inmobiliaria`), **Pista 4** (`SG-22` + `L4` + `L6`, `rust-lld.exe` en `R:`) y **Pista 5** (`G0–G4`); de **Pista 3** ya cerrados `C1` (`build-exe.yml` en Sengi Basic 8, **64 s** en caliente) y `C3` (observabilidad y alertas en `doctor`). Pendiente únicamente en `Agente/planes/plan-trabajadores-efimeros-2026-12-21.md`: **`C0`/`C2`** (verificación `!nproc` en Colab Pro CPU High-RAM desde navegador + benchmark DSP `--ignored` con `opt-level = 3`). Hecho cuando `C0`/`C2` queden verificados según el DoD del plan maestro.
 
 
 ## Bloqueos
@@ -46,6 +46,6 @@ real se corrige aquí en la misma tarea.
 
 ## Planes activos
 
-- `Agente/planes/plan-trabajadores-efimeros-2026-12-21.md` — `SG-23` — Pistas 1, 1.5, 2, 4 y 5 cerradas; quedan `C0`/`C2` (Colab Pro + benchmark DSP) y `L4` (`.exe` en `R:` con RAM >= 5 GB).
+- `Agente/planes/plan-trabajadores-efimeros-2026-12-21.md` — `SG-23` — Pistas 1, 1.5, 2, 4 (`L4`/`L6` incluidos) y 5 cerradas; solo queda `C0`/`C2` (Colab Pro + benchmark DSP).
 
 
