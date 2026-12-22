@@ -62,8 +62,7 @@ mod pruebas {
         let pid = std::process::id();
         assert!(std::fs::write(&buzon, format!("pid={pid}\tproyecto=demo\tcmd=sleep 1\tdesde=2026-12-22 23:00:00")).is_ok());
         let Ok(archivo) = std::fs::OpenOptions::new().write(true).open(&buzon) else {
-            assert!(false);
-            return;
+            panic!("no se pudo abrir el buzon de prueba");
         };
         let hace = SystemTime::now() - Duration::from_secs(125);
         assert!(archivo.set_times(std::fs::FileTimes::new().set_modified(hace)).is_ok());
