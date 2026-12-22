@@ -2,7 +2,8 @@
 
 [por que en `sentinela vigilar` y no solo un proceso hijo] Un `sleep` suelto muere si cae el
 terminal o la conexión SSH. El cron `sentinela vigilar` ya corre cada minuto en `dev66`: si no
-hay trabajos activos y la última actividad supera 45 min (o hay sesiones duplicadas), apaga la VM. */
+hay trabajos activos y la última actividad supera 45 min (o hay una sesión `taller-cpu` que ya
+no se usa), apaga la sesión. SG-35: solo cierra `taller-cpu`; las sesiones ajenas se registran. */
 
 use std::path::Path;
 use std::process::Command;
@@ -101,12 +102,25 @@ fn auditar_huerfanas(
     let sin_uso_reciente = act_ts.is_none_or(|ts| ahora_s.saturating_sub(ts) >= INACTIVIDAD_MAX_S);
     if asignadas <= 1 && !sin_uso_reciente { return; }
     let Some(lista) = correr_colab(colab, &["sessions"]) else { return };
-    for nombre in extraer_nombres_sesiones(&lista) {
-        if ((asignadas > 1 && nombre != SESION) || sin_uso_reciente) && detener_sesion(colab, &nombre) {
-            log(&format!("colab vigía: cerrada sesión huérfana/duplicada '{nombre}' (asignadas={asignadas})"));
+    let nombres = extraer_nombres_sesiones(&lista);
+    for nombre in &nombres {
+        if nombre != SESION {
+            log(&format!("colab vigía: sesión ajena '{nombre}' detectada; no se cierra"));
+        }
+    }
+    for nombre in sesiones_a_cerrar(&nombres, sin_uso_reciente) {
+        if detener_sesion(colab, nombre) {
+            log(&format!("colab vigía: cerrada sesión '{nombre}' (asignadas={asignadas}, sin uso reciente)"));
         }
     }
     if sin_uso_reciente { let _ = std::fs::remove_file(act_path); }
+}
+
+/// SG-35: solo se cierra la sesión gestionada por sentinela (`taller-cpu`) cuando no hay uso
+/// reciente; las sesiones ajenas (p. ej. `stems`) nunca se tocan.
+fn sesiones_a_cerrar<'a>(nombres: &'a [String], sin_uso_reciente: bool) -> Vec<&'a str> {
+    if !sin_uso_reciente { return Vec::new(); }
+    nombres.iter().filter(|n| n.as_str() == SESION).map(String::as_str).collect()
 }
 
 pub fn extraer_asignaciones(usage: &str) -> Option<u64> {
@@ -120,10 +134,26 @@ pub fn extraer_asignaciones(usage: &str) -> Option<u64> {
 
 fn extraer_nombres_sesiones(texto: &str) -> Vec<String> {
     let mut salida = Vec::new();
+    let valido = |nombre: &str| {
+        !nombre.is_empty()
+            && !nombre.eq_ignore_ascii_case("colab")
+            && nombre.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    };
     for linea in texto.lines() {
+        let t = linea.trim();
+        // Formato del CLI actual: `[stems] gpu-t4... | Hardware: ...`; `[colab] ...` son avisos.
+        if let Some(resto) = t.strip_prefix('[') {
+            if let Some((nombre, _)) = resto.split_once(']') {
+                let nombre = nombre.trim();
+                if valido(nombre) && !salida.iter().any(|n| n == nombre) {
+                    salida.push(nombre.to_owned());
+                }
+            }
+            continue;
+        }
         let limpia = linea.replace(['│', '┃', '|'], " ");
         let t = limpia.trim();
-        if t.is_empty() || t.starts_with('[') || t.chars().all(|c| "─━-+=".contains(c)) {
+        if t.is_empty() || t.chars().all(|c| "─━-+=".contains(c)) {
             continue;
         }
         let Some(primero) = t.split_whitespace().next() else { continue };
@@ -131,7 +161,7 @@ fn extraer_nombres_sesiones(texto: &str) -> Vec<String> {
         if matches!(baja.as_str(), "name" | "session" | "sesión" | "sesion" | "id") {
             continue;
         }
-        if primero.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        if valido(primero) && !salida.iter().any(|n| n == primero) {
             salida.push(primero.to_owned());
         }
     }
@@ -176,5 +206,15 @@ mod pruebas {
         assert_eq!(extraer_asignaciones(u), Some(2));
         let s = "[colab] Sessions:\n│ Name       │ Status │\n│────────────┼────────│\n│ taller-cpu │ READY  │\n│ extra      │ READY  │\n";
         assert_eq!(extraer_nombres_sesiones(s), vec!["taller-cpu", "extra"]);
+    }
+
+    #[test]
+    fn reconoce_corchetes_y_solo_cierra_taller_cpu() {
+        let s = "[colab] Pruned 1 stale local session(s).\n[stems] gpu-t4-s-usc1b1-fj31wusrqzt2 | Hardware: T4\n[taller-cpu] cpu-high-8 | Hardware: CPU\n";
+        let nombres = extraer_nombres_sesiones(s);
+        assert_eq!(nombres, vec!["stems".to_owned(), "taller-cpu".to_owned()]);
+        assert_eq!(sesiones_a_cerrar(&nombres, true), vec!["taller-cpu"]);
+        assert!(sesiones_a_cerrar(&nombres, false).is_empty());
+        assert!(sesiones_a_cerrar(&["stems".to_owned()], true).is_empty());
     }
 }
