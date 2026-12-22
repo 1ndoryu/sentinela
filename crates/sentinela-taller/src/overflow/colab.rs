@@ -158,12 +158,12 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
          echo \"__SENTINELA_COLAB_BYTES__=$(wc -c < \"$TAR\" | tr -d ' ')\"; \
          B0=$(date +%s); \
          ACT=$(cat \"$BASE/colab-actividad.ts\" 2>/dev/null || echo 0); \
-         if [ $(($(date +%s) - ACT)) -ge 300 ]; then \
-           (! colab status -s {ses} 2>&1 | grep -qiE 'not found|error' || colab new -s {ses} --high-mem); \
-         fi; \
+         crear() {{ ( if command -v flock >/dev/null 2>&1; then flock 9; fi; \
+           (! colab status -s {ses} 2>&1 | grep -qiE 'not found|error' || colab new -s {ses} --high-mem) ) 9>\"$BASE/colab-crear.lock\"; }}; \
+         if [ $(($(date +%s) - ACT)) -ge 300 ]; then crear; fi; \
          echo \"__SENTINELA_COLAB_BOOT__=$(($(date +%s)-B0))\"; \
          if ! colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; then \
-           colab new -s {ses} --high-mem && colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; \
+           crear && colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; \
          fi; \
          rm -f \"$TAR\"; \
          printf '%s' {b64} | base64 -d > \"$SCR\"; \
@@ -240,7 +240,9 @@ pub fn ejecutar_cli(accion: &str) -> i32 {
             "bash -lc {}",
             cita(&format!(
                 "{ENV_COLAB}; mkdir -p \"$HOME/.local/share/sentinela\"; \
-                 (! colab status -s {SESION_DEFECTO} 2>&1 | grep -qiE 'not found|error' || colab new -s {SESION_DEFECTO} --high-mem); \
+                 ( if command -v flock >/dev/null 2>&1; then flock 9; fi; \
+                   (! colab status -s {SESION_DEFECTO} 2>&1 | grep -qiE 'not found|error' || colab new -s {SESION_DEFECTO} --high-mem) \
+                 ) 9>\"$HOME/.local/share/sentinela/colab-crear.lock\"; \
                  date +%s > \"$HOME/.local/share/sentinela/colab-actividad.ts\"; \
                  colab status -s {SESION_DEFECTO}; colab usage"
             ))
@@ -260,8 +262,9 @@ pub fn ejecutar_cli(accion: &str) -> i32 {
                  colab usage"
             ))
         ),
+        "limpiar" => format!("bash -lc {}", cita(&script_limpiar_huerfanas())),
         _ => {
-            eprintln!("sentinela colab: usa up | status | stop");
+            eprintln!("sentinela colab: usa up | status | stop | limpiar");
             return 64;
         }
     };
@@ -272,6 +275,17 @@ pub fn ejecutar_cli(accion: &str) -> i32 {
     };
     super::creditos::guardar_colab_si_presente(&cola);
     codigo
+}
+
+/// SG-41: libera asignaciones Colab activas sin sesión local (`[?]`), p. ej. una huérfana
+/// creada al duplicar `taller-cpu`; no toca las sesiones locales de este equipo.
+fn script_limpiar_huerfanas() -> String {
+    format!(
+        "{ENV_COLAB}; PY=\"$HOME/.local/share/uv/tools/google-colab-cli/bin/python\"; \
+         test -x \"$PY\" || {{ echo 'falta python de colab CLI'; exit 1; }}; \
+         \"$PY\" -c 'from colab_cli.common import state; l, a = state.sync_sessions(); k = {{s.endpoint for s in l.values()}}; h = [x for x in a if x.endpoint not in k]; [state.client.unassign(x.endpoint) for x in h]; print(\"huerfanas=\" + str(len(h)))'; \
+         colab usage 2>/dev/null || true"
+    )
 }
 
 fn ssh_taller(host: &str) -> Command {
@@ -352,6 +366,25 @@ mod pruebas {
             reescribir_rutas_target("/var/tmp/glory-target/replica-sonido_main/release-rapido/replica-sonido copiar", "replica-sonido"),
             "/content/target/replica-sonido/release-rapido/replica-sonido copiar"
         );
+    }
+
+    #[test]
+    fn script_colab_serializa_creacion_con_candado() {
+        let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[] };
+        let s = script_dev66_con(&dest, &w, "echo ok", 60);
+        assert!(s.contains("colab-crear.lock"));
+        assert!(s.contains("flock 9"));
+        assert!(s.contains("crear() {"));
+    }
+
+    #[test]
+    fn limpiar_huerfanas_usa_la_api_de_colab_solo_con_endpoints_sin_sesion_local() {
+        let s = script_limpiar_huerfanas();
+        assert!(s.contains("sync_sessions"));
+        assert!(s.contains("state.client.unassign"));
+        assert!(s.contains("not in k"));
+        assert!(s.contains("colab usage"));
     }
 
     #[test]

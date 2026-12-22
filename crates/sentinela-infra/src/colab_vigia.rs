@@ -103,6 +103,9 @@ fn auditar_huerfanas(
     if asignadas <= 1 && !sin_uso_reciente { return; }
     let Some(lista) = correr_colab(colab, &["sessions"]) else { return };
     let nombres = extraer_nombres_sesiones(&lista);
+    for nombre in extraer_nombres_invalidos(&lista) {
+        log(&format!("colab vigía: sesión ajena con nombre desconocido '{nombre}' detectada; no se cierra"));
+    }
     for nombre in &nombres {
         if nombre != SESION {
             log(&format!("colab vigía: sesión ajena '{nombre}' detectada; no se cierra"));
@@ -166,6 +169,25 @@ fn extraer_nombres_sesiones(texto: &str) -> Vec<String> {
     salida
 }
 
+/// SG-41: nombres entre corchetes que no son válidos (p. ej. `[?]`); se avisan, no se cierran.
+fn extraer_nombres_invalidos(texto: &str) -> Vec<String> {
+    let mut salida = Vec::new();
+    for linea in texto.lines() {
+        let t = linea.trim();
+        let Some(resto) = t.strip_prefix('[') else { continue };
+        let Some((nombre, _)) = resto.split_once(']') else { continue };
+        let nombre = nombre.trim();
+        let invalido = !nombre.is_empty()
+            && !nombre.eq_ignore_ascii_case("colab")
+            && !nombre_valido(nombre)
+            && !salida.iter().any(|n| n == nombre);
+        if invalido {
+            salida.push(nombre.to_owned());
+        }
+    }
+    salida
+}
+
 fn detener_sesion(colab: &Path, sesion: &str) -> bool {
     Command::new(colab)
         .args(["stop", "-s", sesion])
@@ -214,5 +236,15 @@ mod pruebas {
         assert_eq!(sesiones_a_cerrar(&nombres, true), vec!["taller-cpu"]);
         assert!(sesiones_a_cerrar(&nombres, false).is_empty());
         assert!(sesiones_a_cerrar(&["stems".to_owned()], true).is_empty());
+    }
+
+    #[test]
+    fn avisa_nombres_invalidos_como_interrogante_sin_cerrarlos() {
+        let s = "[?] m-hm-euw4c0 | Hardware: CPU\n[taller-cpu] m-hm-use4b | Hardware: CPU\n[stems] gpu-t4 | Hardware: T4\n";
+        let validos = extraer_nombres_sesiones(s);
+        assert_eq!(validos, vec!["taller-cpu".to_owned(), "stems".to_owned()]);
+        assert_eq!(extraer_nombres_invalidos(s), vec!["?".to_owned()]);
+        assert_eq!(sesiones_a_cerrar(&validos, true), vec!["taller-cpu"]);
+        assert!(sesiones_a_cerrar(&extraer_nombres_invalidos(s), true).is_empty());
     }
 }

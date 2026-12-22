@@ -63,7 +63,7 @@ fn comando(cli: Cli) -> i32 {
             uno(sentinela_taller::ram::ejecutar(accion))
         }
         Comando::Colab(accion) => {
-            let accion = match accion { ColabComando::Up => "up", ColabComando::Status => "status", ColabComando::Stop => "stop" };
+            let accion = match accion { ColabComando::Up => "up", ColabComando::Status => "status", ColabComando::Stop => "stop", ColabComando::Limpiar => "limpiar" };
             sentinela_taller::overflow::colab::ejecutar_cli(accion)
         }
         Comando::Alta { objetivo, area, aplicar } => {

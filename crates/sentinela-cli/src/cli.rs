@@ -172,10 +172,10 @@ pub enum Comando {
     /// Sesion RAM local del portatil: `ram up|down|status|limpiar` (SG-22/L1, SG-30).
     #[command(subcommand)]
     Ram(RamComando),
-    /// Sesion Colab Pro CPU High-RAM en dev66: `colab up|status|stop` (SG-23/K3).
+    /// Sesion Colab Pro CPU High-RAM en dev66: `colab up|status|stop|limpiar` (SG-23/K3, SG-41).
     #[command(
         subcommand,
-        after_help = "Usa `taller-cpu` (--high-mem, 8 vCPU / 50 GiB, 0,26 CU/h). Se apaga sola tras 45 min sin uso."
+        after_help = "Usa `taller-cpu` (--high-mem, 8 vCPU / 50 GiB, 0,26 CU/h). Se apaga sola tras 45 min sin uso; `limpiar` libera asignaciones huérfanas `[?]`."
     )]
     Colab(ColabComando),
     /// Da de alta un proyecto en `[[registro.proyectos]]` de `config.toml` (plan; escribe con `--aplicar`).
@@ -425,6 +425,8 @@ pub enum ColabComando {
     Status,
     /// Apaga la sesión `taller-cpu` al instante y confirma 0.00 CU/hr.
     Stop,
+    /// Libera asignaciones Colab activas sin sesión local (las que `colab sessions` muestra como `[?]`).
+    Limpiar,
 }
 
 #[derive(Subcommand)]
