@@ -11,7 +11,12 @@ use super::cargo::{Opciones, Plan};
 pub(super) fn correr_local_si_aplica(ctx: &Contexto, op: &Opciones, plan: &Plan) -> Option<i32> {
     if !cfg!(windows) || !(op.local_ram || ctx.taller.local_ram.activo) { return None; }
     let sub = plan.args.first().map(String::as_str).unwrap_or("");
-    if !matches!(sub, "check" | "clippy" | "build" | "test") || plan.nombre_bd.is_some() { return None; }
+    if !matches!(sub, "check" | "clippy" | "build" | "test") { return None; }
+    // BD explicita en config -> al taller (alli vive la base); el nombre derivado del paquete no excluye.
+    let con_bd = ctx.taller.proyectos.get(&plan.id).and_then(|p| p.basedatos.as_ref()).is_some();
+    if con_bd { return None; }
+    // Suite sin filtro: en la 66 (el candado SG-12 manda y el target completo no cabe en 3 GB).
+    if sub == "test" && !super::cargo::tiene_filtro(&plan.args[1..]) { return None; }
     let cfg = &ctx.taller.local_ram;
     if !crate::ram::sesion_activa(cfg) {
         if op.local_ram { eprintln!("sentinela cargo: --local-ram sin sesion RAM (sentinela ram up); via taller"); }
