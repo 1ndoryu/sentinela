@@ -35,6 +35,8 @@ real se corrige aquí en la misma tarea.
 
 - [ ] `SG-20` — **`sentinela app` no soporta el standalone GUI de los plugins de la base.** La ficha de `separador-vst` no declara `appEscritorio` (la ruta Tauri exige `src-tauri/`, que un VST de `plugin-base` no tiene) y un `appCli` se prueba con `--version`, que un binario `windows_subsystem = "windows"` no contesta (y `probar` usa `output()` sin timeout: abriría la ventana y colgaría). Hoy el `.exe` se saca a mano con front + `sentinela cargo xwin build` y se trae por `sentinela run`. Hecho cuando `app` acepte una declaración para binario GUI (paquete + binario + instalado): compila en el taller con `cargo xwin` (front previo si el plugin empotra `dist`), verifica por tamaño/hash sin lanzar la ventana e instala atómico; `sentinela app separador-vst` deja el ejecutable listo sin pasos manuales.
 
+- [ ] `SG-25` — **Acelerar y medir `sentinela self-install` (`remoto.rs` y `build-exe.yml`):** hoy compila `--release` (`lto = "thin"`) con `3` jobs dentro de `cm-heavy` de la `66` en silencio total (`>/tmp/sentinela-self.log`, `~3–5 min` sin quedar en `motores.log`). Hecho cuando: (1) compile el binario Linux x86_64 fuera de la `66` (job paralelo en Sengi Basic 8 de `build-exe.yml` o en `colab-1` 8 vCPU con instalación atómica + `.prev`, manteniendo la `66` solo como respaldo); (2) imprima progreso/resumen (`[sentinela -> motor | self-install]`) y registre duración/motor en `motores.log`. · prioridad: media · urgencia: normal
+
 
 ## Bloqueos
 
