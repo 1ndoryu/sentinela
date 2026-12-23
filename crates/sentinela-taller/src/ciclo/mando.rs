@@ -15,6 +15,7 @@ use std::path::Path;
 use crate::contexto::Contexto;
 use crate::estado::{self, EstadoTunel};
 use crate::ficha::{Ficha, Modo};
+use crate::rutas::Rutas;
 use crate::procesos;
 use crate::{transporte, tunel};
 
@@ -141,20 +142,32 @@ fn intentar_status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool) -> any
         Some(id) => vec![ctx.ficha(id)?],
         None => ctx.registro.proyectos.iter().collect(),
     };
-    let mut lineas = Vec::new();
-    let mut deriva = false;
     // Un ignorado (p. ej. una herramienta retirada) no sale en el listado general; `status <id>`
     // y `--con-ignorados` lo siguen enseñando.
     let ignorados = crate::gestion::proyectos::leer_ignorados(&crate::gestion::proyectos::ruta_ignorados());
+    let mut objetivos: Vec<(&Ficha, Modo, Rutas)> = Vec::new();
     for ficha in fichas {
         // Un proyecto sin servicio no tiene nada que sondear: se dice y se sigue.
         if ficha.sin_servicio && id.is_none() && !con_ignorados { continue; }
         if id.is_none() && !con_ignorados && ignorados.contains_key(&ficha.id) { continue; }
         let modo = ficha.modo_efectivo(None);
         let rutas = ctx.rutas(ficha, &ctx.rama(ficha));
-        let s = estado_arranque::situacion(ctx, ficha, modo, &rutas);
+        objetivos.push((ficha, modo, rutas));
+    }
+    // SG-69 REV-20: 3 sondas a la vez como mucho (cada una abre ssh a la 66); el orden se conserva.
+    let mut situaciones: Vec<Situacion> = Vec::with_capacity(objetivos.len());
+    for grupo in objetivos.chunks(3) {
+        let medidos: Vec<Situacion> = std::thread::scope(|s| {
+            let handles: Vec<_> = grupo.iter().map(|(ficha, modo, rutas)| s.spawn(|| estado_arranque::situacion(ctx, ficha, *modo, rutas))).collect();
+            handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Situacion::Deriva("hilo de status en pánico".to_owned()))).collect()
+        });
+        situaciones.extend(medidos);
+    }
+    let mut lineas = Vec::new();
+    let mut deriva = false;
+    for ((ficha, _, _), s) in objetivos.iter().zip(situaciones.iter()) {
         if matches!(s, Situacion::Deriva(_)) { deriva = true; }
-        lineas.push(format!("{:<28} {}", ficha.id, describir(&s)));
+        lineas.push(format!("{:<28} {}", ficha.id, describir(s)));
     }
     if lineas.is_empty() {
         return Ok(Informe::ok("status: no hay proyectos con servicio en el registro"));

@@ -95,10 +95,15 @@ pub fn delegar_manifiesto(host: &str, orden: &str, manifiesto: &sentinela_alcanc
 }
 
 /// Orden remota que copia un fichero recibido por stdin y devuelve su sha256 al final.
-fn orden_docs_sync(destino: &str) -> String {
-    let dir = destino.rsplit_once('/').map(|(d, _)| d).unwrap_or(destino);
-    let tmp = format!("{destino}.tmp-sync");
-    format!("mkdir -p {dir} && cat > {tmp} && mv {tmp} {destino} && sha256sum {destino}")
+/// Orden remota por lote (SG-69 REV-23): un solo ssh lee todos los ficheros de stdin,
+/// `head -c <tam>` por fichero, verifica su sha256 y los mueve en atómico.
+/// `archivos`: `(destino, tamano, sha256)` en el orden en que van los bytes en stdin.
+fn orden_docs_sync_lote(archivos: &[(String, u64, String)]) -> String {
+    let mut orden = String::from("leer() { dest=\"$1\"; tam=\"$2\"; sha=\"$3\"; dir=$(dirname \"$dest\"); mkdir -p \"$dir\"; tmp=\"$dest.tmp-sync\"; head -c \"$tam\" > \"$tmp\"; test \"$(sha256sum \"$tmp\" | cut -d' ' -f1)\" = \"$sha\" || { echo \"docs-sync: sha distinto en $dest\" >&2; exit 1; }; mv \"$tmp\" \"$dest\"; echo \"OK $dest $sha\"; }; ");
+    for (destino, tamano, sha) in archivos {
+        orden.push_str(&format!("leer \"{destino}\" {tamano} \"{sha}\"; "));
+    }
+    orden
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -142,16 +147,22 @@ fn archivos_docs_sync(area: &std::path::Path, casa: &std::path::Path) -> Vec<(st
 pub fn docs_sync(host: &str, area: &std::path::Path, casa: &std::path::Path) -> i32 {
     let area = area.canonicalize().unwrap_or_else(|_| area.to_path_buf());
     let mut fallos = 0;
+    let mut lote: Vec<(String, u64, String)> = Vec::new();
+    let mut entradas: Vec<u8> = Vec::new();
     for (local, dest) in archivos_docs_sync(&area, casa) {
         if !local.is_file() { continue; }
         let bytes = match std::fs::read(&local) {
             Ok(b) => b,
             Err(e) => { eprintln!("sentinela: no leo {}: {e}", local.display()); fallos += 1; continue; }
         };
-        let sha = sha256_hex(&bytes);
-        let salida = delegar_captura(host, &orden_docs_sync(&dest), &bytes);
-        let ok = salida.as_ref().is_some_and(|s| s.status.success() && String::from_utf8_lossy(&s.stdout).contains(&sha));
-        if ok { println!("OK {dest} ({} B, sha256 verificado)", bytes.len()); }
+        lote.push((dest.clone(), bytes.len() as u64, sha256_hex(&bytes)));
+        entradas.extend_from_slice(&bytes);
+    }
+    if lote.is_empty() { return if fallos > 0 { 1 } else { 0 }; }
+    let salida = delegar_captura(host, &orden_docs_sync_lote(&lote), &entradas);
+    let texto = salida.as_ref().filter(|s| s.status.success()).map(|s| String::from_utf8_lossy(&s.stdout).into_owned()).unwrap_or_default();
+    for (dest, tamano, sha) in &lote {
+        if texto.contains(sha) { println!("OK {dest} ({tamano} B, sha256 verificado)"); }
         else { eprintln!("sentinela: docs-sync no pudo copiar {dest} (sha devuelto distinto o ssh falló)"); fallos += 1; }
     }
     if fallos > 0 { eprintln!("sentinela: docs-sync con {fallos} fallos"); 1 } else { 0 }
@@ -429,11 +440,15 @@ mod pruebas {
     }
 
     #[test]
-    fn la_orden_docs_sync_copia_y_verifica() {
-        let orden = super::orden_docs_sync("$HOME/taller/AGENTS.md");
-        assert!(orden.contains("cat > $HOME/taller/AGENTS.md.tmp-sync"), "{orden}");
-        assert!(orden.contains("mv $HOME/taller/AGENTS.md.tmp-sync $HOME/taller/AGENTS.md"), "{orden}");
-        assert!(orden.contains("sha256sum $HOME/taller/AGENTS.md"), "{orden}");
+    fn sg69_docs_sync_lote_en_un_solo_ssh() {
+        let orden = super::orden_docs_sync_lote(&[
+            ("$HOME/taller/AGENTS.md".to_owned(), 42, "abc".to_owned()),
+            ("$HOME/.agents/skills/sentinela/SKILL.md".to_owned(), 7, "def".to_owned()),
+        ]);
+        assert!(orden.contains("head -c \"$tam\""), "{orden}");
+        assert!(orden.contains("leer \"$HOME/taller/AGENTS.md\" 42 \"abc\""), "{orden}");
+        assert!(orden.contains("leer \"$HOME/.agents/skills/sentinela/SKILL.md\" 7 \"def\""), "{orden}");
+        assert_eq!(super::orden_docs_sync_lote(&[]).matches("leer \"").count(), 0, "sin ficheros: ninguna llamada");
         assert_eq!(super::sha256_hex(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     }
 
