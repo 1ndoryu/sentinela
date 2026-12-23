@@ -1,0 +1,36 @@
+set -e; set -o pipefail; %%ENV_COLAB%%; \
+         command -v colab >/dev/null 2>&1 || { echo 'falta colab CLI en dev66'; exit 125; }; \
+         test -f "$HOME/.local/share/python_keyring/keyring_pass.cfg" || { echo 'colab sin OAuth en dev66'; exit 125; }; \
+         BASE="$HOME/.local/share/sentinela"; mkdir -p "$BASE/colab-trabajos"; \
+         MARCA="$BASE/colab-trabajos/job_$$"; date +%s > "$MARCA"; \
+         TAR="/tmp/sentinela-colab-%%id_s%%_$$.tar.gz"; SCR="/tmp/sentinela-colab-%%id_s%%_$$.sh"; \
+         LOG="/tmp/sentinela-colab-%%id_s%%_$$.log"; \
+         trap 'rm -f "$MARCA" "$TAR" "$SCR" "$LOG"; date +%s > "$BASE/colab-actividad-%%ses_lock%%.ts"; date +%s > "$BASE/colab-actividad.ts"' EXIT; \
+         tar -c --sort=name%%excl%% -C %%DIR_REMOTO%% %%tops_txt%% | gzip -n > "$TAR"; \
+         BYTES=$(wc -c < "$TAR" | tr -d ' '); echo "__SENTINELA_COLAB_BYTES__=$BYTES"; \
+         SHA=$(sha256sum "$TAR" | cut -d' ' -f1); echo "__SENTINELA_COLAB_SHA__=$SHA"; \
+         B0=$(date +%s); \
+         ACTF="$BASE/colab-actividad-%%ses_lock%%.ts"; ACT=$(cat "$ACTF" 2>/dev/null || cat "$BASE/colab-actividad.ts" 2>/dev/null || echo 0); date +%s > "$ACTF"; date +%s > "$BASE/colab-actividad.ts"; \
+         crear() { ( if command -v flock >/dev/null 2>&1; then flock 9; fi; \
+           (! colab status -s %%ses%% 2>&1 | grep -qiE 'not found|error' || colab new -s %%ses%% --high-mem) ) 9>"$BASE/colab-crear-%%ses_lock%%.lock"; }; \
+         if [ $(($(date +%s) - ACT)) -ge 300 ]; then crear; rm -f "$BASE/colab-src-%%ses_lock%%.sha" "$BASE/colab-ref-%%ses_lock%%.sha"; fi; \
+         echo "__SENTINELA_COLAB_BOOT__=$(($(date +%s)-B0))"; \
+         SUBE=1; if [ -f "$BASE/colab-src-%%ses_lock%%.sha" ] && [ "$(cat "$BASE/colab-src-%%ses_lock%%.sha")" = "$SHA" ]; then SUBE=0; fi; U0=$(date +%s); if [ "$SUBE" = 1 ] && [ "$BYTES" -ge 5242880 ]; then printf "!bash -lc 'test -f /content/.sentinela-src-%s.ok && echo SENTINELA_SRC_OK'
+" "$SHA" | timeout 120 colab exec -s %%ses%% --timeout 0 2>/dev/null | grep -q SENTINELA_SRC_OK && SUBE=0; fi; \
+         if [ "$SUBE" = 1 ]; then if ! colab upload -s %%ses%% "$TAR" /content/src.tar.gz >/dev/null 2>&1; then \
+           crear && colab upload -s %%ses%% "$TAR" /content/src.tar.gz >/dev/null 2>&1; \
+         fi; fi; echo "__SENTINELA_COLAB_UPLOAD_S__=$(( $(date +%s) - U0 ))"; echo "$SHA" > "$BASE/colab-src-%%ses_lock%%.sha"; \
+         %%capa_ref%%\
+         rm -f "$TAR"; \
+         printf '%s' %%b64%% | base64 -d > "$SCR"; \
+         correr_celda() { cat "$SCR" | timeout %%timeout_s%% colab exec -s %%ses%% --timeout 0; }; \
+         STALL_S=${SENTINELA_COLAB_STALL_S:-240}; : > "$LOG"; correr_celda > "$LOG" 2>&1 & PID_CELDA=$!; ULT=$(date +%s); TAM=0; INI=$ULT; \
+         while kill -0 $PID_CELDA 2>/dev/null; do sleep 15; TAM_N=$(wc -c < "$LOG" 2>/dev/null || echo 0); if [ "$TAM_N" != "$TAM" ]; then TAM=$TAM_N; ULT=$(date +%s); fi; SIN=$(( $(date +%s) - ULT )); if [ $SIN -ge $STALL_S ]; then echo "__SENTINELA_COLAB_STALL__=1 sin salida en ${SIN}s" >> "$LOG"; kill $PID_CELDA 2>/dev/null; sleep 2; kill -9 $PID_CELDA 2>/dev/null; break; fi; if [ $((SIN % 60)) -lt 15 ]; then echo "[colab] celda en curso en %%ses%%: ${SIN}s sin salida nueva" >&2; fi; done; \
+         wait $PID_CELDA 2>/dev/null || true; cat "$LOG"; \
+         if grep -q '__SENTINELA_COLAB_STALL__=1' "$LOG"; then echo 'colab: celda muda cortada por stall (SG-53); sin reintento a ciegas' >&2; elif ! grep -q '__SENTINELA_COLAB_RC__=' "$LOG"; then \
+           if ! colab status -s %%ses%% 2>&1 | grep -qiE 'not found|error'; then \
+             echo 'colab: reconectando websocket (reintento 1/1)...' >&2; \
+             correr_celda 2>&1 | tee "$LOG" || true; \
+           fi; \
+         fi; \
+         colab usage 2>/dev/null || true

@@ -27,10 +27,10 @@ use crate::taller::BaseDatos;
 use crate::{entorno, mutagen as sync, transporte};
 
 /// Triple del build cruzado: sin `--target` `cargo xwin` compila para Linux en silencio.
-const TARGET_WINDOWS: &str = "x86_64-pc-windows-msvc";
+use super::comandos::TARGET_WINDOWS;
 
 /// Caché del SDK de cargo-xwin, fuera de `~/.cache` (que `cm-sweep` barre).
-const XWIN_CACHE: &str = "XWIN_CACHE_DIR=~/.local/share/cargo-xwin";
+use super::comandos::XWIN_CACHE;
 
 /// `sentinela cargo <args…>`.
 #[derive(Debug, Clone, Default)]

@@ -29,13 +29,13 @@ use crate::{instalacion, transporte};
 use crate::ciclo::{preparar, validar, Informe};
 
 /// Triple del build cruzado: sin `--target` `cargo xwin` compila para Linux en silencio.
-const TARGET_WINDOWS: &str = "x86_64-pc-windows-msvc";
+use crate::comandos::TARGET_WINDOWS;
 
 /// Caché del SDK de cargo-xwin, fuera de `~/.cache` (que `cm-sweep` barre a los 7 días).
 ///
 /// [por que `~` y no `$HOME`] La orden interna viaja entre comillas simples: un `$HOME` llegaría
 /// literal al taller. En una asignación bash la tilde sí expande.
-const XWIN_CACHE: &str = "XWIN_CACHE_DIR=~/.local/share/cargo-xwin";
+use crate::comandos::XWIN_CACHE;
 
 /// `sentinela app <id>`.
 pub fn ejecutar(ctx: &Contexto, id: &str) -> Informe {

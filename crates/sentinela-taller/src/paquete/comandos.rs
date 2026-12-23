@@ -85,6 +85,13 @@ pub const DIR_BIN: &str = "$HOME/taller/_bin";
 /// Registro de supervisión, fuera de `/var/tmp` y `~/.cache`: `cm-sweep` los barre sin umbral.
 pub const DIR_SUPERVISAR: &str = "$HOME/.local/share/taller/supervisar";
 
+/// Triple del build cruzado a Windows (única fuente: SG-71 REV-26; antes duplicada en `escritorio` y `paquete::cargo`).
+pub const TARGET_WINDOWS: &str = "x86_64-pc-windows-msvc";
+
+/// Caché del SDK de `cargo-xwin` en el taller (fuera de `~/.cache`, que `cm-sweep` barre).
+/// Forma `~` para órdenes remotas; el build local de `cli_exe` usa su propia forma `$HOME` porque no pasa por bash.
+pub const XWIN_CACHE: &str = "XWIN_CACHE_DIR=~/.local/share/cargo-xwin";
+
 /// Nombre de la sesión `tmux` de un puerto.
 pub fn sesion_tmux(proyecto: &str, puerto: u16) -> String {
     format!("dev-{}-{puerto}", crate::mutagen::slug(proyecto))

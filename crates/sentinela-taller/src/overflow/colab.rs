@@ -200,48 +200,20 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
         let ref_rel = cita(&dir_ref);
         format!("REFTAR=\"/tmp/sentinela-colab-ref-{id_s}_$$.tar.gz\"; if [ -d {ref_abs} ]; then tar -c --sort=name -C {} {ref_rel} | gzip -n > \"$REFTAR\"; RSHA=$(sha256sum \"$REFTAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_REF_SHA__=$RSHA\"; R0=$(date +%s); SUBER=1; if [ -f \"$BASE/colab-ref-{ses_lock}.sha\" ] && [ \"$(cat \"$BASE/colab-ref-{ses_lock}.sha\")\" = \"$RSHA\" ]; then SUBER=0; fi; RB=$(wc -c < \"$REFTAR\" | tr -d ' '); if [ \"$SUBER\" = 1 ] && [ \"$RB\" -ge 5242880 ]; then printf \"!bash -lc 'test -f /content/.sentinela-ref-%s.ok && echo SENTINELA_REF_OK'\\n\" \"$RSHA\" | timeout 120 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_REF_OK && SUBER=0; fi; if [ \"$SUBER\" = 1 ]; then if ! colab upload -s {ses} \"$REFTAR\" /content/ref.tar.gz >/dev/null 2>&1; then crear && colab upload -s {ses} \"$REFTAR\" /content/ref.tar.gz >/dev/null 2>&1; fi; fi; echo \"__SENTINELA_COLAB_REF_S__=$(( $(date +%s) - R0 ))\"; echo \"$RSHA\" > \"$BASE/colab-ref-{ses_lock}.sha\"; rm -f \"$REFTAR\"; fi; ", cita(dest.dir_remoto), id_s = super::estado::sanitiza_segmento(dest.id), ses_lock = super::estado::sanitiza_segmento(sesion), ses = cita(sesion))
     } else { String::new() };
-    format!(
-        "set -e; set -o pipefail; {ENV_COLAB}; \
-         command -v colab >/dev/null 2>&1 || {{ echo 'falta colab CLI en dev66'; exit 125; }}; \
-         test -f \"$HOME/.local/share/python_keyring/keyring_pass.cfg\" || {{ echo 'colab sin OAuth en dev66'; exit 125; }}; \
-         BASE=\"$HOME/.local/share/sentinela\"; mkdir -p \"$BASE/colab-trabajos\"; \
-         MARCA=\"$BASE/colab-trabajos/job_$$\"; date +%s > \"$MARCA\"; \
-         TAR=\"/tmp/sentinela-colab-{id_s}_$$.tar.gz\"; SCR=\"/tmp/sentinela-colab-{id_s}_$$.sh\"; \
-         LOG=\"/tmp/sentinela-colab-{id_s}_$$.log\"; \
-         trap 'rm -f \"$MARCA\" \"$TAR\" \"$SCR\" \"$LOG\"; date +%s > \"$BASE/colab-actividad-{ses_lock}.ts\"; date +%s > \"$BASE/colab-actividad.ts\"' EXIT; \
-         tar -c --sort=name{excl} -C {} {tops_txt} | gzip -n > \"$TAR\"; \
-         BYTES=$(wc -c < \"$TAR\" | tr -d ' '); echo \"__SENTINELA_COLAB_BYTES__=$BYTES\"; \
-         SHA=$(sha256sum \"$TAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_SHA__=$SHA\"; \
-         B0=$(date +%s); \
-         ACTF=\"$BASE/colab-actividad-{ses_lock}.ts\"; ACT=$(cat \"$ACTF\" 2>/dev/null || cat \"$BASE/colab-actividad.ts\" 2>/dev/null || echo 0); date +%s > \"$ACTF\"; date +%s > \"$BASE/colab-actividad.ts\"; \
-         crear() {{ ( if command -v flock >/dev/null 2>&1; then flock 9; fi; \
-           (! colab status -s {ses} 2>&1 | grep -qiE 'not found|error' || colab new -s {ses} --high-mem) ) 9>\"$BASE/colab-crear-{ses_lock}.lock\"; }}; \
-         if [ $(($(date +%s) - ACT)) -ge 300 ]; then crear; rm -f \"$BASE/colab-src-{ses_lock}.sha\" \"$BASE/colab-ref-{ses_lock}.sha\"; fi; \
-         echo \"__SENTINELA_COLAB_BOOT__=$(($(date +%s)-B0))\"; \
-         SUBE=1; if [ -f \"$BASE/colab-src-{ses_lock}.sha\" ] && [ \"$(cat \"$BASE/colab-src-{ses_lock}.sha\")\" = \"$SHA\" ]; then SUBE=0; fi; U0=$(date +%s); if [ \"$SUBE\" = 1 ] && [ \"$BYTES\" -ge 5242880 ]; then printf \"!bash -lc 'test -f /content/.sentinela-src-%s.ok && echo SENTINELA_SRC_OK'\n\" \"$SHA\" | timeout 120 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_SRC_OK && SUBE=0; fi; \
-         if [ \"$SUBE\" = 1 ]; then if ! colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; then \
-           crear && colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; \
-         fi; fi; echo \"__SENTINELA_COLAB_UPLOAD_S__=$(( $(date +%s) - U0 ))\"; echo \"$SHA\" > \"$BASE/colab-src-{ses_lock}.sha\"; \
-         {capa_ref}\
-         rm -f \"$TAR\"; \
-         printf '%s' {b64} | base64 -d > \"$SCR\"; \
-         correr_celda() {{ cat \"$SCR\" | timeout {timeout_s} colab exec -s {ses} --timeout 0; }}; \
-         STALL_S=${{SENTINELA_COLAB_STALL_S:-240}}; : > \"$LOG\"; correr_celda > \"$LOG\" 2>&1 & PID_CELDA=$!; ULT=$(date +%s); TAM=0; INI=$ULT;; \
-         while kill -0 $PID_CELDA 2>/dev/null; do sleep 15; TAM_N=$(wc -c < \"$LOG\" 2>/dev/null || echo 0); if [ \"$TAM_N\" != \"$TAM\" ]; then TAM=$TAM_N; ULT=$(date +%s); fi; SIN=$(( $(date +%s) - ULT )); if [ $SIN -ge $STALL_S ]; then echo \"__SENTINELA_COLAB_STALL__=1 sin salida en ${{SIN}}s\" >> \"$LOG\"; kill $PID_CELDA 2>/dev/null; sleep 2; kill -9 $PID_CELDA 2>/dev/null; break; fi; if [ $((SIN % 60)) -lt 15 ]; then echo \"[colab] celda en curso en {ses}: ${{SIN}}s sin salida nueva\" >&2; fi; done;; \
-         wait $PID_CELDA 2>/dev/null || true; cat \"$LOG\"; \
-         if grep -q '__SENTINELA_COLAB_STALL__=1' \"$LOG\"; then echo 'colab: celda muda cortada por stall (SG-53); sin reintento a ciegas' >&2; elif ! grep -q '__SENTINELA_COLAB_RC__=' \"$LOG\"; then \
-           if ! colab status -s {ses} 2>&1 | grep -qiE 'not found|error'; then \
-             echo 'colab: reconectando websocket (reintento 1/1)...' >&2; \
-             correr_celda 2>&1 | tee \"$LOG\" || true; \
-           fi; \
-         fi; \
-         colab usage 2>/dev/null || true",
-        cita(dest.dir_remoto),
-        id_s = super::estado::sanitiza_segmento(dest.id),
-        ses = cita(sesion),
-        ses_lock = super::estado::sanitiza_segmento(sesion),
-        b64 = cita(&b64_remoto),
-    )
+    // SG-72 REV-16/37: la plantilla `dev66` vive en `scripts/colab-dev66.sh` con marcadores `%%…%%`.
+    let plantilla = include_str!("../../../../scripts/colab-dev66.sh");
+    plantilla
+        .replace("%%ENV_COLAB%%", ENV_COLAB)
+        .replace("%%DIR_REMOTO%%", &cita(dest.dir_remoto))
+        .replace("%%excl%%", &excl)
+        .replace("%%tops_txt%%", &tops_txt)
+        .replace("%%capa_ref%%", &capa_ref)
+        .replace("%%timeout_s%%", &timeout_s.to_string())
+        .replace("%%b64%%", &cita(&b64_remoto))
+        .replace("%%id_s%%", &super::estado::sanitiza_segmento(dest.id))
+        .replace("%%ses%%", &cita(sesion))
+        .replace("%%ses_lock%%", &super::estado::sanitiza_segmento(sesion))
+        .to_owned()
 }
 
 /// Script puro ejecutado dentro de la VM Colab (8 vCPU / 50 GiB RAM, nunca GPU).
@@ -249,12 +221,13 @@ pub(crate) fn script_colab_remoto(id: &str, dir_local: &str, jobs: u64, plan: &P
     let es_xwin = plan.args.iter().any(|a| a == "xwin" || a.contains("x86_64-pc-windows"));
     let sqlx = if plan.raiz.join(".sqlx").is_dir() { "export SQLX_OFFLINE=true; " } else { "" };
     let args = plan.args.iter().map(|a| cita(a)).collect::<Vec<_>>().join(" ");
+        // SG-72 REV-30: `lld`/`llvm`/`clang` vienen de apt de la imagen Ubuntu 24.04 de la VM (sin pin: la imagen manda); Node, rustup y cargo-xwin van fijados con sha/version arriba/abajo.
     let xwin_setup = if es_xwin {
         "if [ ! -x /content/cargo/bin/cargo-xwin ]; then \
            apt-get update -qq >/dev/null 2>&1 || sudo apt-get update -qq >/dev/null 2>&1; \
            apt-get install -y -qq --no-install-recommends lld llvm clang >/dev/null 2>&1 || sudo apt-get install -y -qq --no-install-recommends lld llvm clang >/dev/null 2>&1; \
            rustup target add x86_64-pc-windows-msvc >/dev/null 2>&1; \
-           cargo install --locked cargo-xwin >/dev/null 2>&1; \
+           cargo install --locked cargo-xwin --version 0.25.0 >/dev/null 2>&1; \
          fi; export XWIN_CACHE_DIR=/content/xwin-cache; "
     } else {
         // SG-65: en Colab tambien ld.lld en builds Linux (xwin usa su propio enlazador arriba).
@@ -276,13 +249,13 @@ fn script_colab_shell(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sq
                     PATH=/content/target/{seguro}/release-rapido:/content/target/{seguro}/release:/content/node22/bin:/content/cargo/bin:$PATH \
                     CARGO_TARGET_DIR=/content/target/{seguro} TMPDIR=/tmp RUSTC_WRAPPER= CARGO_BUILD_JOBS={jobs} \
                     NO_COLOR=1 CARGO_TERM_PROGRESS_WHEN=never CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_INCREMENTAL=0; \
-             if [ ! -x /content/node22/bin/node ] && ! command -v node >/dev/null 2>&1; then mkdir -p /content/node22; curl -sL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.gz | tar -xz -C /content/node22 --strip-components=1; fi; \
+             if [ ! -x /content/node22/bin/node ] && ! command -v node >/dev/null 2>&1; then mkdir -p /content/node22; curl -sL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.gz -o /tmp/node22.tar.gz && echo \"9d942932535988091034dc94cc5f42b6dc8784d6366df3a36c4c9ccb3996f0c2  /tmp/node22.tar.gz\" | sha256sum -c - >/dev/null && tar -xzf /tmp/node22.tar.gz -C /content/node22 --strip-components=1; fi; \
              if [ ! -x /content/cargo/bin/cargo ]; then \
                if [ -f /content/drive/MyDrive/sentinela-colab/cargo-cache.tar ]; then \
                  tar -xf /content/drive/MyDrive/sentinela-colab/cargo-cache.tar -C /content >/dev/null 2>&1 || true; \
                fi; \
                if [ ! -x /content/cargo/bin/cargo ]; then \
-                 curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain stable >/dev/null 2>&1; \
+                 curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain 1.96.0 >/dev/null 2>&1; \
                fi; \
              fi; \
              {xwin_setup}{sqlx}\
@@ -408,6 +381,15 @@ pub(crate) fn pruebas_plan_xwin() -> Plan {
 mod pruebas {
 
     #[test]
+    fn sg72_plantilla_dev66_pasa_bash_n() {
+        let ruta = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/colab-dev66.sh");
+        assert!(ruta.is_file(), "falta la plantilla en {} (include_str! la necesita al compilar)", ruta.display());
+        if let Ok(salida) = std::process::Command::new("bash").args(["-n"]).arg(&ruta).output() {
+            assert!(salida.status.success(), "bash -n {}: {}", ruta.display(), String::from_utf8_lossy(&salida.stderr));
+        }
+    }
+
+    #[test]
     fn sg68_timeout_configurado_y_glibc_en_vivo() {
         let w = crate::taller::TrabajadorOverflow { maquina: "taller-cpu".to_owned(), ..Default::default() };
         let dest = super::DestinoColab { dir_remoto: "/home/dev/taller", id: "x", dir_local: "x", hermanas: &[], exclusiones: &[], servir_ref: false };
@@ -416,6 +398,10 @@ mod pruebas {
         let celda = super::script_colab_shell("x", "x", 8, "", "", "true");
         assert!(celda.contains("__SENTINELA_COLAB_GLIBC__="), "la celda reporta su glibc en vivo");
         assert_eq!(super::glibc_vm_de("__SENTINELA_COLAB_GLIBC__=ldd (Ubuntu GLIBC 2.39-0ubuntu8.13) 2.39"), Some((2, 39)));
+        assert!(celda.contains("9d942932535988091034dc94cc5f42b6dc8784d6366df3a36c4c9ccb3996f0c2"), "Node con sha256 verificado");
+        assert!(celda.contains("--default-toolchain 1.96.0"), "rustup fijado a la toolchain de la 66");
+        let xwin = super::script_colab_remoto("replica-sonido", "replica-sonido", 8, &plan_demo(&["xwin", "build"]));
+        assert!(xwin.contains("cargo install --locked cargo-xwin --version 0.25.0"), "cargo-xwin fijado: {xwin}");
     }
     use super::*;
     use crate::rutas::Rutas;
