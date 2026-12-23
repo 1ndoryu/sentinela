@@ -48,7 +48,7 @@ pub fn anotarse(ruta: &Path) -> Option<Turno> {
 pub fn anotarse_como(candado_ruta: &Path, pid: u32) -> Option<Turno> {
     let cola = ruta_cola(candado_ruta);
     let _candado = abrir(&ruta_guardia(candado_ruta))?;
-    let _ = _candado.try_lock();
+    if _candado.lock().is_err() { return None; }
     let turnos = leer_cola(candado_ruta);
     let numero = turnos.iter().map(|t| t.numero).max().unwrap_or(0) + 1;
     let turno = Turno { numero, pid, desde: candado::ahora_legible() };
@@ -63,11 +63,17 @@ pub fn es_primero(candado_ruta: &Path, turno: &Turno) -> bool {
     first_live(&cola).is_some_and(|t| t.numero == turno.numero && t.pid == turno.pid)
 }
 
+/// ¿El turno sigue en el archivo? Si desapareció sin haber entrado (reescritura concurrente),
+/// el llamante debe re-anotarse: sondear para siempre un turno borrado colgaba la cola (SG-71).
+pub fn contiene(ruta: &Path, turno: &Turno) -> bool {
+    leer_cola(ruta).iter().any(|t| t.numero == turno.numero && t.pid == turno.pid)
+}
+
 /// Quita el turno (al entrar, al rendirse o al cerrar).
 pub fn salir(candado_ruta: &Path, turno: &Turno) {
     let _candado = abrir(&ruta_guardia(candado_ruta));
     let candado = match _candado { Some(c) => c, None => return };
-    let _ = candado.try_lock();
+    if candado.lock().is_err() { return; }
     let cola = ruta_cola(candado_ruta);
     let Ok(texto) = std::fs::read_to_string(&cola) else { return };
     let restante: Vec<&str> = texto.lines()
@@ -158,5 +164,23 @@ mod pruebas {
         assert_eq!(leido.proyecto, "PROYECTO TASKS");
         assert!(leido.cmd.starts_with("cargo test"));
         assert_eq!(candado::Dueno::leer("1234").map(|d| d.pid), Some(1234), "el formato viejo sigue valiendo");
+    }
+
+    #[test]
+    fn sg71_anotarse_concurrente_no_pierde_turnos() {
+        let ruta = temporal("concurrente");
+        let _ = std::fs::remove_dir_all(ruta.parent().unwrap_or(&ruta));
+        let _ = std::fs::create_dir_all(ruta.parent().unwrap_or(&ruta));
+        let handles: Vec<_> = (0..8).map(|i| {
+            let r = ruta.clone();
+            std::thread::spawn(move || anotarse_como(&r, 9_000 + i))
+        }).collect();
+        for h in handles { let _ = h.join(); }
+        let turnos = leer_cola(&ruta);
+        assert_eq!(turnos.len(), 8, "ningún turno perdido: {turnos:?}");
+        let mut numeros: Vec<u64> = turnos.iter().map(|t| t.numero).collect();
+        numeros.sort_unstable();
+        assert_eq!(numeros, vec![1, 2, 3, 4, 5, 6, 7, 8], "números únicos y sin huecos");
+        let _ = std::fs::remove_dir_all(ruta.parent().unwrap_or(&ruta));
     }
 }
