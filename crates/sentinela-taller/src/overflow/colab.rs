@@ -248,7 +248,7 @@ fn script_colab_shell(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sq
                     PATH=/content/target/{seguro}/release-rapido:/content/target/{seguro}/release:/content/cargo/bin:$PATH \
                     CARGO_TARGET_DIR=/content/target/{seguro} TMPDIR=/tmp RUSTC_WRAPPER= CARGO_BUILD_JOBS={jobs} \
                     NO_COLOR=1 CARGO_TERM_PROGRESS_WHEN=never; \
-             if [ -f /content/cargo-cache.tar.gz ] && [ ! -d /content/cargo/registry ]; then CSHA_R=$(sha256sum /content/cargo-cache.tar.gz 2>/dev/null | cut -d' ' -f1); if [ ! -f \"/content/.sentinela-cargo-$CSHA_R.ok\" ]; then tar -xzf /content/cargo-cache.tar.gz -C /content/cargo && touch \"/content/.sentinela-cargo-$CSHA_R.ok\" && echo \"__SENTINELA_COLAB_CACHE_EXTRACT__=1\"; fi; fi; \
+             if [ -f /content/cargo-cache.tar.gz ]; then CSHA_R=$(sha256sum /content/cargo-cache.tar.gz 2>/dev/null | cut -d' ' -f1); if [ ! -f \"/content/.sentinela-cargo-$CSHA_R.ok\" ]; then if [ ! -d /content/cargo/registry ]; then tar -xzf /content/cargo-cache.tar.gz -C /content/cargo && touch \"/content/.sentinela-cargo-$CSHA_R.ok\" && echo \"__SENTINELA_COLAB_CACHE_EXTRACT__=1\"; else touch \"/content/.sentinela-cargo-$CSHA_R.ok\"; fi; fi; fi; \
              if [ ! -x /content/cargo/bin/cargo ]; then \
                if [ -f /content/drive/MyDrive/sentinela-colab/cargo-cache.tar ]; then \
                  tar -xf /content/drive/MyDrive/sentinela-colab/cargo-cache.tar -C /content >/dev/null 2>&1 || true; \
