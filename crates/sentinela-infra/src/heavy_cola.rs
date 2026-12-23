@@ -61,11 +61,10 @@ mod pruebas {
         let buzon = dir.join("cm-heavy.lock.owner");
         let pid = std::process::id();
         assert!(std::fs::write(&buzon, format!("pid={pid}\tproyecto=demo\tcmd=sleep 1\tdesde=2026-12-22 23:00:00")).is_ok());
-        let Ok(archivo) = std::fs::OpenOptions::new().write(true).open(&buzon) else {
-            panic!("no se pudo abrir el buzon de prueba");
-        };
+        let archivo = std::fs::OpenOptions::new().write(true).open(&buzon);
+        assert!(archivo.is_ok());
         let hace = SystemTime::now() - Duration::from_secs(125);
-        assert!(archivo.set_times(std::fs::FileTimes::new().set_modified(hace)).is_ok());
+        if let Ok(archivo) = archivo { assert!(archivo.set_times(std::fs::FileTimes::new().set_modified(hace)).is_ok()); }
         let config = crate::heavy::Config {
             candado: dir.join("cm-heavy.lock"),
             log_esperas: dir.join("esperas.log"),
