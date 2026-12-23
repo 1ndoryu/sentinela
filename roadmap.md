@@ -39,6 +39,24 @@ Al cierre del 2026-12-23: `SG-63`..`SG-75` completadas y archivadas (evidencia e
 
 - [ ] `SG-77` — **Auditor automático de malas configuraciones de proyectos en `doctor`, `problemas` y `alta`.** Plan en `Agente/planes/plan-colab-stall-y-validador-config-2026-12-23.md`. Evidencia (2026-12-23): `doctor` (16 checks) no valida `[[registro.proyectos]]` ni pesos de tar (`PROYECTO TASKS` subió 95,8 MB / 61 s en `overflow.log:1798040407`); proyectos nuevos pueden nacer en `dev`, sin `.sqlx/`, sin `[profile.dev]`/`--bin` o con carpetas >20 MB sin ignorar. Hecho cuando `doctor`/`problemas` detecten automáticamente esas malas configuraciones (incl. `permanente` en `dev`, puertos fuera de `31xx`, pool BD sin acotar, carpetas >20 MB y `R:` montado sin uso) y `alta --aplicar` genere fichas óptimas por defecto, con pruebas y `docs-sync`. · prioridad: media · urgencia: normal
 
+- [ ] `SG-78` — **Evitar que `sentinela cargo run` pesado acapare `cm-heavy` (7.688 s, 5 timeouts), sin perder ficheros en Colab.** Plan en `Agente/planes/plan-colab-stall-y-validador-config-2026-12-23.md` (matiz: no desbordar `run` en silencio porque el overflow no devuelve ficheros WAV/presets). Hecho cuando `sentinela cargo run --release`/`--profile release*` avise o bloquee sugiriendo `sentinela run --colab -- ...` y D2/skill lo documenten, con prueba unitaria. · prioridad: alta · urgencia: normal
+
+- [ ] `SG-80` — **Túneles SSH de `sentinela up` sobreviven al cierre del shell del agente (5 derivas, `status` FAIL).** Plan en `Agente/planes/plan-colab-stall-y-validador-config-2026-12-23.md`. Evidencia (`revision-planes-y-auditoria-2026-12-23.md`): 5 túneles muertos sin stderr tras `up` desde shell; `tunel.rs:122` no incluye `CREATE_BREAKAWAY_FROM_JOB`. Hecho cuando `tunel::abrir` use breakaway (con fallback) sin romper `SG-66`, `status` sugiera `up --solo-tunel` y tras cerrar el shell el túnel siga vivo. · prioridad: alta · urgencia: alta
+
+- [ ] `SG-81` — **Colab: `Clase::Infra` no dispara cooldown de 2 h e `instabox-1 suspended` se salta.** Plan en `Agente/planes/plan-colab-stall-y-validador-config-2026-12-23.md`. Evidencia: `overflow/mod.rs:93-97` suma `Infra` al cooldown y `:207-211` reintenta `instabox-1 suspended` (4 fallos). Hecho cuando `Infra` recree sesión y reintente 1 vez sin sumar fallo de cooldown, `apto_trabajador` salte `suspended` y `overflow.log` guarde stderr/clase, con pruebas. · prioridad: alta · urgencia: normal
+
+- [ ] `SG-82` — **`sentinela run` con scripts remotos falla cerrado (3.395 s en la 66).** Plan en `Agente/planes/plan-colab-stall-y-validador-config-2026-12-23.md`. Evidencia: `mando/scripts.rs:96-112` hace `continue` si el script no existe en cwd local. Hecho cuando resuelva contra la carpeta del proyecto y bloquee hacia `--colab` si el script no existe localmente (o lo lea en 66 antes de permitirlo), con pruebas. · prioridad: alta · urgencia: normal
+
+- [ ] `SG-83` — **Guardia: arreglar bloqueos circulares en `run --colab`, falsos positivos `--version` y `comprobar` (manteniendo `tsc --noEmit` ligero en la 66).** Plan en `Agente/planes/plan-colab-stall-y-validador-config-2026-12-23.md` (matiz: no desviar `tsc --noEmit` a Colab). Hecho cuando `run --colab -- npm ci`/`npx ...` den rc=0, `npm ci`/`vite build` pesados sugieran `--colab`, `tsc --noEmit` siga ligero en la 66, `cargo xwin --version`/`rustc --version 2>&1` den rc=0, `colab download` sugiera `sentinela colab status` y `guardia comprobar -- "ssh dev66 ls"` dé rc=75, con pruebas. · prioridad: media · urgencia: normal
+
+- [ ] `SG-84` — **`self-install`: añadir `scripts/` a `commit_de_codigo` y disparar `build-exe.yml` si falta run.** Plan en `Agente/planes/plan-colab-stall-y-validador-config-2026-12-23.md`. Evidencia: `remoto.rs:246-250` omite `scripts/` (embebido con `include_str!` en `colab.rs:207` y `plugin.rs:6`) y sin run cae a 279–1353 s en 66. Hecho cuando un cambio en `scripts/` invalide artefactos previos y `self-install` dispare/use `build-exe.yml` en Sengi (~64 s), con pruebas. · prioridad: alta · urgencia: normal
+
+- [ ] `SG-85` — **`sentinela run` acotado, `sha256sum` en `LECTURA` y `sentinela app` en `motores.log`.** Plan en `Agente/planes/plan-colab-stall-y-validador-config-2026-12-23.md` (matiz: no bloquear `rm -rf` legítimos dentro del proyecto). Hecho cuando `sha256sum` no tome `cm-heavy`, `sentinela app` registre ruta 66 en `motores.log`, y `find`/`curl|sh`/`cp` a `~/.local/bin` o `~/.config` queden bloqueados en `run`, con pruebas. · prioridad: media · urgencia: normal
+
+- [ ] `SG-86` — **Verificar `sentinela precalentar --todos` en ≥3 proyectos sanos y comprobar cron `03:17`.** Plan en `Agente/planes/plan-colab-stall-y-validador-config-2026-12-23.md`. Hecho cuando deje filas `ok` en ≥3 proyectos, exista `precalentar.log` y `_bin` tenga ≥3 proyectos nuevos al día. · prioridad: media · urgencia: normal
+
+- [ ] `SG-87` — **Cierre útil de revisión (`GLIBC_COLAB` viva, docs/skill al día y `WANDORIUS`).** Plan en `Agente/planes/plan-colab-stall-y-validador-config-2026-12-23.md` (sin cosméticos de planes archivados ni `rayon`). Hecho cuando `preparar.rs` lea la glibc viva de `overflow.log`, `AGENTS-entornos.md:35` refleje 80 GB/3072/`npm-cache`/`line-tables-only`, la skill `sentinela` liste `precalentar`/`stop --ociosos`/`docs-sync`, `WANDORIUS` cierre `Cargo.lock`+`check` y `docs-sync` deje todo igual. · prioridad: baja · urgencia: normal
+
 ## Bloqueos
 
 - La VPS 89 está fuera de servicio desde el 2026-12-14; el taller vive en la principal (66).
@@ -47,6 +65,6 @@ Al cierre del 2026-12-23: `SG-63`..`SG-75` completadas y archivadas (evidencia e
 
 ## Planes activos
 
-- `Agente/planes/plan-colab-stall-y-validador-config-2026-12-23.md` — `SG-76`, `SG-77` — arreglar falsos stall de Colab (`SG-53`) y añadir validador automático de malas configuraciones de proyectos.
+- `Agente/planes/plan-colab-stall-y-validador-config-2026-12-23.md` — `SG-76`..`SG-87` — estabilización de Colab (`SG-76`), blindaje priorizado de la auditoría (`SG-78`, `SG-80`..`SG-87` con matices corregidos) y validador automático de configs (`SG-77`).
 
 
