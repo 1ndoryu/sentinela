@@ -121,6 +121,40 @@ fn puerto_escucha(puerto: u16) -> bool {
 #[cfg(windows)]
 const FLAGS_DESACOPLE: u32 = 0x0000_0008 | 0x0000_0200 | 0x0800_0000;
 
+/// Quita `HANDLE_FLAG_INHERIT` a los std handles propios (SG-66). Devuelve los handles
+/// limpiados para rehabilitarlos tras el spawn. Sin esto, el ssh hereda el pipe de
+/// PowerShell aunque sus stdio sean el log: el flag de desacople no lo impide.
+#[cfg(windows)]
+// unsafe acotado a los flags de herencia de los handles std propios
+#[allow(unsafe_code)]
+fn desheredar_std() -> Vec<isize> {
+    use windows_sys::Win32::Foundation::{GetStdHandle, SetHandleInformation, HANDLE_FLAG_INHERIT, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+    let mut quitados = Vec::new();
+    for cual in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: GetStdHandle no transfiere propiedad ni invalida el handle; solo se mira
+        // si es valido antes de jugar con su flag de herencia, y el proceso es el dueno.
+        let h = unsafe { GetStdHandle(cual) } as isize;
+        if h <= 0 { continue; }
+        // SAFETY: h es un handle std valido de este proceso; bajarle INHERIT y volverlo a
+        // subir tras el spawn no toca memoria ni afecta a otros procesos (la copia ya nacio).
+        let ok = unsafe { SetHandleInformation(h as *mut _, HANDLE_FLAG_INHERIT, 0) };
+        if ok != 0 { quitados.push(h); }
+    }
+    quitados
+}
+
+/// Devuelve `HANDLE_FLAG_INHERIT` a los handles que `desheredar_std` limpió.
+#[cfg(windows)]
+// unsafe acotado a los flags de herencia de los handles std propios
+#[allow(unsafe_code)]
+fn rehabilitar_std(quitados: &[isize]) {
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+    for &h in quitados {
+        // SAFETY: mismos handles std ya validados por `desheredar_std`; solo se restaura el flag.
+        let _ = unsafe { SetHandleInformation(h as *mut _, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
+    }
+}
+
 pub fn abrir(ajustes: &Ajustes, args: &[String], log: &Path, espera: Duration) -> anyhow::Result<Option<Tunel>> {
     // El host lo puso quien armó los args; aquí se comprueba otra vez que sea el del taller.
     if !crate::transporte::host_permitido(&ajustes.host, &ajustes.host) {
@@ -137,11 +171,16 @@ pub fn abrir(ajustes: &Ajustes, args: &[String], log: &Path, espera: Duration) -
         use std::os::windows::process::CommandExt as _;
         orden_tunel.creation_flags(FLAGS_DESACOPLE);
     }
-    let hijo = orden_tunel
+    // SG-66: sin herencia de nuestros std handles durante el spawn (ver `desheredar_std`).
+    #[cfg(windows)]
+    let quitados = desheredar_std();
+    let hijo_res = orden_tunel
         .args(args)
         .stdin(Stdio::null()).stdout(Stdio::from(archivo)).stderr(Stdio::from(err))
-        .spawn()
-        .map_err(|e| anyhow::anyhow!("no se pudo abrir el túnel: {e}"))?;
+        .spawn();
+    #[cfg(windows)]
+    rehabilitar_std(&quitados);
+    let hijo = hijo_res.map_err(|e| anyhow::anyhow!("no se pudo abrir el túnel: {e}"))?;
     let pid = hijo.id();
     // El hijo queda desligado: vive lo que viva la sesión de la usuaria. `wait` no se llama nunca.
     std::mem::forget(hijo);

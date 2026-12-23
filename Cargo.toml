@@ -47,7 +47,7 @@ strip = true
 # [por que] Estricto desde el primer commit: un `unwrap` en producción es un panic esperando a
 # que el taller se caiga a medianoche. Los tests quedan fuera con `allow` local, no global.
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny" # SG-66: deny + allow acotado solo donde hay justificacion (el gate exige // SAFETY: en cada unsafe)
 
 [workspace.lints.clippy]
 unwrap_used = "deny"

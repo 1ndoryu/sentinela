@@ -18,6 +18,7 @@ toml_edit.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 sysinfo.workspace = true
+windows-sys = { version = "0.61", features = ["Win32_Foundation"] } # SG-66: SetHandleInformation para no heredar el pipe del padre
 
 [lints]
 workspace = true
