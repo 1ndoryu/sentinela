@@ -7,10 +7,11 @@ el gate oficial desde el 2026-12-14; Sentinel, VarSense y `workspace-manager` so
 ## Contexto
 
 Flujo vigente (2026-12-22): `sentinela cargo` enruta solo el trabajo: `R:` local en RAM (`0,7 s`)
-→ 66 caliente (`2–11 s`) → Colab Pro `colab-1` (`8 vCPU` / `50 GiB`, prioridad `0`, por delante de
+→ 66 caliente (`2–11 s`) → Colab Pro pool `colab-1..2` en config (código hasta 6 sesiones
+`taller-cpu`..`taller-cpu-6`, SG-47; `8 vCPU` / `50 GiB` c/u, prioridades `0-1`, por delante de
 `freestyle-1` e `instabox-1`) → cola 66 con `exit 76`; `--release`, `--ignored` (con
-`--profile release-rapido`), targets fríos y `xwin` local van a `colab-1`. `sentinela run --colab`,
-`sentinela colab up|status|stop`, `sentinela ruta [--vivo]`, `sentinela cola` y
+`--profile release-rapido`), targets fríos y `xwin` local van al pool. `sentinela run --colab`,
+`sentinela colab up|status|stop|limpiar`, `sentinela ruta [--vivo]`, `sentinela cola` y
 `sentinela uso --motores` dan mando y telemetría. Sellos oficiales (`check`, `test`, `close`),
 suites completas, BD PostgreSQL y `cm-heavy` siguen solo en la 66; la 89 está fuera de servicio.
 Deploys Rust: `coolify-manager deploy-service --image` (Sengi + GHCR, pull `5 s` en la 66).

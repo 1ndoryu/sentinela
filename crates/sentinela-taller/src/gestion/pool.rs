@@ -180,7 +180,7 @@ pub fn ruta(proyecto: Option<&str>, vivo: bool) -> i32 {
     println!("  sentinela cargo check|clippy|test <filtro> -> {motor_check}");
     println!("  sentinela check | sentinela test | close   -> 66 (sello oficial)");
     println!("  cargo --release / --ignored / target frio  -> {primero_ov} -> Freestyle -> Instabox -> 66");
-    println!("  cargo xwin (arbol local)                   -> colab-1 (8 vCPU) -> 66 xwin");
+    println!("  cargo xwin (arbol local)                   -> {primero_ov} (8 vCPU) -> 66 xwin");
     println!("  sentinela app / build-exe.yml              -> Sengi Basic 8 / 66 xwin");
     println!("  coolify-manager deploy-service             -> Sengi Basic + GHCR (pull 5s en 66)");
     println!("  auditoria / refrescar saldos en vivo       -> sentinela uso --motores | sentinela ruta --vivo");
