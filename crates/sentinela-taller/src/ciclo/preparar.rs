@@ -93,6 +93,13 @@ fn huellas_coinciden(existe: &[bool], guardadas: &[String], local: &str) -> bool
         && existe.iter().zip(guardadas.iter()).all(|(e, g)| *e && g.trim() == local)
 }
 
+/// ¿Debe intentarse el frío en Colab antes que en la 66? (SG-74: si el binario publicado falta,
+/// el `target` reciente no promete un incremental rápido —p. ej. quedó tocado por builds rotos—
+/// y el pool de 8 vCPU compila frío sin retener `cm-heavy`; si Colab no entrega, se sigue en la 66.)
+fn frio_para_colab(sonda: &Sonda) -> bool {
+    sonda.target_frio || sonda.bins_existe.iter().any(|e| !e)
+}
+
 /// Binario candidato a compilar en Colab: una sola orden 'cargo build' con '--bin' (o un único
 /// binario publicado conocido). Cualquier otra forma compila en la 66, como hasta ahora.
 fn binario_colab_candidato(precompilar: &[Argv], bins: &[String]) -> Option<String> {
@@ -282,7 +289,7 @@ fn ejecutar_precompilar(
     }
     // Frío en Colab (SG-63 Fase 2): una sola orden de build, target frío en la 66 y glibc
     // compatible (la de la 66 no más vieja que la de la VM, medida en la Fase 0).
-    if sonda.target_frio && comandos::glibc_vm_permite(Some(GLIBC_COLAB), sonda.glibc) {
+    if frio_para_colab(&sonda) && comandos::glibc_vm_permite(Some(GLIBC_COLAB), sonda.glibc) {
         if let Some(bin) = binario_colab_candidato(&ficha.precompilar, bins) {
             let argv = &ficha.precompilar[0];
             let t = Instant::now();
@@ -487,6 +494,15 @@ mod pruebas {
         assert!(huellas_coinciden(&[true, true], &["b".into(), "b".into()], "b"));
         assert!(!huellas_coinciden(&[true, false], &["b".into(), "b".into()], "b"));
         assert!(!huellas_coinciden(&[], &[], "b"));
+    }
+
+    #[test]
+    fn frio_si_falta_el_binario_publicado_aunque_el_target_sea_reciente() {
+        let caliente_sin_bin = Sonda { target_frio: false, bins_existe: vec![false], ..Default::default() };
+        assert!(frio_para_colab(&caliente_sin_bin));
+        let caliente_con_bin = Sonda { target_frio: false, bins_existe: vec![true], ..Default::default() };
+        assert!(!frio_para_colab(&caliente_con_bin));
+        assert!(frio_para_colab(&Sonda { target_frio: true, ..Default::default() }));
     }
 
     #[test]

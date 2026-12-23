@@ -34,6 +34,12 @@ const SONDA_CORTA: Duration = Duration::from_secs(3);
 
 /// Estado real del proyecto en su modo efectivo.
 pub fn situacion(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas) -> Situacion {
+    situacion_con(ctx, ficha, modo, rutas, None)
+}
+
+/// Como [`situacion`], pero reutiliza una consulta de dueños ya hecha (SG-74: `up` la necesita
+/// antes para vetar puertos ajenos y la repetía aquí; un ssh menos en el camino ya-arriba).
+pub fn situacion_con(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, consulta_previa: Option<anyhow::Result<Vec<duenos::Dueno>>>) -> Situacion {
     let remotos = ficha.puertos_remotos(modo);
     let locales = ficha.puertos_locales(modo);
     // Sin puertos, «arriba» es que la réplica exista: `[].every` daría verde con la réplica ausente.
@@ -51,7 +57,7 @@ pub fn situacion(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas) -> Si
         Err(e) => return Situacion::Deriva(format!("sin ssh a {}: {e}", ctx.ajustes.host)),
     };
     let tunel = tunel_vivo(ctx, ficha, modo);
-    let consulta = duenos::duenos(&ctx.ajustes, &ficha.id, &remotos, &rutas.dir_remoto);
+    let consulta = consulta_previa.unwrap_or_else(|| duenos::duenos(&ctx.ajustes, &ficha.id, &remotos, &rutas.dir_remoto));
     if consulta.as_ref().is_ok_and(|d| !duenos::ajenos(d).is_empty()) {
         return Situacion::Deriva(consulta.as_ref().ok().map_or_else(String::new, |d| duenos::resumen_ajenos(&duenos::ajenos(d))));
     }

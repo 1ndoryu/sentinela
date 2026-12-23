@@ -9,12 +9,14 @@ uno de esos pasos tiene un caso real detrás y moverlo rompe algo que ya se arre
 puerto local que acepta conexiones y no lleva a ninguna parte. Con `ExitOnForwardFailure` un reenvío
 rechazado mataría el ssh, pero un puerto local libre y un remoto cerrado no lo están. */
 
+use std::path::Path;
 use std::time::Duration;
 
 use crate::contexto::Contexto;
 use crate::estado::{self, Estado};
 use crate::ficha::{Ficha, Modo};
-use crate::{mutagen, sondas, transporte, tunel};
+use crate::rutas::Rutas;
+use crate::{duenos, mutagen, sondas, transporte, tunel};
 
 use super::estado_arranque::{self, Situacion};
 use super::preparar;
@@ -50,6 +52,26 @@ pub fn ejecutar(ctx: &Contexto, id: &str, op: &Opciones) -> Informe {
     informe
 }
 
+
+/// Flush de Mutagen y consulta de dueños en paralelo (SG-74): el binario local y el ssh no se
+/// necesitan entre sí, y `situacion_con` reutiliza la consulta en vez de repetir el ssh.
+fn mutagen_y_duenos(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, raiz: &Path) -> anyhow::Result<Vec<duenos::Dueno>> {
+    let t_mutagen = std::time::Instant::now();
+    eprintln!("[up {}] mutagen...", ficha.id);
+    let (res_mutagen, consulta) = std::thread::scope(|s| {
+        let bin_mutagen = ajustes_mutagen(ctx)?;
+        let ignores = ctx.taller.ignores_sync(&ficha.id);
+        let raiz_hilo = raiz.to_path_buf();
+        let h_mutagen = s.spawn(move || mutagen::asegurar(&bin_mutagen, &ficha.id, &raiz_hilo, &ignores, &ctx.ajustes));
+        let consulta = duenos::duenos(&ctx.ajustes, &ficha.id, &ficha.puertos_remotos(modo), &rutas.dir_remoto);
+        let res_mutagen = h_mutagen.join().unwrap_or_else(|_| Err(anyhow::anyhow!("el hilo de Mutagen entró en pánico")));
+        Ok::<_, anyhow::Error>((res_mutagen, consulta))
+    })?;
+    res_mutagen?;
+    eprintln!("[up {}] mutagen: {}s", ficha.id, t_mutagen.elapsed().as_secs());
+    Ok(consulta?)
+}
+
 fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> {
     let ficha = ctx.ficha(id)?;
     validar(ctx, ficha)?;
@@ -59,19 +81,15 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
     if op.solo_tunel { return super::mando::solo_tunel(ctx, ficha, modo); }
     // El túnel necesita la réplica igual que el arranque: se sincroniza antes de decidir nada.
     let raiz = ctx.raiz(ficha);
-    let t_mutagen = std::time::Instant::now();
-    eprintln!("[up {id}] mutagen...");
-    mutagen::asegurar(&ajustes_mutagen(ctx)?, &ficha.id, &raiz, &ctx.taller.ignores_sync(&ficha.id), &ctx.ajustes)?;
-    eprintln!("[up {id}] mutagen: {}s", t_mutagen.elapsed().as_secs());
-    let ajenos_antes = estado_arranque::ajenos(ctx, ficha, modo, &rutas)?;
-    if !ajenos_antes.is_empty() {
-        return Ok(Informe::mal(format!("up {id}: {ajenos_antes}: NO verde")));
+    let consulta = mutagen_y_duenos(ctx, ficha, modo, &rutas, &raiz)?;
+    if !duenos::ajenos(&consulta).is_empty() {
+        return Ok(Informe::mal(format!("up {id}: {}: NO verde", duenos::resumen_ajenos(&duenos::ajenos(&consulta)))));
     }
     // Las sesiones del otro modo no las ve el estado: se paran antes de mirar nada.
     let otros: Vec<u16> = ficha.puertos_todos().into_iter().filter(|p| !ficha.puertos_remotos(modo).contains(p)).collect();
     if !otros.is_empty() { super::parar_sesiones(ctx, &ficha.id, &otros)?; }
     estado_arranque::cerrar_tuneles_huerfanos(ctx, ficha, modo);
-    let previo = estado_arranque::situacion(ctx, ficha, modo, &rutas);
+    let previo = estado_arranque::situacion_con(ctx, ficha, modo, &rutas, Some(Ok(consulta)));
     let permanente = op.permanente.unwrap_or_else(|| ficha.es_permanente());
     let sincronizar = ficha.bd_desde_local.is_some() && !op.sin_bd
         && (!matches!(previo, Situacion::Arriba { .. }) || op.bd);
