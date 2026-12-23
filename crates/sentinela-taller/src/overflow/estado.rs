@@ -60,6 +60,12 @@ pub(super) fn registrar_suelto(plan: &Plan, resultado: &str, total_s: u64) {
         &total_s.to_string(), "0", "0", "1", "0", "0"]);
 }
 
+/// SG-57: fila de una corrida que la sonda atómica ejecutó en la 66 (sin pasar por el pool).
+pub(super) fn registrar_probe_66(plan: &Plan, resultado: &str, total_s: u64) {
+    registrar_linea(&[&epoch().to_string(), "66", &plan.id, &plan.args.join(" "), resultado,
+        &total_s.to_string(), "0", "0", "0", "0", "0"]);
+}
+
 fn registrar_linea(campos: &[&str]) {
     use std::io::Write;
     let ruta = dir_estado().join("overflow.log");

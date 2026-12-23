@@ -349,16 +349,28 @@ pub fn carpeta_del_lock(args: &[String]) -> String {
     }
 }
 
+/// SG-56: marca de "compilado en la 66 con estos args". Sin ella, la sonda del overflow manda la
+/// orden al pool aunque exista el directorio del target: un cambio de features (p. ej.
+/// `--no-default-features`) recompila todo y puede retener `cm-heavy` 15 min.
+fn marca_caliente(plan: &Plan) -> String {
+    let firma: String = plan.args.join(" ").chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+        .take(64).collect();
+    format!("{}/.sentinela-caliente-{firma}", plan.rutas.target.trim_end_matches('/'))
+}
+
 /// La orden que corre en el taller: base de datos de la rama, entorno del taller y `cm-heavy` delante.
 fn orden_remota(plan: &Plan, ajustes: &Ajustes, bd: &BaseDatos, sqlx_offline: bool, sin_espera: Option<u64>) -> String {
     let mut pasos = vec![format!("cd {}", cita(&plan.rutas.dir_remoto))];
     let mut entorno = vec![format!("CARGO_TARGET_DIR={}", cita(&plan.rutas.target))];
+    let marca = marca_caliente(plan);
     pasos.push(crate::comandos::prefijo_rustc(crate::comandos::rustflags_lld_aplica(&plan.args)));
     if plan.args.first().map(String::as_str) == Some("xwin") { entorno.push(XWIN_CACHE.to_owned()); }
     if sqlx_offline { entorno.push(crate::comandos::SQLX_OFFLINE.trim_end().to_owned()); }
-    // Modo sin-espera del overflow (SG-23 + A1.2): si la 66 está ocupada o el target está frío, sale 76 en el mismo SSH.
+    // Modo sin-espera del overflow (SG-23 + A1.2 + SG-56): si la 66 está ocupada o estos args no
+    // se compilaron ya en la 66, sale 76 en el mismo SSH.
     if let Some(umbral) = sin_espera {
-        pasos.push(format!("[ -d {} ] || {{ echo 'sentinela: target frio -> pool' >&2; exit 76; }}", cita(&plan.rutas.target)));
+        pasos.push(format!("[ -f {} ] || {{ echo 'sentinela: build frio -> pool' >&2; exit 76; }}", cita(&marca)));
         entorno.push("CM_HEAVY_SIN_ESPERA=1".to_owned());
         entorno.push(format!("CM_HEAVY_UMBRAL_S={umbral}"));
     }
@@ -378,7 +390,12 @@ fn orden_remota(plan: &Plan, ajustes: &Ajustes, bd: &BaseDatos, sqlx_offline: bo
             pasos.push(crate::base::orden_preparar(bd, nombre, base, plan.semilla.as_deref()));
         }
     }
-    pasos.push(format!("{} {} cargo {}", entorno.join(" "), ajustes.lock, unir(&plan.args)));
+    // La marca se refresca aunque el test falle (el build ya calentó el target) y el código de
+    // cargo sale intacto; el `exit 76` de la sonda termina antes de llegar al `;`.
+    pasos.push(format!(
+        "{} {} cargo {}; rc=$?; touch {} 2>/dev/null; exit $rc",
+        entorno.join(" "), ajustes.lock, unir(&plan.args), cita(&marca)
+    ));
     format!("bash -lc {}", cita(&pasos.join(" && ")))
 }
 

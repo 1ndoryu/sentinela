@@ -106,6 +106,22 @@ fn los_flags_del_taller_no_llegan_a_cargo() {
 }
 
 #[test]
+fn la_sonda_pide_marca_caliente_de_estos_args() {
+    let p = plan(&["test", "--no-default-features", "los_picos_y_el_recorte"]);
+    let orden = orden_remota(&p, &ajustes(), &bd(), false, Some(15));
+    let marca = marca_caliente(&p);
+    assert_eq!(marca, "/var/tmp/glory-target/app_main/.sentinela-caliente-test___no_default_features_los_picos_y_el_recorte");
+    assert!(orden.contains("[ -f "), "{orden}");
+    assert!(orden.contains("rc=$?; touch ") && orden.contains("exit $rc"), "{orden}");
+    assert_eq!(orden.matches(&marca).count(), 2, "marca en sonda y touch: {orden}");
+    assert!(!orden.contains("[ -d "), "{orden}");
+    // Args distintos no comparten marca: un `--no-default-features` no hereda la calidez de `test`.
+    assert_ne!(marca_caliente(&plan(&["test"])), marca);
+    let normal = orden_remota(&plan(&["test"]), &ajustes(), &bd(), false, None);
+    assert!(normal.contains("rc=$?; touch ") && normal.contains(&marca_caliente(&plan(&["test"]))), "{normal}");
+}
+
+#[test]
 fn sin_base_de_datos_la_orden_no_lleva_sqlx_ni_url() {
     let orden = orden_remota(&plan(&["check"]), &ajustes(), &bd(), false, None);
     assert!(!orden.contains("DATABASE_URL"), "{orden}");

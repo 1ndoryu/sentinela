@@ -20,7 +20,7 @@ mod hermanas;
 use cajas::ejecutar_en_caja;
 #[cfg(test)]
 use cajas::extraer_disponible;
-use estado::{anota_cuota_agotada, anota_resultado, en_cooldown, registrar, registrar_suelto, sanitiza_segmento, ultimo_worker_colab_de, TelemetriaColab, Slot};
+use estado::{anota_cuota_agotada, anota_resultado, en_cooldown, registrar, registrar_probe_66, registrar_suelto, sanitiza_segmento, ultimo_worker_colab_de, TelemetriaColab, Slot};
 use hermanas::{hermanas_de, hermanas_no_soportadas};
 
 /// Código dedicado de sentinela heavy en modo sin-espera: taller ocupado y desbordable.
@@ -46,12 +46,20 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
     let es_xwin = plan.args.iter().any(|a| a == "xwin" || a.contains("x86_64-pc-windows"));
     let motivo = if es_release { "--release" } else if es_ignored { "--ignored" } else if es_xwin { "xwin" } else { "cola-66" };
     if !es_release && !es_ignored && !es_xwin {
+        let inicio_probe = Instant::now();
         let probe = match transporte::correr_heredando(&ctx.ajustes, orden_sin_espera) {
             Ok(c) => c,
             Err(_) => return None,
         };
         if probe != CODIGO_DESBORDABLE {
-            return if probe == 255 { None } else { Some(Ok(probe)) };
+            if probe == 255 { return None; }
+            // SG-57: la sonda ejecuta en la 66; sin esta fila el trabajo más caro de una ventana
+            // queda fuera de `motores.log`/`uso --motores` y solo se ve en `esperas.log`.
+            let dur = inicio_probe.elapsed().as_secs();
+            let res = if probe == 0 { "ok".to_owned() } else { format!("error:{probe}") };
+            registrar_probe_66(plan, &res, dur);
+            crate::uso::registrar_motor("66", &plan.id, &plan.args.join(" "), &res, dur, 0, 0, 0.0);
+            return Some(Ok(probe));
         }
     }
     eprintln!("sentinela cargo: taller ocupado o carga pesada ({motivo}); enrutando al pool...");
