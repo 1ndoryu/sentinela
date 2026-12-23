@@ -104,9 +104,15 @@ fn resolver(archivos: &[ArchivoUi]) -> BTreeMap<Primitiva, Dueno> {
     for primitiva in primitiva_duplicada::TODAS_LAS {
         let mut candidatos: Vec<&ArchivoUi> = archivos.iter()
             .filter(|a| a.es_dueno_de(*primitiva)).collect();
-        // El genérico (Modal: solo el cierre) gana al específico (Licencia: sus botones propios):
-        // menos crudos internos = más probable que sea la primitiva y no un caso de dominio.
-        candidatos.sort_by_key(|a| (a.nivel_dueno(*primitiva), a.dueno_lineas.len(), a.crudos.len(), a.ruta.clone()));
+        // El genérico gana al específico: por uso real en el árbol (Boton se renderiza en
+        // decenas de archivos; Hueco, en ninguno) y, a igual uso, por menos crudos internos.
+        candidatos.sort_by(|a, b| {
+            let clave = |x: &ArchivoUi| (
+                x.nivel_dueno(*primitiva), x.dueno_lineas.len(),
+                std::cmp::Reverse(usos(x, archivos)), x.crudos.len(), x.ruta.clone(),
+            );
+            clave(a).cmp(&clave(b))
+        });
         if let Some(mejor) = candidatos.first() {
             salida.insert(*primitiva, Dueno {
                 nombre: mejor.exporta.clone(),
@@ -115,6 +121,13 @@ fn resolver(archivos: &[ArchivoUi]) -> BTreeMap<Primitiva, Dueno> {
         }
     }
     salida
+}
+
+/// ¿Cuántos archivos del conjunto renderizan `<Nombre>`? El dueño genérico se usa por todas partes.
+fn usos(candidato: &ArchivoUi, archivos: &[ArchivoUi]) -> usize {
+    archivos.iter()
+        .filter(|otro| otro.ruta != candidato.ruta && otro.etiquetas.contains(&candidato.exporta))
+        .count()
 }
 
 #[cfg(test)]
@@ -129,7 +142,7 @@ mod pruebas {
             None => ArchivoUi {
                 ruta: ruta.to_owned(), exporta: String::new(),
                 en_componentes: indice::en_componentes(ruta), crudos: Vec::new(),
-                dueno_lineas: BTreeMap::new(), fuertes: BTreeMap::new(), raiz_lineas: BTreeMap::new(),
+                dueno_lineas: BTreeMap::new(), fuertes: BTreeMap::new(), raiz_lineas: BTreeMap::new(), etiquetas: std::collections::BTreeSet::new(),
             },
         }
     }
@@ -180,6 +193,20 @@ mod pruebas {
             "export function Licencia() {\n return <div role=\"dialog\">\n<button>a</button>\n<button>b</button>\n</div>; }\n");
         let mapa = resolver(&[generico, especifico]);
         assert_eq!(mapa.get(&Primitiva::Dialogo).map(|d| d.nombre.as_str()), Some("Modal"));
+    }
+
+    /// A igual nivel, el dueño citado es el que más se usa (Boton sobre Hueco, medido en vivo).
+    #[test]
+    fn el_dueno_mas_usado_gana() {
+        use super::indice::Primitiva;
+        let hueco = archivo("componentes/Hueco.tsx",
+            "export function Hueco() { return <button type=\"button\">h</button>; }\n");
+        let boton = archivo("componentes/Boton.tsx",
+            "export function Boton() { return <button type=\"button\">b</button>; }\n");
+        let pantalla = archivo("src/Pantalla.tsx",
+            "export const Pantalla = () => <div><Boton>x</Boton><Boton>y</Boton></div>;\n");
+        let mapa = resolver(&[hueco, boton, pantalla]);
+        assert_eq!(mapa.get(&Primitiva::Boton).map(|d| d.nombre.as_str()), Some("Boton"));
     }
 
     /// Dos dueños internos de la misma primitiva: duplicada en ambos archivos.

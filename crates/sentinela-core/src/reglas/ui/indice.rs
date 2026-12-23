@@ -14,7 +14,7 @@ primitiva como elemento raíz en carpeta de componentes (`ui/`, `componentes/`, 
 Renderizarla anidada dentro de otro elemento es detalle interno de un compuesto (el botón de
 cierre de un modal), no implementación de la primitiva: no cuenta como dueño ni como crudo. */
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -94,6 +94,10 @@ pub struct ArchivoUi {
     pub fuertes: BTreeMap<Primitiva, usize>,
     /// Primitivas cuyo elemento raíz devuelve el componente (solo en carpeta de componentes).
     pub raiz_lineas: BTreeMap<Primitiva, usize>,
+    /// Etiquetas capitalizadas usadas en el archivo (`<Boton>`, `<Modal>`): para contar
+    /// cuántas pantallas usan cada componente y desempatar dueños (el genérico se usa,
+    /// el específico de dominio apenas). Solo nombres de etiqueta, sin rutas.
+    pub etiquetas: BTreeSet<String>,
 }
 
 impl ArchivoUi {
@@ -141,6 +145,10 @@ static IMPORT_RUTA: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static RAIZ: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r"(?s)(?:return\s*\(?\s*|=>\s*\(?\s*)<([a-zA-Z][\w.]*)((?:\s[^>]*)?)>")
 });
+/// Etiqueta JSX capitalizada en uso (`<Boton>`, `<Dialogo.Foo>`): su primer segmento.
+static ETIQUETA_USADA: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    apoyo::compilar(r"<([A-Z][\w$]*)")
+});
 static EXPORTA: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r"export\s+(?:default\s+)?(?:function\s+|class\s+|const\s+|let\s+|var\s+)([A-Za-z_$][\w$]*)")
 });
@@ -180,6 +188,7 @@ pub fn extraer(ruta: &str, vista: &Vista) -> Option<ArchivoUi> {
         dueno_lineas,
         fuertes,
         raiz_lineas,
+        etiquetas: etiquetas_usadas(texto),
     })
 }
 
@@ -402,6 +411,11 @@ fn primitiva_de_slot(slot: &str) -> Option<Primitiva> {
     }
 }
 
+/// Etiquetas capitalizadas que el archivo renderiza, sin repetir.
+fn etiquetas_usadas(texto: &str) -> BTreeSet<String> {
+    let Some(re) = ETIQUETA_USADA.as_ref() else { return BTreeSet::new() };
+    re.captures_iter(texto).filter_map(|c| c.get(1)).map(|n| n.as_str().to_owned()).collect()
+}
 /// Nombre del componente exportado por el archivo, si se puede leer.
 fn nombre_exportado(texto: &str) -> Option<String> {
     if let Some(re) = EXPORTA.as_ref() {
@@ -440,7 +454,7 @@ mod pruebas {
             None => ArchivoUi {
                 ruta: ruta.to_owned(), exporta: String::new(),
                 en_componentes: en_componentes(ruta), crudos: Vec::new(),
-                dueno_lineas: BTreeMap::new(), fuertes: BTreeMap::new(), raiz_lineas: BTreeMap::new(),
+                dueno_lineas: BTreeMap::new(), fuertes: BTreeMap::new(), raiz_lineas: BTreeMap::new(), etiquetas: BTreeSet::new(),
             },
         }
     }
