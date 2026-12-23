@@ -165,7 +165,7 @@ fn comando_wmi(cliente: &std::path::Path, args: &[String], log: &std::path::Path
     fn cita(token: &str) -> String { if token.contains([' ', '"']) || token.is_empty() { format!("\"{}\"", token.replace('"', "")) } else { token.to_owned() } }
     let mut cmd = cita(&cliente.to_string_lossy());
     for arg in args { cmd.push(' '); cmd.push_str(&cita(arg)); }
-    format!("cmd.exe /d /c \"{cmd} >> {logq} 2>>{logq}\"", logq = cita(&log.to_string_lossy()))
+    format!("cmd.exe /d /c {cmd} >> {logq} 2>>{logq}", logq = cita(&log.to_string_lossy()))
 }
 
 /// Extrae el PID de la salida de `Win32_Process.Create` (último entero de la salida).
