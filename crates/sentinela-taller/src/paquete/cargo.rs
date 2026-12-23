@@ -71,6 +71,9 @@ pub fn ejecutar(ctx: &Contexto, op: &Opciones, args: &[String]) -> i32 {
     op.local_ram = op.local_ram || local_ram;
     op.stall_s = op.stall_s.or(stall_s).filter(|n| *n > 0);
     // Candado SG-12: `cargo test` sin filtro es la suite entera (ver `candado_suite`).
+    // SG-78: `cargo run --release` retiene `cm-heavy` minutos y el overflow no devuelve los
+    // ficheros que genera (WAV/presets): se bloquea sugiriendo `--colab`, nunca se desborda en silencio.
+    if let Some(msg) = bloqueo_cargo_run(&cargo_args) { eprintln!("{msg}"); return 75; }
     if let Some(codigo) = candado_suite(ctx, &op, &cargo_args, completa, motivo.as_deref()) {
         return codigo;
     }
@@ -84,6 +87,12 @@ pub fn ejecutar(ctx: &Contexto, op: &Opciones, args: &[String]) -> i32 {
 }
 
 /// Candado SG-12: `cargo test` sin filtro es la suite entera; solo pasa si el alcance real
+/// SG-78: `cargo run` con perfil release ocuparía la 66; la salida va a `--colab` (con sus ficheros).
+pub(crate) fn bloqueo_cargo_run(args: &[String]) -> Option<String> {
+    if args.first().map(String::as_str) != Some("run") || !crate::overflow::es_perfil_release(args) { return None; }
+    Some(format!("sentinela cargo: `{}` es CPU largo en la 66 y retiene cm-heavy; usa `sentinela run --colab -- {}` (o `sentinela cargo build --release` si solo quieres compilar)", args.join(" "), args.join(" ")))
+}
+
 /// la pide o si llega con --completa --motivo (registrado en uso.log). `Some(codigo)` corta.
 fn candado_suite(ctx: &Contexto, op: &Opciones, cargo_args: &[String], completa: bool, motivo: Option<&str>) -> Option<i32> {
     if cargo_args.first().map(String::as_str) != Some("test") || tiene_filtro(&cargo_args[1..]) {

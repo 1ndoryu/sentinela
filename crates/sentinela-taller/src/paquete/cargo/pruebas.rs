@@ -17,6 +17,15 @@ fn plan(args: &[&str]) -> Plan {
     }
 }
 
+    #[test]
+    fn sg78_cargo_run_release_se_redirige_a_colab() {
+        let m = super::bloqueo_cargo_run(&["run".into(), "--release".into()]).unwrap_or_default();
+        assert!(m.contains("run --colab"), "{m}");
+        assert!(super::bloqueo_cargo_run(&["run".into(), "--profile".into(), "release-rapido".into()]).is_some());
+        assert!(super::bloqueo_cargo_run(&["run".into()]).is_none(), "run dev corto sigue en la 66");
+        assert!(super::bloqueo_cargo_run(&["build".into(), "--release".into()]).is_none());
+    }
+
 #[test]
 fn la_base_del_subcomando_es_la_del_up() {
     let toml = "[package]\nname = \"glory-backend\"\n";
