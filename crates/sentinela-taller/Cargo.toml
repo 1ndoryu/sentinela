@@ -18,7 +18,7 @@ toml_edit.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 sysinfo.workspace = true
-windows-sys = { version = "0.61", features = ["Win32_Foundation"] } # SG-66: SetHandleInformation para no heredar el pipe del padre
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading"] } # SG-66/SG-69: handles std y OpenProcess para el tunel
 
 [lints]
 workspace = true

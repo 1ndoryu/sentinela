@@ -128,7 +128,8 @@ const FLAGS_DESACOPLE: u32 = 0x0000_0008 | 0x0000_0200 | 0x0800_0000;
 // unsafe acotado a los flags de herencia de los handles std propios
 #[allow(unsafe_code)]
 fn desheredar_std() -> Vec<isize> {
-    use windows_sys::Win32::Foundation::{GetStdHandle, SetHandleInformation, HANDLE_FLAG_INHERIT, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+    use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
     let mut quitados = Vec::new();
     for cual in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
         // SAFETY: GetStdHandle no transfiere propiedad ni invalida el handle; solo se mira
@@ -183,7 +184,9 @@ pub fn abrir(ajustes: &Ajustes, args: &[String], log: &Path, espera: Duration) -
     let hijo = hijo_res.map_err(|e| anyhow::anyhow!("no se pudo abrir el túnel: {e}"))?;
     let pid = hijo.id();
     // El hijo queda desligado: vive lo que viva la sesión de la usuaria. `wait` no se llama nunca.
-    std::mem::forget(hijo);
+// Se suelta el Child (no `mem::forget`): cerrar su handle no mata al ssh desacoplado,
+    // cuyo stdio ya es el log; `vivo(pid)` vigila al proceso por su PID.
+    drop(hijo);
     // Vivo no basta: un ssh recién lanzado pasa la comprobación y puede morir después
     // (banner cortado, red caída) dejando la sonda quemando su ventana entera. Se exige que
     // el puerto local de cada `-L` escuche de verdad antes de dar el túnel por arriba.
@@ -198,19 +201,32 @@ pub fn abrir(ajustes: &Ajustes, args: &[String], log: &Path, espera: Duration) -
             if ausencias >= 2 { return Ok(None); }
             continue;
         }
-        if puertos.is_empty() || puertos.iter().all(|p| puerto_escucha(*p)) { return Ok(Some(Tunel { pid })); }
+        if puertos.is_empty() || puertos.iter().all(|p| puerto_escucha(*p)) { crate::procesos::invalidar_cache_ssh(); return Ok(Some(Tunel { pid })); }
     }
     let _ = matar(pid);
     Ok(None)
 }
 
-/// ¿Sigue vivo este PID? En Windows se pregunta a `tasklist`, en Linux a `/proc`.
+/// ¿Sigue vivo este PID? En Windows, `OpenProcess` + `GetExitCodeProcess`; en Linux, `/proc`.
+#[allow(unsafe_code)]
+// unsafe acotado a consultar el estado de un PID propio ya lanzado por nosotros
 pub fn vivo(pid: u32) -> bool {
     #[cfg(windows)]
     {
-        let salida = Command::new("tasklist.exe").args(["/FI", &format!("PID eq {pid}"), "/NH"])
-            .output();
-        salida.is_ok_and(|s| String::from_utf8_lossy(&s.stdout).contains(&pid.to_string()))
+        // SG-69 REV-07: sin lanzar `tasklist.exe` en cada sondeo (era un spawn por poll).
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+        // SAFETY: OpenProcess con QUERY_LIMITED_INFORMATION no transfiere propiedad; el handle
+        // se cierra siempre antes de salir y no se toca memoria del proceso vigilado.
+        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if h.is_null() { return false; }
+        let mut codigo: u32 = 0;
+        // SAFETY: `codigo` es un u32 local valido para la salida; el handle sigue abierto aqui.
+        let ok = unsafe { GetExitCodeProcess(h, &mut codigo) };
+        // SAFETY: handle recien abierto por OpenProcess en esta misma funcion, aun sin cerrar.
+        let _ = unsafe { CloseHandle(h) };
+        // STILL_ACTIVE (259): el proceso sigue en marcha.
+        ok != 0 && codigo == 259
     }
     #[cfg(not(windows))]
     {
@@ -223,15 +239,14 @@ pub fn vivo(pid: u32) -> bool {
 /// Nunca `pkill`: mataría también los procesos de otros agentes del taller.
 pub fn matar(pid: u32) -> bool {
     #[cfg(windows)]
-    {
-        Command::new("taskkill.exe").args(["/F", "/T", "/PID", &pid.to_string()])
-            .stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
-    }
+    let orden = Command::new("taskkill.exe").args(["/F", "/T", "/PID", &pid.to_string()])
+        .stdout(Stdio::null()).stderr(Stdio::null()).status();
     #[cfg(not(windows))]
-    {
-        Command::new("kill").args(["-TERM", &pid.to_string()])
-            .stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
-    }
+    let orden = Command::new("kill").args(["-TERM", &pid.to_string()])
+        .stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let ok = orden.is_ok_and(|s| s.success());
+    if ok { crate::procesos::invalidar_cache_ssh(); }
+    ok
 }
 
 #[cfg(test)]

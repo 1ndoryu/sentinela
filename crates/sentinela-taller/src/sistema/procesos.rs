@@ -15,6 +15,8 @@ usa con argumentos fijos, sin nada del usuario dentro.
 fragmentos esperados y además uno de más. Aceptarlo lo dejaría huérfano y `up` volvería a chocar. */
 
 use std::process::Command;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// Un proceso vivo del portátil, con lo justo para reconocerlo.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,7 +83,29 @@ pub fn de_json_cim(texto: &str) -> Vec<Proceso> {
 
 /// Los `ssh` vivos del portátil. Un fallo devuelve vacío: es preferible un huérfano visible a un
 /// error que impida arrancar.
+/// Caché breve de la tabla de `ssh` (SG-69 REV-08): `status` global y `up` la pedían
+/// decenas de veces por invocación (un PowerShell por llamada). 1,5 s basta para un barrido
+/// y `tunel::abrir`/`matar` la invalidan al cambiar los túneles.
+static CACHE_SSH: Mutex<Option<(Instant, Vec<Proceso>)>> = Mutex::new(None);
+
+/// Los `ssh` vivos, servidos de la caché si se leyó hace menos de 1,5 s.
 pub fn ssh_vivos() -> Vec<Proceso> {
+    if let Ok(mut cache) = CACHE_SSH.lock() {
+        if let Some((cuando, vivos)) = cache.as_ref() {
+            if cuando.elapsed() < Duration::from_millis(1500) { return vivos.clone(); }
+        }
+        let frescos = ssh_vivos_frescos();
+        *cache = Some((Instant::now(), frescos.clone()));
+        frescos
+    } else { ssh_vivos_frescos() }
+}
+
+/// Olvida la foto de `ssh_vivos`: lo siguiente la relee del sistema.
+pub fn invalidar_cache_ssh() {
+    if let Ok(mut cache) = CACHE_SSH.lock() { *cache = None; }
+}
+
+fn ssh_vivos_frescos() -> Vec<Proceso> {
     #[cfg(windows)]
     {
         let script = "$ErrorActionPreference='Stop'; @(Get-CimInstance Win32_Process -Filter \"Name='ssh.exe'\" | \
@@ -124,6 +148,15 @@ pub fn netstat() -> String {
 
 #[cfg(test)]
 mod pruebas {
+
+    #[test]
+    fn sg69_ssh_vivos_usa_la_cache_reciente() {
+        super::invalidar_cache_ssh();
+        let primera = super::ssh_vivos();
+        let segunda = super::ssh_vivos();
+        assert_eq!(primera, segunda, "dentro de la ventana la foto es la misma");
+        super::invalidar_cache_ssh();
+    }
     use super::*;
 
     fn proc(orden: &str) -> Proceso {
