@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::config::Ajustes;
 use crate::overflow::colab::CU_POR_HORA;
-use crate::overflow::estado::{cooldown_restante_s, dir_estado, estado_worker, leer_env};
+use crate::overflow::estado::{con_candado_estado, cooldown_restante_s, dir_estado, estado_worker, leer_env};
 use crate::sistema::transporte;
 use crate::taller::{Taller, TrabajadorOverflow};
 
@@ -58,13 +58,18 @@ pub fn guardar_colab_si_presente(texto: &str) {
 }
 
 pub(crate) fn guardar_entrada(id: &str, resumen: &str) {
-    let mut mapa = leer_cache();
-    let limpio: String = resumen.chars().map(|c| if matches!(c, '\t' | '\n' | '\r') { ' ' } else { c }).collect();
-    mapa.insert(id.to_owned(), (ahora_ep(), limpio));
-    let lineas: Vec<String> = mapa.iter().map(|(k, (ep, v))| format!("{k}\t{ep}\t{v}")).collect();
-    let ruta = ruta_cache();
-    if let Some(p) = ruta.parent() { let _ = std::fs::create_dir_all(p); }
-    let _ = std::fs::write(ruta, lineas.join("\n"));
+    con_candado_estado(|| {
+        let mut mapa = leer_cache();
+        let limpio: String = resumen.chars().map(|c| if matches!(c, '\t' | '\n' | '\r') { ' ' } else { c }).collect();
+        mapa.insert(id.to_owned(), (ahora_ep(), limpio));
+        let lineas: Vec<String> = mapa.iter().map(|(k, (ep, v))| format!("{k}\t{ep}\t{v}")).collect();
+        let ruta = ruta_cache();
+        if let Some(p) = ruta.parent() { let _ = std::fs::create_dir_all(p); }
+        let tmp = ruta.with_extension("tsv.tmp");
+        if std::fs::write(&tmp, lineas.join("\n")).is_ok() {
+            let _ = std::fs::rename(&tmp, &ruta);
+        }
+    });
 }
 
 pub(crate) fn leer_cache() -> BTreeMap<String, (u64, String)> {

@@ -28,7 +28,7 @@ pub fn orden_con_manifiesto(destino: &str, sub: &str) -> String {
 /// se reencola el mismo comando cuando el titular libere). Sin techo, delega tal cual.
 fn delegar_con_techo(host: &str, orden: &str, entrada: &[u8], techo: Option<std::time::Duration>) -> i32 {
     let Some(techo) = techo else { return delegar(host, orden, entrada) };
-    let mut hijo = match std::process::Command::new("ssh")
+    let mut hijo = match std::process::Command::new(sentinela_taller::transporte::cliente())
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", host, orden])
         .stdin(std::process::Stdio::piped())
         .spawn()
@@ -51,7 +51,7 @@ fn delegar_con_techo(host: &str, orden: &str, entrada: &[u8], techo: Option<std:
 }
 
 pub fn delegar(host: &str, orden: &str, entrada: &[u8]) -> i32 {
-    let mut hijo = match std::process::Command::new("ssh")
+    let mut hijo = match std::process::Command::new(sentinela_taller::transporte::cliente())
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", host, orden])
         .stdin(std::process::Stdio::piped())
         .spawn()
@@ -108,7 +108,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 
 /// Como `delegar` pero capturando la salida (para comprobar el sha256 que devuelve el taller).
 fn delegar_captura(host: &str, orden: &str, entrada: &[u8]) -> Option<std::process::Output> {
-    let mut hijo = std::process::Command::new("ssh")
+    let mut hijo = std::process::Command::new(sentinela_taller::transporte::cliente())
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", host, orden])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())

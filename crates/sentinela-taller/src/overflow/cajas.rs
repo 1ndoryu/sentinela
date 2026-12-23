@@ -237,7 +237,7 @@ fn instabox_api(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, accion: 
 
 fn ssh_cmd(env: &BTreeMap<String, String>) -> Command {
     let (host, user, port) = instabox_destino(env).unwrap_or_else(|_| ("ssh.instabox.sh".into(), String::new(), "2222".into()));
-    let mut cmd = Command::new("ssh");
+    let mut cmd = Command::new(crate::transporte::cliente());
     cmd.args(["-p", &port, "-o", "BatchMode=yes", "-o", "ConnectTimeout=20"])
         .arg(format!("{user}@{host}"));
     cmd

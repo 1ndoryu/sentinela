@@ -23,6 +23,22 @@ pub(crate) fn leer_env(tipo: &str) -> BTreeMap<String, String> {
     mapa
 }
 
+/// Candado de estado del overflow: serializa las escrituras entre procesos (SG-67).
+/// El mismo fichero cubre `overflow.log` (append), `overflow-estado.tsv` y `creditos.tsv`
+/// (leer-modificar-escribir); las lecturas solas no lo toman.
+pub(crate) fn con_candado_estado<R>(f: impl FnOnce() -> R) -> R {
+    con_candado_en(&dir_estado(), f)
+}
+
+fn con_candado_en<R>(dir: &std::path::Path, f: impl FnOnce() -> R) -> R {
+    let _guardia = std::fs::OpenOptions::new().create(true).write(true)
+        .truncate(false)
+                .open(dir.join("overflow-estado.lock"))
+        .ok()
+        .and_then(|a| { a.lock().ok()?; Some(a) });
+    f()
+}
+
 fn epoch() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
 
 pub(super) fn registrar(w: &TrabajadorOverflow, plan: &Plan, resultado: &str, t: TelemetriaColab) {
@@ -67,11 +83,17 @@ pub(super) fn registrar_probe_66(plan: &Plan, resultado: &str, total_s: u64) {
 }
 
 fn registrar_linea(campos: &[&str]) {
+    registrar_linea_en(&dir_estado().join("overflow.log"), campos);
+}
+
+fn registrar_linea_en(ruta: &std::path::Path, campos: &[&str]) {
     use std::io::Write;
-    let ruta = dir_estado().join("overflow.log");
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&ruta) {
-        let _ = writeln!(f, "{}", campos.join("\t"));
-    }
+    let dir = ruta.parent().unwrap_or_else(|| std::path::Path::new("."));
+    con_candado_en(dir, || {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(ruta) {
+            let _ = writeln!(f, "{}", campos.join("\t"));
+        }
+    });
 }
 
 fn leer_estado() -> BTreeMap<String, (u64, u64)> {
@@ -89,7 +111,11 @@ fn leer_estado() -> BTreeMap<String, (u64, u64)> {
 
 fn guardar_estado(mapa: &BTreeMap<String, (u64, u64)>) {
     let cuerpo: Vec<String> = mapa.iter().map(|(id, (f, c))| format!("{id}\t{f}\t{c}")).collect();
-    let _ = std::fs::write(dir_estado().join("overflow-estado.tsv"), cuerpo.join("\n"));
+    let ruta = dir_estado().join("overflow-estado.tsv");
+    let tmp = ruta.with_extension("tsv.tmp");
+    if std::fs::write(&tmp, cuerpo.join("\n")).is_ok() {
+        let _ = std::fs::rename(&tmp, &ruta);
+    }
 }
 
 pub(super) fn en_cooldown(id: &str) -> bool {
@@ -116,18 +142,22 @@ fn transicion(fallos: u64, hasta_prev: u64, ahora: u64, bien: bool) -> (u64, u64
 }
 
 pub(super) fn anota_resultado(id: &str, bien: bool) {
-    let mut mapa = leer_estado();
-    let (fallos, hasta) = mapa.get(id).copied().unwrap_or((0, 0));
-    mapa.insert(id.to_owned(), transicion(fallos, hasta, epoch(), bien));
-    guardar_estado(&mapa);
+    con_candado_estado(|| {
+        let mut mapa = leer_estado();
+        let (fallos, hasta) = mapa.get(id).copied().unwrap_or((0, 0));
+        mapa.insert(id.to_owned(), transicion(fallos, hasta, epoch(), bien));
+        guardar_estado(&mapa);
+    });
 }
 
 /// Si el proveedor reporta cuota/créditos agotados, entra directo a pausa de 2 h sin quemar
 /// intentos; al expirar la pausa reintenta solo por si ya recargaron créditos.
 pub(super) fn anota_cuota_agotada(id: &str) {
-    let mut mapa = leer_estado();
-    mapa.insert(id.to_owned(), (3, epoch() + 7200));
-    guardar_estado(&mapa);
+    con_candado_estado(|| {
+        let mut mapa = leer_estado();
+        mapa.insert(id.to_owned(), (3, epoch() + 7200));
+        guardar_estado(&mapa);
+    });
 }
 
 pub(super) struct Slot { _archivo: std::fs::File }
@@ -149,7 +179,53 @@ pub(super) fn sanitiza_segmento(s: &str) -> String {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{transicion, ultimo_en_lineas};
+    use super::{registrar_linea_en, transicion, ultimo_en_lineas};
+
+    #[test]
+    fn sin_ssh_literal_en_el_workspace() {
+        let raiz = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").join("crates");
+        let aguja = concat!("Command::new(\"", "ssh\")");
+        fn recorrer(dir: &std::path::Path, aguja: &str, hallados: &mut Vec<String>) {
+            let Ok(leidas) = std::fs::read_dir(dir) else { return };
+            for entrada in leidas.flatten() {
+                let ruta = entrada.path();
+                if ruta.is_dir() { recorrer(&ruta, aguja, hallados); }
+                else { revisar_fichero(&ruta, aguja, hallados); }
+            }
+        }
+        fn revisar_fichero(ruta: &std::path::Path, aguja: &str, hallados: &mut Vec<String>) {
+            if !ruta.extension().is_some_and(|x| x == "rs") { return; }
+            let Ok(texto) = std::fs::read_to_string(ruta) else { return };
+            if texto.contains(aguja) { hallados.push(ruta.display().to_string()); }
+        }
+        let mut hallados = Vec::new();
+        recorrer(&raiz, aguja, &mut hallados);
+        assert!(hallados.is_empty(), "queda ssh literal en: {hallados:?}");
+    }
+
+    #[test]
+    fn registrar_linea_concurrente_no_pierde_ni_mezcla() {
+        let dir = std::env::temp_dir().join(format!("sentinela-overflow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let ruta = dir.join("overflow.log");
+        let mut hilos = Vec::new();
+        fn escribir_en_hilos(ruta: &std::path::Path, t: u32) {
+            for n in 0..40 {
+                registrar_linea_en(ruta, &["100", &format!("wkr{t}"), "proy", &format!("cmd{n}"), "ejecutado", "1", "0", "0", "0", "0", "0"]);
+            }
+        }
+        for t in 0..8 {
+            let ruta = ruta.clone();
+            hilos.push(std::thread::spawn(move || escribir_en_hilos(&ruta, t)));
+        }
+        for h in hilos { assert!(h.join().is_ok()); }
+        let texto = std::fs::read_to_string(&ruta).unwrap_or_default();
+        let lineas: Vec<&str> = texto.lines().collect();
+        assert_eq!(lineas.len(), 320);
+        assert!(lineas.iter().all(|l| l.split('\t').count() == 11 && l.contains("\te")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn sg51_ultimo_worker_colab_sale_del_log() {

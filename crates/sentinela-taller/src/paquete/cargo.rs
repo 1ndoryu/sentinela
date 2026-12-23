@@ -353,10 +353,10 @@ pub fn carpeta_del_lock(args: &[String]) -> String {
 /// orden al pool aunque exista el directorio del target: un cambio de features (p. ej.
 /// `--no-default-features`) recompila todo y puede retener `cm-heavy` 15 min.
 fn marca_caliente(plan: &Plan) -> String {
-    let firma: String = plan.args.join(" ").chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
-        .take(64).collect();
-    format!("{}/.sentinela-caliente-{firma}", plan.rutas.target.trim_end_matches('/'))
+    // SG-67: hash de los args completos (antes: sanitizados truncados a 64 chars; dos args
+    // con el mismo prefijo largo compartían marca y uno heredaba la calidez del otro).
+    let firma = crate::transporte::bytes_a_hex(&crate::transporte::sha256(plan.args.join(" ").as_bytes()));
+    format!("{}/.sentinela-caliente-{}", plan.rutas.target.trim_end_matches('/'), &firma[..16])
 }
 
 /// La orden que corre en el taller: base de datos de la rama, entorno del taller y `cm-heavy` delante.

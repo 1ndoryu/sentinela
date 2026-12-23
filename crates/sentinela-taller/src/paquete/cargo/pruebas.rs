@@ -110,7 +110,7 @@ fn la_sonda_pide_marca_caliente_de_estos_args() {
     let p = plan(&["test", "--no-default-features", "los_picos_y_el_recorte"]);
     let orden = orden_remota(&p, &ajustes(), &bd(), false, Some(15));
     let marca = marca_caliente(&p);
-    assert_eq!(marca, "/var/tmp/glory-target/app_main/.sentinela-caliente-test___no_default_features_los_picos_y_el_recorte");
+    assert!(marca.starts_with("/var/tmp/glory-target/app_main/.sentinela-caliente-") && marca.len() == "/var/tmp/glory-target/app_main/.sentinela-caliente-".len() + 16, "{marca}");
     assert!(orden.contains("[ -f "), "{orden}");
     assert!(orden.contains("rc=$?; touch ") && orden.contains("exit $rc"), "{orden}");
     assert_eq!(orden.matches(&marca).count(), 2, "marca en sonda y touch: {orden}");
@@ -119,6 +119,14 @@ fn la_sonda_pide_marca_caliente_de_estos_args() {
     assert_ne!(marca_caliente(&plan(&["test"])), marca);
     let normal = orden_remota(&plan(&["test"]), &ajustes(), &bd(), false, None);
     assert!(normal.contains("rc=$?; touch ") && normal.contains(&marca_caliente(&plan(&["test"]))), "{normal}");
+}
+
+#[test]
+fn marcas_distintas_con_prefijo_largo_compartido() {
+    let base = "test ".repeat(30);
+    let sufijo_a = format!("{base}alpha");
+    let sufijo_b = format!("{base}beta");
+    assert_ne!(marca_caliente(&plan(&["test", &sufijo_a])), marca_caliente(&plan(&["test", &sufijo_b])));
 }
 
 #[test]
