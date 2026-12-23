@@ -243,10 +243,14 @@ fn parsear_run_saliente(texto: &str) -> (String, String) {
     (id, head)
 }
 
-/// Último commit que tocó código (`crates/`, manifests) hasta `sha` (SG-64): dos HEAD
-/// que solo difieren en commits de docs comparten código y el mismo artefacto les sirve.
+/// Rutas que cuentan como código para `self-install` (SG-84): `scripts/` va incluido
+/// porque `colab-dev66.sh` y el plugin de OpenCode se embeben con `include_str!` en el binario.
+const PATHS_CODIGO: &[&str] = &["crates/", "scripts/", "Cargo.toml", "Cargo.lock"];
+
+/// Último commit que tocó código (SG-64) hasta `sha`: dos HEAD que solo difieren en
+/// commits de docs comparten código y el mismo artefacto les sirve.
 fn commit_de_codigo(sha: &str) -> Option<String> {
-    git_salida(&["log", "-1", "--format=%H", sha, "--", "crates/", "Cargo.toml", "Cargo.lock"])
+    let mut args = vec!["log", "-1", "--format=%H", sha, "--"]; args.extend(PATHS_CODIGO); git_salida(&args)
 }
 
 fn mismo_codigo(a: Option<&str>, b: Option<&str>) -> bool {
@@ -262,17 +266,45 @@ fn git_salida(args: &[&str]) -> Option<String> {
 /// Binario Linux del último `build-exe.yml` en verde en `main` cuyo headSha es este HEAD,
 /// vía `gh` (SG-25). `None` si `gh` no está, no coincide el commit, el árbol está sucio o la
 /// descarga falla: se compila en el taller.
-fn artefacto_linux_reciente() -> Option<(Vec<u8>, String, String)> {
-    let head_local = git_salida(&["rev-parse", "HEAD"])?;
-    let limpio = git_salida(&["status", "--porcelain"]).is_some_and(|s| s.is_empty());
+/// Último run en verde de `build-exe.yml` en `main`: `(databaseId, headSha)`. `None` sin `gh`.
+fn ultimo_run_verde() -> Option<(String, String)> {
     let salida = std::process::Command::new("gh")
         .args(["run", "list", "-R", sentinela_taller::config::repo_gh().as_str(), "--workflow", "build-exe.yml", "--branch", "main", "--status", "success", "--limit", "1", "--json", "databaseId,headSha"])
         .output().ok()?;
     if !salida.status.success() { return None; }
-    let texto = String::from_utf8_lossy(&salida.stdout);
-    let (id, head_run) = parsear_run_saliente(&texto);
-    let vigente = artefacto_vigente(&head_local, &head_run, limpio)
-        || (limpio && mismo_codigo(commit_de_codigo(&head_local).as_deref(), commit_de_codigo(&head_run).as_deref()));
+    Some(parsear_run_saliente(&String::from_utf8_lossy(&salida.stdout)))
+}
+
+/// Dispara `build-exe.yml` en `main` (Sengi Basic 8) para este HEAD ya pusheado (SG-84).
+fn disparar_workflow() -> bool {
+    let salida = std::process::Command::new("gh")
+        .args(["workflow", "run", "build-exe.yml", "-R", sentinela_taller::config::repo_gh().as_str(), "--ref", "main"])
+        .status();
+    salida.is_ok_and(|s| s.success())
+}
+
+fn artefacto_linux_reciente() -> Option<(Vec<u8>, String, String)> {
+    let head_local = git_salida(&["rev-parse", "HEAD"])?;
+    let limpio = git_salida(&["status", "--porcelain"]).is_some_and(|s| s.is_empty());
+    let es_vigente = |head_run: &str| {
+        artefacto_vigente(&head_local, head_run, limpio)
+            || (limpio && mismo_codigo(commit_de_codigo(&head_local).as_deref(), commit_de_codigo(head_run).as_deref()))
+    };
+    let Some(mut par) = ultimo_run_verde() else { return None };
+    let (mut id, mut head_run) = (par.0.clone(), par.1.clone());
+    // SG-84: sin run verde de este árbol (y árbol limpio), se dispara `build-exe.yml` en Sengi
+    // (~64 s) y se espera su verde, en vez de compilar 5-22 min en la 66 bajo cm-heavy.
+    if (id.is_empty() || !es_vigente(&head_run)) && limpio {
+        eprintln!("sentinela: sin workflow verde de este árbol; disparo build-exe.yml en Sengi en vez de compilar en la 66");
+        disparar_workflow();
+        for _ in 0..30 {
+            std::thread::sleep(std::time::Duration::from_secs(20));
+            let Some(p) = ultimo_run_verde() else { break };
+            par = p; id.clone_from(&par.0); head_run.clone_from(&par.1);
+            if !id.is_empty() && es_vigente(&head_run) { break; }
+        }
+    }
+    let vigente = es_vigente(&head_run);
     if id.is_empty() || !vigente {
         eprintln!("sentinela: el último workflow verde no es este árbol (HEAD {}; {}); compilo en el taller", head_local.get(..7).unwrap_or(&head_local), if limpio { "commit distinto" } else { "árbol sucio" });
         return None;
@@ -397,6 +429,12 @@ mod pruebas {
 
     /// `75` y `2` cruzan el ssh intactos: aplastarlos a `1` convertiría «taller ocupado» en
     /// «hay hallazgos», y el agente reintentaría contra un gate que nunca corrió.
+    #[test]
+    fn sg84_scripts_cuenta_como_codigo() {
+        assert!(super::PATHS_CODIGO.contains(&"scripts/"), "colab-dev66.sh se embebe con include_str!: debe invalidar el artefacto");
+        assert!(super::PATHS_CODIGO.contains(&"crates/"));
+    }
+
     #[test]
     fn mismo_codigo_acepta_solo_docs_intermedios() {
         assert!(super::mismo_codigo(Some("abc"), Some("abc")));
