@@ -27,15 +27,14 @@ dentro de `execute` y el shell directo de la API/UI (`POST /api/session/{id}/she
 en `scripts/guardia-opencode.js` y se instala con `sentinela guardia instalar-opencode`.
 Tareas de guard, cuota, `sentinela run`, RAM y skill cerradas; `doctor` añade `ram_disco` (avisó `FALLA` al medir 0.94 GB < umbral
 de 1.0 GB; al cierre `OK`, 13 comprobaciones y 0 fallos). Beta: todo error o falso positivo en uso real se corrige aquí en la misma tarea.
-Al cierre del 2026-12-23: `SG-63`..`SG-73` completadas y archivadas (evidencia en `Agente/completados/tareas-2026-12-23.md`); `doctor` con 16 comprobaciones y 0 fallos.
+Al cierre del 2026-12-23: `SG-63`..`SG-75` completadas y archivadas (evidencia en `Agente/completados/tareas-2026-12-23.md`); `doctor` con 16 comprobaciones y 0 fallos.
 
 ## Siguiente bloque
 
-- `SG-74` — bajar el `up` ya-arriba a <10 s y que el frío desborde al pool (medido: 11–13 s ya-arriba; TASKS frío >1200 s en la 66).
+- (ninguno)
 
 ## Pendientes
 
-- [ ] `SG-74` — **Bajar `sentinela up --sin-bd` ya-arriba de 11–13 s a <10 s (resto del DoD de `SG-63`).** Medido 2026-12-23 en WANDORI-OS: 30 s con trabajo por delante y 11 s ya-arriba (`motores.log`: `up ok 11`) con el front saltado por huella; el resto es arranque en frío del binario y los SSH de situación/sonda. Hecho cuando: dos mediciones seguidas <10 s en `WANDORI-OS` sin perder la sonda de estado que evita arranques duplicados. Incluye el hallazgo del 2026-12-23: el frío de `PROYECTO TASKS` en la 66 agota los 1200 s de `precompilar` (y `precalentar` falla a los 497 s en su propio build): revisar por qué el frío no desborda al pool y el error de compilación de ese repo.
 
 
 
