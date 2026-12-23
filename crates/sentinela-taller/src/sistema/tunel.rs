@@ -179,6 +179,7 @@ fn pid_de_salida_wmi(salida: &str) -> Option<u32> {
 /// y es el `pid` que `vivo`/`matar` ya conocen). Solo Windows; en otro sistema el llamante cae al spawn plano.
 #[cfg(windows)]
 fn lanzar_wmi(args: &[String], log: &std::path::Path) -> std::io::Result<u32> {
+    use std::os::windows::process::CommandExt as _;
     let linea = comando_wmi(&crate::transporte::cliente(), args, log);
     let script = format!("$e = '{}'; $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = $e }}; if ($r.ReturnValue -ne 0) {{ exit 1 }}; Write-Output $r.ProcessId", linea.replace('\'', "''"));
     let mut orden_wmi = Command::new("powershell.exe");
