@@ -188,13 +188,16 @@ pub fn partir_completa(args: &[String]) -> (bool, Option<String>, Vec<String>) {
     (completa, motivo, resto)
 }
 
-/// ¿Lleva `cargo test` un filtro posicional? Los flags con valor (`-p`, `--features`…) no cuentan.
+/// ¿Lleva `cargo test` un filtro posicional o un `--test <archivo>` acotado (SG-89)? Los flags con valor (`-p`, `--features`…) no cuentan.
 pub fn tiene_filtro(args: &[String]) -> bool {
     const CON_VALOR: &[&str] = &["-p", "--package", "--features", "--target", "--manifest-path", "--test", "--bench", "--example", "--bin", "-j", "--jobs", "--profile", "--crate-type"];
     let (mut i, mut tras_guion) = (0, false);
     while i < args.len() {
         let a = &args[i];
         if !tras_guion && a == "--" { tras_guion = true; i += 1; continue; }
+        // SG-89: `--test <archivo>` acota la suite a un binario de pruebas: cuenta como filtro.
+        if !tras_guion && a == "--test" { return args.get(i + 1).is_some_and(|s| !s.starts_with('-')); }
+        if !tras_guion && a.strip_prefix("--test=").is_some_and(|v| !v.is_empty()) { return true; }
         if !a.starts_with('-') { return true; }
         if !tras_guion && CON_VALOR.contains(&a.as_str()) && !a.contains('=') { i += 1; }
         i += 1;

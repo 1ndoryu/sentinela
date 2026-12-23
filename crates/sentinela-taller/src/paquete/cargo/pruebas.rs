@@ -159,6 +159,11 @@ fn la_suite_sin_filtro_se_detecta_entre_flags() {
     assert!(tiene_filtro(&v(&["mi_filtro"])));
     assert!(tiene_filtro(&v(&["-p", "app", "mi_filtro"])));
     assert!(tiene_filtro(&v(&["--", "mi_filtro"])));
+    // SG-89: `--test <archivo>` (con espacio o con `=`) es una suite acotada.
+    assert!(tiene_filtro(&v(&["--test", "f2_nucleo"])));
+    assert!(tiene_filtro(&v(&["--test=f2_nucleo"])));
+    assert!(!tiene_filtro(&v(&["--test"])));
+    assert!(!tiene_filtro(&v(&["--workspace", "--test"])));
 }
 
 #[test]
