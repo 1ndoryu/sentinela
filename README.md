@@ -24,8 +24,9 @@ aplicado desde el 2026-12-14; queda la migración de los wrappers por proyecto (
 ## Compilar
 
 Nunca `cargo` directo: `sentinela cargo` enruta solo (`R:` local → 66 → Colab Pro (pool en paralelo; config máx. 2 por límite de la cuenta, código hasta 6, SG-47; sin caché de dependencias (Fase 0: fetch ~2 s ≪ subida ~120 s, SG-52)) → Freestyle →
-Instabox → 66). El binario Linux se instala con `sentinela self-install`; el `.exe` de Windows se
-compila con `sentinela cargo xwin` o el workflow `build-exe.yml` (Sengi Basic 8).
+Instabox → 66). `sentinela self-install` instala el binario Linux de la 66 y, en el portátil, el
+`.exe` de Windows del mismo run de `build-exe.yml` (sha256 verificado y `.prev`); el `.exe` de
+cambios sin run verde se compila con `sentinela cargo xwin` o el workflow (Sengi Basic 8).
 
 ```
 sentinela cargo check

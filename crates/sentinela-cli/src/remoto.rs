@@ -92,29 +92,82 @@ fn delegar_captura(host: &str, orden: &str, entrada: &[u8]) -> Option<std::proce
     hijo.wait_with_output().ok()
 }
 
-/// Copia los protocolos del área y la skill `sentinela` a la 66 por el canal stdin de
-/// siempre (nada de `scp` suelto), verificando el sha256 que devuelve el taller (SG-55).
-pub fn docs_sync(host: &str, area: &std::path::Path, casa: &std::path::Path) -> i32 {
+/// SG-62: archivos que `docs-sync` copia del portátil al taller: protocolos del área, skill
+/// `sentinela` y skill `auditar-flujo-taller` completa (mapa, plantilla, historial y script).
+fn archivos_docs_sync(area: &std::path::Path, casa: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
     let mut archivos: Vec<(std::path::PathBuf, String)> = Vec::new();
-    let area = area.canonicalize().unwrap_or_else(|_| area.to_path_buf());
     for nombre in ["AGENTS.md", "AGENTS-detalle.md", "AGENTS-entornos.md"] {
         archivos.push((area.join(nombre), format!("$HOME/taller/{nombre}")));
     }
-    let skill = casa.join(".agents").join("skills").join("sentinela").join("SKILL.md");
-    if skill.is_file() { archivos.push((skill, "$HOME/.agents/skills/sentinela/SKILL.md".to_owned())); }
+    let skills = casa.join(".agents").join("skills");
+    archivos.push((skills.join("sentinela").join("SKILL.md"), "$HOME/.agents/skills/sentinela/SKILL.md".to_owned()));
+    let audit = skills.join("auditar-flujo-taller");
+    for rel in ["SKILL.md", "historial.md", "informe-plantilla.md", "mapa.md", "scripts/historial.py"] {
+        archivos.push((audit.join(rel), format!("$HOME/.agents/skills/auditar-flujo-taller/{rel}")));
+    }
+    archivos
+}
+
+/// Copia los protocolos del área y las skills a la 66 por el canal stdin de siempre (nada de
+/// `scp` suelto), verificando el sha256 que devuelve el taller (SG-55, SG-62).
+pub fn docs_sync(host: &str, area: &std::path::Path, casa: &std::path::Path) -> i32 {
+    let area = area.canonicalize().unwrap_or_else(|_| area.to_path_buf());
     let mut fallos = 0;
-    for (local, dest) in &archivos {
-        let bytes = match std::fs::read(local) {
+    for (local, dest) in archivos_docs_sync(&area, casa) {
+        if !local.is_file() { continue; }
+        let bytes = match std::fs::read(&local) {
             Ok(b) => b,
             Err(e) => { eprintln!("sentinela: no leo {}: {e}", local.display()); fallos += 1; continue; }
         };
         let sha = sha256_hex(&bytes);
-        let salida = delegar_captura(host, &orden_docs_sync(dest), &bytes);
+        let salida = delegar_captura(host, &orden_docs_sync(&dest), &bytes);
         let ok = salida.as_ref().is_some_and(|s| s.status.success() && String::from_utf8_lossy(&s.stdout).contains(&sha));
         if ok { println!("OK {dest} ({} B, sha256 verificado)", bytes.len()); }
-        else { eprintln!("sentinela: docs-sync no pudo copiar {dest} (¿sha devuelto distinto?)"); fallos += 1; }
+        else { eprintln!("sentinela: docs-sync no pudo copiar {dest} (sha devuelto distinto o ssh falló)"); fallos += 1; }
     }
     if fallos > 0 { eprintln!("sentinela: docs-sync con {fallos} fallos"); 1 } else { 0 }
+}
+
+/// Primer campo de un `.sha256` (`sha256sum` escribe `<hex>  <nombre>`).
+fn sha_de_fichero_sha256(texto: &str) -> Option<String> {
+    texto.split_whitespace().next().map(str::to_owned)
+}
+
+/// SG-61: instala también el `.exe` del portátil desde el mismo run de `build-exe.yml` en
+/// `%USERPROFILE%\bin\sentinela.exe`, con sha256 verificado y `.prev` (Windows permite renombrar
+/// el `.exe` en uso aunque no sobrescribirlo). En Linux no hace nada.
+fn instalar_exe_portatil(run_id: &str) -> bool {
+    if !cfg!(windows) { return true; }
+    let Some(casa) = std::env::var_os("USERPROFILE") else { return false };
+    let destino = std::path::PathBuf::from(casa).join("bin").join("sentinela.exe");
+    let base = std::path::PathBuf::from(r"C:\tmp");
+    let base = if base.is_dir() { base } else { std::env::temp_dir() };
+    let dir = base.join(format!("sentinela-exe-{run_id}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    if std::fs::create_dir_all(&dir).is_err() { return false; }
+    let descarga = std::process::Command::new("gh")
+        .args(["run", "download", run_id, "-R", "1ndoryu/sentinela", "-n", "sentinela-exe-windows", "-D", &dir.to_string_lossy()])
+        .status();
+    if !descarga.is_ok_and(|s| s.success()) {
+        let _ = std::fs::remove_dir_all(&dir);
+        eprintln!("sentinela: no se pudo descargar el .exe del portátil del run {run_id}");
+        return false;
+    }
+    let exe = dir.join("sentinela.exe");
+    let sha = std::fs::read_to_string(dir.join("sentinela.exe.sha256")).ok().and_then(|t| sha_de_fichero_sha256(&t));
+    let Some(sha) = sha else {
+        let _ = std::fs::remove_dir_all(&dir);
+        eprintln!("sentinela: falta sentinela.exe.sha256 en el artefacto del run {run_id}");
+        return false;
+    };
+    let res = sentinela_taller::instalacion::instalar(&exe, &destino, |p| {
+        sentinela_taller::transporte::sha256_local(p).ok().is_some_and(|h| h == sha)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    match res {
+        Ok(r) => { println!("OK exe del portátil: {} (sha256 verificado, .prev guardado)", r.destino.display()); true }
+        Err(e) => { eprintln!("sentinela: no se instaló el .exe del portátil: {e}"); false }
+    }
 }
 
 /// `self-install`: compila en el taller desde la réplica y cambia el binario dejando `.prev`.
@@ -214,7 +267,11 @@ pub fn self_install(host: &str, dir: &str, rollback: bool) -> i32 {
         let orden = orden_instalar_artefacto(&sha);
         let codigo = delegar(host, &orden, &bytes);
         registrar_self_install(&format!("github-actions-{run_id}"), inicio.elapsed().as_secs(), bytes.len() as u64, codigo == 0);
-        if codigo == 0 { return 0; }
+        if codigo == 0 {
+            // SG-61: el mismo run trae el `.exe` de Windows; se instala aquí para que nadie copie
+            // a mano un binario en uso.
+            return if instalar_exe_portatil(&run_id) { 0 } else { 1 };
+        }
         eprintln!("sentinela: el artefacto de GitHub no instaló (código {codigo}); compilo en el taller");
     }
     eprintln!("[sentinela -> taller-66 | self-install] compilando con cm-heavy...");
@@ -285,6 +342,19 @@ mod pruebas {
         assert!(orden.contains("abc123"), "{orden}");
         assert!(orden.contains("sentinela.prev"), "{orden}");
         assert!(orden.contains("cat > $HOME/.local/bin/sentinela.new"), "{orden}");
+    }
+
+    #[test]
+    fn docs_sync_incluye_la_skill_de_auditoria_y_el_sha_toma_el_primer_campo() {
+        let archivos = super::archivos_docs_sync(std::path::Path::new("/area"), std::path::Path::new("/casa"));
+        let destinos: Vec<&str> = archivos.iter().map(|(_, d)| d.as_str()).collect();
+        assert!(destinos.contains(&"$HOME/.agents/skills/sentinela/SKILL.md"));
+        assert!(destinos.contains(&"$HOME/.agents/skills/auditar-flujo-taller/SKILL.md"));
+        assert!(destinos.contains(&"$HOME/.agents/skills/auditar-flujo-taller/scripts/historial.py"));
+        assert!(destinos.contains(&"$HOME/taller/AGENTS-detalle.md"));
+        assert_eq!(archivos.len(), 3 + 1 + 5);
+        assert_eq!(super::sha_de_fichero_sha256("abc123  sentinela.exe\n").as_deref(), Some("abc123"));
+        assert_eq!(super::sha_de_fichero_sha256("  \n"), None);
     }
 
     #[test]
