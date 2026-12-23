@@ -95,6 +95,8 @@ fn delegar_captura(host: &str, orden: &str, entrada: &[u8]) -> Option<std::proce
 /// SG-62: archivos que `docs-sync` copia del portátil al taller: protocolos del área, skill
 /// `sentinela` y skill `auditar-flujo-taller` completa (mapa, plantilla, historial y script).
 fn archivos_docs_sync(area: &std::path::Path, casa: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
+    let area = area.canonicalize().unwrap_or_else(|_| area.to_path_buf());
+    let casa = casa.canonicalize().unwrap_or_else(|_| casa.to_path_buf());
     let mut archivos: Vec<(std::path::PathBuf, String)> = Vec::new();
     for nombre in ["AGENTS.md", "AGENTS-detalle.md", "AGENTS-entornos.md"] {
         archivos.push((area.join(nombre), format!("$HOME/taller/{nombre}")));
@@ -102,6 +104,7 @@ fn archivos_docs_sync(area: &std::path::Path, casa: &std::path::Path) -> Vec<(st
     let skills = casa.join(".agents").join("skills");
     archivos.push((skills.join("sentinela").join("SKILL.md"), "$HOME/.agents/skills/sentinela/SKILL.md".to_owned()));
     let audit = skills.join("auditar-flujo-taller");
+    let audit = audit.canonicalize().unwrap_or(audit);
     for rel in ["SKILL.md", "historial.md", "informe-plantilla.md", "mapa.md", "scripts/historial.py"] {
         archivos.push((audit.join(rel), format!("$HOME/.agents/skills/auditar-flujo-taller/{rel}")));
     }
@@ -142,6 +145,7 @@ fn instalar_exe_portatil(run_id: &str) -> bool {
     let destino = std::path::PathBuf::from(casa).join("bin").join("sentinela.exe");
     let base = std::path::PathBuf::from(r"C:\tmp");
     let base = if base.is_dir() { base } else { std::env::temp_dir() };
+    let base = base.canonicalize().unwrap_or(base);
     let dir = base.join(format!("sentinela-exe-{run_id}"));
     let _ = std::fs::remove_dir_all(&dir);
     if std::fs::create_dir_all(&dir).is_err() { return false; }
