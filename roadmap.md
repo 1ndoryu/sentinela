@@ -56,6 +56,8 @@ Al cierre del 2026-12-23: `SG-63`..`SG-75` completadas y archivadas (evidencia e
 
 - [ ] `SG-92` — **Añadir `cut` y `sed` en modo lectura (sin `-i`) a `LECTURA` de `sentinela run`.** Plan en `Agente/planes/plan-cero-colas-2026-12-23.md`. Evidencia (`esperas.log`, 2026-12-23): `sed -n 35,75p ...` y `bash -c 'ps ... | grep ... | cut ... | head -8'` entraron a `cm-heavy` y esperaron cola detrás de `cap-rust`. Hecho cuando ambos pasen sin `cm-heavy` manteniendo bloqueado `sed -i`, con pruebas unitarias en `lectura.rs`. · prioridad: media · urgencia: normal
 
+- [ ] `SG-93` — **Fichas: migrar los puertos heredados fuera de 31xx al usar cada proyecto.** Decisión de la usuaria (2026-12-23): sin barrido uno a uno; la información queda como AVISO en `problemas`/`doctor` y se corrige bien cuando el agente levante o trabaje en ese proyecto. Receta en esa tarea: puerto real del servicio (vite/tauri) a 31xx + ficha (`puertos`/`build.puertos`) + túnel + reinicio verificado. Prioridad: WANDORI-OS (5177) y los VST (4173/4174/4175); proyectos en uso ahora: WANDORIUS, WANDORI-OS, los VST y cap-rust. Los FALLA estructurales restantes (PROYECTO TASKS permanente+dev y dev+`[build]`; separador-vst dev+`[build]`) se corrigen igual al usarlos: quitar el modo o el bloque. · prioridad: baja · urgencia: normal
+
 ## Bloqueos
 
 - La VPS 89 está fuera de servicio desde el 2026-12-14; el taller vive en la principal (66).
