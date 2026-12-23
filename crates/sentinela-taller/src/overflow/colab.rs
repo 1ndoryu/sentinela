@@ -5,7 +5,7 @@
 //! cortes de websocket como `Infra` con 1 reintento antes de caer a Freestyle/Instabox/66.
 
 use std::process::Command;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::cita::cita;
 use crate::contexto::Contexto;
@@ -77,13 +77,20 @@ pub fn correr_run_en_colab(
     let mut colab_ws: Vec<TrabajadorOverflow> = ctx.taller.overflow.trabajadores.iter().filter(|w| w.tipo == "colab").cloned().collect();
     if colab_ws.is_empty() { colab_ws.push(TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), maquina: SESION_DEFECTO.into(), jobs: 8, ..Default::default() }); }
     colab_ws.sort_by_key(|w| w.prioridad);
-    // SG-47: pool de hasta 6 sesiones: elige el primer slot libre y lo retiene hasta el fin.
+    // SG-47: pool de hasta 6 sesiones: espera un slot libre (máx. 300 s) y lo retiene hasta el fin.
+    let limite = Instant::now() + Duration::from_secs(300);
     let mut elegido = None;
-    for w in colab_ws {
-        if let Some(slot) = super::estado::Slot::tomar(&w.id) { elegido = Some((w, slot)); break; }
+    while elegido.is_none() {
+        for w in &colab_ws {
+            if let Some(slot) = super::estado::Slot::tomar(&w.id) { elegido = Some((w.clone(), slot)); break; }
+        }
+        if elegido.is_none() {
+            if Instant::now() >= limite { break; }
+            std::thread::sleep(Duration::from_secs(2));
+        }
     }
     let Some((colab_w, _slot)) = elegido else {
-        eprintln!("sentinela run --colab: todas las sesiones Colab del pool están ocupadas; reintenta en unos minutos");
+        eprintln!("sentinela run --colab: todas las sesiones Colab del pool ocupadas tras 300 s de espera; reintenta en unos minutos");
         return 75;
     };
     let timeout_s = colab_w.timeout_s.unwrap_or(ctx.taller.overflow.timeout_s).max(3600);
