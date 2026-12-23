@@ -72,6 +72,22 @@ fn mutagen_y_duenos(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, ra
     Ok(consulta?)
 }
 
+/// Situación y trato del front a la vez (SG-74): son dos ssh independientes y en el camino
+/// ya-arriba iban en serie (la sonda de huellas tras la de sesiones). Si luego no está arriba,
+/// el front ya construido lo salta `preparar` por huella; el error solo se propaga en la rama
+/// ya-arriba, que es donde hoy se propaga.
+fn previo_y_front(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, consulta: Option<anyhow::Result<Vec<duenos::Dueno>>>, forzar_build: bool) -> (Situacion, anyhow::Result<()>) {
+    std::thread::scope(|s| {
+        let h_front = (modo == Modo::Build).then(|| s.spawn(|| preparar::construir_front_publico(ctx, ficha, rutas, forzar_build)));
+        let previo = estado_arranque::situacion_con(ctx, ficha, modo, rutas, consulta);
+        let res_front = match h_front {
+            Some(h) => h.join().unwrap_or_else(|_| Err(anyhow::anyhow!("el hilo del front entró en pánico"))),
+            None => Ok(()),
+        };
+        (previo, res_front)
+    })
+}
+
 fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> {
     let ficha = ctx.ficha(id)?;
     validar(ctx, ficha)?;
@@ -89,14 +105,14 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
     let otros: Vec<u16> = ficha.puertos_todos().into_iter().filter(|p| !ficha.puertos_remotos(modo).contains(p)).collect();
     if !otros.is_empty() { super::parar_sesiones(ctx, &ficha.id, &otros)?; }
     estado_arranque::cerrar_tuneles_huerfanos(ctx, ficha, modo);
-    let previo = estado_arranque::situacion_con(ctx, ficha, modo, &rutas, Some(Ok(consulta)));
+    let (previo, res_front) = previo_y_front(ctx, ficha, modo, &rutas, Some(Ok(consulta)), op.forzar_build);
     let permanente = op.permanente.unwrap_or_else(|| ficha.es_permanente());
     let sincronizar = ficha.bd_desde_local.is_some() && !op.sin_bd
         && (!matches!(previo, Situacion::Arriba { .. }) || op.bd);
     if let Situacion::Arriba { sesiones, tunel } = previo {
         if !sincronizar && op.permanente.is_none() && !op.forzar_build {
             // Ya está arriba: en build se rehace el front (el backend lo sirve del disco) y se sale.
-            if modo == Modo::Build { preparar::construir_front_publico(ctx, ficha, &rutas, op.forzar_build)?; }
+            if modo == Modo::Build { res_front?; }
             return Ok(Informe::ok(format!("up {id}: ya-arriba (modo {}, tmux {sesiones}, tunel {}); front tratado",
                 modo.como_texto(), tunel.map_or_else(|| "caído".to_owned(), |p| format!("pid {p}")))));
         }
