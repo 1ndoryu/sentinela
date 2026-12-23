@@ -154,7 +154,9 @@ fn ips(linea: &str) -> Vec<String> {
         if i > 0 && (bytes[i - 1].is_ascii_digit() || bytes[i - 1] == b'.') { i += 1; continue; }
         // SG-4: una version pegada a un separador de ruta o a un prefijo (v, @) no es una IP:
         // `...\sqlserver\19.0.1234.5\coreclr`, `v203.0.113.10`, `pkg@203.0.113.10`. // privacidad:ignorar
+        // Tambien si va pegada con guion a una palabra (`jdk-25.0.1.2`): es una version, no un host.
         if i > 0 && matches!(bytes[i - 1], b'\\' | b'/' | b'v' | b'V' | b'@') { i += 1; continue; }
+        if i >= 2 && bytes[i - 1] == b'-' && bytes[i - 2].is_ascii_alphabetic() { i += 1; continue; }
         let Some((ip, fin)) = ip_desde(&linea[i..]) else { i += 1; continue; };
         let tras = bytes.get(i + fin).copied();
         if tras.is_some_and(|c| c.is_ascii_digit() || c == b'.') { i += 1; continue; }
@@ -269,6 +271,7 @@ mod pruebas {
         assert!(hallazgos_en_texto(version, "a.md", &todas()).is_empty());
         assert!(hallazgos_en_texto("v203.0.113.10", "a.md", &todas()).is_empty()); // privacidad:ignorar
         assert!(hallazgos_en_texto("pkg@203.0.113.10", "a.md", &todas()).is_empty()); // privacidad:ignorar
+        assert!(hallazgos_en_texto(r#"ruta = "C:\Program Files\Java\jdk-25.0.1.2\bin\java.exe""#, "a.md", &todas()).is_empty());
         // Una IP real suelta sigue siendo hallazgo.
         assert_eq!(hallazgos_en_texto("host 1.1.1.1", "a.md", &todas()).len(), 1); // privacidad:ignorar
         let h = hallazgos_en_texto(r#"ruta = "C:\Users\persona\x""#, "a.md", &todas()); // privacidad:ignorar
