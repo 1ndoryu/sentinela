@@ -159,13 +159,14 @@ fn rehabilitar_std(quitados: &[isize]) {
         let _ = unsafe { SetHandleInformation(h as *mut _, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
     }
 }
-/// Línea de órdenes para lanzar el ssh vía WMI: `cmd.exe` hijo de winmgmt (fuera del job del
-/// shell del agente) con la salida al log del túnel. Pura y probada; el lanzamiento no.
-fn comando_wmi(cliente: &std::path::Path, args: &[String], log: &std::path::Path) -> String {
+/// Línea de órdenes para lanzar el ssh vía WMI: el propio ssh, sin `cmd.exe` intermedio
+/// (vía WMI moría al instante sin escribir nada) y sin redirección (WMI no redirige; el
+/// estado del túnel lo dan `status` y la sonda, no el log). Pura y probada; el lanzamiento no.
+fn comando_wmi(cliente: &std::path::Path, args: &[String], _log: &std::path::Path) -> String {
     fn cita(token: &str) -> String { if token.contains([' ', '"']) || token.is_empty() { format!("\"{}\"", token.replace('"', "")) } else { token.to_owned() } }
     let mut cmd = cita(&cliente.to_string_lossy());
     for arg in args { cmd.push(' '); cmd.push_str(&cita(arg)); }
-    format!("cmd.exe /d /c {cmd} >> {logq} 2>>{logq}", logq = cita(&log.to_string_lossy()))
+    cmd
 }
 
 /// Extrae el PID de la salida de `Win32_Process.Create` (último entero de la salida).
@@ -174,8 +175,8 @@ fn pid_de_salida_wmi(salida: &str) -> Option<u32> {
 }
 
 /// Lanza el túnel vía WMI: el proceso nace del servicio winmgmt, fuera del job del shell que
-/// invocó a sentinela, y sobrevive a su cierre. Devuelve el PID del cmd lanzador (el ssh es su
-/// hijo y `matar` usa taskkill /T). Solo Windows; en otro sistema el llamante cae al spawn plano.
+/// invocó a sentinela, y sobrevive a su cierre. Devuelve el PID del ssh (hijo directo de winmgmt
+/// y es el `pid` que `vivo`/`matar` ya conocen). Solo Windows; en otro sistema el llamante cae al spawn plano.
 #[cfg(windows)]
 fn lanzar_wmi(args: &[String], log: &std::path::Path) -> std::io::Result<u32> {
     let linea = comando_wmi(&crate::transporte::cliente(), args, log);
@@ -348,9 +349,8 @@ mod pruebas {
     #[test]
     fn sg80_comando_wmi_y_pid_de_salida() {
         let c = super::comando_wmi(std::path::Path::new("C:/Windows/System32/OpenSSH/ssh.exe"), &["-N".into(), "-L".into(), "127.0.0.1:3100:127.0.0.1:3100".into(), "dev66".into()], std::path::Path::new("C:/tmp/mi log.txt"));
-        assert!(c.starts_with("cmd.exe /d /c "), "{c}");
+        assert!(c.starts_with("C:/Windows/System32/OpenSSH/ssh.exe"), "{c}"); assert!(!c.contains("cmd.exe"), "sin cmd intermedio: {c}");
         assert!(c.contains("ssh.exe") && c.contains("127.0.0.1:3100:127.0.0.1:3100"), "{c}");
-        assert!(c.contains("\"C:/tmp/mi log.txt\""), "log con espacio entrecomillado: {c}");
         assert_eq!(super::pid_de_salida_wmi("algo\n26196\n"), Some(26196));
         assert_eq!(super::pid_de_salida_wmi("sin pid"), None);
     }
