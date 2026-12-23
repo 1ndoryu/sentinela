@@ -81,7 +81,7 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
             continue;
         };
         eprintln!("[sentinela -> {} ({}) | {motivo} | 0 bytes SSD]", w.id, w.tipo);
-        match ejecutar_en(ctx, plan, w, cfg) {
+        match ejecutar_con_reintento(ctx, plan, w, cfg, inicio) {
             Ok(Clase::Codigo(n)) => {
                 anota_resultado(&w.id, true, cfg.cooldown_fallos, cfg.cooldown_s);
                 let dur = inicio.elapsed().as_secs();
@@ -91,7 +91,8 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
                 return Some(Ok(n));
             }
             Ok(Clase::Infra) => {
-                anota_resultado(&w.id, false, cfg.cooldown_fallos, cfg.cooldown_s);
+                // SG-81: Infra no suma al cooldown (la sesión ya se recreó y reintentó una vez);
+                // el cooldown queda para fallos de código/cuota, no para la VM.
                 let dur = inicio.elapsed().as_secs();
                 registrar(w, plan, "infra", TelemetriaColab::de(dur));
                 crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "infra", dur, 0, 0, cu_estimado(w, dur));
@@ -205,9 +206,28 @@ fn soporta_subcomando(trabajadores: &[TrabajadorOverflow], plan: &Plan) -> bool 
 }
 
 pub(crate) fn apto_trabajador(w: &TrabajadorOverflow, plan: &Plan) -> bool {
+    // SG-81: un trabajador suspendido (caché de créditos) no se reintenta a ciegas.
+    if creditos::trabajador_suspended(&w.id) { return false; }
     let es_xwin = plan.args.iter().any(|a| a == "xwin" || a.contains("x86_64-pc-windows"));
     if es_xwin { return w.tipo == "colab"; }
     true
+}
+
+/// SG-81: ante `Clase::Infra` en Colab se recrea la sesión una vez (`colab stop -s`) y se reintenta;
+/// el segundo resultado manda. Sin cooldown en ninguno de los dos intentos infra.
+fn ejecutar_con_reintento(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverflow, cfg: &OverflowCfg, inicio: Instant) -> anyhow::Result<Clase> {
+    let primero = ejecutar_en(ctx, plan, w, cfg);
+    if !matches!(primero, Ok(Clase::Infra)) || w.tipo != "colab" || w.maquina.is_empty() { return primero; }
+    registrar(w, plan, "infra", TelemetriaColab::de(inicio.elapsed().as_secs()));
+    eprintln!("sentinela cargo: {} falló por infraestructura; recreo la sesión y reintento una vez", w.id);
+    recrear_sesion_colab(ctx, w);
+    ejecutar_en(ctx, plan, w, cfg)
+}
+
+/// Apaga la sesión Colab del trabajador en dev66 para que el reintento nazca en VM nueva (SG-81).
+fn recrear_sesion_colab(ctx: &Contexto, w: &TrabajadorOverflow) {
+    let orden = format!("bash -lc {}", crate::cita::cita(&format!("{}; colab stop -s {} 2>/dev/null || true", colab::ENV_COLAB, crate::cita::cita(&w.maquina))));
+    let _ = transporte::correr_heredando(&ctx.ajustes, &orden);
 }
 
 fn ejecutar_en(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverflow, cfg: &OverflowCfg) -> anyhow::Result<Clase> {

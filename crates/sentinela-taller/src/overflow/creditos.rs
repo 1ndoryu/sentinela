@@ -57,6 +57,16 @@ pub fn guardar_colab_si_presente(texto: &str) {
     guardar_entrada("colab-1", &resumen);
 }
 
+/// SG-81: `true` si el resumen en caché dice que el trabajador está suspendido (p. ej. instabox).
+pub(crate) fn resumen_suspended(resumen: &str) -> bool {
+    resumen.to_ascii_lowercase().contains("suspended")
+}
+
+/// SG-81: `true` si la caché de créditos marca a este trabajador como suspendido.
+pub(crate) fn trabajador_suspended(id: &str) -> bool {
+    leer_cache().get(id).is_some_and(|(_, r)| resumen_suspended(r))
+}
+
 pub(crate) fn guardar_entrada(id: &str, resumen: &str) {
     con_candado_estado(|| {
         let mut mapa = leer_cache();
@@ -246,6 +256,13 @@ mod pruebas {
         let map = resumir_segundos_30d(log, 0);
         assert_eq!(map.get("freestyle-1"), Some(&180));
         assert!(resumir_segundos_30d(log, 1500).get("freestyle-1") == Some(&60));
+    }
+
+    #[test]
+    fn sg81_resumen_suspended_detecta_el_estado() {
+        assert!(resumen_suspended("pago | suspended | max 480m"));
+        assert!(resumen_suspended("SUSPENDED"));
+        assert!(!resumen_suspended("free | running | max 480m"));
     }
 
     #[test]

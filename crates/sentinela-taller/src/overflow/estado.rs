@@ -91,12 +91,18 @@ fn registrar_linea(campos: &[&str]) {
     registrar_linea_en(&dir_estado().join("overflow.log"), campos);
 }
 
+/// SG-81: un campo del log no puede llevar tabuladores ni saltos (rompería los 11 campos del TSV);
+/// el detalle de clase/error va dentro del campo resultado ya saneado.
+fn campo_tsv(campo: &str) -> String {
+    campo.chars().map(|c| if matches!(c, '\t' | '\n' | '\r') { ' ' } else { c }).collect()
+}
+
 fn registrar_linea_en(ruta: &std::path::Path, campos: &[&str]) {
     use std::io::Write;
     let dir = ruta.parent().unwrap_or_else(|| std::path::Path::new("."));
     con_candado_en(dir, || {
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(ruta) {
-            let _ = writeln!(f, "{}", campos.join("\t"));
+            let _ = writeln!(f, "{}", campos.iter().map(|c| campo_tsv(c)).collect::<Vec<_>>().join("\t"));
         }
     });
 }
@@ -246,5 +252,10 @@ mod pruebas {
         assert_eq!(transicion(2, 0, 500, false, 3, 7200), (3, 7700));
         assert_eq!(transicion(2, 0, 500, true, 3, 7200), (0, 0));
         assert_eq!(transicion(3, 900, 800, false, 3, 7200), (4, 800 + 7200));
+    }
+    #[test]
+    fn sg81_campo_tsv_sin_tabuladores_ni_saltos() {
+        assert_eq!(super::campo_tsv("infra:fallo\tgrave\nsegunda"), "infra:fallo grave segunda");
+        assert_eq!(super::campo_tsv("codigo"), "codigo");
     }
 }
