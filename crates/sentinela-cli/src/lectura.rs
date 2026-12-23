@@ -1,10 +1,19 @@
 //! Clasificación de comandos de solo lectura para `sentinela run` (SG-58/SG-60):
 //! qué puede correr fuera de `cm-heavy` y qué se bloquea antes de salir del portátil.
 
-const LECTURA: &[&str] = &["echo", "grep", "rg", "tail", "head", "cat", "ls", "stat", "ps", "pgrep", "ldd", "nproc", "uname", "uptime", "which", "realpath", "readlink", "dirname", "basename", "wc", "du", "df", "test", "md5sum", "sha256sum", "jq", "printf", "true"];
+const LECTURA: &[&str] = &["echo", "grep", "rg", "tail", "head", "cat", "ls", "stat", "ps", "pgrep", "ldd", "nproc", "uname", "uptime", "which", "realpath", "readlink", "dirname", "basename", "wc", "du", "df", "test", "md5sum", "sha256sum", "jq", "printf", "true", "cut"];
 
 pub(crate) fn binario_base(token: &str) -> String {
     token.rsplit(['/', '\\']).next().unwrap_or(token).to_ascii_lowercase()
+}
+
+/// SG-92: `sed` sin `-i`/`--in-place` (incluidos clusters como `-ni`) solo escribe a stdout;
+/// con redirección la caza `sin_escritura`. Con `-i` modifica el fichero: no es lectura.
+fn sed_sin_inplace<'a>(args: impl IntoIterator<Item = &'a str>) -> bool {
+    !args.into_iter().any(|a| {
+        a.starts_with("--in-place")
+            || (a.starts_with('-') && !a.starts_with("--") && a.len() > 1 && a[1..].chars().any(|c| c == 'i'))
+    })
 }
 
 pub(crate) fn contiene_token(texto: &str, token: &str) -> bool {
@@ -41,6 +50,9 @@ pub(crate) fn es_ligero(comando: &[String]) -> bool {
     }
     if matches!(bin.as_str(), "npm" | "pnpm" | "yarn") {
         return es_typecheck(comando);
+    }
+    if bin == "sed" && sed_sin_inplace(comando[1..].iter().map(String::as_str)) {
+        return sin_escritura(&comando.join(" "));
     }
     if LECTURA.contains(&bin.as_str()) {
         return sin_escritura(&comando.join(" "));
@@ -127,6 +139,7 @@ fn es_ligero_segmento(segmento: &str) -> bool {
         && tokens.contains(&"--en-taller") { return sin_escritura(segmento); }
     if bin == "tmux" && matches!(tokens.get(i + 1).copied(), Some("ls" | "list-sessions" | "has-session")) { return sin_escritura(segmento); }
     if bin == "sentinela" && matches!(tokens.get(i + 1).copied(), Some("--version" | "-V" | "version" | "reglas")) { return sin_escritura(segmento); }
+    if bin == "sed" && sed_sin_inplace(tokens[i + 1..].iter().copied()) { return sin_escritura(segmento); }
     LECTURA.contains(&bin.as_str()) && sin_escritura(segmento)
 }
 
@@ -134,6 +147,7 @@ fn es_ligero_segmento(segmento: &str) -> bool {
 pub(crate) fn es_lectura_pura(comando: &[String]) -> bool {
     let Some(primero) = comando.first() else { return false };
     let bin = binario_base(primero);
+    if bin == "sed" && sed_sin_inplace(comando[1..].iter().map(String::as_str)) { return sin_escritura(&comando.join(" ")); }
     if LECTURA.contains(&bin.as_str()) { return sin_escritura(&comando.join(" ")); }
     if matches!(bin.as_str(), "bash" | "sh") {
         return cuerpo_shell(comando).is_some_and(|cuerpo| es_ligero_shell(&cuerpo));

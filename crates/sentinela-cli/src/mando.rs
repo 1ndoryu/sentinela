@@ -411,6 +411,17 @@ mod pruebas {
     }
 
     #[test]
+    fn sg92_sed_sin_inplace_y_cut_son_lectura() {
+        assert!(es_ligero(&vecs(&["sed", "-n", "35,75p", "archivo.log"])));
+        assert!(es_ligero(&vecs(&["bash", "-c", "ps aux | grep x | cut -c1-40 | head -8"])));
+        assert!(es_lectura_pura(&vecs(&["cut", "-d:", "-f2", "/etc/passwd"])));
+        assert!(!es_ligero(&vecs(&["sed", "-i", "s/a/b/", "archivo"])));
+        assert!(!es_ligero(&vecs(&["bash", "-c", "sed -i s/a/b/ archivo"])));
+        assert!(!es_ligero(&vecs(&["sed", "--in-place", "s/a/b/", "archivo"])));
+        assert!(!es_ligero(&vecs(&["sed", "-ni", "s/a/b/", "archivo"])));
+    }
+
+    #[test]
     fn bloquea_polling_y_daemons_en_run() {
         assert!(bloqueo_run(&vecs(&["bash", "-c", "while true; do sleep 60; tail a; done"])).is_some());
         assert!(bloqueo_run(&vecs(&["nohup", "mi-bin", "&"])).is_some());
