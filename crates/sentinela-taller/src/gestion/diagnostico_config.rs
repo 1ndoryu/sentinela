@@ -67,7 +67,8 @@ pub(crate) fn hallazgos_config(ficha: Option<&crate::ficha::Ficha>, raiz: &Path,
         let mut puertos: Vec<u16> = f.puertos.clone();
         if let Some(b) = &f.build { puertos.extend(b.puertos.iter().copied()); }
         let fuera: Vec<u16> = puertos.into_iter().filter(|p| *p != 0 && !(3100..=3199).contains(p)).collect();
-        if !fuera.is_empty() { empuja(&mut salida, true, format!("puertos fuera del rango del taller (31xx): {}", fuera.iter().map(u16::to_string).collect::<Vec<_>>().join(", "))); }
+        // SG-93 (decisión 2026-12-23): los puertos heredados fuera de 31xx son AVISO, no FALLA: son los puertos reales de servicios en marcha y se migran al usar cada proyecto, no en barrido. Los FALLA quedan para las contradicciones (permanente en dev, [build] en dev).
+        if !fuera.is_empty() { empuja(&mut salida, false, format!("puertos fuera del rango del taller (31xx): {} (heredado: migrar a 31xx al usar el proyecto, SG-93)", fuera.iter().map(u16::to_string).collect::<Vec<_>>().join(", "))); }
     }
     if let Ok(cargo) = std::fs::read_to_string(raiz.join("Cargo.toml")) {
         if cargo.contains("sqlx") && !raiz.join(".sqlx").is_dir() { empuja(&mut salida, false, "usa sqlx sin .sqlx/ (excluido del overflow); corre `cargo sqlx prepare`".into()); }
