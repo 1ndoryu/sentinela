@@ -22,10 +22,6 @@ pub struct Comprobacion {
     pub detalle: String,
 }
 
-/// Secciones permitidas en `roadmap.md` (protocolo §9).
-// `Siguiente bloque` es el nombre del protocolo; el alias con `ejecutable` sale en roadmaps antiguos.
-const SECCIONES: &[&str] = &["Contexto", "Siguiente bloque", "Siguiente bloque ejecutable", "Pendientes", "Bloqueos", "Planes activos"];
-
 /// `sentinela doctor [--json]`: `0` todo bien, `1` algo falla, `2` no se pudo comprobar.
 pub fn doctor(json: bool) -> i32 {
     let ajustes = match crate::config::ajustes() {

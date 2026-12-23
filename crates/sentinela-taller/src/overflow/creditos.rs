@@ -53,7 +53,7 @@ pub fn parsear_colab_usage(texto: &str) -> Option<SaldoColab> {
 pub fn guardar_colab_si_presente(texto: &str) {
     let Some(s) = parsear_colab_usage(texto) else { return };
     let horas = (s.unidades / CU_POR_HORA).round() as u64;
-    let resumen = format!("{:.2} CU (~{}h, {}/hr, {} ses)", s.unidades, horas, s.tasa_hr, s.sesiones);
+    let resumen = format!("{:.2} CU (~{}h, {}/hr, {} ses activas)", s.unidades, horas, s.tasa_hr, s.sesiones);
     guardar_entrada("colab-1", &resumen);
 }
 
@@ -65,6 +65,12 @@ pub(crate) fn resumen_suspended(resumen: &str) -> bool {
 /// SG-81: `true` si la caché de créditos marca a este trabajador como suspendido.
 pub(crate) fn trabajador_suspended(id: &str) -> bool {
     leer_cache().get(id).is_some_and(|(_, r)| resumen_suspended(r))
+}
+
+/// SG-87: sesiones ACTIVAS (asignadas ahora) desde el resumen en caché; no las configuradas del pool.
+pub(crate) fn sesiones_activas_resumen(resumen: &str) -> Option<u64> {
+    let pos = resumen.find(" ses activas")?;
+    resumen[..pos].rsplit(|c: char| !c.is_ascii_digit()).next().and_then(|n| if n.is_empty() { None } else { n.parse().ok() })
 }
 
 pub(crate) fn guardar_entrada(id: &str, resumen: &str) {
@@ -223,7 +229,7 @@ pub fn linea_pool_con_ram(taller: &Taller, libre: Option<f64>) -> String {
     for w in lista {
         let corta = match w.tipo.as_str() {
             "colab" => cache.get(&w.id).or_else(|| cache.get("colab-1"))
-                .and_then(|(_, s)| s.split(" (~").next().map(str::to_owned))
+                .map(|(_, s)| { let cu = s.split(" (~").next().unwrap_or("? CU"); match sesiones_activas_resumen(s) { Some(n) => format!("{cu}, {n} ses activas (de {} configuradas)", taller.overflow.trabajadores.iter().filter(|x| x.tipo == "colab").count()), None => cu.to_owned() } })
                 .unwrap_or_else(|| "? CU".to_owned()),
             "freestyle" => {
                 let m = seg.get(&w.id).copied().unwrap_or(0) / 60;
@@ -256,6 +262,12 @@ mod pruebas {
         let map = resumir_segundos_30d(log, 0);
         assert_eq!(map.get("freestyle-1"), Some(&180));
         assert!(resumir_segundos_30d(log, 1500).get("freestyle-1") == Some(&60));
+    }
+
+    #[test]
+    fn sg87_sesiones_activas_del_resumen() {
+        assert_eq!(super::sesiones_activas_resumen("564.62 CU (~2169h, 0.26/hr, 1 ses activas)"), Some(1));
+        assert_eq!(super::sesiones_activas_resumen("sin sesiones"), None);
     }
 
     #[test]

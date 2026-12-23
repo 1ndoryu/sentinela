@@ -38,10 +38,8 @@ fn carpeta_front(ficha: &Ficha) -> String {
     ficha.build.as_ref().map(|b| b.carpeta_front()).unwrap_or_else(|| FRONT.to_owned())
 }
 
-/// glibc de la VM de Colab medida en la Fase 0 de SG-63 (2026-12-23): Ubuntu 24.04 en ambos
-/// lados, glibc 2.39 en la 66 y 2.39 en Colab. Un binario allí compilado solo baja a la
-/// 66 si la glibc de la 66 es igual o más nueva; si no, el frío se compila en la propia 66.
-const GLIBC_COLAB: (u32, u32) = (2, 39);
+// SG-87: la glibc de la VM se lee viva de `overflow.log` (última fila `glibc-vm` de una corrida
+// Colab real); sin medida no se baja ningún binario de Colab a la 66 (falla cerrado a compilar aquí).
 
 /// Opciones de preparación que llegan de 'sentinela up'.
 #[derive(Debug, Clone, Copy, Default)]
@@ -289,7 +287,7 @@ fn ejecutar_precompilar(
     }
     // Frío en Colab (SG-63 Fase 2): una sola orden de build, target frío en la 66 y glibc
     // compatible (la de la 66 no más vieja que la de la VM, medida en la Fase 0).
-    if frio_para_colab(sonda) && comandos::glibc_vm_permite(Some(GLIBC_COLAB), sonda.glibc) {
+    if frio_para_colab(sonda) && comandos::glibc_vm_permite(crate::overflow::estado::ultima_glibc_vm(), sonda.glibc) {
         if let Some(bin) = binario_colab_candidato(&ficha.precompilar, bins) {
             let argv = &ficha.precompilar[0];
             let t = Instant::now();

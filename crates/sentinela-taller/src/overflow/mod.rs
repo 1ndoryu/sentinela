@@ -15,7 +15,7 @@ mod cajas;
 pub mod colab;
 pub mod colab_cli;
 pub mod creditos;
-mod estado;
+pub(crate) mod estado;
 mod hermanas;
 
 use cajas::ejecutar_en_caja;

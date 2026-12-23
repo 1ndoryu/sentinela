@@ -18,6 +18,16 @@ mod mando;
 mod prueba;
 mod remoto;
 
+/// SG-87: el vigía (infra, sin config) recibe las sesiones Colab configuradas por entorno.
+fn fijar_sesiones_colab_env() {
+    if let Ok(a) = sentinela_taller::config::ajustes() {
+        if let Ok(t) = sentinela_taller::taller::leer(&a) {
+            let sesiones = sentinela_taller::overflow::colab::sesiones_desde(&t.overflow.trabajadores);
+            if !sesiones.is_empty() { std::env::set_var("SENTINELA_COLAB_SESIONES", sesiones.join(",")); }
+        }
+    }
+}
+
 fn main() {
     // `--reportando-estado` lo pone el envoltorio al relanzarse: se quita antes de que `clap` lo
     // vea, para no registrarlo como argumento de nadie.
@@ -93,7 +103,7 @@ fn comando(cli: Cli) -> i32 {
             sentinela_infra::sweep::ejecutar(dry_run)
         }
         Comando::Sonda { registrar } => sentinela_infra::sonda::ejecutar(registrar),
-        Comando::Vigilar => sentinela_infra::vigilante::ejecutar(),
+        Comando::Vigilar => { fijar_sesiones_colab_env(); sentinela_infra::vigilante::ejecutar() }
         Comando::Up { id, bd, sin_bd, dev, build, permanente, no_permanente, solo_tunel, sin_compilar, forzar_build, area } => {
             let args = mando::UpArgs {
                 id: id.clone(), bd, sin_bd, dev, build,

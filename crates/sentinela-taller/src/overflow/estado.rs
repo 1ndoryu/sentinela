@@ -73,7 +73,23 @@ fn ultimo_en_lineas(texto: &str, proyecto: &str) -> Option<String> {
 
 /// SG-68 REV-06: glibc medida en vivo en la VM de Colab, al final de `overflow.log`.
 pub(super) fn registrar_glibc(worker: &str, proyecto: &str, glibc: &str) {
+
     registrar_linea(&[&epoch().to_string(), worker, proyecto, glibc, "glibc-vm", "0", "0", "0", "0", "0", "0"]);
+}
+
+/// SG-87: última glibc de VM registrada en `overflow.log` (filas `glibc-vm`), ya medida en vivo.
+pub(crate) fn ultima_glibc_vm() -> Option<(u32, u32)> {
+    let texto = std::fs::read_to_string(dir_estado().join("overflow.log")).ok()?;
+    glibc_en_lineas(&texto)
+}
+
+fn glibc_en_lineas(texto: &str) -> Option<(u32, u32)> {
+    texto.lines().rev().find_map(|l| {
+        let p: Vec<&str> = l.split('\t').collect();
+        if p.len() < 5 || p[4] != "glibc-vm" { return None; }
+        let (a, b) = p[3].split_once('.')?;
+        Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+    })
 }
 
 pub(super) fn registrar_suelto(plan: &Plan, resultado: &str, total_s: u64) {
@@ -258,4 +274,11 @@ mod pruebas {
         assert_eq!(super::campo_tsv("infra:fallo\tgrave\nsegunda"), "infra:fallo grave segunda");
         assert_eq!(super::campo_tsv("codigo"), "codigo");
     }
+    #[test]
+    fn sg87_glibc_sale_de_la_ultima_fila_glibc_vm() {
+        let log = "1\tcolab-1\tp\tbuild\tcodigo\t9\t0\t0\t0\t0\t0\n2\tcolab-1\tp\t2.38\tglibc-vm\t0\t0\t0\t0\t0\t0\n3\tcolab-1\tp\t2.39\tglibc-vm\t0\t0\t0\t0\t0\t0\n";
+        assert_eq!(super::glibc_en_lineas(log), Some((2, 39)));
+        assert_eq!(super::glibc_en_lineas("sin glibc"), None);
+    }
+
 }

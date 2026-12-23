@@ -112,7 +112,7 @@ fn auditar_huerfanas(
         log(&format!("colab vigía: sesión ajena con nombre desconocido '{nombre}' detectada; no se cierra"));
     }
     for nombre in &nombres {
-        if !es_sesion_taller(nombre) {
+        if !es_sesion_taller(nombre, &sesiones_taller()) {
             log(&format!("colab vigía: sesión ajena '{nombre}' detectada; no se cierra"));
         }
     }
@@ -130,11 +130,17 @@ fn auditar_huerfanas(
 }
 
 /// SG-47: sesiones gestionadas por sentinela: `taller-cpu` y `taller-cpu-2`..`taller-cpu-6`.
-fn es_sesion_taller(nombre: &str) -> bool {
-    if nombre == SESION { return true; }
-    let Some(sufijo) = nombre.strip_prefix("taller-cpu-") else { return false };
-    matches!(sufijo.parse::<u64>(), Ok(n) if (2..=6).contains(&n))
+/// SG-87: sesiones del taller desde la config viva (env `SENTINELA_COLAB_SESIONES`, que fija la
+/// CLI desde `[[overflow.trabajadores]]`); sin env, el rango histórico taller-cpu..taller-cpu-6.
+fn sesiones_taller() -> Vec<String> {
+    let desde_env: Vec<String> = std::env::var("SENTINELA_COLAB_SESIONES").map(|v| v.split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
+    if !desde_env.is_empty() { return desde_env; }
+    let mut v = vec![SESION.to_owned()];
+    for n in 2..=6 { v.push(format!("taller-cpu-{n}")); }
+    v
 }
+
+fn es_sesion_taller(nombre: &str, sesiones: &[String]) -> bool { sesiones.iter().any(|s| s == nombre) }
 
 /// SG-47: tras inactividad apaga todas las sesiones gestionadas presentes; si no se pueden
 /// listar, intenta al menos la sesión por defecto como antes.
@@ -153,7 +159,7 @@ fn apagar_sesiones_taller(colab: &Path) -> bool {
 /// SG-35/SG-47: solo se cierran las sesiones gestionadas por sentinela cuando no hay uso
 /// reciente; las sesiones ajenas (p. ej. `stems`) nunca se tocan.
 fn sesiones_a_cerrar<'a>(nombres: &'a [String], inactiva: &dyn Fn(&str) -> bool) -> Vec<&'a str> {
-    nombres.iter().filter(|n| es_sesion_taller(n) && inactiva(n)).map(String::as_str).collect()
+    nombres.iter().filter(|n| es_sesion_taller(n, &sesiones_taller()) && inactiva(n)).map(String::as_str).collect()
 }
 
 /// SG-52 (plan Fase 1): umbral de inactividad por sesion: 45 min la principal, 20 min las demas.
@@ -284,9 +290,9 @@ mod pruebas {
         assert_eq!(sesiones_a_cerrar(&nombres, &|_| true), vec!["taller-cpu", "taller-cpu-2", "taller-cpu-6"]);
         assert!(sesiones_a_cerrar(&nombres, &|_| false).is_empty());
         assert!(sesiones_a_cerrar(&["stems".to_owned()], &|_| true).is_empty());
-        assert!(es_sesion_taller("taller-cpu-3"));
-        assert!(!es_sesion_taller("taller-cpu-7"));
-        assert!(!es_sesion_taller("taller-cpu-x"));
+        assert!(es_sesion_taller("taller-cpu-3", &sesiones_taller()));
+        assert!(!es_sesion_taller("taller-cpu-7", &sesiones_taller()));
+        assert!(!es_sesion_taller("taller-cpu-x", &sesiones_taller()));
     }
 
     #[test]

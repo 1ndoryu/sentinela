@@ -42,6 +42,8 @@ pub struct Opciones {
 
 /// Arranca (o repara) el proyecto.
 pub fn ejecutar(ctx: &Contexto, id: &str, op: &Opciones) -> Informe {
+    // SG-87: un `up` cancelado a mitad deja la fila «iniciado» sin su «ok/error» final en motores.log.
+    crate::uso::registrar_motor("66", id, "up", "iniciado", 0, 0, 0, 0.0);
     let inicio = std::time::Instant::now();
     let informe = match intentar(ctx, id, op) {
         Ok(r) => r,
@@ -113,6 +115,7 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
         if !sincronizar && op.permanente.is_none() && !op.forzar_build {
             // Ya está arriba: en build se rehace el front (el backend lo sirve del disco) y se sale.
             if modo == Modo::Build { res_front?; }
+            if let Some(pid) = tunel { anotar_tunel_adoptado(ctx, ficha, modo, pid); }
             return Ok(Informe::ok(format!("up {id}: ya-arriba (modo {}, tmux {sesiones}, tunel {}); front tratado",
                 modo.como_texto(), tunel.map_or_else(|| "caído".to_owned(), |p| format!("pid {p}")))));
         }
@@ -182,13 +185,20 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
 
 /// Abre el túnel del modo, o adopta uno vivo con la misma forma.
 ///
+/// SG-87: al adoptar un túnel vivo se actualizan sus dos estados (`.json` y `.tunel.json`) para
+/// que `stop` lo cierre aunque la sesión que lo abrió ya no recuerde haberlo hecho.
+fn anotar_tunel_adoptado(ctx: &Contexto, ficha: &Ficha, modo: Modo, pid: u32) {
+    let _ = estado::escribir(&ficha.id, &Estado { host: ctx.ajustes.host.clone(), tunel_pid: Some(pid), puertos: ficha.puertos_remotos(modo), creado_en: crate::bd::marca_tiempo() });
+    let _ = estado::escribir_tunel(&ficha.id, &estado::EstadoTunel { pid, pares: ficha.pares_tunel(modo), en: crate::bd::marca_tiempo() });
+}
+
 /// [por que adoptar] El túnel permanente (`--solo-tunel`) puede estar ya cubriendo estos reenvíos;
 /// abrir otro choca en el puerto local y `ExitOnForwardFailure` mataría el nuevo.
 fn abrir_tunel(ctx: &Contexto, ficha: &Ficha, modo: Modo) -> anyhow::Result<Option<u32>> {
     if !ficha.usa_tunel() { return Ok(None); }
     let pares = ficha.pares_tunel(modo);
     if pares.is_empty() { return Ok(None); }
-    if let Some(pid) = estado_arranque::tunel_vivo(ctx, ficha, modo) { return Ok(Some(pid)); }
+    if let Some(pid) = estado_arranque::tunel_vivo(ctx, ficha, modo) { anotar_tunel_adoptado(ctx, ficha, modo, pid); return Ok(Some(pid)); }
     let args = tunel::args_directo(&ctx.ajustes, &pares, ficha.es_permanente());
     let log = crate::rutas::log_local(&ficha.id, "tunel");
     let Some(t) = tunel::abrir(&ctx.ajustes, &args, &log, Duration::from_secs(8))? else {
