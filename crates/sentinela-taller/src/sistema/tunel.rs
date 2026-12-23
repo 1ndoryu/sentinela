@@ -92,6 +92,29 @@ pub fn cuenta_reenvios(orden: &str, bandera: &str) -> usize {
 /// [por que se espera con sondeo y no con un `sleep`] Con `ExitOnForwardFailure` un reenvío
 /// imposible mata el ssh en menos de un segundo; una espera fija dejaría vivo un túnel que nunca
 /// existió y un `up` fallido tardaría lo mismo que uno bueno.
+/// Puertos locales que abrirán los `-L` de `args` (los `-R` escuchan en remoto: no cuentan).
+/// Formas de `fragmento`: `<local>:<host>:<remoto>` o `<bind>:<local>:<host>:<remoto>`.
+fn puertos_de_L(args: &[String]) -> Vec<u16> {
+    let mut salida = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == "-L" {
+            if let Some(frag) = it.next() {
+                let partes: Vec<&str> = frag.split(':').collect();
+                let candidato = if partes.first().is_some_and(|p| p.contains('.')) { partes.get(1) } else { partes.first() };
+                if let Some(p) = candidato.and_then(|s| s.parse::<u16>().ok()) { salida.push(p); }
+            }
+        }
+    }
+    salida
+}
+
+fn puerto_escucha(puerto: u16) -> bool {
+    use std::net::ToSocketAddrs as _;
+    let Some(destino) = format!("127.0.0.1:{puerto}").to_socket_addrs().ok().and_then(|mut i| i.next()) else { return false };
+    std::net::TcpStream::connect_timeout(&destino, Duration::from_millis(300)).is_ok()
+}
+
 pub fn abrir(ajustes: &Ajustes, args: &[String], log: &Path, espera: Duration) -> anyhow::Result<Option<Tunel>> {
     // El host lo puso quien armó los args; aquí se comprueba otra vez que sea el del taller.
     if !crate::transporte::host_permitido(&ajustes.host, &ajustes.host) {
@@ -109,15 +132,23 @@ pub fn abrir(ajustes: &Ajustes, args: &[String], log: &Path, espera: Duration) -
     let pid = hijo.id();
     // El hijo queda desligado: vive lo que viva la sesión de la usuaria. `wait` no se llama nunca.
     std::mem::forget(hijo);
+    // Vivo no basta: un ssh recién lanzado pasa la comprobación y puede morir después
+    // (banner cortado, red caída) dejando la sonda quemando su ventana entera. Se exige que
+    // el puerto local de cada `-L` escuche de verdad antes de dar el túnel por arriba.
+    let puertos = puertos_de_L(args);
     let limite = Instant::now() + espera;
     let mut ausencias = 0;
     while Instant::now() < limite {
         std::thread::sleep(Duration::from_millis(600));
-        if vivo(pid) { return Ok(Some(Tunel { pid })); }
-        ausencias += 1;
-        // Dos ausencias seguidas: el proceso no llegó a existir o ya murió.
-        if ausencias >= 2 { return Ok(None); }
+        if !vivo(pid) {
+            ausencias += 1;
+            // Dos ausencias seguidas: el proceso no llegó a existir o ya murió.
+            if ausencias >= 2 { return Ok(None); }
+            continue;
+        }
+        if puertos.is_empty() || puertos.iter().all(|p| puerto_escucha(*p)) { return Ok(Some(Tunel { pid })); }
     }
+    let _ = matar(pid);
     Ok(None)
 }
 

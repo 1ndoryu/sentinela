@@ -131,6 +131,7 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
             sondas::esperar_sonda_remota(&ctx.ajustes, *p, &ruta, Duration::from_millis(ficha.arranque_ms()), marcador.as_deref())
         };
         if !ok {
+            crate::uso::registrar_motor("66", id, "sonda", "error", t_sonda.elapsed().as_secs(), 0, 0, 0.0);
             anyhow::bail!("probe sin respuesta {} (puerto {p})",
                 if ficha.usa_tunel() { "por el túnel" } else { "en el taller" });
         }

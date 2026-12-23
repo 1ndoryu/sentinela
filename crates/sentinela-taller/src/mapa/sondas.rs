@@ -43,9 +43,13 @@ pub fn acepta_local(puerto: u16, ruta: &str, marcador: Option<&str>) -> bool {
 
 /// Espera a que el health check responda, sondeando cada segundo hasta el límite.
 pub fn esperar_sonda(puerto: u16, ruta: &str, limite: Duration, marcador: Option<&str>) -> bool {
-    let fin = Instant::now() + limite;
+    let inicio = Instant::now();
+    let fin = inicio + limite;
+    let mut intentos = 0u32;
     loop {
+        intentos += 1;
         if acepta_local(puerto, ruta, marcador) { return true; }
+        if intentos % 15 == 0 { eprintln!("[sonda] puerto {puerto} sin respuesta todavía ({}s, intento {intentos})...", inicio.elapsed().as_secs()); }
         if Instant::now() >= fin { return false; }
         std::thread::sleep(Duration::from_millis(1_000));
     }
@@ -54,11 +58,15 @@ pub fn esperar_sonda(puerto: u16, ruta: &str, limite: Duration, marcador: Option
 /// Igual, pero la sonda corre en el taller (proyecto sin túnel: su loopback es el que sirve).
 pub fn esperar_sonda_remota(ajustes: &Ajustes, puerto: u16, ruta: &str, limite: Duration, marcador: Option<&str>) -> bool {
     let orden = comandos::orden_sonda(puerto, ruta, marcador);
-    let fin = Instant::now() + limite;
+    let inicio = Instant::now();
+    let fin = inicio + limite;
+    let mut intentos = 0u32;
     loop {
+        intentos += 1;
         if let Ok(s) = transporte::correr(&ajustes.host, &orden, &[], ajustes) {
             if s.stdout.trim() == "200" { return true; }
         }
+        if intentos % 15 == 0 { eprintln!("[sonda] puerto {puerto} (remota) sin respuesta todavía ({}s, intento {intentos})...", inicio.elapsed().as_secs()); }
         if Instant::now() >= fin { return false; }
         std::thread::sleep(Duration::from_millis(1_000));
     }
