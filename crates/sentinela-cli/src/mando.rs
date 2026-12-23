@@ -233,7 +233,7 @@ pub fn run(comando: &[String], colab: bool, stall_s: Option<u64>, proyecto: &Opt
             eprintln!("{msg}");
             return 75;
         }
-        if let Some(msg) = bloqueo_script(comando) {
+        if let Some(msg) = bloqueo_script(comando, proyecto, area) {
             eprintln!("{msg}");
             return 75;
         }

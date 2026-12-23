@@ -8,6 +8,8 @@ use sentinela_taller::guardia::desenvolver_prefijos;
 const TRABAJO_PESADO: &[&str] = &["render", "auditar", "npm", "npm-cli", "npx", "pnpm", "yarn", "vite", "pytest"];
 const MSG_CARGO: &str = "sentinela run: no ejecutes scripts con `cargo`/`rustc` directo en la 66; usa `sentinela cargo …` (pool colab-1..2) o `sentinela run --colab -- …`";
 const MSG_PESADO: &str = "sentinela run: el script ejecuta trabajo CPU pesado en la 66; usa `sentinela run --colab -- bash <script>` o `sentinela cargo …`";
+/// SG-82: fail-closed: sin el script en local no se puede verificar qué ejecuta en la 66.
+const MSG_NO_LOCAL: &str = "sentinela run: el script no existe en local (junto al proyecto); no se puede verificar si invoca cargo o trabajo pesado: usa `sentinela run --colab -- …`";
 
 /// ¿El token iniicial parece una ruta a un script ejecutable (p. ej. `./build.sh`)?
 fn es_ruta_de_script(token: &str) -> bool {
@@ -94,26 +96,36 @@ fn texto_trabajo_pesado(texto: &str) -> bool {
 /// SG-40/SG-44/SG-46: un script con `cargo`/`rustc` directo o trabajo pesado no puede correr bajo
 /// `sentinela run` en la 66: debe pasar por `sentinela cargo` (pool) o `--colab`.
 fn bloqueo_script_en(cwd: &std::path::Path, comando: &[String]) -> Option<&'static str> {
+    bloqueo_script_en_bases(&[cwd.to_path_buf()], comando)
+}
+
+/// SG-82: las rutas relativas se resuelven contra las carpetas del proyecto (cwd y `<area>/<id>`);
+/// si el script no está en local se bloquea (fail-closed) en vez de ejecutarlo a ciegas en la 66.
+fn bloqueo_script_en_bases(bases: &[std::path::PathBuf], comando: &[String]) -> Option<&'static str> {
     for ruta in scripts_del_comando(comando, 0) {
         let p = std::path::Path::new(&ruta);
         let candidato = if p.is_absolute() {
             p.canonicalize().ok()
         } else {
-            let Ok(base) = cwd.canonicalize() else { continue };
-            let unido = base.join(p);
-            unido.canonicalize().ok().filter(|canon| canon.starts_with(&base))
+            bases.iter().filter_map(|base| base.join(p).canonicalize().ok()).next()
         };
-        let Some(candidato) = candidato else { continue };
-        let Ok(texto) = std::fs::read_to_string(candidato) else { continue };
+        // SG-82: antes, sin candidato se seguía (fail-open) y un script solo-remoto corría sin revisar.
+        let Some(candidato) = candidato else { return Some(MSG_NO_LOCAL) };
+        let Ok(texto) = std::fs::read_to_string(candidato) else { return Some(MSG_NO_LOCAL) };
         if texto_invoca_cargo(&texto) { return Some(MSG_CARGO); }
         if texto_trabajo_pesado(&texto) { return Some(MSG_PESADO); }
     }
     None
 }
 
-pub(super) fn bloqueo_script(comando: &[String]) -> Option<&'static str> {
+pub(super) fn bloqueo_script(comando: &[String], proyecto: &Option<String>, area: &Option<String>) -> Option<&'static str> {
     let cwd = std::env::current_dir().unwrap_or_default();
-    bloqueo_script_en(&cwd, comando)
+    let mut bases = vec![cwd.clone()];
+    if let Some(id) = proyecto {
+        let base = area.as_ref().map(std::path::PathBuf::from).unwrap_or_else(|| cwd.clone());
+        if let Ok(canon_base) = base.canonicalize() { if let Ok(canon_proy) = canon_base.join(id).canonicalize() { if canon_proy.starts_with(&canon_base) { bases.push(canon_proy); } } }
+    }
+    bloqueo_script_en_bases(&bases, comando)
 }
 
 #[cfg(test)]
@@ -166,6 +178,19 @@ mod pruebas {
         assert!(bloqueo_script_en(&dir, &vecs(&["bash", "nodo.sh"])).is_some_and(|m| m.contains("--colab")));
         assert!(texto_trabajo_pesado("vite build"));
         assert!(!texto_trabajo_pesado("# render comentado\ntail -5 x"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn sg82_script_inexistente_en_local_bloquea_fail_closed() {
+        let dir = std::env::temp_dir().join(format!("sentinela-run-sg82-{}", std::process::id()));
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let m = bloqueo_script_en(&dir, &vecs(&["bash", "solo-remoto.sh"]));
+        assert!(m.is_some_and(|x| x.contains("--colab")), "sin script local no se ejecuta a ciegas: {m:?}");
+        assert!(bloqueo_script_en(&dir, &vecs(&["bash", "-c", "bash solo-remoto.sh"])).is_some());
+        let proy = dir.join("mi-proy");
+        assert!(std::fs::create_dir_all(&proy).is_ok());
+        assert!(std::fs::write(proy.join("build.sh"), "#!/bin/sh\ncargo build\n").is_ok());
+        assert!(bloqueo_script_en_bases(&[dir.clone(), proy.clone()], &vecs(&["bash", "build.sh"])).is_some(), "resuelve contra la carpeta del proyecto");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
