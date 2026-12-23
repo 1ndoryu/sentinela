@@ -35,7 +35,25 @@ const SEGURIDAD: &[&str] = &[
 struct Config {
     #[serde(default)]
     excepcion: Vec<Entrada>,
+    /// Ajuste opcional de primitivas UI (SG-54): exclusiones acotadas, nunca obligatorio.
+    #[serde(default)]
+    ui: Option<ConfigUi>,
 }
+
+/// Sección `[ui]` opcional: rutas fuera de las reglas de primitivas y primitivas omitidas.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigUi {
+    #[serde(default)]
+    pub excluir: Vec<String>,
+    #[serde(default)]
+    pub omitir_primitivas: Vec<String>,
+}
+
+/// Nombres de primitiva que `[ui]` puede omitir.
+pub const PRIMITIVAS_UI: &[&str] = &[
+    "boton", "dialogo", "selector", "entrada", "area-texto", "casilla", "tabla", "menu",
+];
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,6 +74,10 @@ pub struct Excepciones {
     lista: Vec<Entrada>,
     /// Problemas de configuración: se imprimen y no se aplican.
     pub avisos: Vec<String>,
+    /// Rutas excluidas de `ui-primitiva-*` por la sección `[ui]` (validadas).
+    pub ui_excluir: Vec<String>,
+    /// Primitivas omitidas por `[ui]` (validadas contra `PRIMITIVAS_UI`).
+    pub ui_omitir: Vec<String>,
 }
 
 impl Excepciones {
@@ -65,15 +87,15 @@ impl Excepciones {
         let texto = match std::fs::read_to_string(&ruta) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Self { lista: Vec::new(), avisos: Vec::new() };
+                return Self { lista: Vec::new(), avisos: Vec::new(), ui_excluir: Vec::new(), ui_omitir: Vec::new() };
             }
             Err(e) => {
-                return Self { lista: Vec::new(), avisos: vec![format!("{ARCHIVO}: no se pudo leer: {e}")] };
+                return Self { lista: Vec::new(), avisos: vec![format!("{ARCHIVO}: no se pudo leer: {e}")], ui_excluir: Vec::new(), ui_omitir: Vec::new() };
             }
         };
         match toml::from_str::<Config>(&texto) {
             Ok(c) => filtrar(c, &hoy()),
-            Err(e) => Self { lista: Vec::new(), avisos: vec![format!("{ARCHIVO}: {e}")] },
+            Err(e) => Self { lista: Vec::new(), avisos: vec![format!("{ARCHIVO}: {e}")], ui_excluir: Vec::new(), ui_omitir: Vec::new() },
         }
     }
 
@@ -106,7 +128,20 @@ fn filtrar(c: Config, hoy: &str) -> Excepciones {
             Err(motivo) => avisos.push(format!("{ARCHIVO}: {} rechazada: {motivo}", entrada.ruta)),
         }
     }
-    Excepciones { lista, avisos }
+    let (mut ui_excluir, mut ui_omitir) = (Vec::new(), Vec::new());
+    if let Some(ui) = c.ui {
+        for ruta in ui.excluir {
+            match validar_ruta(&ruta) {
+                Ok(()) => ui_excluir.push(ruta),
+                Err(m) => avisos.push(format!("{ARCHIVO}: [ui] excluir rechazada: {m}")),
+            }
+        }
+        for prim in ui.omitir_primitivas {
+            if PRIMITIVAS_UI.contains(&prim.as_str()) { ui_omitir.push(prim); }
+            else { avisos.push(format!("{ARCHIVO}: [ui] primitiva `{prim}` desconocida")); }
+        }
+    }
+    Excepciones { lista, avisos, ui_excluir, ui_omitir }
 }
 
 /// Todas las reglas conocidas: `TODAS` más las de árbol.
@@ -211,7 +246,7 @@ fn civil(dias: i64) -> (i64, u32, u32) {
 }
 
 /// Coincide por segmentos: `*` uno, `**` el resto, `*.rs` por sufijo, y `dir/` todo lo que cuelga.
-fn coincide(patron: &str, ruta: &str) -> bool {
+pub fn coincide(patron: &str, ruta: &str) -> bool {
     let mut partes: Vec<&str> = patron.split('/').filter(|s| !s.is_empty()).collect();
     if patron.ends_with('/') { partes.push("**"); }
     let r: Vec<&str> = ruta.split('/').filter(|s| !s.is_empty()).collect();

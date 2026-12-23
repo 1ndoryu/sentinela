@@ -65,7 +65,8 @@ fn se_mide_por_carpeta(regla: &str) -> bool {
     sentinela_core::reglas::DE_ARBOL.contains(&regla)
         && matches!(regla,
             "css-var-indefinida" | "css-inline-prohibido" | "css-valor-hardcoded"
-            | "css-clase-huerfana" | "css-token-duplicado" | "import-circular")
+            | "css-clase-huerfana" | "css-token-duplicado" | "import-circular"
+            | "ui-primitiva-cruda" | "ui-primitiva-duplicada")
 }
 
 /// Los testigos de una carpeta (`malo`/`bueno`), como rutas relativas a `fixtures/`.
@@ -83,15 +84,18 @@ fn relativa_de_carpeta(testigos: &[PathBuf], carpeta: &str) -> Vec<String> {
 /// (`mixed-barrel-logic` solo mira `index.*`), así que el testigo vive en `malo/index.ts`.
 fn espera_hallazgo(ruta: &Path) -> Option<bool> {
     let nombre = ruta.file_name()?.to_str()?;
-    let carpeta = ruta.parent()?.file_name()?.to_str()?;
-    let etiqueta = if nombre.starts_with("malo") || carpeta == "malo" {
-        "malo"
-    } else if nombre.starts_with("bueno") || carpeta == "bueno" {
-        "bueno"
-    } else {
-        nombre
-    };
-    if etiqueta.starts_with("malo") { Some(true) } else if etiqueta.starts_with("bueno") { Some(false) } else { None }
+    if nombre.starts_with("malo") { return Some(true); }
+    if nombre.starts_with("bueno") { return Some(false); }
+    // El testigo puede vivir anidado (`bueno/componentes/Boton.tsx`, SG-54): manda el
+    // ancestro malo/bueno más cercano, no solo el padre directo.
+    let mut dir = ruta.parent();
+    while let Some(d) = dir {
+        let seg = d.file_name()?.to_str()?;
+        if seg == "malo" { return Some(true); }
+        if seg == "bueno" { return Some(false); }
+        dir = d.parent();
+    }
+    None
 }
 
 #[test]

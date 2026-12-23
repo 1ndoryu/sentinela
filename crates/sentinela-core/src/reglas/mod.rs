@@ -12,6 +12,7 @@ pub mod css;
 pub mod rust;
 pub mod seguridad;
 pub mod ts;
+pub mod ui;
 pub mod universal;
 
 use crate::regla::Regla;
@@ -101,7 +102,32 @@ pub const DE_ARBOL: &[&str] = &[
     "css-valor-hardcoded",
     "css-clase-huerfana",
     "css-token-duplicado",
+    "ui-primitiva-cruda",
+    "ui-primitiva-duplicada",
 ];
+
+/// Descripción de cada regla de árbol, para `sentinela reglas` y `sentinela explicar`.
+///
+/// [por que aquí] El catálogo impreso omitía `DE_ARBOL` entera y ocultaba reglas bloqueantes
+/// (SG-54, Fase 0): la descripción vive junto a la lista para que una regla nueva no pueda
+/// existir sin aparecer.
+pub fn descripcion_de_arbol(nombre: &str) -> &'static str {
+    match nombre {
+        "directorio-abarrotado" => "Carpetas con más de 12 archivos fuente",
+        "higiene-cargo" => "Dependencias y rutas absolutas en Cargo.toml",
+        "api-endpoint-faltante" => "Endpoints consumidos sin declarar en openapi.json",
+        "import-circular" => "Ciclos de importación entre módulos",
+        "axum-ruta-sintaxis-rs" => "Sintaxis de rutas ajena a la versión de axum del proyecto",
+        "css-var-indefinida" => "var(--x) sin token declarado en el árbol ni en su base",
+        "css-inline-prohibido" => "Estilos en línea desde TS/JS fuera de setProperty de tokens",
+        "css-valor-hardcoded" => "Color o tamaño literal donde el proyecto ya tiene tokens",
+        "css-clase-huerfana" => "Clase definida en CSS que ningún archivo usa",
+        "css-token-duplicado" => "Dos tokens con el mismo valor en el mismo ámbito",
+        "ui-primitiva-cruda" => "Control HTML nativo fuera del componente que lo centraliza",
+        "ui-primitiva-duplicada" => "Dos archivos envolviendo la misma primitiva UI",
+        _ => "Regla de árbol",
+    }
+}
 
 /// Las reglas CSS, resueltas por el motor sobre el índice que ya fundió todos los archivos.
 ///

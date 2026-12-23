@@ -97,6 +97,9 @@ pub struct Indice {
     pub valores: Vec<Valor>,
     /// Estilos en línea desde TS/JS.
     pub inline: Vec<Inline>,
+    /// Valores arbitrarios de Tailwind (`bg-[#111]`, `text-[10px]`): la clase lleva el valor
+    /// literal dentro, así que escapa a la revisión de declaraciones CSS (SG-54, Fase 0).
+    pub arbitrarios: Vec<Valor>,
     /// Nombres que aparecen en un consumidor (atributo, `classList`, portador).
     pub usadas: BTreeSet<String>,
     /// Prefijos de una clase armada con plantilla (`toastAccionBtn${variante}`): la clase completa
@@ -154,6 +157,10 @@ static INLINE_DOM: LazyLock<Option<Regex>> = LazyLock::new(|| apoyo::compilar(r"
 static SET_PROPERTY: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r#"\.style\s*\.\s*setProperty\s*\(\s*['"`]--[A-Za-z0-9_-]+['"`]"#)
 });
+/// Clase arbitraria de Tailwind: prefijo de color/tamaño y valor entre corchetes.
+static ARBITRARIA: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    apoyo::compilar(r"\b(bg|text|border|fill|stroke|from|to|via|ring|outline|shadow)-\[([^\]]+)\]")
+});
 static SUPRESION: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r"sentinela-ok\(([a-z0-9-]+)\)\s*:|sentinel-disable(?:-next-line)?\s+([a-z0-9-]+)")
 });
@@ -184,6 +191,8 @@ impl Indice {
         self.usos.sort_by(|a, b| (&a.ruta, a.linea, &a.token).cmp(&(&b.ruta, b.linea, &b.token)));
         self.valores.extend(otro.valores);
         self.valores.sort_by(|a, b| (&a.ruta, a.linea, &a.propiedad).cmp(&(&b.ruta, b.linea, &b.propiedad)));
+        self.arbitrarios.extend(otro.arbitrarios);
+        self.arbitrarios.sort_by(|a, b| (&a.ruta, a.linea, &a.propiedad, &a.valor).cmp(&(&b.ruta, b.linea, &b.propiedad, &b.valor)));
         self.inline.extend(otro.inline);
         self.inline.sort_by(|a, b| (&a.ruta, a.linea).cmp(&(&b.ruta, b.linea)));
         self.usadas.extend(otro.usadas);
@@ -262,6 +271,19 @@ impl Indice {
         }
     }
 
+    /// Clases arbitrarias de Tailwind de la línea (`bg-[#111]`): el valor vive en la clase.
+    fn anotar_arbitrarias(&mut self, ruta: &str, ln: usize, linea: &str) {
+        let Some(arbitraria) = ARBITRARIA.as_ref() else { return };
+        for c in arbitraria.captures_iter(linea) {
+            let (Some(prefijo), Some(valor)) = (c.get(1), c.get(2)) else { continue };
+            self.arbitrarios.push(Valor {
+                ruta: ruta.to_owned(), linea: ln,
+                propiedad: prefijo.as_str().to_owned(),
+                valor: normalizar_valor(&valor.as_str().replace('_', " ")),
+            });
+        }
+    }
+
     /// Tokens que el código declara en tiempo de ejecución, solo con nombre literal.
     ///
     /// El nombre va entre comillas, así que se extrae de `texto`; que sea una llamada y no una
@@ -328,6 +350,7 @@ impl Indice {
             let ln = i + 1;
             let siguientes = &lineas_texto[i.saturating_add(1)..];
             self.anotar_estilo(ruta, ln, linea, codigo, siguientes);
+            self.anotar_arbitrarias(ruta, ln, linea);
         }
         self.sumar_usos_clase(texto);
     }

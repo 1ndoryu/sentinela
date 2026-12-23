@@ -31,10 +31,12 @@ const TOPE_CSS: usize = 24;
 /// Tope de fuentes de la base que se leen solo para sus usos de clase.
 const TOPE_FUENTES: usize = 64;
 
-/// Suma al índice los tokens y clases de la base que `raiz` declara usar; devuelve los avisos.
-pub fn sumar(raiz: &Path, indice: &mut Indice) -> Vec<String> {
-    let mut avisos = Vec::new();
-    let Ok(base) = raiz.canonicalize() else { return avisos };
+/// Carpetas de bases hermanas que `raiz` declara usar, ordenadas y sin repetir.
+///
+/// [por que compartida] El CSS hereda tokens/clases de aquí y las primitivas UI heredan sus
+/// dueños: una sola resolución de manifiestos para las dos direcciones (SG-54, Fase 1).
+pub fn dirs(raiz: &Path) -> Vec<PathBuf> {
+    let Ok(base) = raiz.canonicalize() else { return Vec::new() };
     let mut externos = Vec::new();
     for manifiesto in consumidores::manifiestos(&base) {
         for literal in consumidores::literales_de(&manifiesto) {
@@ -45,7 +47,13 @@ pub fn sumar(raiz: &Path, indice: &mut Indice) -> Vec<String> {
     }
     externos.sort();
     externos.dedup();
-    for dir in externos {
+    externos
+}
+
+/// Suma al índice los tokens y clases de la base que `raiz` declara usar; devuelve los avisos.
+pub fn sumar(raiz: &Path, indice: &mut Indice) -> Vec<String> {
+    let mut avisos = Vec::new();
+    for dir in dirs(raiz) {
         sumar_arbol(&dir, indice, &mut avisos);
     }
     avisos

@@ -34,6 +34,9 @@ pub fn reglas(json: bool) -> anyhow::Result<()> {
         .iter()
         .map(|r| (r.nombre(), format!("{:?}", r.familia()), r.descripcion()))
         .collect();
+    // Las de árbol también bloquean: sin ellas el catálogo ocultaba reglas enteras (SG-54).
+    filas.extend(sentinela_core::reglas::DE_ARBOL.iter()
+        .map(|n| (*n, "Arbol".to_owned(), sentinela_core::reglas::descripcion_de_arbol(n))));
     filas.sort_by(|a, b| a.0.cmp(b.0));
     if json {
         let lista: Vec<serde_json::Value> = filas.iter()
@@ -60,6 +63,21 @@ pub fn reglas(json: bool) -> anyhow::Result<()> {
 pub fn explicar(regla: &str, json: bool) -> anyhow::Result<()> {
     let buscar = |nombre: &str| sentinela_core::reglas::TODAS.iter().find(|r| r.nombre() == nombre);
     let encontrada = buscar(regla).or_else(|| buscar(&format!("{regla}-rs")));
+    if encontrada.is_none() && sentinela_core::reglas::DE_ARBOL.contains(&regla) {
+        let sugerencia = sentinela_core::sugerencias::de(regla);
+        if json {
+            println!("{}", serde_json::json!({
+                "regla": regla,
+                "familia": "Arbol",
+                "descripcion": sentinela_core::reglas::descripcion_de_arbol(regla),
+                "sugerencia": sugerencia,
+            }));
+        } else {
+            println!("{}\nDetecta:  {}\nArreglo:  {}", regla,
+                sentinela_core::reglas::descripcion_de_arbol(regla), sugerencia);
+        }
+        return Ok(());
+    }
     let Some(regla) = encontrada else {
         anyhow::bail!("regla desconocida: {regla}\nLista completa en `sentinela reglas`");
     };

@@ -40,6 +40,8 @@ pub struct Resultado {
     generados: Vec<String>,
     /// Parte de cada archivo para el índice CSS; se funde al final, cuando ya hay árbol entero.
     pub indice: reglas::css::indice::Indice,
+    /// Hechos UI por archivo .tsx/.jsx, para las reglas de primitivas de árbol (SG-54).
+    pub ui: Vec<reglas::ui::indice::ArchivoUi>,
 }
 
 /// Analiza los archivos indicados (o todo lo que hay bajo `raiz`).
@@ -73,9 +75,33 @@ pub fn correr(raiz: &Path, archivos: Vec<Descubierto>, completa: bool) -> Result
         let avisos = reglas::css::consumidores::sumar(raiz, &mut resultado.indice);
         resultado.avisos.extend(avisos);
     }
-    if !resultado.indice.usos.is_empty() {
+    // [por que aunque no haya var()] Un CSS nuevo con un literal (#111) y sin ningún var() no
+    // cargaba los tokens de su base hermana: la regla de valores callaba entera justo en el caso
+    // que debía hablar. Con cualquier .css tocado, la base se suma siempre (SG-54, Fase 0).
+    if rutas.iter().any(|r| r.ends_with(".css")) {
         let avisos = reglas::css::proveedores::sumar(raiz, &mut resultado.indice);
         resultado.avisos.extend(avisos);
+    }
+    // Las excepciones se cargan aquí: la sección [ui] alimenta a las reglas de primitivas y
+    // la aplicación sigue siendo la de después de agregar (mismo orden de avisos al final).
+    let excepciones = excepciones::Excepciones::cargar(raiz);
+    resultado.avisos.extend(excepciones.avisos.iter().cloned());
+    let hay_tsx = rutas.iter().any(|r| reglas::ui::es_tsx(r));
+    if hay_tsx || completa {
+        if !completa { completar_ui(raiz, &rutas, &mut resultado); }
+        let dueno_externo = reglas::ui::duenos_externos(raiz);
+        let dueno_interno = reglas::ui::duenos_internos(&resultado.ui);
+        let ajuste = reglas::ui::AjusteUi {
+            excluir: excepciones.ui_excluir.clone(),
+            omitir: excepciones.ui_omitir.clone(),
+        };
+        let mut ui_h = reglas::ui::primitiva_cruda::hallazgos(
+            &resultado.ui, &dueno_externo, &dueno_interno, &ajuste);
+        ui_h.extend(reglas::ui::primitiva_duplicada::hallazgos(&resultado.ui, &dueno_externo));
+        // Como el CSS: en pasada parcial solo se reclama lo tocado; la deuda heredada se ve
+        // del archivo dueño al editarlo, no al tocar otra cosa (SG-54, Fase 2).
+        ui_h.retain(|h| rutas.contains(&h.ruta));
+        resultado.hallazgos.extend(ui_h);
     }
     let mut css = reglas::css(&resultado.indice);
     // Lo que la base declara se indexa desde su ruta real: sus hallazgos no son de este árbol.
@@ -100,9 +126,8 @@ pub fn correr(raiz: &Path, archivos: Vec<Descubierto>, completa: bool) -> Result
     resultado.hallazgos.extend(reglas::universal::codigo_duplicado::hallazgos(&cuerpos));
 
     // Las excepciones con motivo se aplican después de agregar: un archivo callado por
-    // `sentinela.toml` tampoco cuenta como copia duplicada frente a otro.
-    let excepciones = excepciones::Excepciones::cargar(raiz);
-    resultado.avisos.extend(excepciones.avisos.iter().cloned());
+    // `sentinela.toml` tampoco cuenta como copia duplicada frente a otro. Ya se cargaron
+    // antes de las reglas UI, que consumen su sección [ui]; aquí solo se aplican.
     resultado.callados = excepciones.aplicar(&mut resultado.hallazgos);
     hallazgo::ordenar(&mut resultado.hallazgos);
     // `extend` y no `=`: una asignación aquí borraba los avisos de `sentinela.toml` que se
@@ -152,6 +177,28 @@ fn completar_indice(raiz: &Path, rutas: &[String], resultado: &mut Resultado) ->
     parcial
 }
 
+/// Suma al índice UI los .tsx/.jsx del árbol que la pasada no tocó (dueños y duplicados).
+///
+/// [por que] Como con los tokens CSS: el dueño de una primitiva puede vivir en un archivo que el
+/// cambio no toca, y sin él todo crudo pediría «centralizar» habiendo ya componente. Los
+/// hallazgos se filtran luego a lo tocado; aquí solo se completan hechos.
+fn completar_ui(raiz: &Path, rutas: &[String], resultado: &mut Resultado) {
+    let vistos: std::collections::HashSet<&str> = rutas.iter().map(String::as_str).collect();
+    let base = raiz.canonicalize().unwrap_or_else(|_| raiz.to_path_buf());
+    for archivo in descubrir::descubrir(raiz) {
+        if !reglas::ui::es_tsx(&archivo.ruta) || vistos.contains(archivo.ruta.as_str()) { continue; }
+        if archivo.bytes > TAMANO_MAXIMO { continue; }
+        let Ok(absoluta) = base.join(&archivo.ruta).canonicalize() else { continue };
+        if !absoluta.starts_with(&base) { continue; }
+        let Ok(texto) = std::fs::read_to_string(&absoluta) else { continue };
+        if es_generado(&texto) { continue; }
+        let vista = Vista::nueva(Lenguaje::de(&absoluta), texto);
+        if let Some(hechos) = reglas::ui::indice::extraer(&archivo.ruta, &vista) {
+            resultado.ui.push(hechos);
+        }
+    }
+}
+
 fn analizar_uno(raiz: &Path, archivo: &Descubierto, avisos: &std::sync::Mutex<Vec<String>>, bytes: &AtomicU64) -> Resultado {
     let _ = raiz;
     let mut r = Resultado::default();
@@ -182,6 +229,11 @@ fn analizar_uno(raiz: &Path, archivo: &Descubierto, avisos: &std::sync::Mutex<Ve
     let vista = Vista::nueva(Lenguaje::de(&archivo.absoluta), texto);
     let estructura = vista.estructura(&archivo.ruta);
     r.indice.sumar(&archivo.ruta, &vista);
+    if reglas::ui::es_tsx(&archivo.ruta) {
+        if let Some(hechos) = reglas::ui::indice::extraer(&archivo.ruta, &vista) {
+            r.ui.push(hechos);
+        }
+    }
     for f in &estructura.funciones {
         if f.lineas < LINEAS_PARA_DUPLICADO || estructura.en_test(f.linea) { continue; }
         let cuerpo = cuerpo_de(&vista, f);
@@ -216,6 +268,7 @@ fn fusionar(mut a: Resultado, b: Resultado) -> Resultado {
     a.hallazgos.extend(b.hallazgos);
     a.cuerpos.extend(b.cuerpos);
     a.indice.absorber(b.indice);
+    a.ui.extend(b.ui);
     a.archivos += b.archivos;
     a
 }
@@ -247,6 +300,26 @@ pub fn analizar_arbol(raiz: &Path) -> Resultado {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    /// Un CSS con literal y ningún var() hereda igual los tokens de su base hermana: antes,
+    /// sin usos de var(), la base ni se leía y el literal pasaba en silencio (SG-54, Fase 0).
+    #[test]
+    fn un_literal_sin_var_hereda_los_tokens_de_la_base() {
+        let padre = std::env::temp_dir().join(format!("sentinela-motor-proveedor-sin-var-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&padre);
+        let base_dir = padre.join("base/interfaz/src");
+        let prod = padre.join("p/interfaz/src");
+        if std::fs::create_dir_all(&base_dir).is_err() || std::fs::create_dir_all(&prod).is_err() { return; }
+        let _ = std::fs::write(base_dir.join("tokens.css"), ":root { --tinta: #000000; }\n");
+        let _ = std::fs::write(padre.join("p/interfaz/tsconfig.json"),
+            "{ \"include\": [\"../../base/interfaz/src\"] }\n");
+        let _ = std::fs::write(prod.join("p.css"), ".mio { color: #111111; }\n");
+        let tocados = || descubrir::filtrar_tocados(&padre.join("p"), vec!["interfaz/src/p.css".to_owned()].into_iter());
+        let r = correr(&padre.join("p"), tocados(), false);
+        assert!(r.hallazgos.iter().any(|h| h.regla == "css-valor-hardcoded"),
+            "el literal debe saltar con los tokens de la base: {:?}", r.hallazgos);
+        let _ = std::fs::remove_dir_all(&padre);
+    }
 
     /// Los avisos de `sentinela.toml` y los de lectura conviven: antes, la asignación final
     /// borraba los primeros y una excepción rechazada pasaba desapercibida.

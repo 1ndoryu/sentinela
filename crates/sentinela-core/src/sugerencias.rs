@@ -60,6 +60,8 @@ pub fn de(regla: &str) -> &'static str {
         "css-valor-hardcoded" => "Usa el token del proyecto en vez del valor literal.",
         "css-clase-huerfana" => "Quita la clase o úsala en algún componente.",
         "css-token-duplicado" => "Deja un solo token por valor.",
+        "ui-primitiva-cruda" => "Usa el componente centralizado de esa primitiva o créalo en ui/ o componentes/ antes de repetir el HTML nativo.",
+        "ui-primitiva-duplicada" => "Deja un único dueño de la primitiva y borra el envoltorio duplicado.",
         "api-endpoint-faltante" => "Añade el endpoint a `openapi.json` o corrige la ruta.",
         "supresion-sin-justificacion" => "Escribe el motivo en el mismo comentario (`// por que: …`), con 15 caracteres o más.",
         "test-desactivado-o-vacio" => "Enciende la prueba o bórrala; si no puede correr, usa `#[ignore = \"motivo\"]`.",
