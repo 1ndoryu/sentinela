@@ -9,7 +9,15 @@ use super::cargo::{Opciones, Plan};
 /// Aplica con --local-ram (opt-in) o [local_ram] activo; exige Windows, sesion montada, RAM
 /// libre sobre la guarda, subcomando apto y proyecto sin BD (esos van siempre al taller).
 pub(super) fn correr_local_si_aplica(ctx: &Contexto, op: &Opciones, plan: &Plan, libre: Option<f64>) -> Option<i32> {
-    if !cfg!(windows) || !(op.local_ram || ctx.taller.local_ram.activo) { return None; }
+    if !cfg!(windows) { return None; }
+    // `fmt` es rustfmt puro: no usa R:, ni target, ni los 4 GB de guarda de RAM. Si el portátil
+    // lo tiene, corre aquí antes de cualquier guarda (SG-55); sin rustfmt local, al taller.
+    if plan.args.first().map(String::as_str) == Some("fmt") && fmt_local_disponible() {
+        let mut cmd = std::process::Command::new("cargo");
+        cmd.current_dir(&plan.raiz).args(&plan.args).env_remove("RUSTC_WRAPPER");
+        return cmd.status().ok().map(|s| s.code().unwrap_or(1));
+    }
+    if !(op.local_ram || ctx.taller.local_ram.activo) { return None; }
     let sub = plan.args.first().map(String::as_str).unwrap_or("");
     if !matches!(sub, "check" | "clippy" | "build" | "test" | "fmt") { return None; }
     if sub == "fmt" && !fmt_local_disponible() { return None; }

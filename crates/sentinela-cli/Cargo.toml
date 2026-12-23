@@ -21,6 +21,7 @@ sentinela-infra = { path = "../sentinela-infra" }
 sentinela-taller = { path = "../sentinela-taller" }
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 toml.workspace = true
 
 [lints]

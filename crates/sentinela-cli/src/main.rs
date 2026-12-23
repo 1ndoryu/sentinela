@@ -49,6 +49,7 @@ fn comando(cli: Cli) -> i32 {
         Comando::Reglas { json } => resultado(sentinela_taller::reglas(json)),
         Comando::Explicar { regla, json } => resultado(sentinela_taller::explicar(&regla, json)),
         Comando::SelfInstall { host, dir, rollback } => instalar(host, dir, rollback),
+        Comando::DocsSync { host } => docs_sync(host),
         Comando::Ignore { id, motivo } => uno(sentinela_taller::proyectos::ignorar(&id, &motivo)),
         Comando::Unignore { id } => uno(sentinela_taller::proyectos::designorar(&id)),
         Comando::Doctor { json } => sentinela_taller::diagnostico::doctor(json),
@@ -276,6 +277,21 @@ fn resultado(r: anyhow::Result<()>) -> i32 {
     }
 }
 /// `self-install`: host y carpeta por defecto salen de la config del taller.
+fn docs_sync(host: Option<String>) -> i32 {
+    let ajustes = match sentinela_taller::config::ajustes() {
+        Ok(a) => a,
+        Err(e) => { eprintln!("sentinela: {e}"); return 2; }
+    };
+    let host = host.unwrap_or_else(|| ajustes.host.clone());
+    let area = match sentinela_taller::contexto::area_por_defecto() {
+        Ok(a) => a,
+        Err(e) => { eprintln!("sentinela: {e}"); return 2; }
+    };
+    let casa = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
+        .map_or_else(|| std::path::PathBuf::from("."), std::path::PathBuf::from);
+    remoto::docs_sync(&host, &area, &casa)
+}
+
 fn instalar(host: Option<String>, dir: Option<String>, rollback: bool) -> i32 {
     let ajustes = match sentinela_taller::config::ajustes() {
         Ok(a) => a,

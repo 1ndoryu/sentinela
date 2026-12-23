@@ -68,6 +68,55 @@ pub fn delegar_manifiesto(host: &str, orden: &str, manifiesto: &sentinela_alcanc
     }
 }
 
+/// Orden remota que copia un fichero recibido por stdin y devuelve su sha256 al final.
+fn orden_docs_sync(destino: &str) -> String {
+    let dir = destino.rsplit_once('/').map(|(d, _)| d).unwrap_or(destino);
+    let tmp = format!("{destino}.tmp-sync");
+    format!("mkdir -p {dir} && cat > {tmp} && mv {tmp} {destino} && sha256sum {destino}")
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest as _;
+    sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Como `delegar` pero capturando la salida (para comprobar el sha256 que devuelve el taller).
+fn delegar_captura(host: &str, orden: &str, entrada: &[u8]) -> Option<std::process::Output> {
+    let mut hijo = std::process::Command::new("ssh")
+        .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", host, orden])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn().ok()?;
+    if let Some(mut destino) = hijo.stdin.take() { let _ = destino.write_all(entrada); }
+    hijo.wait_with_output().ok()
+}
+
+/// Copia los protocolos del área y la skill `sentinela` a la 66 por el canal stdin de
+/// siempre (nada de `scp` suelto), verificando el sha256 que devuelve el taller (SG-55).
+pub fn docs_sync(host: &str, area: &std::path::Path, casa: &std::path::Path) -> i32 {
+    let mut archivos: Vec<(std::path::PathBuf, String)> = Vec::new();
+    let area = area.canonicalize().unwrap_or_else(|_| area.to_path_buf());
+    for nombre in ["AGENTS.md", "AGENTS-detalle.md", "AGENTS-entornos.md"] {
+        archivos.push((area.join(nombre), format!("$HOME/taller/{nombre}")));
+    }
+    let skill = casa.join(".agents").join("skills").join("sentinela").join("SKILL.md");
+    if skill.is_file() { archivos.push((skill, "$HOME/.agents/skills/sentinela/SKILL.md".to_owned())); }
+    let mut fallos = 0;
+    for (local, dest) in &archivos {
+        let bytes = match std::fs::read(local) {
+            Ok(b) => b,
+            Err(e) => { eprintln!("sentinela: no leo {}: {e}", local.display()); fallos += 1; continue; }
+        };
+        let sha = sha256_hex(&bytes);
+        let salida = delegar_captura(host, &orden_docs_sync(dest), &bytes);
+        let ok = salida.as_ref().is_some_and(|s| s.status.success() && String::from_utf8_lossy(&s.stdout).contains(&sha));
+        if ok { println!("OK {dest} ({} B, sha256 verificado)", bytes.len()); }
+        else { eprintln!("sentinela: docs-sync no pudo copiar {dest} (¿sha devuelto distinto?)"); fallos += 1; }
+    }
+    if fallos > 0 { eprintln!("sentinela: docs-sync con {fallos} fallos"); 1 } else { 0 }
+}
+
 /// `self-install`: compila en el taller desde la réplica y cambia el binario dejando `.prev`.
 ///
 /// [por que no se copia el binario del portátil] El portátil es Windows: su `.exe` no corre en
@@ -80,15 +129,52 @@ fn orden_instalar_artefacto(sha_hex: &str) -> String {
 
 /// Binario Linux del último `build-exe.yml` en verde en `main`, vía `gh` (SG-25).
 /// `None` si `gh` no está, no hay run en verde o la descarga falla: se compila en el taller.
+/// ¿El artefacto en verde corresponde a este árbol? Exige HEAD igual y árbol limpio (SG-55):
+/// sin esto, un commit recién hecho instalaría en silencio el binario del run anterior.
+fn artefacto_vigente(head_local: &str, head_run: &str, limpio: bool) -> bool {
+    limpio && !head_local.is_empty() && head_local == head_run
+}
+
+/// Extrae `(databaseId, headSha)` del JSON de `gh run list`: el id son los dígitos tras
+/// `"databaseId"` y el sha, la primera racha de 40 hex del texto.
+fn parsear_run_saliente(texto: &str) -> (String, String) {
+    let id = texto.split("\"databaseId\"").nth(1)
+        .and_then(|r| r.split(|c: char| !c.is_ascii_digit()).find(|s| !s.is_empty()))
+        .unwrap_or("").to_owned();
+    let mut run = String::new();
+    let mut head = String::new();
+    for c in texto.chars() {
+        if c.is_ascii_hexdigit() { run.push(c); } else { if run.len() == 40 { head = run.clone(); break; } run.clear(); }
+    }
+    if head.is_empty() && run.len() == 40 { head = run; }
+    (id, head)
+}
+
+fn git_salida(args: &[&str]) -> Option<String> {
+    let salida = std::process::Command::new("git").args(args).output().ok()?;
+    if !salida.status.success() { return None; }
+    Some(String::from_utf8_lossy(&salida.stdout).trim().to_owned())
+}
+
+/// Binario Linux del último `build-exe.yml` en verde en `main` cuyo headSha es este HEAD,
+/// vía `gh` (SG-25). `None` si `gh` no está, no coincide el commit, el árbol está sucio o la
+/// descarga falla: se compila en el taller.
 fn artefacto_linux_reciente() -> Option<(Vec<u8>, String, String)> {
+    let head_local = git_salida(&["rev-parse", "HEAD"])?;
+    let limpio = git_salida(&["status", "--porcelain"]).is_some_and(|s| s.is_empty());
     let salida = std::process::Command::new("gh")
-        .args(["run", "list", "-R", "1ndoryu/sentinela", "--workflow", "build-exe.yml", "--branch", "main", "--status", "success", "--limit", "1", "--json", "databaseId"])
+        .args(["run", "list", "-R", "1ndoryu/sentinela", "--workflow", "build-exe.yml", "--branch", "main", "--status", "success", "--limit", "1", "--json", "databaseId,headSha"])
         .output().ok()?;
     if !salida.status.success() { return None; }
     let texto = String::from_utf8_lossy(&salida.stdout);
-    let id: String = texto.chars().filter(|c| c.is_ascii_digit()).collect();
-    if id.is_empty() { return None; }
-    let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir());
+    let (id, head_run) = parsear_run_saliente(&texto);
+    if id.is_empty() || !artefacto_vigente(&head_local, &head_run, limpio) {
+        eprintln!("sentinela: el último workflow verde no es este árbol (HEAD {}; {}); compilo en el taller", head_local.get(..7).unwrap_or(&head_local), if limpio { "commit distinto" } else { "árbol sucio" });
+        return None;
+    }
+    let base_tmp = std::path::PathBuf::from(r"C:\tmp");
+    let base_tmp = if cfg!(windows) && base_tmp.is_dir() { base_tmp } else { std::env::temp_dir() };
+    let base = base_tmp.canonicalize().unwrap_or_else(|_| base_tmp.to_path_buf());
     let dir = base.join(format!("sentinela-self-{id}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).ok()?;
@@ -103,7 +189,6 @@ fn artefacto_linux_reciente() -> Option<(Vec<u8>, String, String)> {
     Some((bytes, sha, id))
 }
 
-/// Resumen de una línea y registro en `motores.log` (SG-25: nada de builds mudos de 3-5 min).
 fn registrar_self_install(origen: &str, duracion_s: u64, bytes: u64, ok: bool) {
     println!("[sentinela -> {origen} | self-install | {duracion_s}s]");
     sentinela_taller::uso::registrar_motor(origen, "sentinela", "self-install", if ok { "ok" } else { "fallo" }, duracion_s, 0, bytes, 0.0);
@@ -183,12 +268,32 @@ mod pruebas {
     /// `75` y `2` cruzan el ssh intactos: aplastarlos a `1` convertiría «taller ocupado» en
     /// «hay hallazgos», y el agente reintentaría contra un gate que nunca corrió.
     #[test]
+    fn artefacto_solo_si_head_coincide_y_arbol_limpio() {
+        assert!(super::artefacto_vigente("abc", "abc", true));
+        assert!(!super::artefacto_vigente("abc", "abd", true));
+        assert!(!super::artefacto_vigente("abc", "abc", false));
+        assert!(!super::artefacto_vigente("", "", true));
+        let (id, head) = super::parsear_run_saliente("[{\"databaseId\":51257284761,\"headSha\":\"0123456789abcdef0123456789abcdef01234567\"}]");
+        assert_eq!(id, "51257284761");
+        assert_eq!(head, "0123456789abcdef0123456789abcdef01234567");
+    }
+
+    #[test]
     fn la_orden_de_artefacto_verifica_sha_y_deja_prev() {
         let orden = super::orden_instalar_artefacto("abc123");
         assert!(orden.contains("sha256sum -c"), "{orden}");
         assert!(orden.contains("abc123"), "{orden}");
         assert!(orden.contains("sentinela.prev"), "{orden}");
         assert!(orden.contains("cat > $HOME/.local/bin/sentinela.new"), "{orden}");
+    }
+
+    #[test]
+    fn la_orden_docs_sync_copia_y_verifica() {
+        let orden = super::orden_docs_sync("$HOME/taller/AGENTS.md");
+        assert!(orden.contains("cat > $HOME/taller/AGENTS.md.tmp-sync"), "{orden}");
+        assert!(orden.contains("mv $HOME/taller/AGENTS.md.tmp-sync $HOME/taller/AGENTS.md"), "{orden}");
+        assert!(orden.contains("sha256sum $HOME/taller/AGENTS.md"), "{orden}");
+        assert_eq!(super::sha256_hex(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     }
 
     #[test]

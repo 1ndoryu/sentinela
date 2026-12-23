@@ -103,7 +103,7 @@ pub fn correr_run_en_colab(
     let seguro = super::estado::sanitiza_segmento(id);
     let linea = reescribir_rutas_target(&crate::cita::unir(comando), &seguro);
     let remoto = script_colab_shell(id, &dir_local, colab_w.jobs, "", "", &linea);
-    let dest = DestinoColab { dir_remoto: &ctx.ajustes.dir_remoto, id, dir_local: &dir_local, hermanas: &hermanas, exclusiones: &excl };
+    let dest = DestinoColab { dir_remoto: &ctx.ajustes.dir_remoto, id, dir_local: &dir_local, hermanas: &hermanas, exclusiones: &excl, servir_ref: excl.iter().any(|p| p.trim_matches('/') == "ref") };
     let script = script_dev66_con(&dest, &colab_w, &remoto, timeout_s);
     let mut cmd = ssh_taller(&ctx.ajustes.host);
     cmd.arg(format!("bash -lc {} 2>&1", cita(&script)));
@@ -152,7 +152,8 @@ fn script_dev66(
     timeout_s: u64,
 ) -> String {
     let remoto = script_colab_remoto(&plan.id, dir_local, w.jobs, plan);
-    let dest = DestinoColab { dir_remoto, id: &plan.id, dir_local, hermanas, exclusiones };
+    let servir_ref = exclusiones.iter().any(|p| p.trim_matches('/') == "ref") && !matches!(plan.args.first().map(String::as_str), Some("check" | "clippy" | "build"));
+    let dest = DestinoColab { dir_remoto, id: &plan.id, dir_local, hermanas, exclusiones, servir_ref };
     script_dev66_con(&dest, w, &remoto, timeout_s)
 }
 
@@ -162,6 +163,7 @@ struct DestinoColab<'a> {
     dir_local: &'a str,
     hermanas: &'a [String],
     exclusiones: &'a [String],
+    servir_ref: bool,
 }
 
 fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &str, timeout_s: u64) -> String {
@@ -174,6 +176,12 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
     for h in dest.hermanas { tops.push(cita(h)); }
     let tops_txt = tops.join(" ");
     let b64_remoto = base64_ascii(remoto.as_bytes());
+    let capa_ref = if dest.servir_ref {
+        let dir_ref = format!("{}/ref", dest.dir_local);
+        let ref_abs = cita(&format!("{}/{}", dest.dir_remoto.trim_end_matches('/'), dir_ref));
+        let ref_rel = cita(&dir_ref);
+        format!("REFTAR=\"/tmp/sentinela-colab-ref-{id_s}_$$.tar.gz\"; if [ -d {ref_abs} ]; then tar -c --sort=name -C {} {ref_rel} | gzip -n > \"$REFTAR\"; RSHA=$(sha256sum \"$REFTAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_REF_SHA__=$RSHA\"; R0=$(date +%s); SUBER=1; if [ -f \"$BASE/colab-ref-{ses_lock}.sha\" ] && [ \"$(cat \"$BASE/colab-ref-{ses_lock}.sha\")\" = \"$RSHA\" ]; then SUBER=0; fi; RB=$(wc -c < \"$REFTAR\" | tr -d ' '); if [ \"$SUBER\" = 1 ] && [ \"$RB\" -ge 5242880 ]; then printf \"!bash -lc 'test -f /content/.sentinela-ref-%s.ok && echo SENTINELA_REF_OK'\\n\" \"$RSHA\" | timeout 120 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_REF_OK && SUBER=0; fi; if [ \"$SUBER\" = 1 ]; then if ! colab upload -s {ses} \"$REFTAR\" /content/ref.tar.gz >/dev/null 2>&1; then crear && colab upload -s {ses} \"$REFTAR\" /content/ref.tar.gz >/dev/null 2>&1; fi; fi; echo \"__SENTINELA_COLAB_REF_S__=$(( $(date +%s) - R0 ))\"; echo \"$RSHA\" > \"$BASE/colab-ref-{ses_lock}.sha\"; rm -f \"$REFTAR\"; fi; ", cita(dest.dir_remoto), id_s = super::estado::sanitiza_segmento(dest.id), ses_lock = super::estado::sanitiza_segmento(sesion), ses = cita(sesion))
+    } else { String::new() };
     format!(
         "set -e; set -o pipefail; {ENV_COLAB}; \
          command -v colab >/dev/null 2>&1 || {{ echo 'falta colab CLI en dev66'; exit 125; }}; \
@@ -184,18 +192,19 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
          LOG=\"/tmp/sentinela-colab-{id_s}_$$.log\"; \
          trap 'rm -f \"$MARCA\" \"$TAR\" \"$SCR\" \"$LOG\"; date +%s > \"$BASE/colab-actividad-{ses_lock}.ts\"; date +%s > \"$BASE/colab-actividad.ts\"' EXIT; \
          tar -c --sort=name{excl} -C {} {tops_txt} | gzip -n > \"$TAR\"; \
-         echo \"__SENTINELA_COLAB_BYTES__=$(wc -c < \"$TAR\" | tr -d ' ')\"; \
+         BYTES=$(wc -c < \"$TAR\" | tr -d ' '); echo \"__SENTINELA_COLAB_BYTES__=$BYTES\"; \
          SHA=$(sha256sum \"$TAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_SHA__=$SHA\"; \
          B0=$(date +%s); \
          ACTF=\"$BASE/colab-actividad-{ses_lock}.ts\"; ACT=$(cat \"$ACTF\" 2>/dev/null || cat \"$BASE/colab-actividad.ts\" 2>/dev/null || echo 0); date +%s > \"$ACTF\"; date +%s > \"$BASE/colab-actividad.ts\"; \
          crear() {{ ( if command -v flock >/dev/null 2>&1; then flock 9; fi; \
            (! colab status -s {ses} 2>&1 | grep -qiE 'not found|error' || colab new -s {ses} --high-mem) ) 9>\"$BASE/colab-crear-{ses_lock}.lock\"; }}; \
-         if [ $(($(date +%s) - ACT)) -ge 300 ]; then crear; rm -f \"$BASE/colab-src-{ses_lock}.sha\"; fi; \
+         if [ $(($(date +%s) - ACT)) -ge 300 ]; then crear; rm -f \"$BASE/colab-src-{ses_lock}.sha\" \"$BASE/colab-ref-{ses_lock}.sha\"; fi; \
          echo \"__SENTINELA_COLAB_BOOT__=$(($(date +%s)-B0))\"; \
-         SUBE=1; if [ -f \"$BASE/colab-src-{ses_lock}.sha\" ] && [ \"$(cat \"$BASE/colab-src-{ses_lock}.sha\")\" = \"$SHA\" ]; then SUBE=0; fi; U0=$(date +%s); if [ \"$SUBE\" = 1 ]; then printf \"!bash -lc 'test -f /content/.sentinela-src-%s.ok && echo SENTINELA_SRC_OK'\n\" \"$SHA\" | timeout 120 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_SRC_OK && SUBE=0; fi; \
+         SUBE=1; if [ -f \"$BASE/colab-src-{ses_lock}.sha\" ] && [ \"$(cat \"$BASE/colab-src-{ses_lock}.sha\")\" = \"$SHA\" ]; then SUBE=0; fi; U0=$(date +%s); if [ \"$SUBE\" = 1 ] && [ \"$BYTES\" -ge 5242880 ]; then printf \"!bash -lc 'test -f /content/.sentinela-src-%s.ok && echo SENTINELA_SRC_OK'\n\" \"$SHA\" | timeout 120 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_SRC_OK && SUBE=0; fi; \
          if [ \"$SUBE\" = 1 ]; then if ! colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; then \
            crear && colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; \
          fi; fi; echo \"__SENTINELA_COLAB_UPLOAD_S__=$(( $(date +%s) - U0 ))\"; echo \"$SHA\" > \"$BASE/colab-src-{ses_lock}.sha\"; \
+         {capa_ref}\
          rm -f \"$TAR\"; \
          printf '%s' {b64} | base64 -d > \"$SCR\"; \
          correr_celda() {{ cat \"$SCR\" | timeout {timeout_s} colab exec -s {ses} --timeout 0; }}; \
@@ -255,6 +264,7 @@ fn script_colab_shell(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sq
              fi; \
              {xwin_setup}{sqlx}\
              SHA_R=$(sha256sum /content/src.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$SHA_R\" ] && [ -f \"/content/.sentinela-src-$SHA_R.ok\" ] && [ -d \"/content/ws/{dir}\" ]; then echo \"__SENTINELA_COLAB_SRC_CACHE__=1\"; else rm -rf /content/ws/{dir}; tar -xzf /content/src.tar.gz -C /content/ws && touch \"/content/.sentinela-src-$SHA_R.ok\"; fi; \
+             if [ -f /content/ref.tar.gz ]; then RSHA_R=$(sha256sum /content/ref.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$RSHA_R\" ] && [ ! -f \"/content/.sentinela-ref-$RSHA_R.ok\" ]; then rm -rf /content/ws/{dir}/ref; tar -xzf /content/ref.tar.gz -C /content/ws && touch \"/content/.sentinela-ref-$RSHA_R.ok\" && echo \"__SENTINELA_COLAB_REF_EXTRACT__=1\"; fi; fi; \
              cd /content/ws/{dir} && {cmd_linea}; RC=$?; echo \"__SENTINELA_COLAB_RC__=$RC\"",
             dir = dir_local.replace('\'', ""),
         ))
@@ -417,7 +427,7 @@ mod pruebas {
     #[test]
     fn script_colab_serializa_creacion_con_candado() {
         let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
-        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[] };
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };
         let s = script_dev66_con(&dest, &w, "echo ok", 60);
         assert!(s.contains("colab-crear-taller-cpu.lock"));
         assert!(s.contains("flock 9"));
@@ -431,7 +441,7 @@ mod pruebas {
     #[test]
     fn sg51_tar_determinista_y_subida_saltable_por_hash() {
         let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
-        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[] };
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };
         let s = script_dev66_con(&dest, &w, "echo ok", 60);
         assert!(s.contains("-c --sort=name"));
         assert!(s.contains("sha256sum"));
@@ -446,7 +456,7 @@ mod pruebas {
         // Fase 0 (2026-12-23): t_fetch ~2 s (sentinela) frente a ~120 s de subir
         // la cache de 346 MB por sesion fría; ninguna capa supera 2x su subida.
         let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
-        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[] };
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };
         let s = script_dev66_con(&dest, &w, "echo ok", 60);
         assert!(!s.contains("CACHE_TAR"));
         assert!(!s.contains("colab-cache"));
@@ -455,6 +465,12 @@ mod pruebas {
         assert!(!remoto.contains("/content/cargo-cache.tar.gz"));
         assert!(!remoto.contains("CSHA_R"));
         assert!(remoto.contains("/content/node22/bin/node"));
+        let excl_ref = vec!["ref".to_owned()];
+        let dest_ref = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &excl_ref, servir_ref: true };
+        let sref = script_dev66_con(&dest_ref, &w, "echo ok", 60);
+        assert!(sref.contains("/content/ref.tar.gz") && sref.contains(".sentinela-ref-") && sref.contains("colab-ref-"), "falta la capa ref");
+        assert!(!s.contains("ref.tar.gz"), "sin servir_ref no debe subir ref");
+        assert!(remoto.contains("__SENTINELA_COLAB_REF_EXTRACT__=1"));
     }
 
     #[test]

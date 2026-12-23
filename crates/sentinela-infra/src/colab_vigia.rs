@@ -86,6 +86,12 @@ fn hay_marcas_activas(dir: &Path) -> bool {
     })
 }
 
+/// ¿Merece la pena listar sesiones para cerrar alguna? Sin uso reciente global, siempre; con
+/// una sola asignada, solo si su propio umbral (45 min la principal, 20 min el resto) venció.
+fn debe_auditar_cierre(asignadas: u64, sin_uso_reciente: bool, hay_a_cerrar: bool) -> bool {
+    sin_uso_reciente || asignadas > 1 || hay_a_cerrar
+}
+
 fn auditar_huerfanas(
     colab: &Path,
     act_path: &Path,
@@ -100,7 +106,6 @@ fn auditar_huerfanas(
         return;
     }
     let sin_uso_reciente = act_ts.is_none_or(|ts| ahora_s.saturating_sub(ts) >= INACTIVIDAD_MAX_S);
-    if asignadas <= 1 && !sin_uso_reciente { return; }
     let Some(lista) = correr_colab(colab, &["sessions"]) else { return };
     let nombres = extraer_nombres_sesiones(&lista);
     for nombre in extraer_nombres_invalidos(&lista) {
@@ -112,7 +117,11 @@ fn auditar_huerfanas(
         }
     }
     let dir_act = act_path.parent().map(Path::to_path_buf).unwrap_or_default();
-    for nombre in sesiones_a_cerrar(&nombres, &|n| sin_uso_reciente || sesion_inactiva(&dir_act, n, ahora_s)) {
+    let a_cerrar = sesiones_a_cerrar(&nombres, &|n| sin_uso_reciente || sesion_inactiva(&dir_act, n, ahora_s));
+    // Con una sola sesión asignada solo se sale si no hay nada que cerrar: si es la secundaria
+    // (`taller-cpu-2`) y lleva >20 min inactiva, su umbral propio manda sobre el global (SG-55).
+    if !debe_auditar_cierre(asignadas, sin_uso_reciente, !a_cerrar.is_empty()) { return; }
+    for nombre in a_cerrar {
         if detener_sesion(colab, nombre) {
             log(&format!("colab vigía: cerrada sesión '{nombre}' (asignadas={asignadas}, sin uso reciente)"));
         }
@@ -257,6 +266,14 @@ mod pruebas {
         assert_eq!(extraer_asignaciones(u), Some(2));
         let s = "[colab] Sessions:\n│ Name       │ Status │\n│────────────┼────────│\n│ taller-cpu │ READY  │\n│ extra      │ READY  │\n";
         assert_eq!(extraer_nombres_sesiones(s), vec!["taller-cpu", "extra"]);
+    }
+
+    #[test]
+    fn auditar_con_una_sesion_solo_si_vencio_su_umbral() {
+        assert!(!debe_auditar_cierre(1, false, false));
+        assert!(debe_auditar_cierre(1, false, true));
+        assert!(debe_auditar_cierre(1, true, false));
+        assert!(debe_auditar_cierre(2, false, false));
     }
 
     #[test]

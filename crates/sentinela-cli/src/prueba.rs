@@ -273,11 +273,11 @@ fn correr_gate(opciones: &Opciones, plan: &Plan, pendientes: &[Etapa], gate: &st
         "export PATH=\"$HOME/.cargo/bin:$HOME/.local/share/fnm/aliases/default/bin:$PATH\" XWIN_CACHE_DIR=~/.local/share/cargo-xwin; cd {} && {}",
         cita(&opciones.dir_remoto), adaptada,
     );
-    let estado = std::process::Command::new(&opciones.lock)
-        .args(["bash", "-lc", &linea])
-        .env("CARGO_TARGET_DIR", &opciones.target)
-        .env("RUSTC_WRAPPER", "")
-        .status();
+    let con_lld = !adaptada.contains("windows") && !adaptada.contains("xwin");
+    let mut cmd_gate = std::process::Command::new(&opciones.lock);
+    cmd_gate.args(["bash", "-lc", &linea]).env("CARGO_TARGET_DIR", &opciones.target);
+    sentinela_taller::comandos::aplicar_prefijo_rustc(&mut cmd_gate, con_lld);
+    let estado = cmd_gate.status();
     match estado {
         Ok(s) if s.success() => {}
         Ok(_) => return 1,
@@ -313,11 +313,10 @@ fn correr(opciones: &Opciones, plan: &Plan, etapa: Etapa) -> Result<(), i32> {
     // `dir_remoto` se cita: la réplica de `PROYECTO TASKS` lleva espacio en el nombre.
     let mut linea = format!("cd {} && ", cita(&opciones.dir_remoto));
     linea.push_str(&args.join(" "));
-    let estado = std::process::Command::new(&opciones.lock)
-        .args(["bash", "-lc", &linea])
-        .env("CARGO_TARGET_DIR", &opciones.target)
-        .env("RUSTC_WRAPPER", "")
-        .status();
+    let mut cmd_run = std::process::Command::new(&opciones.lock);
+    cmd_run.args(["bash", "-lc", &linea]).env("CARGO_TARGET_DIR", &opciones.target);
+    sentinela_taller::comandos::aplicar_prefijo_rustc(&mut cmd_run, sentinela_taller::comandos::rustflags_lld_aplica(&args));
+    let estado = cmd_run.status();
     match estado {
         Ok(s) if s.success() => Ok(()),
         Ok(_) => Err(1),

@@ -213,7 +213,7 @@ fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i3
     let mutagen = if cfg!(target_os = "windows") {
         Some(ctx.taller.mutagen.as_deref().ok_or_else(|| anyhow::anyhow!("config.toml no declara [sync] binario (Mutagen)"))?)
     } else { None };
-    if let Some(m) = mutagen { sync::asegurar(m, &plan.id, &plan.raiz, &ctx.taller.ignores(&plan.id), &ctx.ajustes)?; }
+    if let Some(m) = mutagen { sync::asegurar(m, &plan.id, &plan.raiz, &ctx.taller.ignores_sync(&plan.id), &ctx.ajustes)?; }
 
     let sqlx_offline = es_sqlx_offline(&plan.raiz);
     // Overflow SG-23: solo si aplica; si la 66 está libre, la sonda la ejecuta igual (atómico).

@@ -111,7 +111,7 @@ fn rehacer_mutagen(area: &Path) -> Vec<String> {
         let _ = std::process::Command::new(&binario)
             .args(["sync", "terminate", &sesion])
             .output();
-        if let Err(e) = crate::mutagen::asegurar(&binario, &id, &proyecto, &taller.ignores(&id), &ajustes) {
+        if let Err(e) = crate::mutagen::asegurar(&binario, &id, &proyecto, &taller.ignores_sync(&id), &ajustes) {
             avisos.push(format!("{id}: {e}"));
         }
     }

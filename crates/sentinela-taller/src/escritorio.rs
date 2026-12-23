@@ -63,7 +63,7 @@ fn intentar(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
     let mutagen = ctx.taller.mutagen.clone()
         .ok_or_else(|| anyhow::anyhow!("config.toml no declara [sync] binario (Mutagen)"))?;
     // Sin la réplica al día, el front y el `.exe` se construyen sobre un árbol viejo.
-    crate::mutagen::asegurar(&mutagen, &ficha.id, &raiz, &ctx.taller.ignores(&ficha.id), &ctx.ajustes)?;
+    crate::mutagen::asegurar(&mutagen, &ficha.id, &raiz, &ctx.taller.ignores_sync(&ficha.id), &ctx.ajustes)?;
 
     let mut notas = vec![format!("rama {}", ctx.rama(ficha))];
     if front.join("package.json").is_file() {

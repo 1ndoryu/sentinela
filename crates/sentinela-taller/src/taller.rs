@@ -273,6 +273,13 @@ impl Taller {
         salida
     }
 
+    /// Ignores de sincronización Mutagen: como `ignores` pero `ref` SÍ sincroniza.
+    /// `ref/` no va en el tar de código de Colab (viaja como capa aparte con hash propio,
+    /// ver `overflow/colab.rs`), pero los scripts de `ref/` deben llegar a la 66 (SG-55).
+    pub fn ignores_sync(&self, proyecto: &str) -> Vec<String> {
+        self.ignores(proyecto).into_iter().filter(|p| p.trim_matches('/') != "ref").collect()
+    }
+
     /// Ajustes del taller con las rutas ya resueltas (lock como ruta absoluta del taller).
     pub fn ajustes(&self, base: &Ajustes) -> Ajustes {
         Ajustes {
@@ -339,6 +346,15 @@ mod pruebas {
         let t = Taller { ignorar: vec![".env".into(), ".git".into()], ignorar_por_proyecto: por, ..Taller::default() };
         assert_eq!(t.ignores("otro"), vec![".env".to_owned(), ".git".to_owned()]);
         assert_eq!(t.ignores("limpiador-pc"), vec![".env".to_owned(), ".git".to_owned(), "/data".to_owned()]);
+    }
+
+    #[test]
+    fn los_ignores_sync_dejan_pasar_ref() {
+        let mut por = BTreeMap::new();
+        por.insert("replica-sonido".to_owned(), vec!["ref".to_owned(), "versiones".to_owned()]);
+        let t = Taller { ignorar: vec![".git".into()], ignorar_por_proyecto: por, ..Taller::default() };
+        assert_eq!(t.ignores("replica-sonido"), vec![".git".to_owned(), "ref".to_owned(), "versiones".to_owned()]);
+        assert_eq!(t.ignores_sync("replica-sonido"), vec![".git".to_owned(), "versiones".to_owned()]);
     }
 
     #[test]

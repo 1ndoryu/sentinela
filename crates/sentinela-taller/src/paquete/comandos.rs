@@ -41,6 +41,42 @@ pub fn rustflags_lld_aplica(args: &[String]) -> bool {
     !args.iter().any(|a| a == "xwin" || a.contains("windows"))
 }
 
+/// ¿Está `nombre` en el taller (primero `~/.local/bin`, luego el PATH)? Para decidir el
+/// wrapper sin lanzar un proceso: `sentinela test` corre dentro del taller y comparte
+/// target con `sentinela cargo`, así que ambos deben anunciar el mismo `RUSTC_WRAPPER`
+/// y los mismos rustflags o Cargo recompila todo al alternar (SG-55).
+pub fn herramienta_en_taller(nombre: &str) -> bool {
+    fn en_dir(base: std::path::PathBuf, nombre: &str) -> bool {
+        let base = base.canonicalize().unwrap_or(base);
+        base.join(nombre).is_file()
+    }
+    if let Some(casa) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let local_bin = std::path::PathBuf::from(casa).join(".local").join("bin");
+        if en_dir(local_bin, nombre) { return true; }
+    }
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| en_dir(d, nombre)))
+}
+
+/// Aplica a un `Command` del taller el mismo prefijo que `prefijo_rustc` anuncia por ssh:
+/// `sccache` solo si está instalado y `lld` solo si `con_lld` y existe `ld.lld`.
+pub fn aplicar_prefijo_rustc(cmd: &mut std::process::Command, con_lld: bool) {
+    if herramienta_en_taller("sccache") {
+        cmd.env("RUSTC_WRAPPER", "sccache");
+        if let Some(casa) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+            let dir = std::path::PathBuf::from(casa).join(".local").join("share").join("sccache");
+            cmd.env("SCCACHE_DIR", dir);
+        }
+        cmd.env("SCCACHE_CACHE_SIZE", "50G");
+    } else {
+        cmd.env("RUSTC_WRAPPER", "");
+    }
+    if con_lld && herramienta_en_taller("ld.lld") {
+        cmd.env("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS", "-C link-arg=-fuse-ld=lld");
+    } else {
+        cmd.env_remove("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS");
+    }
+}
+
 /// Carpeta de binarios publicados, fuera del target podable.
 pub const DIR_BIN: &str = "$HOME/taller/_bin";
 

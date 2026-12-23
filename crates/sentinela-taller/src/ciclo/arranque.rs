@@ -51,7 +51,7 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
     if op.solo_tunel { return super::mando::solo_tunel(ctx, ficha, modo); }
     // El túnel necesita la réplica igual que el arranque: se sincroniza antes de decidir nada.
     let raiz = ctx.raiz(ficha);
-    mutagen::asegurar(&ajustes_mutagen(ctx)?, &ficha.id, &raiz, &ctx.taller.ignores(&ficha.id), &ctx.ajustes)?;
+    mutagen::asegurar(&ajustes_mutagen(ctx)?, &ficha.id, &raiz, &ctx.taller.ignores_sync(&ficha.id), &ctx.ajustes)?;
     let ajenos_antes = estado_arranque::ajenos(ctx, ficha, modo, &rutas)?;
     if !ajenos_antes.is_empty() {
         return Ok(Informe::mal(format!("up {id}: {ajenos_antes}: NO verde")));

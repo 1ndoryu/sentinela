@@ -127,6 +127,12 @@ pub enum Comando {
         #[arg(long)]
         rollback: bool,
     },
+    /// Copia `AGENTS*.md` del área y la skill `sentinela` a la 66, verificando sha256 (SG-55).
+    DocsSync {
+        /// Host del taller; por defecto, el de la config.
+        #[arg(long)]
+        host: Option<String>,
+    },
     /// Ignora un proyecto: no lo analiza ni lo gestiona hasta `unignore`.
     Ignore {
         id: String,
