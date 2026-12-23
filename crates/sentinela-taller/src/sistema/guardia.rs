@@ -306,6 +306,7 @@ pub fn clasificar(comando: &[String]) -> Option<Bloqueo> {
         return bloq(&format!("{primero} directo está bloqueado"), sug);
     }
     if PESADOS.contains(&primero.as_str()) {
+        if es_consulta(&tokens) { return None; }
         return bloq("comando pesado en el portátil", sugerencia(&tokens));
     }
     if matches!(primero.as_str(), "npm" | "npx" | "pnpm" | "yarn") && npm_es_pesado(&tokens) {
@@ -380,9 +381,26 @@ fn sugerencia_tsc(resto: &[String]) -> String {
     s
 }
 
+/// SG-59: consultas informativas (`cargo --version`, `cargo fmt --version`, `cargo --list`,
+/// `rustc --version`) no compilan ni tocan el taller; la guardia no debe bloquearlas.
+fn es_consulta(tokens: &[String]) -> bool {
+    let Some(primero) = tokens.first().map(|t| base(t)) else { return false };
+    if !matches!(primero.as_str(), "cargo" | "rustc") { return false; }
+    let mut resto = &tokens[1..];
+    if primero == "cargo" && resto.first().map(String::as_str) == Some("fmt") { resto = &resto[1..]; }
+    !resto.is_empty() && resto.iter().all(|t| matches!(t.as_str(), "--version" | "-V" | "--list"))
+}
+
+/// Redirecciones de shell que la sugerencia no debe arrastrar (`2>`, `2>&1`, `>`, `&1`).
+fn es_redireccion(token: &str) -> bool {
+    matches!(token, "2>&1" | "&1") || token.starts_with("2>") || token.starts_with("1>")
+        || token.starts_with("&>") || token.ends_with('>')
+}
+
 /// El comando exacto de `sentinela` que sustituye a `comando` (una línea, sin ejecutar).
 pub fn sugerencia(comando: &[String]) -> String {
-    let tokens: Vec<String> = comando.iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect();
+    let tokens: Vec<String> = comando.iter().map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty() && !es_redireccion(s)).collect();
     if tokens.is_empty() { return "sentinela guardia estado".to_owned(); }
     let primero = base(&tokens[0]);
     let linea = tokens.join(" ");

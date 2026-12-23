@@ -100,6 +100,20 @@ fn la_sugerencia_es_el_comando_exacto() {
 }
 
 #[test]
+fn consultas_de_version_no_se_bloquean_y_sin_redireccion() {
+    let c = |v: &[&str]| clasificar(&vec_tokens(v));
+    assert!(c(&["cargo", "--version"]).is_none());
+    assert!(c(&["cargo", "-V"]).is_none());
+    assert!(c(&["cargo", "--list"]).is_none());
+    assert!(c(&["cargo", "fmt", "--version"]).is_none());
+    assert!(c(&["rustc", "--version"]).is_none());
+    assert!(c(&["cargo", "fmt", "--", "--check"]).is_some());
+    assert!(c(&["cargo", "build", "--release"]).is_some());
+    assert_eq!(sugerencia(&vec_tokens(&["cargo", "fmt", "--version", "2>", "&1"])), "sentinela cargo fmt --version");
+    assert_eq!(sugerencia(&vec_tokens(&["cargo", "check", "2>&1"])), "sentinela cargo check");
+}
+
+#[test]
 fn el_hook_no_se_dispara_con_texto_entre_comillas() {
     let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };
     for cmd in [
