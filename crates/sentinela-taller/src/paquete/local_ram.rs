@@ -13,7 +13,7 @@ pub(super) fn correr_local_si_aplica(ctx: &Contexto, op: &Opciones, plan: &Plan,
     // `fmt` es rustfmt puro: no usa R:, ni target, ni los 4 GB de guarda de RAM. Si el portátil
     // lo tiene, corre aquí antes de cualquier guarda (SG-55); sin rustfmt local, al taller.
     if plan.args.first().map(String::as_str) == Some("fmt") && fmt_local_disponible() {
-        let mut cmd = std::process::Command::new("cargo");
+        let mut cmd = std::process::Command::new(ruta_cargo_local());
         cmd.current_dir(&plan.raiz).args(&plan.args).env_remove("RUSTC_WRAPPER");
         return cmd.status().ok().map(|s| s.code().unwrap_or(1));
     }
@@ -62,7 +62,7 @@ pub(super) fn correr_local_si_aplica(ctx: &Contexto, op: &Opciones, plan: &Plan,
 /// Lanza cargo en el arbol local con el entorno de la sesion (target/TEMP en la RAM, jobs = hilos).
 /// Quita RUSTC_WRAPPER: sccache no esta en el portatil (ver L0) y con el ausente cargo falla antes de empezar.
 fn correr_local(cfg: &crate::taller::LocalRamCfg, plan: &Plan, libre: Option<f64>) -> Option<i32> {
-    let mut cmd = std::process::Command::new("cargo");
+    let mut cmd = std::process::Command::new(ruta_cargo_local());
     cmd.current_dir(&plan.raiz).args(&plan.args).env_remove("RUSTC_WRAPPER");
     // L6: lld-link del toolchain si existe y el usuario no fijo ya otro linker MSVC.
     let lld = (std::env::var_os("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER").is_none())
@@ -98,6 +98,35 @@ fn correr_local(cfg: &crate::taller::LocalRamCfg, plan: &Plan, libre: Option<f64
             None
         }
     }
+}
+
+/// Ruta de cargo en el portatil: `$CARGO`, luego `~/.cargo/bin/cargo.exe` si existe,
+/// luego `cargo` del PATH. Sin esto, con el PATH sin `~/.cargo/bin` el spawn falla y
+/// la pista local (fmt incluido) caia en silencio a la 66 (SG-55).
+fn ruta_cargo_local() -> std::path::PathBuf {
+    let candidato = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(|casa| {
+            let base = std::path::PathBuf::from(casa).canonicalize().unwrap_or_else(|_| std::path::PathBuf::from("."));
+            base.join(".cargo").join("bin").join("cargo.exe")
+        })
+        .filter(|p| p.is_file());
+    elegir_cargo(std::env::var_os("CARGO"), candidato)
+}
+
+fn elegir_cargo(cargo_env: Option<std::ffi::OsString>, candidato: Option<std::path::PathBuf>) -> std::path::PathBuf {
+    if let Some(c) = cargo_env {
+        if !c.is_empty() { return std::path::PathBuf::from(c); }
+    }
+    candidato.unwrap_or_else(|| std::path::PathBuf::from("cargo"))
+}
+
+#[test]
+fn cargo_local_usa_env_o_candidato_o_path() {
+    assert_eq!(elegir_cargo(None, None), std::path::PathBuf::from("cargo"));
+    let cand = std::path::PathBuf::from("C:/x/cargo.exe");
+    assert_eq!(elegir_cargo(Some(std::ffi::OsString::from("C:/y/cargo.exe")), Some(cand.clone())), std::path::PathBuf::from("C:/y/cargo.exe"));
+    assert_eq!(elegir_cargo(Some(std::ffi::OsString::new()), Some(cand.clone())), cand);
 }
 
 fn fmt_local_disponible() -> bool {
