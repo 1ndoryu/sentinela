@@ -3,7 +3,7 @@
 [por que en `sentinela vigilar` y no solo un proceso hijo] Un `sleep` suelto muere si cae el
 terminal o la conexión SSH. El cron `sentinela vigilar` ya corre cada minuto en `dev66`: si no
 hay trabajos activos y la última actividad supera 45 min (o hay una sesión `taller-cpu` que ya
-no se usa), apaga la sesión. SG-35: solo cierra `taller-cpu`; las sesiones ajenas se registran. */
+no se usa), apaga las sesiones del pool. SG-35/SG-47: solo cierra las sesiones gestionadas (`taller-cpu`..`taller-cpu-6`); las sesiones ajenas se registran. */
 
 use std::path::Path;
 use std::process::Command;
@@ -60,9 +60,9 @@ pub fn vigilar(casa: &Path, log: &mut dyn FnMut(&str)) {
     match evaluar_inactividad(act_ts, hay_trabajos, audit_ts, ahora_s) {
         Accion::Esperar => {}
         Accion::ApagarPorInactividad => {
-            if detener_sesion(&colab, SESION) {
+            if apagar_sesiones_taller(&colab) {
                 let _ = std::fs::remove_file(&act_path);
-                log(&format!("colab: sesión {SESION} apagada tras {INACTIVIDAD_MAX_S}s sin uso"));
+                log(&format!("colab: sesiones del pool apagadas tras {INACTIVIDAD_MAX_S}s sin uso"));
             }
         }
         Accion::AuditarSesiones => {
@@ -107,7 +107,7 @@ fn auditar_huerfanas(
         log(&format!("colab vigía: sesión ajena con nombre desconocido '{nombre}' detectada; no se cierra"));
     }
     for nombre in &nombres {
-        if nombre != SESION {
+        if !es_sesion_taller(nombre) {
             log(&format!("colab vigía: sesión ajena '{nombre}' detectada; no se cierra"));
         }
     }
@@ -119,11 +119,32 @@ fn auditar_huerfanas(
     if sin_uso_reciente { let _ = std::fs::remove_file(act_path); }
 }
 
-/// SG-35: solo se cierra la sesión gestionada por sentinela (`taller-cpu`) cuando no hay uso
+/// SG-47: sesiones gestionadas por sentinela: `taller-cpu` y `taller-cpu-2`..`taller-cpu-6`.
+fn es_sesion_taller(nombre: &str) -> bool {
+    if nombre == SESION { return true; }
+    let Some(sufijo) = nombre.strip_prefix("taller-cpu-") else { return false };
+    matches!(sufijo.parse::<u64>(), Ok(n) if (2..=6).contains(&n))
+}
+
+/// SG-47: tras inactividad apaga todas las sesiones gestionadas presentes; si no se pueden
+/// listar, intenta al menos la sesión por defecto como antes.
+fn apagar_sesiones_taller(colab: &Path) -> bool {
+    if let Some(lista) = correr_colab(colab, &["sessions"]) {
+        let nombres = extraer_nombres_sesiones(&lista);
+        let mut alguna = false;
+        for nombre in sesiones_a_cerrar(&nombres, true) {
+            alguna |= detener_sesion(colab, nombre);
+        }
+        if alguna { return true; }
+    }
+    detener_sesion(colab, SESION)
+}
+
+/// SG-35/SG-47: solo se cierran las sesiones gestionadas por sentinela cuando no hay uso
 /// reciente; las sesiones ajenas (p. ej. `stems`) nunca se tocan.
 fn sesiones_a_cerrar(nombres: &[String], sin_uso_reciente: bool) -> Vec<&str> {
     if !sin_uso_reciente { return Vec::new(); }
-    nombres.iter().filter(|n| n.as_str() == SESION).map(String::as_str).collect()
+    nombres.iter().filter(|n| es_sesion_taller(n)).map(String::as_str).collect()
 }
 
 pub fn extraer_asignaciones(usage: &str) -> Option<u64> {
@@ -230,12 +251,15 @@ mod pruebas {
 
     #[test]
     fn reconoce_corchetes_y_solo_cierra_taller_cpu() {
-        let s = "[colab] Pruned 1 stale local session(s).\n[stems] gpu-t4-s-usc1b1-fj31wusrqzt2 | Hardware: T4\n[taller-cpu] cpu-high-8 | Hardware: CPU\n";
+        let s = "[colab] Pruned 1 stale local session(s).\n[stems] gpu-t4-s-usc1b1-fj31wusrqzt2 | Hardware: T4\n[taller-cpu] cpu-high-8 | Hardware: CPU\n[taller-cpu-2] m-hm-2 | Hardware: CPU\n[taller-cpu-6] m-hm-6 | Hardware: CPU\n[taller-cpu-7] m-hm-7 | Hardware: CPU\n[taller-cpu-x] m-hm-x | Hardware: CPU\n";
         let nombres = extraer_nombres_sesiones(s);
-        assert_eq!(nombres, vec!["stems".to_owned(), "taller-cpu".to_owned()]);
-        assert_eq!(sesiones_a_cerrar(&nombres, true), vec!["taller-cpu"]);
+        assert_eq!(nombres, vec!["stems".to_owned(), "taller-cpu".to_owned(), "taller-cpu-2".to_owned(), "taller-cpu-6".to_owned(), "taller-cpu-7".to_owned(), "taller-cpu-x".to_owned()]);
+        assert_eq!(sesiones_a_cerrar(&nombres, true), vec!["taller-cpu", "taller-cpu-2", "taller-cpu-6"]);
         assert!(sesiones_a_cerrar(&nombres, false).is_empty());
         assert!(sesiones_a_cerrar(&["stems".to_owned()], true).is_empty());
+        assert!(es_sesion_taller("taller-cpu-3"));
+        assert!(!es_sesion_taller("taller-cpu-7"));
+        assert!(!es_sesion_taller("taller-cpu-x"));
     }
 
     #[test]

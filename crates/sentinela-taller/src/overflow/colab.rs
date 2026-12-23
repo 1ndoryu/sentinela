@@ -73,8 +73,18 @@ pub fn correr_run_en_colab(
     let mut excl: Vec<String> = super::EXCLUSIONES_FIJAS.iter().map(|s| (*s).to_owned()).collect();
     for p in ctx.taller.ignores(id) { excl.push(p.trim_matches('/').to_owned()); }
     let hermanas = super::hermanas_de(raiz);
-    let colab_w = ctx.taller.overflow.trabajadores.iter().find(|w| w.tipo == "colab").cloned()
-        .unwrap_or_else(|| TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() });
+    let mut colab_ws: Vec<TrabajadorOverflow> = ctx.taller.overflow.trabajadores.iter().filter(|w| w.tipo == "colab").cloned().collect();
+    if colab_ws.is_empty() { colab_ws.push(TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), maquina: SESION_DEFECTO.into(), jobs: 8, ..Default::default() }); }
+    colab_ws.sort_by_key(|w| w.prioridad);
+    // SG-47: pool de hasta 6 sesiones: elige el primer slot libre y lo retiene hasta el fin.
+    let mut elegido = None;
+    for w in colab_ws {
+        if let Some(slot) = super::estado::Slot::tomar(&w.id) { elegido = Some((w, slot)); break; }
+    }
+    let Some((colab_w, _slot)) = elegido else {
+        eprintln!("sentinela run --colab: todas las sesiones Colab del pool están ocupadas; reintenta en unos minutos");
+        return 75;
+    };
     let timeout_s = colab_w.timeout_s.unwrap_or(ctx.taller.overflow.timeout_s).max(3600);
     let seguro = super::estado::sanitiza_segmento(id);
     let linea = reescribir_rutas_target(&crate::cita::unir(comando), &seguro);
@@ -159,7 +169,7 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
          B0=$(date +%s); \
          ACT=$(cat \"$BASE/colab-actividad.ts\" 2>/dev/null || echo 0); \
          crear() {{ ( if command -v flock >/dev/null 2>&1; then flock 9; fi; \
-           (! colab status -s {ses} 2>&1 | grep -qiE 'not found|error' || colab new -s {ses} --high-mem) ) 9>\"$BASE/colab-crear.lock\"; }}; \
+           (! colab status -s {ses} 2>&1 | grep -qiE 'not found|error' || colab new -s {ses} --high-mem) ) 9>\"$BASE/colab-crear-{ses_lock}.lock\"; }}; \
          if [ $(($(date +%s) - ACT)) -ge 300 ]; then crear; fi; \
          echo \"__SENTINELA_COLAB_BOOT__=$(($(date +%s)-B0))\"; \
          if ! colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; then \
@@ -179,6 +189,7 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
         cita(dest.dir_remoto),
         id_s = super::estado::sanitiza_segmento(dest.id),
         ses = cita(sesion),
+        ses_lock = super::estado::sanitiza_segmento(sesion),
         b64 = cita(&b64_remoto),
     )
 }
@@ -245,7 +256,7 @@ pub fn ejecutar_cli(accion: &str) -> i32 {
                 "{ENV_COLAB}; mkdir -p \"$HOME/.local/share/sentinela\"; \
                  ( if command -v flock >/dev/null 2>&1; then flock 9; fi; \
                    (! colab status -s {SESION_DEFECTO} 2>&1 | grep -qiE 'not found|error' || colab new -s {SESION_DEFECTO} --high-mem) \
-                 ) 9>\"$HOME/.local/share/sentinela/colab-crear.lock\"; \
+                 ) 9>\"$HOME/.local/share/sentinela/colab-crear-taller-cpu.lock\"; \
                  date +%s > \"$HOME/.local/share/sentinela/colab-actividad.ts\"; \
                  colab status -s {SESION_DEFECTO}; colab usage"
             ))
@@ -257,14 +268,7 @@ pub fn ejecutar_cli(accion: &str) -> i32 {
                  colab sessions; colab usage"
             ))
         ),
-        "stop" => format!(
-            "bash -lc {}",
-            cita(&format!(
-                "{ENV_COLAB}; colab stop -s {SESION_DEFECTO} || true; \
-                 rm -f \"$HOME/.local/share/sentinela/colab-actividad.ts\"; \
-                 colab usage"
-            ))
-        ),
+        "stop" => format!("bash -lc {}", cita(&script_detener_taller())),
         "limpiar" => format!("bash -lc {}", cita(&script_limpiar_huerfanas())),
         _ => {
             eprintln!("sentinela colab: usa up | status | stop | limpiar");
@@ -282,6 +286,15 @@ pub fn ejecutar_cli(accion: &str) -> i32 {
 
 /// SG-41: libera asignaciones Colab activas sin sesión local (`[?]`), p. ej. una huérfana
 /// creada al duplicar `taller-cpu`; no toca las sesiones locales de este equipo.
+/// SG-47: `colab stop` apaga todas las sesiones del pool (`taller-cpu`..`taller-cpu-6`).
+fn script_detener_taller() -> String {
+    format!(
+        "{ENV_COLAB}; for s in taller-cpu taller-cpu-2 taller-cpu-3 taller-cpu-4 taller-cpu-5 taller-cpu-6; do colab stop -s \"$s\" 2>/dev/null || true; done; \
+         rm -f \"$HOME/.local/share/sentinela/colab-actividad.ts\"; \
+         colab usage"
+    )
+}
+
 fn script_limpiar_huerfanas() -> String {
     format!(
         "{ENV_COLAB}; PY=\"$HOME/.local/share/uv/tools/google-colab-cli/bin/python\"; \
@@ -384,9 +397,23 @@ mod pruebas {
         let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
         let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[] };
         let s = script_dev66_con(&dest, &w, "echo ok", 60);
-        assert!(s.contains("colab-crear.lock"));
+        assert!(s.contains("colab-crear-taller-cpu.lock"));
         assert!(s.contains("flock 9"));
         assert!(s.contains("crear() {"));
+        let w2 = TrabajadorOverflow { id: "colab-2".into(), tipo: "colab".into(), maquina: "taller-cpu-2".into(), jobs: 8, ..Default::default() };
+        let s2 = script_dev66_con(&dest, &w2, "echo ok", 60);
+        assert!(s2.contains("colab-crear-taller-cpu-2.lock"));
+        assert!(s2.contains("'taller-cpu-2'"));
+    }
+
+    #[test]
+    fn detener_apaga_todas_las_sesiones_del_pool() {
+        let s = script_detener_taller();
+        for n in ["taller-cpu", "taller-cpu-2", "taller-cpu-3", "taller-cpu-4", "taller-cpu-5", "taller-cpu-6"] {
+            assert!(s.contains(n), "falta {n}");
+        }
+        assert!(s.contains("colab stop -s"));
+        assert!(s.contains("colab usage"));
     }
 
     #[test]
