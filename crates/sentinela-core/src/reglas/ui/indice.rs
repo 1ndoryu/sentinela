@@ -141,6 +141,10 @@ static IMPORT_NOMBRADO: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static IMPORT_RUTA: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r#"(?:from\s+|import\s+)["']([^"']+)["']"#)
 });
+/// Apertura de elemento cualquiera tras la raíz (para el velo que envuelve a un diálogo).
+static APERTURA: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    apoyo::compilar(r"<([a-zA-Z][\w.]*)((?:\s[^>]*)?)>")
+});
 /// Elemento raíz que devuelve un componente: el primer tag tras `return (` o `=> (`.
 static RAIZ: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r"(?s)(?:return\s*\(?\s*|=>\s*\(?\s*)<([a-zA-Z][\w.]*)((?:\s[^>]*)?)>")
@@ -273,16 +277,37 @@ fn anotar_roles(texto: &str, vista: &Vista, crudos: &mut Vec<UsoCrudo>) {
 /// Elementos raíz que devuelve el componente: si la primitiva ES el elemento devuelto
 /// (el `<button>` de Boton, el `<div role="dialog">` de Modal), el archivo la implementa.
 /// Un botón anidado dentro de otro elemento es interno del compuesto, no su primitiva.
+///
+/// [por que el diálogo busca dos niveles] El patrón portal/velo envuelve el diálogo en un
+/// elemento exterior (`<div role="presentation">` en Modal): la raíz inmediata no es diálogo
+/// pero el primer anidado sí. Solo el diálogo extiende la búsqueda (dos aperturas), para no
+/// volver a contar botones anidados de barras de ventana como dueños de botón.
 fn anotar_raices(texto: &str, vista: &Vista, raiz_lineas: &mut BTreeMap<Primitiva, usize>) {
     let Some(re) = RAIZ.as_ref() else { return };
     let tipo_re = TIPO.as_ref();
     for c in re.captures_iter(texto) {
         let (Some(tag), Some(attrs), Some(total)) = (c.get(1), c.get(2), c.get(0)) else { continue };
-        let Some(primitiva) = primitiva_de_raiz(tag.as_str(), attrs.as_str(), tipo_re) else { continue };
+        let mut primitiva = primitiva_de_raiz(tag.as_str(), attrs.as_str(), tipo_re);
+        if primitiva.is_none() {
+            primitiva = dialogo_anidado(texto, total.end(), tipo_re);
+        }
+        let Some(primitiva) = primitiva else { continue };
         let linea = vista.linea_de(total.start());
         let entrada = raiz_lineas.entry(primitiva).or_insert(linea);
         *entrada = (*entrada).min(linea);
     }
+}
+
+/// Diálogo en las dos aperturas siguientes a la raíz (velo/portal exterior), si lo hay.
+fn dialogo_anidado(texto: &str, desde: usize, tipo_re: Option<&Regex>) -> Option<Primitiva> {
+    let Some(re) = APERTURA.as_ref() else { return None };
+    for c in re.captures_iter(texto.get(desde..)?).take(2) {
+        let (Some(tag), Some(attrs)) = (c.get(1), c.get(2)) else { continue };
+        if primitiva_de_raiz(tag.as_str(), attrs.as_str(), tipo_re) == Some(Primitiva::Dialogo) {
+            return Some(Primitiva::Dialogo);
+        }
+    }
+    None
 }
 
 /// Primitiva de un elemento raíz según su etiqueta o su rol; ninguna si no lo es.
@@ -502,6 +527,15 @@ mod pruebas {
         assert_eq!(anidado.nivel_dueno(Primitiva::Boton), 1);
     }
 
+    /// El diálogo con velo exterior (`role="presentation"`) sigue siendo dueño de diálogo:
+    /// es el patrón portal del Modal compartido, medido en plugin-base (SG-54).
+    #[test]
+    fn el_dialogo_con_velo_es_dueno() {
+        let modal = extrae("src/componentes/Modal.tsx",
+            "export function Modal() {\n return (\n  <div role=\"presentation\">\n   <div role=\"dialog\" aria-modal=\"true\">\n    <button>x</button>\n   </div>\n  </div>\n );\n}\n");
+        assert!(modal.es_dueno_de(Primitiva::Dialogo), "{modal:?}");
+        assert!(!modal.es_dueno_de(Primitiva::Boton), "{modal:?}");
+    }
     /// Los archivos de prueba no entran al índice.
     #[test]
     fn los_archivos_de_prueba_quedan_fuera() {
