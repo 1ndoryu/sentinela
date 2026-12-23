@@ -216,11 +216,13 @@ fn recolectar_en_tokens(tokens: &[String], prof: u8, salida: &mut Vec<Bloqueo>) 
         recolectar_bloqueos(&sub, prof + 1, salida);
         return;
     }
-    if let Some(sub) = payload_run(tokens) {
+    if let Some((sub, es_colab)) = payload_run_colab(tokens) {
         if let Some(b) = bloqueo_en_payload(&sub, 0) {
             salida.push(b);
             return;
         }
+        // SG-83: con `--colab` el payload no corre en la 66: `npm ci`/`npx` están permitidos.
+        if es_colab { return; }
         let mut del_run = Vec::new();
         recolectar_bloqueos(&sub, prof + 1, &mut del_run);
         let primero = tokenizar(&sub).first().map(|t| base(t)).unwrap_or_default();
@@ -237,9 +239,12 @@ fn recolectar_en_tokens(tokens: &[String], prof: u8, salida: &mut Vec<Bloqueo>) 
 }
 
 /// Payload real de `sentinela run [flags] -- <comando...>` (o sin `--`, saltando flags).
-fn payload_run(tokens: &[String]) -> Option<String> {
+
+/// SG-83: además del payload, si el `run` lleva `--colab` (su carga ya no corre en la 66).
+pub(super) fn payload_run_colab(tokens: &[String]) -> Option<(String, bool)> {
     if tokens.first().map(|t| base(t)).as_deref() != Some("sentinela") { return None; }
     if tokens.get(1).map(|t| base(t)).as_deref() != Some("run") { return None; }
+    let es_colab = tokens.iter().any(|t| t == "--colab");
     let resto = if let Some(pos) = tokens.iter().position(|t| t == "--") {
         &tokens[pos + 1..]
     } else {
@@ -247,7 +252,7 @@ fn payload_run(tokens: &[String]) -> Option<String> {
         while i < tokens.len() && tokens[i].starts_with('-') { i += 1; }
         &tokens[i..]
     };
-    (!resto.is_empty()).then(|| resto.join(" "))
+    (!resto.is_empty()).then(|| (resto.join(" "), es_colab))
 }
 
 /// SG-32: dentro de `sentinela run` no se duerme (`sleep`), no se desacopla trabajo con

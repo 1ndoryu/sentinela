@@ -360,7 +360,7 @@ fn apunta_a_produccion(tokens: &[String]) -> bool {
 
 fn sugerencia_prohibido(primero: &str, tokens: &[String]) -> String {
     match primero {
-        "colab" => format!("sentinela colab {}", tokens.get(1).map(String::as_str).unwrap_or("status")),
+        "colab" => match tokens.get(1).map(String::as_str) { Some("up") => "sentinela colab up".to_owned(), Some("stop") => "sentinela colab stop".to_owned(), Some("limpiar") => "sentinela colab limpiar".to_owned(), _ => "sentinela colab status".to_owned() },
         "freestyle" => "sentinela cargo <args>".to_owned(),
         "docker" | "docker-compose" | "podman" => "coolify-manager deploy-service --image ...".to_owned(),
         "pkill" | "taskkill" => "sentinela stop <id>".to_owned(),
@@ -386,8 +386,9 @@ fn sugerencia_tsc(resto: &[String]) -> String {
 fn es_consulta(tokens: &[String]) -> bool {
     let Some(primero) = tokens.first().map(|t| base(t)) else { return false };
     if !matches!(primero.as_str(), "cargo" | "rustc") { return false; }
-    let mut resto = &tokens[1..];
-    if primero == "cargo" && resto.first().map(String::as_str) == Some("fmt") { resto = &resto[1..]; }
+    // SG-83: `cargo xwin --version` y `rustc --version 2>&1` son consultas, no compilación.
+    let resto: Vec<&String> = tokens[1..].iter().filter(|t| !es_redireccion(t)).collect();
+    let resto: &[&String] = if primero == "cargo" && resto.first().is_some_and(|t| matches!(t.as_str(), "fmt" | "xwin")) { &resto[1..] } else { &resto };
     !resto.is_empty() && resto.iter().all(|t| matches!(t.as_str(), "--version" | "-V" | "--list"))
 }
 
@@ -398,6 +399,14 @@ fn es_redireccion(token: &str) -> bool {
 }
 
 /// El comando exacto de `sentinela` que sustituye a `comando` (una línea, sin ejecutar).
+/// SG-83: pesado que sí merece Colab (`npm ci`/`pnpm ci`, `vite build`); `tsc --noEmit` no.
+fn es_pesado_colab(tokens: &[String]) -> bool {
+    let bases: Vec<String> = tokens.iter().map(|t| base(t)).collect();
+    let es_vite_build = bases.iter().any(|b| b == "vite") && bases.iter().any(|b| b == "build");
+    let es_ci = tokens.first().is_some_and(|t| matches!(base(t).as_str(), "npm" | "pnpm")) && tokens.get(1).map(String::as_str) == Some("ci");
+    es_vite_build || es_ci
+}
+
 pub fn sugerencia(comando: &[String]) -> String {
     let tokens: Vec<String> = comando.iter().map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty() && !es_redireccion(s)).collect();
@@ -416,6 +425,8 @@ pub fn sugerencia(comando: &[String]) -> String {
         }
         return format!("sentinela cargo {}", tokens[1..].join(" "));
     }
+    // SG-83: solo los pesados de verdad (`npm ci`, `vite build`) van a Colab; tsc no (ligero).
+    if es_pesado_colab(&tokens) { return format!("sentinela run --colab -- {linea}"); }
     if primero == "tsc" { return sugerencia_tsc(&tokens[1..]); }
     if matches!(primero.as_str(), "npm" | "npx" | "pnpm" | "yarn") {
         let segundo = tokens.get(1).map(|s| base(s)).unwrap_or_default();
@@ -452,12 +463,17 @@ pub(super) fn registrar_bloqueo(motivo: &str, sugerencia: &str) {
 }
 
 /// Decisión del guard para un comando: `0` pasa, `75` se rechaza en modo bloqueo.
+/// SG-83: `guardia comprobar "cargo test x"` (un solo string) se tokeniza antes de clasificar.
+fn tokens_comprobar(comando: &[String]) -> Vec<String> {
+    if comando.len() == 1 && comando[0].contains(' ') { comando[0].split_whitespace().map(str::to_owned).collect() } else { comando.to_vec() }
+}
+
 pub fn comprobar(comando: &[String]) -> i32 {
     if std::env::var_os("SENTINELA_PASAR").is_some_and(|v| v == "1") {
         registrar_bypass(&comando.join(" "));
         return 0;
     }
-    let Some(bloqueo) = clasificar(comando) else { return 0 };
+    let tokens = tokens_comprobar(comando); let Some(bloqueo) = clasificar(&tokens) else { return 0 };
     let estado = leer();
     if !estado.activo { return 0; }
     if estado.modo == "bloqueo" {

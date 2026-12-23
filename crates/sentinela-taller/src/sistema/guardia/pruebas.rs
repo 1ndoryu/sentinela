@@ -278,4 +278,32 @@ fn sg48_node_envuelve_npm_vite_y_no_node_e() {
     assert!(bloqueo_node_envuelto(&vec_tokens(&["node", "-e", "console.log(1)"])).is_none());
     assert!(bloqueo_node_envuelto(&vec_tokens(&["node", "--test", "pruebas/seleccion.test.ts"])).is_none());
     assert!(bloqueo_node_envuelto(&vec_tokens(&["node", "scripts/ligero.mjs"])).is_none());
+
+}
+
+
+#[test]
+fn sg83_sin_bloqueos_circulares_ni_falsos_positivos() {
+    // Consultas exentas, con xwin y redirección.
+    assert!(super::clasificar(&vec!["cargo".into(), "xwin".into(), "--version".into()]).is_none());
+    assert!(super::clasificar(&vec!["rustc".into(), "--version".into(), "2>&1".into()]).is_none());
+    assert!(super::clasificar(&vec!["cargo".into(), "check".into()]).is_some());
+    // colab download no existe como destino: se sugiere status.
+    assert_eq!(super::sugerencia_prohibido("colab", &["colab".into(), "download".into()]), "sentinela colab status");
+    // npm ci / vite build -> colab; tsc --noEmit -> ligero en la 66.
+    assert!(super::sugerencia(&["npm".into(), "ci".into()]).contains("run --colab"));
+    assert!(super::sugerencia(&["vite".into(), "build".into()]).contains("run --colab"));
+    let tsc = super::sugerencia(&["npx".into(), "tsc".into(), "--noEmit".into()]);
+    assert!(tsc.contains("sentinela run -- npx tsc") && !tsc.contains("--colab"), "{tsc}");
+    // comprobar con un solo string se tokeniza.
+    assert_eq!(super::tokens_comprobar(&["cargo test x".to_owned()]), vec!["cargo".to_owned(), "test".to_owned(), "x".to_owned()]);
+    assert!(super::clasificar(&super::tokens_comprobar(&["cargo test x".to_owned()])).is_some());
+}
+
+#[test]
+fn sg83_payload_run_colab_permite_npm_ci() {
+    let tokens: Vec<String> = ["sentinela", "run", "--colab", "--", "npm", "ci"].iter().map(|s| s.to_string()).collect();
+    let (sub, es_colab) = super::hook::payload_run_colab(&tokens).expect("payload");
+    assert_eq!(sub, "npm ci");
+    assert!(es_colab);
 }
