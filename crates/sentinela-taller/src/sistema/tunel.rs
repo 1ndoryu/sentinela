@@ -181,7 +181,8 @@ fn pid_de_salida_wmi(salida: &str) -> Option<u32> {
 fn lanzar_wmi(args: &[String], log: &std::path::Path) -> std::io::Result<u32> {
     use std::os::windows::process::CommandExt as _;
     let linea = comando_wmi(&crate::transporte::cliente(), args, log);
-    let script = format!("$e = '{}'; $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = $e }}; if ($r.ReturnValue -ne 0) {{ exit 1 }}; Write-Output $r.ProcessId", linea.replace('\'', "''"));
+    // SW_HIDE ([uint16]0): sin esto, Windows Terminal abre una ventana por cada ssh en el escritorio.
+    let script = format!("$e = '{}'; $s = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{{ ShowWindow = [uint16]0 }}; $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = $e; ProcessStartupInformation = $s }}; if ($r.ReturnValue -ne 0) {{ exit 1 }}; Write-Output $r.ProcessId", linea.replace('\'', "''"));
     let mut orden_wmi = Command::new("powershell.exe");
     orden_wmi.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: el ayudante no debe asomar en el escritorio
     let salida = orden_wmi.args(["-NoProfile", "-NonInteractive", "-Command", &script]).output()?;
