@@ -248,7 +248,7 @@ fn sg48_node_envuelve_npm_vite_y_no_node_e() {
     let m = bloqueo_en_run(&npm).unwrap_or_default();
     assert!(m.contains("sentinela run --colab -- npm"), "{m}");
     let vite = vec_tokens(&["env", "VITE_AUTO_LOGIN_LOCAL=1", "node", "frontend/node_modules/vite/bin/vite.js", "build", "frontend"]);
-    assert_eq!(bloqueo_node_envuelto(&vite[2..].to_vec()).as_deref(), Some("npx vite build frontend"));
+    assert_eq!(bloqueo_node_envuelto(&vite[2..]).as_deref(), Some("npx vite build frontend"));
     assert!(bloqueo_en_run(&vite).is_some_and(|m| m.contains("npx vite")));
     assert!(bloqueo_node_envuelto(&vec_tokens(&["node", "-e", "console.log(1)"])).is_none());
     assert!(bloqueo_node_envuelto(&vec_tokens(&["node", "--test", "pruebas/seleccion.test.ts"])).is_none());

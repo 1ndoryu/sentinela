@@ -179,26 +179,26 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
          command -v colab >/dev/null 2>&1 || {{ echo 'falta colab CLI en dev66'; exit 125; }}; \
          test -f \"$HOME/.local/share/python_keyring/keyring_pass.cfg\" || {{ echo 'colab sin OAuth en dev66'; exit 125; }}; \
          BASE=\"$HOME/.local/share/sentinela\"; mkdir -p \"$BASE/colab-trabajos\"; \
-         MARCA=\"$BASE/colab-trabajos/job_$$\"; date +%s > \"$MARCA\"; date +%s > \"$BASE/colab-actividad.ts\"; \
+         MARCA=\"$BASE/colab-trabajos/job_$$\"; date +%s > \"$MARCA\"; \
          TAR=\"/tmp/sentinela-colab-{id_s}_$$.tar.gz\"; SCR=\"/tmp/sentinela-colab-{id_s}_$$.sh\"; \
          LOG=\"/tmp/sentinela-colab-{id_s}_$$.log\"; \
-         trap 'rm -f \"$MARCA\" \"$TAR\" \"$SCR\" \"$LOG\"; date +%s > \"$BASE/colab-actividad.ts\"' EXIT; \
-         tar -c --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner{excl} -C {} {tops_txt} | gzip -n > \"$TAR\"; \
+         trap 'rm -f \"$MARCA\" \"$TAR\" \"$SCR\" \"$LOG\"; date +%s > \"$BASE/colab-actividad-{ses_lock}.ts\"; date +%s > \"$BASE/colab-actividad.ts\"' EXIT; \
+         tar -c --sort=name{excl} -C {} {tops_txt} | gzip -n > \"$TAR\"; \
          echo \"__SENTINELA_COLAB_BYTES__=$(wc -c < \"$TAR\" | tr -d ' ')\"; \
          SHA=$(sha256sum \"$TAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_SHA__=$SHA\"; \
          RAIZ={raiz66}; HAYLOCK=0; for d in {tops_txt}; do if [ -f \"$RAIZ/$d/Cargo.lock\" ]; then HAYLOCK=1; fi; done; CACHE_TAR=\"\"; \
-         if [ \"$HAYLOCK\" = 1 ]; then LOCKSHA=$(for d in {tops_txt}; do cat \"$RAIZ/$d/Cargo.lock\" 2>/dev/null; done | sha256sum | cut -c1-16); CACHE_DIR=\"$BASE/colab-cache\"; mkdir -p \"$CACHE_DIR\"; CACHE_TAR=\"$CACHE_DIR/cargo-$LOCKSHA.tar.gz\"; if [ ! -f \"$CACHE_TAR\" ] || [ $(wc -c < \"$CACHE_TAR\" 2>/dev/null || echo 0) -lt 10240 ]; then tar -c --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -C \"$HOME/.cargo\" registry git 2>/dev/null | gzip -n > \"$CACHE_TAR.tmp\" && mv \"$CACHE_TAR.tmp\" \"$CACHE_TAR\"; fi; ls -t \"$CACHE_DIR\"/cargo-*.tar.gz 2>/dev/null | tail -n +5 | xargs -r rm -f; fi; \
+         if [ \"$HAYLOCK\" = 1 ]; then LOCKSHA=$(for d in {tops_txt}; do cat \"$RAIZ/$d/Cargo.lock\" 2>/dev/null; done | sha256sum | cut -c1-16); CACHE_DIR=\"$BASE/colab-cache\"; mkdir -p \"$CACHE_DIR\"; CACHE_TAR=\"$CACHE_DIR/cargo-$LOCKSHA.tar.gz\"; if [ ! -f \"$CACHE_TAR\" ] || [ $(wc -c < \"$CACHE_TAR\" 2>/dev/null || echo 0) -lt 10240 ]; then tar -c --sort=name -C \"$HOME/.cargo\" registry git 2>/dev/null | gzip -n > \"$CACHE_TAR.tmp\" && mv \"$CACHE_TAR.tmp\" \"$CACHE_TAR\"; fi; ls -t \"$CACHE_DIR\"/cargo-*.tar.gz 2>/dev/null | tail -n +5 | xargs -r rm -f; fi; \
          B0=$(date +%s); \
-         ACT=$(cat \"$BASE/colab-actividad.ts\" 2>/dev/null || echo 0); \
+         ACTF=\"$BASE/colab-actividad-{ses_lock}.ts\"; ACT=$(cat \"$ACTF\" 2>/dev/null || cat \"$BASE/colab-actividad.ts\" 2>/dev/null || echo 0); date +%s > \"$ACTF\"; date +%s > \"$BASE/colab-actividad.ts\"; \
          crear() {{ ( if command -v flock >/dev/null 2>&1; then flock 9; fi; \
            (! colab status -s {ses} 2>&1 | grep -qiE 'not found|error' || colab new -s {ses} --high-mem) ) 9>\"$BASE/colab-crear-{ses_lock}.lock\"; }}; \
-         if [ $(($(date +%s) - ACT)) -ge 300 ]; then crear; fi; \
+         if [ $(($(date +%s) - ACT)) -ge 300 ]; then crear; rm -f \"$BASE/colab-src-{ses_lock}.sha\" \"$BASE/colab-cargo-{ses_lock}.sha\"; fi; \
          echo \"__SENTINELA_COLAB_BOOT__=$(($(date +%s)-B0))\"; \
-         U0=$(date +%s); SUBE=1; printf \"!bash -lc 'test -f /content/.sentinela-src-%s.ok && echo SENTINELA_SRC_OK'\n\" \"$SHA\" | timeout 120 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_SRC_OK && SUBE=0; \
+         SUBE=1; if [ -f \"$BASE/colab-src-{ses_lock}.sha\" ] && [ \"$(cat \"$BASE/colab-src-{ses_lock}.sha\")\" = \"$SHA\" ]; then SUBE=0; fi; U0=$(date +%s); if [ \"$SUBE\" = 1 ]; then printf \"!bash -lc 'test -f /content/.sentinela-src-%s.ok && echo SENTINELA_SRC_OK'\n\" \"$SHA\" | timeout 120 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_SRC_OK && SUBE=0; fi; \
          if [ \"$SUBE\" = 1 ]; then if ! colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; then \
            crear && colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; \
-         fi; fi; echo \"__SENTINELA_COLAB_UPLOAD_S__=$(( $(date +%s) - U0 ))\"; \
-         if [ -n \"$CACHE_TAR\" ] && [ -f \"$CACHE_TAR\" ]; then CSHA=$(sha256sum \"$CACHE_TAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_CACHE_SHA__=$CSHA\"; C0=$(date +%s); SUBEC=1; printf \"!bash -lc 'test -f /content/.sentinela-cargo-%s.ok && echo SENTINELA_CARGO_OK'\n\" \"$CSHA\" | timeout 120 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_CARGO_OK && SUBEC=0; if [ \"$SUBEC\" = 1 ]; then if ! colab upload -s {ses} \"$CACHE_TAR\" /content/cargo-cache.tar.gz >/dev/null 2>&1; then crear && colab upload -s {ses} \"$CACHE_TAR\" /content/cargo-cache.tar.gz >/dev/null 2>&1; fi; fi; echo \"__SENTINELA_COLAB_CACHE_S__=$(( $(date +%s) - C0 ))\"; fi; \
+         fi; fi; echo \"__SENTINELA_COLAB_UPLOAD_S__=$(( $(date +%s) - U0 ))\"; echo \"$SHA\" > \"$BASE/colab-src-{ses_lock}.sha\"; \
+         if [ -n \"$CACHE_TAR\" ] && [ -f \"$CACHE_TAR\" ]; then CSHA=$(sha256sum \"$CACHE_TAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_CACHE_SHA__=$CSHA\"; C0=$(date +%s); SUBEC=1; if [ -f \"$BASE/colab-cargo-{ses_lock}.sha\" ] && [ \"$(cat \"$BASE/colab-cargo-{ses_lock}.sha\")\" = \"$CSHA\" ]; then SUBEC=0; fi; if [ \"$SUBEC\" = 1 ]; then printf \"!bash -lc 'test -f /content/.sentinela-cargo-%s.ok && echo SENTINELA_CARGO_OK'\n\" \"$CSHA\" | timeout 120 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_CARGO_OK && SUBEC=0; fi; if [ \"$SUBEC\" = 1 ]; then if ! colab upload -s {ses} \"$CACHE_TAR\" /content/cargo-cache.tar.gz >/dev/null 2>&1; then crear && colab upload -s {ses} \"$CACHE_TAR\" /content/cargo-cache.tar.gz >/dev/null 2>&1; fi; fi; echo \"__SENTINELA_COLAB_CACHE_S__=$(( $(date +%s) - C0 ))\"; echo \"$CSHA\" > \"$BASE/colab-cargo-{ses_lock}.sha\"; fi; \
          rm -f \"$TAR\"; \
          printf '%s' {b64} | base64 -d > \"$SCR\"; \
          correr_celda() {{ cat \"$SCR\" | timeout {timeout_s} colab exec -s {ses} --timeout 0; }}; \

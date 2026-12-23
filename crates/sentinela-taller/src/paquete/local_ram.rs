@@ -11,7 +11,8 @@ use super::cargo::{Opciones, Plan};
 pub(super) fn correr_local_si_aplica(ctx: &Contexto, op: &Opciones, plan: &Plan, libre: Option<f64>) -> Option<i32> {
     if !cfg!(windows) || !(op.local_ram || ctx.taller.local_ram.activo) { return None; }
     let sub = plan.args.first().map(String::as_str).unwrap_or("");
-    if !matches!(sub, "check" | "clippy" | "build" | "test") { return None; }
+    if !matches!(sub, "check" | "clippy" | "build" | "test" | "fmt") { return None; }
+    if sub == "fmt" && !fmt_local_disponible() { return None; }
     if sub == "clippy" && !clippy_local_disponible() { return None; }
     // --release, --profile release* y --ignored van al pool remoto (colab-1 8 vCPU) salvo que pidan --local-ram.
     let overflow_listo = ctx.taller.overflow.activo && !ctx.taller.overflow.trabajadores.is_empty();
@@ -89,6 +90,13 @@ fn correr_local(cfg: &crate::taller::LocalRamCfg, plan: &Plan, libre: Option<f64
             None
         }
     }
+}
+
+fn fmt_local_disponible() -> bool {
+    let Some(casa) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) else { return false };
+    let toolchains = std::path::PathBuf::from(casa).join(".rustup").join("toolchains");
+    let Ok(leidas) = std::fs::read_dir(toolchains) else { return false };
+    leidas.flatten().any(|e| { let bin = e.path().join("bin"); bin.join("rustfmt.exe").is_file() || bin.join("rustfmt").is_file() })
 }
 
 fn clippy_local_disponible() -> bool {

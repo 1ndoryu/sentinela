@@ -25,14 +25,15 @@ pub(crate) fn leer_env(tipo: &str) -> BTreeMap<String, String> {
 
 fn epoch() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
 
-pub(super) fn registrar(w: &TrabajadorOverflow, plan: &Plan, resultado: &str, total_s: u64, boot_s: u64, bytes: u64, upload_s: u64, cache_s: u64) {
+pub(super) fn registrar(w: &TrabajadorOverflow, plan: &Plan, resultado: &str, t: TelemetriaColab) {
     registrar_linea(&[&epoch().to_string(), &w.id, &plan.id, &plan.args.join(" "), resultado,
-        &total_s.to_string(), &boot_s.to_string(), &bytes.to_string(), "0", &upload_s.to_string(), &cache_s.to_string()]);
+        &t.total_s.to_string(), &t.boot_s.to_string(), &t.bytes.to_string(), "0", &t.upload_s.to_string(), &t.cache_s.to_string()]);
 }
 
 /// SG-52: tiempos de una corrida Colab (total, boot, subida de src y de cache).
 #[derive(Clone, Copy)]
 pub(super) struct TelemetriaColab { pub total_s: u64, pub boot_s: u64, pub bytes: u64, pub upload_s: u64, pub cache_s: u64 }
+impl TelemetriaColab { pub(super) const fn de(total_s: u64) -> Self { Self { total_s, boot_s: 0, bytes: 0, upload_s: 0, cache_s: 0 } } }
 
 /// SG-51: misma linea que `registrar` pero para `run --colab` (sin `Plan` de cargo).
 pub(super) fn registrar_run(w: &TrabajadorOverflow, proyecto: &str, comando: &[String], resultado: &str, t: TelemetriaColab) {

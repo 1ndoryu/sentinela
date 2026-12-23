@@ -111,7 +111,8 @@ fn auditar_huerfanas(
             log(&format!("colab vigía: sesión ajena '{nombre}' detectada; no se cierra"));
         }
     }
-    for nombre in sesiones_a_cerrar(&nombres, sin_uso_reciente) {
+    let dir_act = act_path.parent().map(Path::to_path_buf).unwrap_or_default();
+    for nombre in sesiones_a_cerrar(&nombres, &|n| sin_uso_reciente || sesion_inactiva(&dir_act, n, ahora_s)) {
         if detener_sesion(colab, nombre) {
             log(&format!("colab vigía: cerrada sesión '{nombre}' (asignadas={asignadas}, sin uso reciente)"));
         }
@@ -132,7 +133,7 @@ fn apagar_sesiones_taller(colab: &Path) -> bool {
     if let Some(lista) = correr_colab(colab, &["sessions"]) {
         let nombres = extraer_nombres_sesiones(&lista);
         let mut alguna = false;
-        for nombre in sesiones_a_cerrar(&nombres, true) {
+        for nombre in sesiones_a_cerrar(&nombres, &|_| true) {
             alguna |= detener_sesion(colab, nombre);
         }
         if alguna { return true; }
@@ -142,9 +143,18 @@ fn apagar_sesiones_taller(colab: &Path) -> bool {
 
 /// SG-35/SG-47: solo se cierran las sesiones gestionadas por sentinela cuando no hay uso
 /// reciente; las sesiones ajenas (p. ej. `stems`) nunca se tocan.
-fn sesiones_a_cerrar(nombres: &[String], sin_uso_reciente: bool) -> Vec<&str> {
-    if !sin_uso_reciente { return Vec::new(); }
-    nombres.iter().filter(|n| es_sesion_taller(n)).map(String::as_str).collect()
+fn sesiones_a_cerrar<'a>(nombres: &'a [String], inactiva: &dyn Fn(&str) -> bool) -> Vec<&'a str> {
+    nombres.iter().filter(|n| es_sesion_taller(n) && inactiva(n)).map(String::as_str).collect()
+}
+
+/// SG-52 (plan Fase 1): umbral de inactividad por sesion: 45 min la principal, 20 min las demas.
+fn umbral_inactividad_sesion(nombre: &str) -> u64 { if nombre == SESION { INACTIVIDAD_MAX_S } else { 1200 } }
+
+fn sesion_inactiva(dir: &Path, nombre: &str, ahora: u64) -> bool {
+    let base = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let cand = base.join(format!("colab-actividad-{nombre}.ts"));
+    let ts = cand.canonicalize().ok().filter(|c| c.starts_with(&base)).and_then(|c| leer_u64(&c));
+    ts.is_none_or(|t| ahora.saturating_sub(t) >= umbral_inactividad_sesion(nombre))
 }
 
 pub fn extraer_asignaciones(usage: &str) -> Option<u64> {
@@ -254,9 +264,9 @@ mod pruebas {
         let s = "[colab] Pruned 1 stale local session(s).\n[stems] gpu-t4-s-usc1b1-fj31wusrqzt2 | Hardware: T4\n[taller-cpu] cpu-high-8 | Hardware: CPU\n[taller-cpu-2] m-hm-2 | Hardware: CPU\n[taller-cpu-6] m-hm-6 | Hardware: CPU\n[taller-cpu-7] m-hm-7 | Hardware: CPU\n[taller-cpu-x] m-hm-x | Hardware: CPU\n";
         let nombres = extraer_nombres_sesiones(s);
         assert_eq!(nombres, vec!["stems".to_owned(), "taller-cpu".to_owned(), "taller-cpu-2".to_owned(), "taller-cpu-6".to_owned(), "taller-cpu-7".to_owned(), "taller-cpu-x".to_owned()]);
-        assert_eq!(sesiones_a_cerrar(&nombres, true), vec!["taller-cpu", "taller-cpu-2", "taller-cpu-6"]);
-        assert!(sesiones_a_cerrar(&nombres, false).is_empty());
-        assert!(sesiones_a_cerrar(&["stems".to_owned()], true).is_empty());
+        assert_eq!(sesiones_a_cerrar(&nombres, &|_| true), vec!["taller-cpu", "taller-cpu-2", "taller-cpu-6"]);
+        assert!(sesiones_a_cerrar(&nombres, &|_| false).is_empty());
+        assert!(sesiones_a_cerrar(&["stems".to_owned()], &|_| true).is_empty());
         assert!(es_sesion_taller("taller-cpu-3"));
         assert!(!es_sesion_taller("taller-cpu-7"));
         assert!(!es_sesion_taller("taller-cpu-x"));
@@ -268,7 +278,7 @@ mod pruebas {
         let validos = extraer_nombres_sesiones(s);
         assert_eq!(validos, vec!["taller-cpu".to_owned(), "stems".to_owned()]);
         assert_eq!(extraer_nombres_invalidos(s), vec!["?".to_owned()]);
-        assert_eq!(sesiones_a_cerrar(&validos, true), vec!["taller-cpu"]);
-        assert!(sesiones_a_cerrar(&extraer_nombres_invalidos(s), true).is_empty());
+        assert_eq!(sesiones_a_cerrar(&validos, &|_| true), vec!["taller-cpu"]);
+        assert!(sesiones_a_cerrar(&extraer_nombres_invalidos(s), &|_| true).is_empty());
     }
 }

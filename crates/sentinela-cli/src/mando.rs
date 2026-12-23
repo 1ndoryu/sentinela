@@ -225,6 +225,7 @@ fn es_ligero(comando: &[String]) -> bool {
     if matches!(bin.as_str(), "tsc" | "eslint" | "prettier" | "biome") {
         return true;
     }
+    if bin == "cargo" && comando.get(1).map(|s| binario_base(s)).as_deref() == Some("fmt") { return true; }
     if matches!(bin.as_str(), "npm" | "pnpm" | "yarn") {
         return es_typecheck(comando);
     }

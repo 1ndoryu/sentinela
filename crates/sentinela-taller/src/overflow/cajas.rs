@@ -10,7 +10,7 @@ use crate::contexto::Contexto;
 use crate::paquete::cargo::Plan;
 use crate::taller::{OverflowCfg, TrabajadorOverflow};
 
-use super::estado::{leer_env, registrar, sanitiza_segmento};
+use super::estado::{leer_env, registrar, sanitiza_segmento, TelemetriaColab};
 use super::hermanas::hermanas_de;
 use super::{clasificar, empaquetar, transmitir, Clase};
 
@@ -32,7 +32,7 @@ pub(super) fn ejecutar_en_caja(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverfl
         subido?;
         let timeout_s = w.timeout_s.unwrap_or(cfg.timeout_s);
         let (codigo, cola) = correr_remoto(w, &env, plan, timeout_s)?;
-        registrar(w, plan, "ejecutado", inicio.elapsed().as_secs(), boot_s, bytes, 0, 0);
+        registrar(w, plan, "ejecutado", TelemetriaColab { total_s: inicio.elapsed().as_secs(), boot_s, bytes, upload_s: 0, cache_s: 0 });
         Ok(clasificar(codigo, &cola))
     })();
     pausar_despues(w, &env);
