@@ -152,10 +152,15 @@ fn tomar_candado(config: &Config, comando: &[String], inicio: Instant) -> Option
         return None;
     }
     // Turno FIFO: sin él, dos esperas se adelantan entre sí según la suerte del sondeo.
-    let turno = cola::anotarse(ruta);
+    let mut turno = cola::anotarse(ruta);
     let mut fin = Instant::now() + config.espera;
     let mut avisado = false;
     loop {
+        // Recobro (SG-71): si nuestro turno ya no está en el archivo sin haber entrado, la cola
+        // nos ignoraría para siempre sondeando en vano. Re-anotarse lo devuelve al final.
+        if turno.as_ref().is_some_and(|t| !cola::contiene(ruta, t)) {
+            turno = cola::anotarse(ruta);
+        }
         let primero = turno.as_ref().is_none_or(|t| cola::es_primero(ruta, t));
         if primero {
             if let Resultado::Tomado(c) = candado::pedir(Nombre::Heavy, ruta, Duration::ZERO) {
@@ -288,26 +293,25 @@ fn techo_memoria_mb(total_mb: u64, disponible_mb: u64) -> u64 {
 }
 
 fn memoria_max_defecto() -> String {
-    match (mem_total_mb(), memoria_disponible_mb()) {
-        (Some(total), Some(disponible)) => format!("{}M", techo_memoria_mb(total, disponible)),
+    match meminfo_mb() {
+        Some((total, disponible)) => format!("{}M", techo_memoria_mb(total, disponible)),
         _ => "3G".to_owned(),
     }
 }
 
-fn mem_total_mb() -> Option<u64> {
+/// `(total, disponible)` en MiB leyendo `/proc/meminfo` una sola vez (SG-70 REV-22).
+fn meminfo_mb() -> Option<(u64, u64)> {
     let texto = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let linea = texto.lines().find(|l| l.starts_with("MemTotal:"))?;
-    let kb: u64 = linea.split_whitespace().nth(1)?.parse().ok()?;
-    Some(kb / 1024)
+    let campo = |clave: &str| -> Option<u64> {
+        let linea = texto.lines().find(|l| l.starts_with(clave))?;
+        let kb: u64 = linea.split_whitespace().nth(1)?.parse().ok()?;
+        Some(kb / 1024)
+    };
+    Some((campo("MemTotal:")?, campo("MemAvailable:")?))
 }
 
 /// MB disponibles según `/proc/meminfo`, sin `free` y sin redondear a la baja.
-pub fn memoria_disponible_mb() -> Option<u64> {
-    let texto = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let linea = texto.lines().find(|l| l.starts_with("MemAvailable:"))?;
-    let kb: u64 = linea.split_whitespace().nth(1)?.parse().ok()?;
-    Some(kb / 1024)
-}
+pub fn memoria_disponible_mb() -> Option<u64> { meminfo_mb().map(|(_, d)| d) }
 
 /// `CARGO_TARGET_DIR` del proceso que llama, si apunta dentro de la base de targets.
 fn destino_propio() -> Option<PathBuf> {
@@ -432,13 +436,8 @@ fn registrar(log: &Path, espera: Duration, estado: &str, comando: &[String], det
 }
 
 /// Marca de tiempo local para el log: misma forma que `date '+%Y-%m-%d %H:%M:%S'`.
-fn hora() -> String {
-    std::process::Command::new("date").arg("+%Y-%m-%d %H:%M:%S").output()
-        .ok()
-        .filter(|s| s.status.success())
-        .map(|s| String::from_utf8_lossy(&s.stdout).trim().to_owned())
-        .unwrap_or_else(|| format!("{}", crate::ahora()))
-}
+/// Marca de tiempo local para el log: la misma del candado (SG-70 REV-22, sin `date` por llamada).
+fn hora() -> String { crate::candado::ahora_legible() }
 
 #[cfg(test)]
 mod pruebas {

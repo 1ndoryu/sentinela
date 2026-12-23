@@ -81,12 +81,54 @@ impl Dueno {
 }
 
 /// Marca de tiempo local para el buzón: misma forma que `date '+%Y-%m-%d %H:%M:%S'`.
+///
+/// SG-70 REV-22: el offset local se pregunta a `date +%z` una sola vez por proceso
+/// (antes: un spawn de `date` por adquisición del candado) y el resto es aritmética.
 pub fn ahora_legible() -> String {
-    std::process::Command::new("date").arg("+%Y-%m-%d %H:%M:%S").output()
-        .ok()
-        .filter(|s| s.status.success())
-        .map(|s| String::from_utf8_lossy(&s.stdout).trim().to_owned())
-        .unwrap_or_else(|| format!("unix:{}", std::process::id()))
+    let epoch = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    legible_desde(epoch, offset_local_s())
+}
+
+/// Offset local en segundos (de `date +%z`, cacheado por proceso; 0 si no se pudo).
+fn offset_local_s() -> i64 {
+    static OFFSET: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    *OFFSET.get_or_init(|| {
+        let salida = std::process::Command::new("date").arg("+%z").output().ok();
+        salida.filter(|s| s.status.success())
+            .and_then(|s| parse_offset_z(&String::from_utf8_lossy(&s.stdout)))
+            .unwrap_or(0)
+    })
+}
+
+/// `+HHMM`/`-HHMM` de `date +%z` a segundos de offset.
+fn parse_offset_z(texto: &str) -> Option<i64> {
+    let texto = texto.trim();
+    let (signo, resto) = match texto.strip_prefix('-') { Some(r) => (-1i64, r), None => (1i64, texto.strip_prefix('+')?) };
+    if resto.len() != 4 { return None; }
+    let horas: i64 = resto[..2].parse().ok()?;
+    let minutos: i64 = resto[2..].parse().ok()?;
+    Some(signo * (horas * 3600 + minutos * 60))
+}
+
+/// `AAAA-MM-DD HH:MM:SS` desde epoch+offset, sin pasar por la zona del sistema
+/// (algoritmo civil de Howard Hinnant). Puro: se prueba con épocas conocidas.
+fn legible_desde(epoch_s: i64, offset_s: i64) -> String {
+    let local = epoch_s + offset_s;
+    let dias = local.div_euclid(86400);
+    let segs = local.rem_euclid(86400);
+    let (hh, mm, ss) = (segs / 3600, (segs % 3600) / 60, segs % 60);
+    let z = dias + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut anio = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let dia = doy - (153 * mp + 2) / 5 + 1;
+    let mes = if mp < 10 { mp + 3 } else { mp - 9 };
+    if mes <= 2 { anio += 1; }
+    format!("{anio:04}-{mes:02}-{dia:02} {hh:02}:{mm:02}:{ss:02}")
 }
 
 /// Un candado tomado. Lo suelta al caer (el `File` se cierra y `flock` se va con él).
@@ -256,6 +298,17 @@ pub fn vive(pid: u32) -> bool {
 
 #[cfg(test)]
 mod pruebas {
+
+    #[test]
+    fn sg70_legible_desde_epoch_conocido() {
+        assert_eq!(super::legible_desde(0, 0), "1970-01-01 00:00:00");
+        assert_eq!(super::legible_desde(1_700_000_000, 0), "2023-11-14 22:13:20");
+        assert_eq!(super::legible_desde(1_700_000_000, 3600), "2023-11-14 23:13:20");
+        assert_eq!(super::legible_desde(-1, 0), "1969-12-31 23:59:59");
+        assert_eq!(super::parse_offset_z("+0530"), Some(19_800));
+        assert_eq!(super::parse_offset_z("-0400"), Some(-14_400));
+        assert_eq!(super::parse_offset_z("basura"), None);
+    }
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
