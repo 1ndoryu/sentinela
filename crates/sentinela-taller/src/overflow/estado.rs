@@ -25,15 +25,19 @@ pub(crate) fn leer_env(tipo: &str) -> BTreeMap<String, String> {
 
 fn epoch() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
 
-pub(super) fn registrar(w: &TrabajadorOverflow, plan: &Plan, resultado: &str, total_s: u64, boot_s: u64, bytes: u64, upload_s: u64) {
+pub(super) fn registrar(w: &TrabajadorOverflow, plan: &Plan, resultado: &str, total_s: u64, boot_s: u64, bytes: u64, upload_s: u64, cache_s: u64) {
     registrar_linea(&[&epoch().to_string(), &w.id, &plan.id, &plan.args.join(" "), resultado,
-        &total_s.to_string(), &boot_s.to_string(), &bytes.to_string(), "0", &upload_s.to_string()]);
+        &total_s.to_string(), &boot_s.to_string(), &bytes.to_string(), "0", &upload_s.to_string(), &cache_s.to_string()]);
 }
 
+/// SG-52: tiempos de una corrida Colab (total, boot, subida de src y de cache).
+#[derive(Clone, Copy)]
+pub(super) struct TelemetriaColab { pub total_s: u64, pub boot_s: u64, pub bytes: u64, pub upload_s: u64, pub cache_s: u64 }
+
 /// SG-51: misma linea que `registrar` pero para `run --colab` (sin `Plan` de cargo).
-pub(super) fn registrar_run(w: &TrabajadorOverflow, proyecto: &str, comando: &[String], resultado: &str, total_s: u64, boot_s: u64, bytes: u64, upload_s: u64) {
+pub(super) fn registrar_run(w: &TrabajadorOverflow, proyecto: &str, comando: &[String], resultado: &str, t: TelemetriaColab) {
     registrar_linea(&[&epoch().to_string(), &w.id, proyecto, &comando.join(" "), resultado,
-        &total_s.to_string(), &boot_s.to_string(), &bytes.to_string(), "0", &upload_s.to_string()]);
+        &t.total_s.to_string(), &t.boot_s.to_string(), &t.bytes.to_string(), "0", &t.upload_s.to_string(), &t.cache_s.to_string()]);
 }
 
 /// SG-51: ultimo trabajador Colab que ejecuto algo de este proyecto (para afinidad de sesion
@@ -52,7 +56,7 @@ fn ultimo_en_lineas(texto: &str, proyecto: &str) -> Option<String> {
 
 pub(super) fn registrar_suelto(plan: &Plan, resultado: &str, total_s: u64) {
     registrar_linea(&[&epoch().to_string(), "-", &plan.id, &plan.args.join(" "), resultado,
-        &total_s.to_string(), "0", "0", "1", "0"]);
+        &total_s.to_string(), "0", "0", "1", "0", "0"]);
 }
 
 fn registrar_linea(campos: &[&str]) {

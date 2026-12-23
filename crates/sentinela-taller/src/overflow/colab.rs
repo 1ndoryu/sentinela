@@ -26,7 +26,7 @@ pub(crate) fn ejecutar_en_colab(
     exclusiones: &[String],
     hermanas: &[String],
     timeout_s: u64,
-) -> anyhow::Result<(Clase, u64, u64, u64, u64)> {
+) -> anyhow::Result<(Clase, u64, u64, u64, u64, u64)> {
     let inicio = Instant::now();
     if !transporte::host_permitido(&ctx.ajustes.host, &ctx.ajustes.host) {
         anyhow::bail!("host '{}' no permitido para Colab", ctx.ajustes.host);
@@ -42,7 +42,8 @@ pub(crate) fn ejecutar_en_colab(
     let bytes = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BYTES__=").unwrap_or(0);
     let boot_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BOOT__=").unwrap_or(0);
     let upload_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_UPLOAD_S__=").unwrap_or(0);
-    Ok((clasificar_salida_colab(codigo, &cola), total_s, boot_s, bytes, upload_s))
+    let cache_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_CACHE_S__=").unwrap_or(0);
+    Ok((clasificar_salida_colab(codigo, &cola), total_s, boot_s, bytes, upload_s, cache_s))
 }
 
 fn clasificar_salida_colab(codigo: i32, cola: &str) -> Clase {
@@ -114,7 +115,8 @@ pub fn correr_run_en_colab(
     let boot_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BOOT__=").unwrap_or(0);
     let bytes = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BYTES__=").unwrap_or(0);
     let upload_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_UPLOAD_S__=").unwrap_or(0);
-    super::estado::registrar_run(&colab_w, id, comando, "ejecutado", dur, boot_s, bytes, upload_s);
+    let cache_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_CACHE_S__=").unwrap_or(0);
+    super::estado::registrar_run(&colab_w, id, comando, "ejecutado", super::estado::TelemetriaColab { total_s: dur, boot_s, bytes, upload_s, cache_s });
     let res = match clasificar_salida_colab(codigo, &cola) {
         Clase::Codigo(0) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), "ok", dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 0 }
         Clase::Codigo(n) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), &format!("error:{n}"), dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); n }
@@ -184,6 +186,8 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
          tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner{excl} -C {} {tops_txt} | gzip -n > \"$TAR\"; \
          echo \"__SENTINELA_COLAB_BYTES__=$(wc -c < \"$TAR\" | tr -d ' ')\"; \
          SHA=$(sha256sum \"$TAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_SHA__=$SHA\"; \
+         RAIZ={raiz66}; HAYLOCK=0; for d in {tops_txt}; do if [ -f \"$RAIZ/$d/Cargo.lock\" ]; then HAYLOCK=1; fi; done; CACHE_TAR=\"\"; \
+         if [ \"$HAYLOCK\" = 1 ]; then LOCKSHA=$(for d in {tops_txt}; do cat \"$RAIZ/$d/Cargo.lock\" 2>/dev/null; done | sha256sum | cut -c1-16); CACHE_DIR=\"$BASE/colab-cache\"; mkdir -p \"$CACHE_DIR\"; CACHE_TAR=\"$CACHE_DIR/cargo-$LOCKSHA.tar.gz\"; if [ ! -f \"$CACHE_TAR\" ]; then tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -C \"$HOME/.cargo\" registry git 2>/dev/null | gzip -n > \"$CACHE_TAR.tmp\" && mv \"$CACHE_TAR.tmp\" \"$CACHE_TAR\"; fi; ls -t \"$CACHE_DIR\"/cargo-*.tar.gz 2>/dev/null | tail -n +5 | xargs -r rm -f; fi; \
          B0=$(date +%s); \
          ACT=$(cat \"$BASE/colab-actividad.ts\" 2>/dev/null || echo 0); \
          crear() {{ ( if command -v flock >/dev/null 2>&1; then flock 9; fi; \
@@ -194,6 +198,7 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
          if [ \"$SUBE\" = 1 ]; then if ! colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; then \
            crear && colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; \
          fi; fi; echo \"__SENTINELA_COLAB_UPLOAD_S__=$(( $(date +%s) - U0 ))\"; \
+         if [ -n \"$CACHE_TAR\" ] && [ -f \"$CACHE_TAR\" ]; then CSHA=$(sha256sum \"$CACHE_TAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_CACHE_SHA__=$CSHA\"; C0=$(date +%s); SUBEC=1; printf 'test -f /content/.sentinela-cargo-%s.ok && echo SENTINELA_CARGO_OK\\n' \"$CSHA\" | timeout 30 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_CARGO_OK && SUBEC=0; if [ \"$SUBEC\" = 1 ]; then colab upload -s {ses} \"$CACHE_TAR\" /content/cargo-cache.tar.gz >/dev/null 2>&1 || crear && colab upload -s {ses} \"$CACHE_TAR\" /content/cargo-cache.tar.gz >/dev/null 2>&1; fi; echo \"__SENTINELA_COLAB_CACHE_S__=$(( $(date +%s) - C0 ))\"; fi; \
          rm -f \"$TAR\"; \
          printf '%s' {b64} | base64 -d > \"$SCR\"; \
          correr_celda() {{ cat \"$SCR\" | timeout {timeout_s} colab exec -s {ses} --timeout 0; }}; \
@@ -206,6 +211,7 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
          fi; \
          colab usage 2>/dev/null || true",
         cita(dest.dir_remoto),
+        raiz66 = cita(dest.dir_remoto),
         id_s = super::estado::sanitiza_segmento(dest.id),
         ses = cita(sesion),
         ses_lock = super::estado::sanitiza_segmento(sesion),
@@ -242,6 +248,7 @@ fn script_colab_shell(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sq
                     PATH=/content/target/{seguro}/release-rapido:/content/target/{seguro}/release:/content/cargo/bin:$PATH \
                     CARGO_TARGET_DIR=/content/target/{seguro} TMPDIR=/tmp RUSTC_WRAPPER= CARGO_BUILD_JOBS={jobs} \
                     NO_COLOR=1 CARGO_TERM_PROGRESS_WHEN=never; \
+             if [ -f /content/cargo-cache.tar.gz ] && [ ! -d /content/cargo/registry ]; then CSHA_R=$(sha256sum /content/cargo-cache.tar.gz 2>/dev/null | cut -d' ' -f1); if [ ! -f \"/content/.sentinela-cargo-$CSHA_R.ok\" ]; then tar -xzf /content/cargo-cache.tar.gz -C /content/cargo && touch \"/content/.sentinela-cargo-$CSHA_R.ok\" && echo \"__SENTINELA_COLAB_CACHE_EXTRACT__=1\"; fi; fi; \
              if [ ! -x /content/cargo/bin/cargo ]; then \
                if [ -f /content/drive/MyDrive/sentinela-colab/cargo-cache.tar ]; then \
                  tar -xf /content/drive/MyDrive/sentinela-colab/cargo-cache.tar -C /content >/dev/null 2>&1 || true; \
@@ -436,6 +443,20 @@ mod pruebas {
         assert!(s.contains("__SENTINELA_COLAB_UPLOAD_S__="));
         let remoto = script_colab_remoto("replica-sonido", "replica-sonido", 8, &plan_demo(&["check"]));
         assert!(remoto.contains("__SENTINELA_COLAB_SRC_CACHE__=1"));
+    }
+
+    #[test]
+    fn sg52_cache_colab_desde_la_66_por_locksha() {
+        let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[] };
+        let s = script_dev66_con(&dest, &w, "echo ok", 60);
+        assert!(s.contains("colab-cache"));
+        assert!(s.contains("LOCKSHA"));
+        assert!(s.contains("__SENTINELA_COLAB_CACHE_S__="));
+        assert!(s.contains(".sentinela-cargo-"));
+        let remoto = script_colab_remoto("replica-sonido", "replica-sonido", 8, &plan_demo(&["check"]));
+        assert!(remoto.contains("__SENTINELA_COLAB_CACHE_EXTRACT__=1"));
+        assert!(remoto.contains("/content/cargo-cache.tar.gz"));
     }
 
     #[test]

@@ -66,9 +66,9 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
     let cmd_txt = plan.args.join(" ");
     for w in roster {
         if !apto_trabajador(w, plan) { continue; }
-        if en_cooldown(&w.id) { registrar(w, plan, "saltado-cooldown", 0, 0, 0, 0); continue; }
+        if en_cooldown(&w.id) { registrar(w, plan, "saltado-cooldown", 0, 0, 0, 0, 0); continue; }
         let Some(_slot) = Slot::tomar(&w.id) else {
-            registrar(w, plan, "saltado-ocupado", 0, 0, 0, 0);
+            registrar(w, plan, "saltado-ocupado", 0, 0, 0, 0, 0);
             continue;
         };
         eprintln!("[sentinela -> {} ({}) | {motivo} | 0 bytes SSD]", w.id, w.tipo);
@@ -76,7 +76,7 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
             Ok(Clase::Codigo(n)) => {
                 anota_resultado(&w.id, true);
                 let dur = inicio.elapsed().as_secs();
-                registrar(w, plan, "codigo", dur, 0, 0, 0);
+                registrar(w, plan, "codigo", dur, 0, 0, 0, 0);
                 let res = if n == 0 { "ok".to_owned() } else { format!("error:{n}") };
                 crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, &res, dur, 0, 0, cu_estimado(w, dur));
                 return Some(Ok(n));
@@ -84,13 +84,13 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
             Ok(Clase::Infra) => {
                 anota_resultado(&w.id, false);
                 let dur = inicio.elapsed().as_secs();
-                registrar(w, plan, "infra", dur, 0, 0, 0);
+                registrar(w, plan, "infra", dur, 0, 0, 0, 0);
                 crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "infra", dur, 0, 0, cu_estimado(w, dur));
             }
             Ok(Clase::CuotaAgotada) => {
                 anota_cuota_agotada(&w.id);
                 let dur = inicio.elapsed().as_secs();
-                registrar(w, plan, "cuota-agotada", dur, 0, 0, 0);
+                registrar(w, plan, "cuota-agotada", dur, 0, 0, 0, 0);
                 crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "cuota-agotada", dur, 0, 0, cu_estimado(w, dur));
                 eprintln!("sentinela cargo: {} sin cuota; pausa 2 h y salta al siguiente motor", w.id);
             }
@@ -98,7 +98,7 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
                 let msg = format!("{e}");
                 if es_cuota_agotada(&msg) { anota_cuota_agotada(&w.id); } else { anota_resultado(&w.id, false); }
                 let dur = inicio.elapsed().as_secs();
-                registrar(w, plan, &format!("infra:{e}"), dur, 0, 0, 0);
+                registrar(w, plan, &format!("infra:{e}"), dur, 0, 0, 0, 0);
                 crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "infra", dur, 0, 0, cu_estimado(w, dur));
                 eprintln!("sentinela cargo: trabajador {} no disponible ({e}); siguiente", w.id);
             }
@@ -207,8 +207,8 @@ fn ejecutar_en(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverflow, cfg: &Overfl
         for p in ctx.taller.ignores(&plan.id) { excl.push(p.trim_matches('/').to_owned()); }
         let hermanas = hermanas_de(&plan.raiz);
         let timeout_s = w.timeout_s.unwrap_or(cfg.timeout_s);
-        let (clase, dur_s, boot_s, bytes, upload_s) = colab::ejecutar_en_colab(ctx, plan, w, &excl, &hermanas, timeout_s)?;
-        registrar(w, plan, "ejecutado", dur_s, boot_s, bytes, upload_s);
+        let (clase, dur_s, boot_s, bytes, upload_s, cache_s) = colab::ejecutar_en_colab(ctx, plan, w, &excl, &hermanas, timeout_s)?;
+        registrar(w, plan, "ejecutado", dur_s, boot_s, bytes, upload_s, cache_s);
         return Ok(clase);
     }
     ejecutar_en_caja(ctx, plan, w, cfg)
