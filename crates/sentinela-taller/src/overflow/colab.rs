@@ -48,9 +48,10 @@ fn clasificar_salida_colab(codigo: i32, cola: &str) -> Clase {
     if let Some(rc) = extraer_marcador_i32(cola, "__SENTINELA_COLAB_RC__=") {
         return if rc == 0 { Clase::Codigo(0) } else { super::clasificar(rc, cola) };
     }
-    if codigo == 0 {
-        Clase::Codigo(0)
-    } else if super::es_cuota_agotada(cola) {
+    // SG-47: sin marcador, la celda remota nunca terminó el comando (p. ej. `Allocation
+    // refused` al pedir una sesión de más); el `colab usage` final no debe contar como éxito.
+    let _ = codigo;
+    if super::es_cuota_agotada(cola) {
         Clase::CuotaAgotada
     } else {
         Clase::Infra
@@ -431,6 +432,8 @@ mod pruebas {
         assert_eq!(clasificar_salida_colab(0, fixture), Clase::Codigo(101));
         let sin_marca = fixture.replace("__SENTINELA_COLAB_RC__=101\n", "");
         assert_eq!(clasificar_salida_colab(1, &sin_marca), Clase::Infra);
+        assert_eq!(clasificar_salida_colab(0, &sin_marca), Clase::Infra);
+        assert_eq!(clasificar_salida_colab(0, "[colab] Allocation refused (precondition failed)"), Clase::Infra);
         let real = "error: build\n__SENTINELA_COLAB_RC__=1\nQuota exceeded: compute units exhausted";
         assert_eq!(clasificar_salida_colab(1, real), Clase::CuotaAgotada);
     }
