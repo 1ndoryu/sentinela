@@ -40,6 +40,8 @@ de 1.0 GB; al cierre `OK`, 13 comprobaciones y 0 fallos). Beta: todo error o fal
 
 - [ ] `SG-53` — **Exec de Colab sin latido: una celda atascada consume hasta 2×`timeout_s` (2400 s) sin salida local ni fila en `overflow.log`.** Evidencia (2026-12-23 00:41-00:58): `check --profile release` de `replica-sonido` en `colab-2` con el registry apartado; dos intentos rc=101 en ~20 s y el tercero colgado >13 min (procesos locales desde 00:41:35 y 00:43:59 con CPU ≈0 aún vivos a las 00:57:24; sin fila de cierre en `overflow.log` desde `1798001035`); hubo que cancelar a mano. Causa en código: `correr_celda` (`overflow/colab.rs`) corre `timeout {timeout_s} colab exec` (1200 en config) y si la salida no trae `__SENTINELA_COLAB_RC__=` reintenta la celda entera en silencio; el cliente local no tiene latido para distinguir compilación larga de stall (la sesión `colab-2` además venía recreada esa noche: `CACHE_S=221` en la corrida de renombrado). Hecho cuando: (1) una celda sin salida durante un umbral configurable se marca stall, se mata y se registra en `overflow.log` sin reintento a ciegas; (2) el cliente local muestra el progreso del LOG de la 66 mientras espera; (3) una prueba demuestra que un exec mudo agota en el umbral y no en 2×`timeout_s`.
 
+- [ ] `SG-63` — **Acelerar `sentinela up` y el ciclo de levantar/probar proyectos en el taller ($0).** Plan en `Agente/planes/plan-acelerar-up-y-taller-2026-12-23.md`. Evidencia (2026-12-23 03:24): `sentinela up "WANDORI-OS" --sin-bd` retuvo `cm-heavy` >5 min compilando `glory-backend` en frío con 3 vCPU al 75 % (`precompilar-WANDORI-OS.log`), en silencio, sin fila en `motores.log` y bloqueando 2 trabajos en cola; además `stop`+`up` recompila sin comprobar huella y abre ~8–10 SSH secuenciales. Hecho cuando: (1) `precompilar` y `construirFront` se salten por huella si el binario/dist ya están al día (`up` sin cambios <10 s) con progreso y registro en `motores.log`; (2) `precompilar` frío desborde a Colab 8 vCPU devolviendo el binario a `~/taller/_bin` (previa comprobación glibc en Fase 0) y use `CARGO_INCREMENTAL=0` con `sccache` en la 66; (3) la preparación ligera se agrupe en menos SSH y `front` solape con `precompilar`, coordinado con `SG-56`/`SG-60`. · prioridad: alta · urgencia: alta
+
 
 
 ## Bloqueos
@@ -49,4 +51,6 @@ de 1.0 GB; al cierre `OK`, 13 comprobaciones y 0 fallos). Beta: todo error o fal
 - El respaldo de datos de la 89 no se puede hacer (fuera de servicio).
 
 ## Planes activos
+
+- `Agente/planes/plan-acelerar-up-y-taller-2026-12-23.md` — `SG-63` — acelerar `sentinela up` (skip por huella, progreso, `precompilar` frío en Colab, menos SSH) y descongestionar el ciclo de pruebas del taller ($0).
 
