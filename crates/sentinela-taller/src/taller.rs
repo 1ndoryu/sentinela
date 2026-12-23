@@ -220,7 +220,7 @@ fn overflow_cfg_desde(c: CrudoOverflow) -> OverflowCfg {
     OverflowCfg {
         activo: c.activo.unwrap_or(false),
         excluir: c.excluir.unwrap_or_default(),
-        umbral_cola_s: c.umbral_cola_s.unwrap_or(15),
+        umbral_cola_s: c.umbral_cola_s.unwrap_or(5), // SG-91: defecto 5 s (antes 15)
         timeout_s: c.timeout_s.unwrap_or(900),
         cooldown_fallos: c.cooldown_fallos.unwrap_or(3),
         cooldown_s: c.cooldown_s.unwrap_or(7200),
