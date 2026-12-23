@@ -194,11 +194,11 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
            (! colab status -s {ses} 2>&1 | grep -qiE 'not found|error' || colab new -s {ses} --high-mem) ) 9>\"$BASE/colab-crear-{ses_lock}.lock\"; }}; \
          if [ $(($(date +%s) - ACT)) -ge 300 ]; then crear; fi; \
          echo \"__SENTINELA_COLAB_BOOT__=$(($(date +%s)-B0))\"; \
-         U0=$(date +%s); SUBE=1; printf 'test -f /content/.sentinela-src-%s.ok && echo SENTINELA_SRC_OK\\n' \"$SHA\" | timeout 30 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_SRC_OK && SUBE=0; \
+         U0=$(date +%s); SUBE=1; printf 'test -f /content/.sentinela-src-%s.ok && echo SENTINELA_SRC_OK\\n' \"$SHA\" | timeout 120 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_SRC_OK && SUBE=0; \
          if [ \"$SUBE\" = 1 ]; then if ! colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; then \
            crear && colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; \
          fi; fi; echo \"__SENTINELA_COLAB_UPLOAD_S__=$(( $(date +%s) - U0 ))\"; \
-         if [ -n \"$CACHE_TAR\" ] && [ -f \"$CACHE_TAR\" ]; then CSHA=$(sha256sum \"$CACHE_TAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_CACHE_SHA__=$CSHA\"; C0=$(date +%s); SUBEC=1; printf 'test -f /content/.sentinela-cargo-%s.ok && echo SENTINELA_CARGO_OK\\n' \"$CSHA\" | timeout 30 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_CARGO_OK && SUBEC=0; if [ \"$SUBEC\" = 1 ]; then if ! colab upload -s {ses} \"$CACHE_TAR\" /content/cargo-cache.tar.gz >/dev/null 2>&1; then crear && colab upload -s {ses} \"$CACHE_TAR\" /content/cargo-cache.tar.gz >/dev/null 2>&1; fi; fi; echo \"__SENTINELA_COLAB_CACHE_S__=$(( $(date +%s) - C0 ))\"; fi; \
+         if [ -n \"$CACHE_TAR\" ] && [ -f \"$CACHE_TAR\" ]; then CSHA=$(sha256sum \"$CACHE_TAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_CACHE_SHA__=$CSHA\"; C0=$(date +%s); SUBEC=1; printf 'test -f /content/.sentinela-cargo-%s.ok && echo SENTINELA_CARGO_OK\\n' \"$CSHA\" | timeout 120 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_CARGO_OK && SUBEC=0; if [ \"$SUBEC\" = 1 ]; then if ! colab upload -s {ses} \"$CACHE_TAR\" /content/cargo-cache.tar.gz >/dev/null 2>&1; then crear && colab upload -s {ses} \"$CACHE_TAR\" /content/cargo-cache.tar.gz >/dev/null 2>&1; fi; fi; echo \"__SENTINELA_COLAB_CACHE_S__=$(( $(date +%s) - C0 ))\"; fi; \
          rm -f \"$TAR\"; \
          printf '%s' {b64} | base64 -d > \"$SCR\"; \
          correr_celda() {{ cat \"$SCR\" | timeout {timeout_s} colab exec -s {ses} --timeout 0; }}; \
