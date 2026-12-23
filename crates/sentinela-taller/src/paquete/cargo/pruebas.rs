@@ -188,7 +188,11 @@ fn usa_bd_mira_ficha_y_sqlx_no_el_nombre_del_paquete() {
     assert!(!usa_bd(&ProyectoTaller { bd: Some(false), ..Default::default() }, paquete));
     assert!(usa_bd(&ProyectoTaller { bd: Some(true), ..Default::default() }, paquete));
     assert!(usa_bd(&ProyectoTaller { basedatos: Some("app".into()), ..Default::default() }, paquete));
-    let con_sqlx = "[package]\nname = \"app\"\n[dependencies]\nsqlx = \"0.8\"\n";
-    assert!(usa_bd(&ProyectoTaller::default(), con_sqlx));
-    assert!(!usa_bd(&ProyectoTaller { bd: Some(false), ..Default::default() }, con_sqlx));
+    let con_sqlx_postgres = "[package]\nname = \"app\"\n[dependencies]\nsqlx = { version = \"0.8\", features = [\"runtime-tokio\", \"postgres\"] }\n";
+    assert!(usa_bd(&ProyectoTaller::default(), con_sqlx_postgres));
+    assert!(!usa_bd(&ProyectoTaller { bd: Some(false), ..Default::default() }, con_sqlx_postgres));
+    // SG-88: `sqlx` solo sqlite (cap-rust) no exige Postgres en el overflow.
+    let con_sqlx_sqlite = "[package]\nname = \"app\"\n[dependencies]\nsqlx = { version = \"0.8\", features = [\"runtime-tokio\", \"sqlite\"] }\n";
+    assert!(!usa_bd(&ProyectoTaller::default(), con_sqlx_sqlite));
+    assert!(usa_bd(&ProyectoTaller { bd: Some(true), ..Default::default() }, con_sqlx_sqlite));
 }

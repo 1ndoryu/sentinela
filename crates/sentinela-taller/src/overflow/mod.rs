@@ -157,7 +157,9 @@ fn apto(ctx: &Contexto, plan: &Plan) -> bool {
     let toml = std::fs::read_to_string(plan.raiz.join("Cargo.toml")).unwrap_or_default();
     let sub = plan.args.first().map(String::as_str).unwrap_or("");
     if bloquea_por_bd(&proyecto, &toml, sub, &ctx.taller.bd_subcomandos) { return false; }
-    if toml.contains("sqlx") && !crate::cargo::es_sqlx_offline(&plan.raiz) { return false; }
+    // SG-88: el chequeo de caché offline solo aplica a proyectos Postgres de verdad
+    // (`usa_bd`): un `sqlx` solo sqlite compila en el pool sin `.sqlx/`.
+    if crate::cargo::usa_bd(&proyecto, &toml) && !crate::cargo::es_sqlx_offline(&plan.raiz) { return false; }
     if hermanas_no_soportadas(&plan.raiz) { return false; }
     true
 }
