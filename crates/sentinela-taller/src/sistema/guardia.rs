@@ -202,6 +202,28 @@ fn en_node_bin(token: &str) -> bool {
     t.contains("node_modules/.bin/")
 }
 
+/// SG-48: `node <ruta a npm-cli.js|vite.js|...>` envuelve la herramienta pesada y elude el
+/// bloqueo de `npm`/`vite` directo. Devuelve el comando canonico (binario directo) o `None`.
+/// `node -e ...` ligero no se bloquea.
+pub fn bloqueo_node_envuelto(comando: &[String]) -> Option<String> {
+    let primero = base(comando.first()?);
+    if !matches!(primero.as_str(), "node" | "nodejs") { return None; }
+    if comando.iter().any(|t| t == "-e" || t == "--eval") { return None; }
+    for (i, t) in comando.iter().enumerate().skip(1) {
+        let norm = t.replace('\\', "/").to_lowercase();
+        let resto = comando[i + 1..].join(" ");
+        let con_resto = |canon: &str| if resto.is_empty() { canon.to_owned() } else { format!("{canon} {resto}") };
+        if norm.contains("npm-cli.js") { return Some(con_resto("npm")); }
+        if norm.contains("/vite/bin/") || norm.ends_with("/vite.js") || norm == "vite.js" { return Some(con_resto("npx vite")); }
+        if norm.contains("typescript/bin/tsc") { return Some(con_resto("npx tsc")); }
+        if let Some(pos) = norm.find("node_modules/.bin/") {
+            let bin = norm[pos + "node_modules/.bin/".len()..].split('/').next().unwrap_or("");
+            if PESADOS.contains(&bin) || NPM_EJECUTA.contains(&bin) { return Some(con_resto(&format!("npx {bin}"))); }
+        }
+    }
+    None
+}
+
 /// ¿Algún token es la bandera `-f`/`--force` de un push (sin mirar otras banderas)?
 fn fuerza_push(tokens: &[&String]) -> bool {
     tokens.iter().any(|t| {
@@ -288,6 +310,9 @@ pub fn clasificar(comando: &[String]) -> Option<Bloqueo> {
     }
     if matches!(primero.as_str(), "npm" | "npx" | "pnpm" | "yarn") && npm_es_pesado(&tokens) {
         return bloq("comando pesado en el portátil", sugerencia(&tokens));
+    }
+    if let Some(canon) = bloqueo_node_envuelto(&tokens) {
+        return bloq("node envuelve npm/vite en vez del binario directo", format!("sentinela run --colab -- {canon}"));
     }
     if en_node_bin(primero_o) {
         return bloq("binario de node_modules en el portátil", sugerencia(&tokens));

@@ -372,6 +372,12 @@ pub fn run(comando: &[String], colab: bool, proyecto: &Option<String>, area: &Op
             return 75;
         }
     }
+    if colab {
+        if let Some(canon) = sentinela_taller::guardia::bloqueo_node_envuelto(comando) {
+            eprintln!("sentinela run --colab: no envuelvas npm/vite con `node …`; usa `sentinela run --colab -- {canon}`");
+            return 75;
+        }
+    }
     let ligero = es_ligero(comando);
     if cfg!(target_os = "linux") && ligero {
         let st = std::process::Command::new(&comando[0]).args(&comando[1..]).status();

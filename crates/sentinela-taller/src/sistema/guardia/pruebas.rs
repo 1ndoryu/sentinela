@@ -239,3 +239,18 @@ fn el_hook_no_acepta_escape_inline_de_agente() {
     assert_eq!(hook_claude_con("FOO=1 SENTINELA_PASAR=1 npm run build", &bloqueo), 2);
     assert_eq!(hook_claude("no es json"), 0);
 }
+
+#[test]
+fn sg48_node_envuelve_npm_vite_y_no_node_e() {
+    let npm = vec_tokens(&["node", "/usr/lib/node_modules/npm/bin/npm-cli.js", "--prefix", "frontend", "ci", "--ignore-scripts"]);
+    assert_eq!(bloqueo_node_envuelto(&npm).as_deref(), Some("npm --prefix frontend ci --ignore-scripts"));
+    assert!(es_pesado(&npm));
+    let m = bloqueo_en_run(&npm).unwrap_or_default();
+    assert!(m.contains("sentinela run --colab -- npm"), "{m}");
+    let vite = vec_tokens(&["env", "VITE_AUTO_LOGIN_LOCAL=1", "node", "frontend/node_modules/vite/bin/vite.js", "build", "frontend"]);
+    assert_eq!(bloqueo_node_envuelto(&vite[2..].to_vec()).as_deref(), Some("npx vite build frontend"));
+    assert!(bloqueo_en_run(&vite).is_some_and(|m| m.contains("npx vite")));
+    assert!(bloqueo_node_envuelto(&vec_tokens(&["node", "-e", "console.log(1)"])).is_none());
+    assert!(bloqueo_node_envuelto(&vec_tokens(&["node", "--test", "pruebas/seleccion.test.ts"])).is_none());
+    assert!(bloqueo_node_envuelto(&vec_tokens(&["node", "scripts/ligero.mjs"])).is_none());
+}

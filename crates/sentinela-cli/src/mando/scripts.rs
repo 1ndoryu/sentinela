@@ -5,8 +5,8 @@
 use super::{binario_base, contiene_token, segmentos_shell};
 use sentinela_taller::guardia::desenvolver_prefijos;
 
-const TRABAJO_PESADO: &[&str] = &["render", "auditar", "npm", "npx", "pnpm", "yarn", "vite", "pytest"];
-const MSG_CARGO: &str = "sentinela run: no ejecutes scripts con `cargo`/`rustc` directo en la 66; usa `sentinela cargo …` (va a colab-1) o `sentinela run --colab -- …`";
+const TRABAJO_PESADO: &[&str] = &["render", "auditar", "npm", "npm-cli", "npx", "pnpm", "yarn", "vite", "pytest"];
+const MSG_CARGO: &str = "sentinela run: no ejecutes scripts con `cargo`/`rustc` directo en la 66; usa `sentinela cargo …` (pool colab-1..2) o `sentinela run --colab -- …`";
 const MSG_PESADO: &str = "sentinela run: el script ejecuta trabajo CPU pesado en la 66; usa `sentinela run --colab -- bash <script>` o `sentinela cargo …`";
 
 /// ¿El token iniicial parece una ruta a un script ejecutable (p. ej. `./build.sh`)?
@@ -161,6 +161,9 @@ mod pruebas {
         let web = dir.join("web.sh");
         assert!(std::fs::write(&web, "#!/bin/sh\nnpm --prefix interfaz run build\n").is_ok());
         assert!(bloqueo_script_en(&dir, &vecs(&["bash", "web.sh"])).is_some());
+        let nodo = dir.join("nodo.sh");
+        assert!(std::fs::write(&nodo, "#!/bin/sh\nnode /usr/lib/node_modules/npm/bin/npm-cli.js ci\n").is_ok());
+        assert!(bloqueo_script_en(&dir, &vecs(&["bash", "nodo.sh"])).is_some_and(|m| m.contains("--colab")));
         assert!(texto_trabajo_pesado("vite build"));
         assert!(!texto_trabajo_pesado("# render comentado\ntail -5 x"));
         let _ = std::fs::remove_dir_all(&dir);
