@@ -43,7 +43,21 @@ pub(crate) fn ejecutar_en_colab(
     let boot_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BOOT__=").unwrap_or(0);
     let upload_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_UPLOAD_S__=").unwrap_or(0);
     let cache_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_CACHE_S__=").unwrap_or(0);
+    registrar_glibc_vm(&w.id, &plan.id, &cola);
     Ok((clasificar_salida_colab(codigo, &cola), total_s, boot_s, bytes, upload_s, cache_s))
+}
+
+/// Línea `__SENTINELA_COLAB_GLIBC__=...` que emite la celda (SG-68 REV-06).
+fn glibc_vm_de(cola: &str) -> Option<(u32, u32)> {
+    let linea = cola.lines().find(|l| l.contains("__SENTINELA_COLAB_GLIBC__="))?;
+    crate::comandos::version_glibc(linea)
+}
+
+/// Deja la glibc de la VM en `overflow.log` si la celda la reportó.
+fn registrar_glibc_vm(worker: &str, proyecto: &str, cola: &str) {
+    if let Some((a, b)) = glibc_vm_de(cola) {
+        super::estado::registrar_glibc(worker, proyecto, &format!("{a}.{b}"));
+    }
 }
 
 fn clasificar_salida_colab(codigo: i32, cola: &str) -> Clase {
@@ -99,7 +113,8 @@ pub fn correr_run_en_colab(
         eprintln!("sentinela run --colab: todas las sesiones Colab del pool ocupadas tras 300 s de espera; reintenta en unos minutos");
         return 75;
     };
-    let timeout_s = colab_w.timeout_s.unwrap_or(ctx.taller.overflow.timeout_s).max(3600);
+    // SG-68 REV-10: se respeta el `timeout_s` configurado tal cual (sin suelo de 3600).
+    let timeout_s = colab_w.timeout_s.unwrap_or(ctx.taller.overflow.timeout_s);
     let seguro = super::estado::sanitiza_segmento(id);
     let linea = reescribir_rutas_target(&crate::cita::unir(comando), &seguro);
     let remoto = script_colab_shell(id, &dir_local, colab_w.jobs, "", "", &linea);
@@ -118,6 +133,7 @@ pub fn correr_run_en_colab(
     let bytes = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BYTES__=").unwrap_or(0);
     let upload_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_UPLOAD_S__=").unwrap_or(0);
     let cache_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_CACHE_S__=").unwrap_or(0);
+    registrar_glibc_vm(&colab_w.id, id, &cola);
     super::estado::registrar_run(&colab_w, id, comando, "ejecutado", super::estado::TelemetriaColab { total_s: dur, boot_s, bytes, upload_s, cache_s });
     let res = match clasificar_salida_colab(codigo, &cola) {
         Clase::Codigo(0) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), "ok", dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 0 }
@@ -272,7 +288,8 @@ fn script_colab_shell(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sq
              {xwin_setup}{sqlx}\
              SHA_R=$(sha256sum /content/src.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$SHA_R\" ] && [ -f \"/content/.sentinela-src-$SHA_R.ok\" ] && [ -d \"/content/ws/{dir}\" ]; then echo \"__SENTINELA_COLAB_SRC_CACHE__=1\"; else rm -rf /content/ws/{dir}; tar -xzf /content/src.tar.gz -C /content/ws && touch \"/content/.sentinela-src-$SHA_R.ok\"; fi; \
              if [ -f /content/ref.tar.gz ]; then RSHA_R=$(sha256sum /content/ref.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$RSHA_R\" ] && [ ! -f \"/content/.sentinela-ref-$RSHA_R.ok\" ]; then rm -rf /content/ws/{dir}/ref; tar -xzf /content/ref.tar.gz -C /content/ws && touch \"/content/.sentinela-ref-$RSHA_R.ok\" && echo \"__SENTINELA_COLAB_REF_EXTRACT__=1\"; fi; fi; \
-             cd /content/ws/{dir} && {cmd_linea}; RC=$?; echo \"__SENTINELA_COLAB_RC__=$RC\"",
+             echo \"__SENTINELA_COLAB_GLIBC__=$(ldd --version 2>/dev/null | head -1)\"; \
+              cd /content/ws/{dir} && {cmd_linea}; RC=$?; echo \"__SENTINELA_COLAB_RC__=$RC\"",
             dir = dir_local.replace('\'', ""),
         ))
     )
@@ -389,6 +406,17 @@ pub(crate) fn pruebas_plan_xwin() -> Plan {
 
 #[cfg(test)]
 mod pruebas {
+
+    #[test]
+    fn sg68_timeout_configurado_y_glibc_en_vivo() {
+        let w = crate::taller::TrabajadorOverflow { maquina: "taller-cpu".to_owned(), ..Default::default() };
+        let dest = super::DestinoColab { dir_remoto: "/home/dev/taller", id: "x", dir_local: "x", hermanas: &[], exclusiones: &[], servir_ref: false };
+        let script = super::script_dev66_con(&dest, &w, "true", 1200);
+        assert!(script.contains("timeout 1200 colab exec"), "sin suelo de 3600: respeta timeout_s=1200");
+        let celda = super::script_colab_shell("x", "x", 8, "", "", "true");
+        assert!(celda.contains("__SENTINELA_COLAB_GLIBC__="), "la celda reporta su glibc en vivo");
+        assert_eq!(super::glibc_vm_de("__SENTINELA_COLAB_GLIBC__=ldd (Ubuntu GLIBC 2.39-0ubuntu8.13) 2.39"), Some((2, 39)));
+    }
     use super::*;
     use crate::rutas::Rutas;
     use std::path::PathBuf;

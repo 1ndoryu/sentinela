@@ -276,11 +276,8 @@ pub fn run(comando: &[String], colab: bool, proyecto: &Option<String>, area: &Op
     let cita_dir = sentinela_taller::cita::cita_remota(&dir)
         .unwrap_or_else(|_| sentinela_taller::cita::cita(&dir));
     let linea = sentinela_taller::cita::unir(comando);
-    let orden = if ligero {
-        format!("cd {} && bash -lc {}", cita_dir, sentinela_taller::cita::cita(&linea))
-    } else {
-        format!("cd {} && timeout -k 10s 1200s cm-heavy bash -lc {}", cita_dir, sentinela_taller::cita::cita(&linea))
-    };
+    let timeout_env = std::env::var("CM_HEAVY_TIMEOUT_S").ok().and_then(|v| v.parse::<u64>().ok()).filter(|v| *v > 0);
+    let orden = orden_run(&cita_dir, &linea, ligero, timeout_env);
     let inicio = std::time::Instant::now();
     match sentinela_taller::transporte::correr_heredando(&ctx.ajustes, &orden) {
         Ok(c) => {
@@ -295,6 +292,17 @@ pub fn run(comando: &[String], colab: bool, proyecto: &Option<String>, area: &Op
 }
 
 /// `sentinela guardia on | off | estado | comprobar -- <cmd...> | modo <aviso|bloqueo> | hook-claude`.
+/// Orden remota de `sentinela run` (SG-68 REV-09): sin `timeout` externo fijo; si
+/// `CM_HEAVY_TIMEOUT_S` viene del entorno se pasa a `cm-heavy`, que aplica su propio techo.
+fn orden_run(cita_dir: &str, linea: &str, ligero: bool, timeout_s: Option<u64>) -> String {
+    let citada = sentinela_taller::cita::cita(linea);
+    if ligero { return format!("cd {cita_dir} && bash -lc {citada}"); }
+    match timeout_s {
+        Some(v) => format!("cd {cita_dir} && CM_HEAVY_TIMEOUT_S={v} cm-heavy bash -lc {citada}"),
+        None => format!("cd {cita_dir} && cm-heavy bash -lc {citada}"),
+    }
+}
+
 pub fn guardia(accion: &str, comando: &[String]) -> i32 {
     if accion == "estado" { return sentinela_taller::guardia::estado(); }
     if accion == "comprobar" { return sentinela_taller::guardia::comprobar(comando); }
@@ -330,6 +338,17 @@ pub fn publicar_host(a: &PublicarArgs) -> i32 {
 
 #[cfg(test)]
 mod pruebas {
+
+    #[test]
+    fn sg68_run_respeta_cm_heavy_timeout_s() {
+        let con = super::orden_run("'~/taller/x'", "cargo test", false, Some(600));
+        assert!(con.contains("CM_HEAVY_TIMEOUT_S=600 cm-heavy"), "{con}");
+        assert!(!con.contains("timeout -k"), "sin timeout externo fijo: {con}");
+        let sin = super::orden_run("'~/taller/x'", "cargo test", false, None);
+        assert!(sin.contains("cm-heavy") && !sin.contains("CM_HEAVY_TIMEOUT_S"), "{sin}");
+        let ligero = super::orden_run("'~/taller/x'", "ls", true, Some(600));
+        assert!(!ligero.contains("cm-heavy"), "{ligero}");
+    }
     use super::*;
 
     fn vecs(s: &[&str]) -> Vec<String> { s.iter().map(|x| (*x).to_owned()).collect() }

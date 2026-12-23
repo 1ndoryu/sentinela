@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use crate::cita::{cita, unir};
 use crate::contexto::Contexto;
-use crate::ficha::AppEscritorio;
+use crate::ficha::{AppEscritorio, Ficha};
 use crate::rutas::Rutas;
 use crate::{instalacion, transporte};
 
@@ -67,7 +67,7 @@ fn intentar(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
 
     let mut notas = vec![format!("rama {}", ctx.rama(ficha))];
     if front.join("package.json").is_file() {
-        construir_front(ctx, &src_tauri, front_rel, &front, &rutas, &raiz, id)?;
+        construir_front(ctx, ficha, &src_tauri, front_rel, &front, &rutas, &raiz, id)?;
         notas.push("front compilado en el taller".to_owned());
     } else {
         // Una app que empotra el `dist` de otro proyecto no construye front propio.
@@ -93,9 +93,16 @@ fn instalado_de(app: &AppEscritorio) -> anyhow::Result<PathBuf> {
     Ok(PathBuf::from(ruta))
 }
 
+/// Pasos del front de una app: los `construirFront` de la ficha si los declara; si no, `npm run build` (SG-68 REV-05).
+fn pasos_front(build: Option<&crate::ficha::BloqueBuild>) -> Vec<Vec<String>> {
+    if let Some(b) = build { if !b.construir_front.is_empty() { return b.construir_front.clone(); } }
+    vec![vec!["npm".to_owned(), "run".to_owned(), "build".to_owned()]]
+}
+
 /// Construye el front en el taller y comprueba que dejó lo que `tauri.conf.json` empotra.
+#[allow(clippy::too_many_arguments)]
 fn construir_front(
-    ctx: &Contexto, src_tauri: &Path, front_rel: &str, front: &Path, rutas: &Rutas, raiz: &Path, id: &str,
+    ctx: &Contexto, ficha: &Ficha, src_tauri: &Path, front_rel: &str, front: &Path, rutas: &Rutas, raiz: &Path, id: &str,
 ) -> anyhow::Result<()> {
     let dir_front = en_remoto(&rutas.dir_remoto, front_rel);
     // `node_modules` no viaja por Mutagen: sin `npm ci` en el taller, `vite build` falla con
@@ -104,9 +111,10 @@ fn construir_front(
         let orden = crate::comandos::orden_npm_ci(&rutas.dir_remoto, &rutas.dir_logs, front_rel, id);
         preparar::correr_largo(ctx, &orden, &format!("npm ci ({front_rel})"))?;
     }
-    let paso = vec!["npm".to_owned(), "run".to_owned(), "build".to_owned()];
-    let orden = crate::comandos::orden_construir_front(&dir_front, &rutas.dir_logs, id, &paso, "front");
-    preparar::correr_largo(ctx, &orden, "el front")?;
+    for (i, paso) in pasos_front(ficha.build.as_ref()).iter().enumerate() {
+        let orden = crate::comandos::orden_construir_front(&dir_front, &rutas.dir_logs, id, paso, &format!("front-{i}"));
+        preparar::correr_largo(ctx, &orden, "el front")?;
+    }
 
     // [por que se lee `frontendDist` y no `dist`] Es la fuente de lo que se empotra: hay apps que
     // apuntan a un `ui/` estático y otras al `dist` de OTRO proyecto. Exigir `dist/index.html`
@@ -284,6 +292,14 @@ fn normalizar(ruta: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod pruebas {
+
+    #[test]
+    fn sg68_app_usa_construir_front_de_la_ficha() {
+        let con_build = crate::ficha::BloqueBuild { construir_front: vec![vec!["pnpm".to_owned(), "build".to_owned()]], ..Default::default() };
+        assert_eq!(super::pasos_front(Some(&con_build)), vec![vec!["pnpm".to_owned(), "build".to_owned()]]);
+        assert_eq!(super::pasos_front(None), vec![vec!["npm".to_owned(), "run".to_owned(), "build".to_owned()]]);
+        assert_eq!(super::pasos_front(Some(&crate::ficha::BloqueBuild::default())), vec![vec!["npm".to_owned(), "run".to_owned(), "build".to_owned()]]);
+    }
     use super::*;
 
     #[test]

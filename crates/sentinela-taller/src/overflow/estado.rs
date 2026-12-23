@@ -71,6 +71,11 @@ fn ultimo_en_lineas(texto: &str, proyecto: &str) -> Option<String> {
     })
 }
 
+/// SG-68 REV-06: glibc medida en vivo en la VM de Colab, al final de `overflow.log`.
+pub(super) fn registrar_glibc(worker: &str, proyecto: &str, glibc: &str) {
+    registrar_linea(&[&epoch().to_string(), worker, proyecto, glibc, "glibc-vm", "0", "0", "0", "0", "0", "0"]);
+}
+
 pub(super) fn registrar_suelto(plan: &Plan, resultado: &str, total_s: u64) {
     registrar_linea(&[&epoch().to_string(), "-", &plan.id, &plan.args.join(" "), resultado,
         &total_s.to_string(), "0", "0", "1", "0", "0"]);

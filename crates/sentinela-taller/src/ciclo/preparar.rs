@@ -33,6 +33,11 @@ use super::huella;
 const FRONT: &str = "frontend";
 const DIST_FRONT: &str = "frontend/dist";
 
+/// Carpeta del front según la ficha (`build.front`, o el padre de `distFront`); `frontend` si no hay nada (SG-68 REV-04).
+fn carpeta_front(ficha: &Ficha) -> String {
+    ficha.build.as_ref().map(|b| b.carpeta_front()).unwrap_or_else(|| FRONT.to_owned())
+}
+
 /// glibc de la VM de Colab medida en la Fase 0 de SG-63 (2026-12-23): Ubuntu 24.04 en ambos
 /// lados, glibc 2.39 en la 66 y 2.39 en Colab. Un binario allí compilado solo baja a la
 /// 66 si la glibc de la 66 es igual o más nueva; si no, el frío se compila en la propia 66.
@@ -280,7 +285,7 @@ fn ejecutar_precompilar(
     }
     // Frío en Colab (SG-63 Fase 2): una sola orden de build, target frío en la 66 y glibc
     // compatible (la de la 66 no más vieja que la de la VM, medida en la Fase 0).
-    if sonda.target_frio && sonda.glibc.is_some_and(|g| g >= GLIBC_COLAB) {
+    if sonda.target_frio && comandos::glibc_vm_permite(Some(GLIBC_COLAB), sonda.glibc) {
         if let Some(bin) = binario_colab_candidato(&ficha.precompilar, bins) {
             let argv = &ficha.precompilar[0];
             let t = Instant::now();
@@ -335,9 +340,11 @@ fn leer_env(ficha: &Ficha, raiz: &Path, url_bd: Option<&str>) -> anyhow::Result<
 fn escribir_env_front(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas, raiz: &Path, contenido: &str, modo: Modo) -> anyhow::Result<()> {
     let autologin = ficha.build.as_ref().is_some_and(|b| b.autologin_dev);
     if modo == Modo::Build && !autologin { return Ok(()); }
-    if !raiz.join(FRONT).is_dir() { return Ok(()); }
+    let carpeta = carpeta_front(ficha);
+    // sentinela-ok(path-join-sin-canonicalize): la carpeta viene de la ficha local del proyecto, no de entrada externa
+    if !raiz.join(&carpeta).is_dir() { return Ok(()); }
     let Some(front) = entorno::filtrar_env_front(contenido, autologin) else { return Ok(()); };
-    transporte::escribir_archivo(&ctx.ajustes, &format!("{}/{FRONT}/.env.local", rutas.dir_remoto), &front)
+    transporte::escribir_archivo(&ctx.ajustes, &format!("{}/{carpeta}/.env.local", rutas.dir_remoto), &front)
 }
 
 /// Crea la base de la rama y, si está vacía, le clona el esquema de la de trabajo.
@@ -433,9 +440,11 @@ fn construir_front(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas, raiz: &Path) ->
     // [por que se borra el '.env.local' del 'up' anterior] Mutagen ignora '.env*': un archivo de dev
     // escrito antes sobrevive en el taller y 'vite build' hornearía sus credenciales. Con 'autologinDev'
     // es justo lo que se busca, así que se conserva.
-    if !build.autologin_dev && raiz.join(FRONT).is_dir() {
+    let carpeta = carpeta_front(ficha);
+    // sentinela-ok(path-join-sin-canonicalize): la carpeta viene de la ficha local del proyecto, no de entrada externa
+    if !build.autologin_dev && raiz.join(&carpeta).is_dir() {
         let _ = transporte::correr(&ctx.ajustes.host,
-            &format!("rm -f {}", crate::cita::cita(&format!("{}/{FRONT}/.env.local", rutas.dir_remoto))), &[], &ctx.ajustes);
+            &format!("rm -f {}", crate::cita::cita(&format!("{}/{carpeta}/.env.local", rutas.dir_remoto))), &[], &ctx.ajustes);
     }
     for (i, paso) in build.construir_front.iter().enumerate() {
         let orden = comandos::orden_construir_front(&rutas.dir_remoto, &rutas.dir_logs, &ficha.id, paso, &format!("front-{i}"));

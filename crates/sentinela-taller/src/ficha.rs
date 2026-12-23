@@ -62,8 +62,24 @@ pub struct BloqueBuild {
     pub construir_front: Vec<Argv>,
     #[serde(default)]
     pub dist_front: Option<String>,
+    /// Carpeta del front en el proyecto (`build.front`); si falta se deriva de `distFront`.
+    #[serde(default)]
+    pub front: Option<String>,
     #[serde(default)]
     pub autologin_dev: bool,
+}
+
+impl BloqueBuild {
+    /// Carpeta del front: `front` si la ficha lo declara; si no, el padre de `distFront`
+    /// (`interfaz/dist` → `interfaz`); si no hay ninguno, `frontend` (SG-68 REV-04).
+    pub fn carpeta_front(&self) -> String {
+        if let Some(f) = self.front.as_deref().map(str::trim).filter(|s| !s.is_empty()) { return f.to_owned(); }
+        if let Some(d) = self.dist_front.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let d = d.trim_end_matches('/');
+            if let Some(i) = d.rfind('/') { if i > 0 { return d[..i].to_owned(); } }
+        }
+        "frontend".to_owned()
+    }
 }
 
 /// `bdDesdeLocal`: el proyecto refresca su base del taller desde el portátil y estas tablas se contean.
@@ -346,6 +362,15 @@ impl Ficha {
 
 #[cfg(test)]
 mod pruebas {
+
+    #[test]
+    fn sg68_carpeta_front_desde_front_o_dist() {
+        let por_dist = super::BloqueBuild { dist_front: Some("interfaz/dist".to_owned()), ..Default::default() };
+        assert_eq!(por_dist.carpeta_front(), "interfaz");
+        let declarada = super::BloqueBuild { front: Some("ui".to_owned()), dist_front: Some("interfaz/dist".to_owned()), ..Default::default() };
+        assert_eq!(declarada.carpeta_front(), "ui");
+        assert_eq!(super::BloqueBuild::default().carpeta_front(), "frontend");
+    }
     use super::*;
 
     fn ficha(json: &str) -> anyhow::Result<Ficha> { Ok(serde_json::from_str(json)?) }

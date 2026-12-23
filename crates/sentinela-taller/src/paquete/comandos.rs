@@ -297,6 +297,12 @@ pub fn parsear_sonda_huellas(salida: &str) -> std::collections::BTreeMap<String,
 }
 
 /// Primer 'mayor.menor' con forma de versión en un texto libre (la línea de 'ldd --version').
+/// SG-68 REV-06: ¿puede la 66 ejecutar un binario de una VM con esta glibc?
+/// Solo si la VM es conocida y la 66 no va por detrás; ante la duda se compila en la 66.
+pub fn glibc_vm_permite(vm: Option<(u32, u32)>, dev66: Option<(u32, u32)>) -> bool {
+    matches!((vm, dev66), (Some(v), Some(d)) if d >= v)
+}
+
 pub fn version_glibc(texto: &str) -> Option<(u32, u32)> {
     let mut hallada = None;
     let caracteres: Vec<char> = texto.chars().collect();
@@ -445,6 +451,15 @@ pub fn ruta_en_target(target: &str, bin: &str) -> String {
 
 #[cfg(test)]
 mod pruebas {
+
+    #[test]
+    fn sg68_glibc_vm_permite_solo_si_la_66_no_va_por_detras() {
+        assert!(super::glibc_vm_permite(Some((2, 39)), Some((2, 39))));
+        assert!(super::glibc_vm_permite(Some((2, 39)), Some((2, 40))));
+        assert!(!super::glibc_vm_permite(Some((2, 40)), Some((2, 39))));
+        assert!(!super::glibc_vm_permite(None, Some((2, 39))));
+        assert!(!super::glibc_vm_permite(Some((2, 39)), None));
+    }
     use super::*;
 
     #[test]
