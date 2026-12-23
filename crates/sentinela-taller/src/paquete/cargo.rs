@@ -370,7 +370,11 @@ fn orden_remota(plan: &Plan, ajustes: &Ajustes, bd: &BaseDatos, sqlx_offline: bo
     // Modo sin-espera del overflow (SG-23 + A1.2 + SG-56): si la 66 está ocupada o estos args no
     // se compilaron ya en la 66, sale 76 en el mismo SSH.
     if let Some(umbral) = sin_espera {
-        pasos.push(format!("[ -f {} ] || {{ echo 'sentinela: build frio -> pool' >&2; exit 76; }}", cita(&marca)));
+        // SG-63/SG-56: caliente solo si la marca es de hace <24 h; si no, al pool sin tocar cm-heavy.
+        pasos.push(format!(
+            "[ -f {m} ] && [ $(( $(date +%s) - $(stat -c %Y {m}) )) -lt 86400 ] || {{ echo 'sentinela: build frio -> pool' >&2; exit 76; }}",
+            m = cita(&marca)
+        ));
         entorno.push("CM_HEAVY_SIN_ESPERA=1".to_owned());
         entorno.push(format!("CM_HEAVY_UMBRAL_S={umbral}"));
     }

@@ -155,23 +155,81 @@ fn compilar_exe(ctx: &Contexto, raiz: &Path, src_tauri: &Path, rutas: &Rutas, id
     }
 
     // Cargo corre en el árbol del taller; `--manifest-path` va relativo por eso mismo.
-    let interno = format!(
-        "cd {} && {}{} CARGO_TARGET_DIR={} {} {}",
-        cita(&rutas.dir_remoto), crate::comandos::SIN_RUSTC_WRAPPER, XWIN_CACHE,
-        cita(&rutas.target), ctx.ajustes.lock, unir(&argv),
-    );
+    // SG-63 Fase 4: sonda sin espera (CM_HEAVY_SIN_ESPERA=1). Si la 66 esta libre, compila aqui
+    // sin esperar; si esta ocupada (76), el .exe se compila en el pool (Colab xwin) y baja a la 66,
+    // dejando su fila en motores.log via el overflow. Si el pool no puede, se vuelve a la cola local.
+    let montar = |sin_espera: bool| {
+        let candado = if sin_espera { format!("CM_HEAVY_SIN_ESPERA=1 {}", ctx.ajustes.lock) } else { ctx.ajustes.lock.clone() };
+        format!(
+            "cd {} && {}{} CARGO_TARGET_DIR={} {} {}",
+            cita(&rutas.dir_remoto), crate::comandos::SIN_RUSTC_WRAPPER, XWIN_CACHE,
+            cita(&rutas.target), candado, unir(&argv),
+        )
+    };
     let log = format!("{}/exe-{}.log", rutas.dir_logs, crate::mutagen::slug(id));
-    let orden = format!(
-        "mkdir -p {} && bash -lc {} >> {} 2>&1",
-        cita(&rutas.dir_logs), cita(&interno), cita(&log),
-    );
-    preparar::correr_largo(ctx, &orden, &format!("el .exe (log {log})"))?;
-
+    let montar_orden = |interno: &str| format!("mkdir -p {} && bash -lc {} >> {} 2>&1", cita(&rutas.dir_logs), cita(interno), cita(&log));
     let exe = format!("{}/{TARGET_WINDOWS}/release/{paquete}.exe", rutas.target.trim_end_matches('/'));
+    let sonda = transporte::correr(&ctx.ajustes.host, &montar_orden(&montar(true)), &[], &ctx.ajustes)?;
+    if sonda.codigo == 76 {
+        eprintln!("[app {id}] cm-heavy ocupado ({}); compilo el .exe en el pool sin esperar la cola", titular_de(&sonda.stderr));
+        if compilar_en_pool(ctx, id, raiz, rutas, &argv, &paquete)
+            && transporte::existe(&ctx.ajustes, &exe)? {
+            return Ok(exe);
+        }
+        eprintln!("[app {id}] pool no disponible; vuelvo a compilar en la 66 (en cola)");
+        preparar::correr_largo(ctx, &montar_orden(&montar(false)), &format!("el .exe (log {log})"))?;
+    } else if sonda.codigo != 0 {
+        anyhow::bail!("el .exe (log {log}) falló en {}: {}", ctx.ajustes.host, salida_corta(&sonda));
+    }
     if !transporte::existe(&ctx.ajustes, &exe)? {
         anyhow::bail!("el build terminó pero no dejó {exe}");
     }
     Ok(exe)
+}
+
+/// Titular de `cm-heavy` en un stderr de sonda: la línea `pid=...` si viene; si no, un resumen corto.
+fn titular_de(stderr: &str) -> String {
+    stderr.lines().find(|l| l.contains("pid="))
+        .map_or_else(|| "sin titular visible".to_owned(), |l| l.trim().to_owned())
+}
+
+fn salida_corta(s: &transporte::Salida) -> String {
+    let t = s.stderr.trim();
+    if t.is_empty() { format!("codigo {}", s.codigo) } else { t.to_owned() }
+}
+
+/// SG-63 Fase 4: compila el `.exe` en el pool (Colab xwin via overflow) y lo baja a la 66.
+/// Devuelve `false` ante cualquier fallo: quien llama recompila en la 66 en cola, con el front de alli.
+fn compilar_en_pool(ctx: &Contexto, id: &str, raiz: &Path, rutas: &Rutas, argv: &[String], paquete: &str) -> bool {
+    let args_pool: Vec<String> = argv.iter().skip(1).cloned().collect();
+    let plan = crate::paquete::cargo::Plan {
+        id: id.to_owned(), raiz: raiz.to_path_buf(), rutas: rutas.clone(), args: args_pool,
+        env: Vec::new(), prepath: Vec::new(), nombre_bd: None, base_bd: None, semilla: None,
+    };
+    if !matches!(crate::overflow::despachar(ctx, &plan, ""), Some(Ok(0))) { return false; }
+    descargar_exe_colab(ctx, id, rutas, paquete)
+}
+
+/// Baja el `.exe` recién compilado en alguna sesión del pool a su sitio en la 66 (hecho como en
+/// `preparar::descargar_binario_colab`): valida que sea un PE (`MZ`) antes del `mv` atómico.
+fn descargar_exe_colab(ctx: &Contexto, id: &str, rutas: &Rutas, paquete: &str) -> bool {
+    let destino = format!("{}/{TARGET_WINDOWS}/release/{paquete}.exe", rutas.target.trim_end_matches('/'));
+    let Some((dir_destino, _)) = destino.rsplit_once('/') else { return false };
+    let tmp = format!("{dir_destino}/.{paquete}.nuevo.exe");
+    let seg: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' }).collect();
+    let origen = format!("/content/target/{}/{TARGET_WINDOWS}/release/{paquete}.exe", seg.replace("..", "-"));
+    let mut sesiones: Vec<String> = ctx.taller.overflow.trabajadores.iter()
+        .filter(|w| w.tipo == "colab").map(|w| if w.maquina.is_empty() { "taller-cpu".to_owned() } else { w.maquina.clone() }).collect();
+    if sesiones.is_empty() { sesiones = vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned()]; }
+    let q = |r: &str| crate::cita::cita_remota(r).unwrap_or_else(|_| cita(r));
+    for sesion in &sesiones {
+        let orden = format!(
+            "export PATH=\"$HOME/.local/bin:$HOME/.cargo/bin:$PATH\" PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring; mkdir -p {} && colab download -s {} {} {} && test -s {} && head -c 2 {} | od -An -tx1 | grep -qi '4d.*5a' && mv -f {} {}",
+            q(dir_destino), cita(sesion), cita(&origen), q(&tmp), q(&tmp), q(&tmp), q(&tmp), q(&destino),
+        );
+        if transporte::correr(&ctx.ajustes.host, &orden, &[], &ctx.ajustes).map(|s| s.codigo == 0).unwrap_or(false) { return true; }
+    }
+    false
 }
 
 /// Baja el `.exe` a `~/.local/share/<id>/` del portátil, fuera de la réplica y de `cm-sweep`.
@@ -227,6 +285,12 @@ fn normalizar(ruta: &Path) -> PathBuf {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn titular_sale_del_stderr_de_la_sonda() {
+        assert_eq!(titular_de("en cola pid=4070105 proyecto=x\notra"), "en cola pid=4070105 proyecto=x");
+        assert_eq!(titular_de("sin nada"), "sin titular visible");
+    }
 
     #[test]
     fn el_front_empotrado_se_resuelve_contra_src_tauri() {

@@ -73,6 +73,8 @@ fn informe_remoto(host: &str) -> Result<Vec<Comprobacion>> {
                  echo colab=$(test -f ~/.local/share/python_keyring/keyring_pass.cfg && echo ok || echo falta); \
                  echo colab_cu=$(PATH=\"$HOME/.local/bin:$PATH\" PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring colab usage 2>/dev/null | tr '\\n' '|' | sed 's/|$//' || echo sin-datos); \
 
+                 echo ram_mb=$(free -m | awk '/^Mem:/ {print $7}' 2>/dev/null); \
+                 echo mutagen=$(pgrep -c mutagen-agent 2>/dev/null || echo 0); \
                  echo bucles=$(pgrep -u dev -f 'bash -c ([u]ntil|[w]hile).*sleep' 2>/dev/null | wc -l); \
                  echo lentos=$(test -f ~/.local/share/cm-heavy/esperas.log && tail -n 200 ~/.local/share/cm-heavy/esperas.log | awk '/estado=fin/ { for(i=1;i<=NF;i++) if ($i ~ /^espera=[0-9]+s$/) { s=$i; gsub(/[^0-9]/,\"\",s); if (s+0 >= 300) c++ } } END { print c+0 }' || echo 0)";
     let salida = std::process::Command::new(crate::transporte::cliente())
@@ -92,13 +94,22 @@ fn interpretar(texto: &str) -> Vec<Comprobacion> {
     for linea in texto.lines() {
         let Some((clave, valor)) = linea.trim().split_once('=') else { continue };
         let ok = match clave {
-            "disco" => valor.parse::<u64>().is_ok_and(|gb| gb >= 15),
-            "lentos" | "colab_cu" | "bucles" => true,
+            "disco" => valor.parse::<u64>().is_ok_and(|gb| gb >= 60),
+            "lentos" | "colab_cu" | "bucles" | "ram_mb" | "mutagen" => true,
 
             _ => valor == "ok",
         };
         let detalle = match clave {
-            "disco" => format!("{valor} GB libres (mínimo 15)"),
+            "disco" => match valor.parse::<u64>().unwrap_or(0) {
+                n if n >= 80 => format!("{n} GB libres (objetivo SG-65 >=80 para Coolify)"),
+                n if n >= 60 => format!("{n} GB libres (aviso: bajo el objetivo de 80 GB; recolecta cache)"),
+                n => format!("{n} GB libres (poda progresiva activa bajo 60 GB)"),
+            },
+            "ram_mb" => match valor.parse::<u64>().unwrap_or(0) {
+                n if n >= 3072 => format!("{n} MB disponibles (cm-heavy pide 3072)"),
+                n => format!("{n} MB disponibles (aviso: cm-heavy pide 3072; cierra sesiones --dev ociosas)"),
+            },
+            "mutagen" => format!("{valor} agentes mutagen-agent en dev66 (pausa los proyectos sin actividad)"),
             "colab" => if valor == "ok" { "keyring OAuth presente en dev66".into() } else { "falta keyring en dev66 (`sentinela colab status`)".into() },
             "colab_cu" => valor.replace('|', " | "),
 
@@ -409,13 +420,13 @@ mod pruebas {
     }
 
     #[test]
-    fn el_informe_remoto_se_lee_y_el_disco_bajo_15_falla() {
+    fn el_informe_remoto_se_lee_y_el_disco_bajo_60_falla() {
         let lista = interpretar("cmheavy=ok\ntaller=ok\ntarget=falta\ndisco=12\n");
         assert_eq!(lista.len(), 4);
         assert!(lista.iter().find(|c| c.nombre == "cmheavy").is_some_and(|c| c.ok));
         assert!(lista.iter().find(|c| c.nombre == "target").is_some_and(|c| !c.ok));
         assert!(lista.iter().find(|c| c.nombre == "disco").is_some_and(|c| !c.ok), "12 GB no llega al suelo");
-        let sano = interpretar("disco=25\n");
+        let sano = interpretar("disco=85\n"); // SG-65: sano = sobre el objetivo de 80 GB
         assert!(sano.iter().all(|c| c.ok));
     }
 

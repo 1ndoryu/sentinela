@@ -102,7 +102,8 @@ fn comando(cli: Cli) -> i32 {
             };
             con_bloqueo(&id, || mando::up(&args))
         }
-        Comando::Stop { id, area } => con_bloqueo(&id, || mando::stop(&id, &area)),
+        Comando::Stop { id, area, ociosos } => stop_despacho(id, area, ociosos),
+        Comando::Precalentar { proyecto, todos, instalar_cron } => mando::precalentar(proyecto.as_deref(), todos, instalar_cron, &None),
         Comando::Status { id, con_ignorados, area } => mando::status(id.as_deref(), con_ignorados, &area),
         Comando::Logs { id, lineas, area } => mando::logs(&id, lineas, &area),
         Comando::Open { id, area } => mando::open(&id, &area),
@@ -183,6 +184,15 @@ fn cola() -> i32 {
     match sentinela_taller::config::ajustes() {
         Ok(a) => remoto::delegar(&a.host, &format!("{} cola", remoto::SENTINELA_REMOTO), &[]),
         Err(e) => { eprintln!("sentinela: {e}"); 2 }
+    }
+}
+
+/// `stop [<id>] [--ociosos]`: con id manda el bloqueo por proyecto; sin id, solo ociosos.
+fn stop_despacho(id: Option<String>, area: Option<String>, ociosos: bool) -> i32 {
+    match (id, ociosos) {
+        (Some(id), _) => con_bloqueo(&id, || mando::stop(&id, &area)),
+        (None, true) => mando::stop_ociosos(&area),
+        (None, false) => { eprintln!("sentinela: stop sin <id> (usa --ociosos para las sesiones --dev ociosas)"); 2 }
     }
 }
 

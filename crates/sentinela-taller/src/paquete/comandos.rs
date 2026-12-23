@@ -24,15 +24,15 @@ pub const SQLX_OFFLINE: &str = "SQLX_OFFLINE=true ";
 pub const SIN_RUSTC_WRAPPER: &str = "RUSTC_WRAPPER= ";
 
 /// Prefijo de compilación en la 66 (Fase 2): activa `sccache` solo si el taller lo tiene
-/// instalado (`~/.local/bin/sccache`, caché en `~/.local/share/sccache` con tope de 50 GB)
+/// instalado (`~/.local/bin/sccache`, caché en `~/.local/share/sccache` con tope de 80 GB (SG-65: presupuesto de cache de la flota))
 /// y, si se pide, `lld` para el target GNU vía `CARGO_TARGET_*_RUSTFLAGS` (no toca otros
 /// targets). Es un grupo `{ ...; }` para poder encadenarlo con `&&` o `;` según la orden.
 pub fn prefijo_rustc(con_lld: bool) -> String {
-    let mut s = String::from("{ if command -v sccache >/dev/null 2>&1; then export RUSTC_WRAPPER=sccache SCCACHE_DIR=\"$HOME/.local/share/sccache\" SCCACHE_CACHE_SIZE=50G; else export RUSTC_WRAPPER=; fi;");
+    let mut s = String::from("{ if command -v sccache >/dev/null 2>&1; then export RUSTC_WRAPPER=sccache SCCACHE_DIR=\"$HOME/.local/share/sccache\" SCCACHE_CACHE_SIZE=80G; else export RUSTC_WRAPPER=; fi;");
     if con_lld {
         s.push_str(" if command -v ld.lld >/dev/null 2>&1; then export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=\"-C link-arg=-fuse-ld=lld\"; fi;");
     }
-    s.push_str(" }");
+    s.push_str(" export CARGO_PROFILE_DEV_DEBUG=line-tables-only; }");
     s
 }
 
@@ -60,13 +60,15 @@ pub fn herramienta_en_taller(nombre: &str) -> bool {
 /// Aplica a un `Command` del taller el mismo prefijo que `prefijo_rustc` anuncia por ssh:
 /// `sccache` solo si está instalado y `lld` solo si `con_lld` y existe `ld.lld`.
 pub fn aplicar_prefijo_rustc(cmd: &mut std::process::Command, con_lld: bool) {
+    // SG-65: mismo perfil rapido que anuncia `prefijo_rustc` por ssh (una sola fuente).
+    cmd.env("CARGO_PROFILE_DEV_DEBUG", "line-tables-only");
     if herramienta_en_taller("sccache") {
         cmd.env("RUSTC_WRAPPER", "sccache");
         if let Some(casa) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
             let dir = std::path::PathBuf::from(casa).join(".local").join("share").join("sccache");
             cmd.env("SCCACHE_DIR", dir);
         }
-        cmd.env("SCCACHE_CACHE_SIZE", "50G");
+        cmd.env("SCCACHE_CACHE_SIZE", "80G");
     } else {
         cmd.env("RUSTC_WRAPPER", "");
     }
@@ -346,7 +348,7 @@ fn etiqueta_npm(sub: &str) -> String {
 pub fn orden_npm_ci(dir_remoto: &str, dir_logs: &str, sub: &str, proyecto: &str) -> String {
     let dir = if sub == "." { dir_remoto.to_owned() } else { format!("{}/{}", dir_remoto.trim_end_matches('/'), sub) };
     let interno = format!(
-        "{PATH_NODE}set -eo pipefail; cd {}; h=$(sha256sum package-lock.json | cut -d' ' -f1); \
+        "{PATH_NODE}export npm_config_cache=\"$HOME/.local/share/npm-cache\"; set -eo pipefail; cd {}; h=$(sha256sum package-lock.json | cut -d' ' -f1); \
          if [ \"$(cat node_modules/.taller-lock-sha256 2>/dev/null)\" = \"$h\" ]; then echo 'npm ci: al dia'; \
          else npm ci && mkdir -p node_modules && echo \"$h\" > node_modules/.taller-lock-sha256; fi",
         cita(&dir),

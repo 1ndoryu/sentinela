@@ -23,7 +23,7 @@ use crate::{cola, disco};
 /// Valores del contrato sin variables de entorno. El script `cm-heavy` los exporta a veces con
 /// otro valor (p. ej. `CM_HEAVY_MIN_DISK_GB=25` en la 66); por eso las pruebas miran estas
 /// constantes y no `Config::default()`, que depende del entorno de quien lanza el test.
-pub const MIN_MB_POR_DEFECTO: u64 = 4096;
+pub const MIN_MB_POR_DEFECTO: u64 = 3072;
 pub const MIN_DISCO_POR_DEFECTO: u64 = 15;
 pub const ESPERA_POR_DEFECTO_S: u64 = 900;
 pub const ESPERA_MAX_POR_DEFECTO_S: u64 = 14400;
@@ -449,7 +449,7 @@ mod pruebas {
         // Los valores por defecto son los de producción. Si alguien los cambia, esta prueba lo
         // dice: un 4096 que pasa a 6144 deja fuera builds que sí caben. Se miran las constantes
         // porque en la 66 cm-heavy exporta CM_HEAVY_MIN_DISK_GB=25 antes de lanzar el test.
-        assert_eq!(MIN_MB_POR_DEFECTO, 4096);
+        assert_eq!(MIN_MB_POR_DEFECTO, 3072); // SG-65: bajado de 4096 (taller.slice protege Coolify)
         assert_eq!(MIN_DISCO_POR_DEFECTO, 15);
         assert_eq!(ESPERA_POR_DEFECTO_S, 900);
         assert_eq!(OBJETIVO_LIMPIEZA_POR_DEFECTO, 22);

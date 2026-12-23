@@ -115,6 +115,12 @@ fn puerto_escucha(puerto: u16) -> bool {
     std::net::TcpStream::connect_timeout(&destino, Duration::from_millis(300)).is_ok()
 }
 
+/// Flags de desacople del ssh del tunel en Windows (SG-66): DETACHED_PROCESS |
+/// CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW. Sin ellos, el ssh hereda los handles
+/// del pipe del padre y PowerShell no ve EOF aunque `sentinela up` ya haya salido.
+#[cfg(windows)]
+const FLAGS_DESACOPLE: u32 = 0x0000_0008 | 0x0000_0200 | 0x0800_0000;
+
 pub fn abrir(ajustes: &Ajustes, args: &[String], log: &Path, espera: Duration) -> anyhow::Result<Option<Tunel>> {
     // El host lo puso quien armó los args; aquí se comprueba otra vez que sea el del taller.
     if !crate::transporte::host_permitido(&ajustes.host, &ajustes.host) {
@@ -124,7 +130,14 @@ pub fn abrir(ajustes: &Ajustes, args: &[String], log: &Path, espera: Duration) -
     let archivo = std::fs::OpenOptions::new().create(true).append(true).open(log)
         .map_err(|e| anyhow::anyhow!("no se pudo abrir {}: {e}", log.display()))?;
     let err = archivo.try_clone()?;
-    let hijo = Command::new(crate::transporte::cliente())
+    let mut orden_tunel = Command::new(crate::transporte::cliente());
+    // SG-66: proceso desacoplado en Windows; sus stdio ya van al log y a null, nunca al pipe del padre.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        orden_tunel.creation_flags(FLAGS_DESACOPLE);
+    }
+    let hijo = orden_tunel
         .args(args)
         .stdin(Stdio::null()).stdout(Stdio::from(archivo)).stderr(Stdio::from(err))
         .spawn()
@@ -223,6 +236,12 @@ mod pruebas {
         let orden = "ssh -L 3100:127.0.0.1:3100 -o ControlPath=none -L 3101:127.0.0.1:3101 dev66";
         assert_eq!(cuenta_reenvios(orden, "-L"), 2);
         assert_eq!(cuenta_reenvios(orden, "-R"), 0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn sg66_flags_de_desacople() {
+        assert_eq!(FLAGS_DESACOPLE, 0x0800_0208);
     }
 
     #[test]

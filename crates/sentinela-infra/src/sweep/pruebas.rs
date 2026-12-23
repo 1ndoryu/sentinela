@@ -61,11 +61,11 @@ use super::*;
         // El nivel se fija a mano: `Barrido::nuevo` lo saca del disco libre de la máquina y la
         // prueba pasaría o fallaría según lo llena que esté el taller.
         let c = config();
-        assert_eq!(umbral_target(Nivel::Mantenimiento, Path::new("/t/proyecto_main"), &c), 48);
+        assert_eq!(umbral_target(Nivel::Mantenimiento, Path::new("/t/proyecto_main"), &c), 8760); // SG-65: _main no caduca por edad
         assert_eq!(umbral_target(Nivel::Mantenimiento, Path::new("/t/proyecto_feature"), &c), 12);
         // Sin `_<rama>` se trata como principal: conservador.
-        assert_eq!(umbral_target(Nivel::Mantenimiento, Path::new("/t/suelto"), &c), 48);
-        // En aviso la principal baja a 12 y la rama a 2, que es lo que usa `limpiar_targets`.
-        assert_eq!(umbral_target(Nivel::Aviso, Path::new("/t/proyecto_main"), &c), 12);
+        assert_eq!(umbral_target(Nivel::Mantenimiento, Path::new("/t/suelto"), &c), 8760);
+        // En aviso la principal sigue protegida (SG-65) y la rama baja a 2, que es lo que usa `limpiar_targets`.
+        assert_eq!(umbral_target(Nivel::Aviso, Path::new("/t/proyecto_main"), &c), 8760); // SG-65: ni en aviso caduca _main
         assert_eq!(umbral_target(Nivel::Aviso, Path::new("/t/proyecto_feature"), &c), 2);
     }

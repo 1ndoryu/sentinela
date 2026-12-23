@@ -223,6 +223,8 @@ fn ejecutar_en(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverflow, cfg: &Overfl
 }
 
 pub(super) fn clasificar(codigo: i32, cola: &str) -> Clase {
+    // SG-53: celda muda cortada por el vigilante de salida; es infra en este trabajador, no un reintento a ciegas.
+    if cola.contains("__SENTINELA_COLAB_STALL__") { return Clase::Infra; }
     if es_cuota_agotada(cola) { return Clase::CuotaAgotada; }
     match codigo {
         0 => Clase::Codigo(0),
@@ -291,6 +293,11 @@ mod pruebas {
     use super::*;
 
     #[test]
+fn sg53_stall_es_infra() {
+    assert_eq!(clasificar(0, "__SENTINELA_COLAB_STALL__=1 sin salida"), Clase::Infra);
+    assert_eq!(clasificar(0, "todo bien"), Clase::Codigo(0));
+}
+#[test]
     fn clasifica_codigo_e_infraestructura() {
         assert_eq!(clasificar(0, ""), Clase::Codigo(0));
         assert_eq!(clasificar(101, "error[E0308]: mismatched types"), Clase::Codigo(101));

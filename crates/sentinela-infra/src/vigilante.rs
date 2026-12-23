@@ -56,6 +56,14 @@ impl Registro {
     }
 }
 
+/// SG-65 Fase 5: una sesion `--dev` no permanente se apaga tras inactividad configurable
+/// (SENTINELA_DEV_IDLE_H, 6 h). Las registradas en `supervisar/` son permanentes: ni se miran.
+pub fn dev_ociosa(sesion: &str, actividad: u64, ahora: u64, umbral_h: u64, comando: &str, registrada: bool) -> bool {
+    if registrada || actividad == 0 || !sesion.starts_with("dev-") { return false; }
+    let es_dev = ["vite", "npm run dev", "pnpm dev", "bun run dev", "yarn dev"].iter().any(|m| comando.contains(m));
+    es_dev && ahora.saturating_sub(actividad) > umbral_h.saturating_mul(3600)
+}
+
 /// Estado de una pasada del vigilante.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Pasada {
@@ -64,6 +72,7 @@ pub struct Pasada {
     pub sin_directorio: usize,
     pub fallidas: usize,
     pub vivas: usize,
+    pub apagadas_ociosas: usize,
 }
 
 /// Una pasada: recorre los registros y recrea lo que falte.
@@ -106,6 +115,7 @@ pub fn pasada(dir_registros: &Path, log: &mut dyn FnMut(&str)) -> Pasada {
             }
         }
     }
+    estado.apagadas_ociosas = apagar_dev_ociosas(dir_registros, log);
     estado
 }
 
@@ -125,7 +135,7 @@ pub fn ejecutar() -> i32 {
         }
     };
     let pasada = pasada(&registros, &mut anotar);
-    if pasada.recreadas + pasada.fallidas + pasada.ilegibles > 0 {
+    if pasada.recreadas + pasada.fallidas + pasada.ilegibles + pasada.apagadas_ociosas > 0 {
         anotar(&format!(
             "pasada: {} recreadas, {} vivas, {} sin directorio, {} ilegibles, {} fallidas",
             pasada.recreadas, pasada.vivas, pasada.sin_directorio, pasada.ilegibles, pasada.fallidas,
@@ -133,6 +143,38 @@ pub fn ejecutar() -> i32 {
     }
     crate::colab_vigia::vigilar(&casa, &mut anotar);
     0
+}
+
+/// Apaga las sesiones `--dev` ociosas no registradas. Devuelve cuantas cerro.
+fn apagar_dev_ociosas(dir_registros: &Path, log: &mut dyn FnMut(&str)) -> usize {
+    let registradas: std::collections::HashSet<String> = std::fs::read_dir(dir_registros)
+        .map(|e| e.flatten().filter_map(|en| en.file_name().to_str().map(str::to_owned))
+            .filter_map(|n| n.strip_suffix(".sh").map(str::to_owned)).collect())
+        .unwrap_or_default();
+    let salida = std::process::Command::new("tmux")
+        .args(["list-sessions", "-F", "#{session_name}\t#{session_activity}"])
+        .output();
+    let Ok(salida) = salida else { return 0 };
+    if !salida.status.success() { return 0; }
+    let texto = String::from_utf8_lossy(&salida.stdout);
+    let ahora = crate::ahora();
+    let umbral_h: u64 = std::env::var("SENTINELA_DEV_IDLE_H").ok().and_then(|v| v.parse().ok()).unwrap_or(6);
+    let mut cerradas = 0;
+    for linea in texto.lines() {
+        let mut p = linea.split('\t');
+        let (Some(sesion), Some(act)) = (p.next(), p.next()) else { continue };
+        let Ok(act) = act.trim().parse::<u64>() else { continue };
+        let cmd = std::process::Command::new("tmux")
+            .args(["display-message", "-p", "-t", sesion, "#{pane_start_command}"])
+            .output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+        if !dev_ociosa(sesion.trim(), act, ahora, umbral_h, &cmd, registradas.contains(sesion.trim())) { continue; }
+        let r = std::process::Command::new("tmux").args(["kill-session", "-t", sesion.trim()]).status();
+        if r.is_ok_and(|s| s.success()) {
+            cerradas += 1;
+            log(&format!("{}: sesion --dev ociosa apagada (sin actividad >{umbral_h} h, no permanente)", sesion.trim()));
+        }
+    }
+    cerradas
 }
 
 fn rotar(log: &Path, limite: u64) {
@@ -200,6 +242,16 @@ mod pruebas {
         let ruta = dir.join("sesion.sh");
         let _ = std::fs::write(&ruta, contenido);
         ruta
+    }
+
+    #[test]
+    fn sg65_dev_ociosa_respeta_permanentes_y_actividad() {
+        let ahora = 1_000_000;
+        assert!(super::dev_ociosa("dev-x", 100, ahora, 6, "vite", false));
+        assert!(!super::dev_ociosa("dev-x", 100, ahora, 6, "vite", true), "permanente registrada");
+        assert!(!super::dev_ociosa("dev-x", 999_999, ahora, 6, "vite", false), "con actividad reciente");
+        assert!(!super::dev_ociosa("dev-x", 100, ahora, 6, "sleep 5", false), "no es --dev");
+        assert!(!super::dev_ociosa("otra", 100, ahora, 6, "vite", false));
     }
 
     #[test]

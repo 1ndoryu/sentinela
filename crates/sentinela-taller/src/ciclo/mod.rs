@@ -14,6 +14,7 @@ pub mod cloudflare;
 pub mod estado_arranque;
 pub mod huella;
 pub mod mando;
+pub mod precalentar;
 pub mod preparar;
 pub mod publicar;
 

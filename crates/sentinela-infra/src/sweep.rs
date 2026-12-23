@@ -55,9 +55,9 @@ impl Config {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/home/dev"));
         Self {
-            objetivo_gb: numero("CM_SWEEP_OBJETIVO_GB", 25),
-            suelo_gb: numero("CM_SWEEP_SUELO_GB", 15),
-            techo_gb: numero("CM_SWEEP_TECHO_GB", 96),
+            objetivo_gb: numero("CM_SWEEP_OBJETIVO_GB", 80),
+            suelo_gb: numero("CM_SWEEP_SUELO_GB", 60),
+            techo_gb: numero("CM_SWEEP_TECHO_GB", 65),
             max_proyecto_gb: numero("CM_SWEEP_MAX_PROYECTO_GB", 16),
             max_proyecto_h: numero("CM_SWEEP_MAX_PROYECTO_H", 2),
             umbral_h: numero("CM_SWEEP_UMBRAL_H", 1440),
@@ -131,7 +131,9 @@ impl Nivel {
 fn umbral_target(nivel: Nivel, ruta: &Path, config: &Config) -> u64 {
     let nombre = ruta.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let rama = nombre.rsplit_once('_').map(|(_, r)| r).unwrap_or("main");
-    if rama == "main" || rama == "master" { nivel.umbrales(config).target }
+    // SG-65: el target <proy>_main de un proyecto activo no caduca por edad (1 ano de margen);
+    // solo cede en el suelo (libre <60 GB), donde poda_gradual recorta del mas viejo al mas nuevo.
+    if rama == "main" || rama == "master" { nivel.umbrales(config).target.max(8760) }
     else if nivel == Nivel::Aviso { 2 }
     else { config.umbral_rama_h }
 }

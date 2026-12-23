@@ -142,6 +142,8 @@ pub fn entorno(cargo_toml: Option<&str>, rama: &str, base_forzada: Option<&str>,
     let Some((usuario, socket)) = bd else { return Ok((salida, None)); };
     let url = url_base(usuario, socket, &nombre);
     salida.insert("DATABASE_URL".to_owned(), url.clone());
+    // SG-65 Fase 5: pool acotado del taller si el backend lo lee; una clave de la ficha manda.
+    salida.entry("DATABASE_MAX_CONNECTIONS".to_owned()).or_insert_with(|| "5".to_owned());
     Ok((salida, Some(nombre)))
 }
 

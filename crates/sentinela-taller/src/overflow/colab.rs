@@ -210,8 +210,10 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
          rm -f \"$TAR\"; \
          printf '%s' {b64} | base64 -d > \"$SCR\"; \
          correr_celda() {{ cat \"$SCR\" | timeout {timeout_s} colab exec -s {ses} --timeout 0; }}; \
-         correr_celda 2>&1 | tee \"$LOG\" || true; \
-         if ! grep -q '__SENTINELA_COLAB_RC__=' \"$LOG\"; then \
+         STALL_S=${{SENTINELA_COLAB_STALL_S:-240}}; : > \"$LOG\"; correr_celda > \"$LOG\" 2>&1 & PID_CELDA=$!; ULT=$(date +%s); TAM=0; INI=$ULT;; \
+         while kill -0 $PID_CELDA 2>/dev/null; do sleep 15; TAM_N=$(wc -c < \"$LOG\" 2>/dev/null || echo 0); if [ \"$TAM_N\" != \"$TAM\" ]; then TAM=$TAM_N; ULT=$(date +%s); fi; SIN=$(( $(date +%s) - ULT )); if [ $SIN -ge $STALL_S ]; then echo \"__SENTINELA_COLAB_STALL__=1 sin salida en ${{SIN}}s\" >> \"$LOG\"; kill $PID_CELDA 2>/dev/null; sleep 2; kill -9 $PID_CELDA 2>/dev/null; break; fi; if [ $((SIN % 60)) -lt 15 ]; then echo \"[colab] celda en curso en {ses}: ${{SIN}}s sin salida nueva\" >&2; fi; done;; \
+         wait $PID_CELDA 2>/dev/null || true; cat \"$LOG\"; \
+         if grep -q '__SENTINELA_COLAB_STALL__=1' \"$LOG\"; then echo 'colab: celda muda cortada por stall (SG-53); sin reintento a ciegas' >&2; elif ! grep -q '__SENTINELA_COLAB_RC__=' \"$LOG\"; then \
            if ! colab status -s {ses} 2>&1 | grep -qiE 'not found|error'; then \
              echo 'colab: reconectando websocket (reintento 1/1)...' >&2; \
              correr_celda 2>&1 | tee \"$LOG\" || true; \
@@ -238,7 +240,10 @@ pub(crate) fn script_colab_remoto(id: &str, dir_local: &str, jobs: u64, plan: &P
            rustup target add x86_64-pc-windows-msvc >/dev/null 2>&1; \
            cargo install --locked cargo-xwin >/dev/null 2>&1; \
          fi; export XWIN_CACHE_DIR=/content/xwin-cache; "
-    } else { "" };
+    } else {
+        // SG-65: en Colab tambien ld.lld en builds Linux (xwin usa su propio enlazador arriba).
+        "command -v ld.lld >/dev/null 2>&1 && export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=\"-C link-arg=-fuse-ld=lld\"; "
+    };
     let clippy_setup = if plan.args.iter().take(2).any(|a| a == "clippy") {
         "rustup component add clippy >/dev/null 2>&1 || /content/cargo/bin/rustup component add clippy >/dev/null 2>&1 || true; "
     } else { "" };
@@ -254,7 +259,7 @@ fn script_colab_shell(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sq
              export CARGO_HOME=/content/cargo RUSTUP_HOME=/content/rustup \
                     PATH=/content/target/{seguro}/release-rapido:/content/target/{seguro}/release:/content/node22/bin:/content/cargo/bin:$PATH \
                     CARGO_TARGET_DIR=/content/target/{seguro} TMPDIR=/tmp RUSTC_WRAPPER= CARGO_BUILD_JOBS={jobs} \
-                    NO_COLOR=1 CARGO_TERM_PROGRESS_WHEN=never; \
+                    NO_COLOR=1 CARGO_TERM_PROGRESS_WHEN=never CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_INCREMENTAL=0; \
              if [ ! -x /content/node22/bin/node ] && ! command -v node >/dev/null 2>&1; then mkdir -p /content/node22; curl -sL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.gz | tar -xz -C /content/node22 --strip-components=1; fi; \
              if [ ! -x /content/cargo/bin/cargo ]; then \
                if [ -f /content/drive/MyDrive/sentinela-colab/cargo-cache.tar ]; then \

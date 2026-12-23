@@ -67,6 +67,22 @@ pub fn stop(id: &str, area: &Option<String>) -> i32 {
     }
 }
 
+/// `precalentar [proyecto|--todos] [--instalar-cron]` (SG-65).
+pub fn precalentar(proyecto: Option<&str>, todos: bool, instalar_cron: bool, area: &Option<String>) -> i32 {
+    match contexto(area) {
+        Ok(ctx) => imprimir(sentinela_taller::ciclo::precalentar::ejecutar(&ctx, proyecto, todos, instalar_cron)),
+        Err(c) => c,
+    }
+}
+
+/// `stop --ociosos` (SG-65).
+pub fn stop_ociosos(area: &Option<String>) -> i32 {
+    match contexto(area) {
+        Ok(ctx) => imprimir(sentinela_taller::ciclo::mando::parar_ociosos(&ctx)),
+        Err(c) => c,
+    }
+}
+
 pub fn status(id: Option<&str>, con_ignorados: bool, area: &Option<String>) -> i32 {
     match contexto(area) {
         Ok(ctx) => imprimir(ciclo::mando::status(&ctx, id, con_ignorados)),

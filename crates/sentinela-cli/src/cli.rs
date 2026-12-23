@@ -175,6 +175,17 @@ pub enum Comando {
     },
     /// Foto rapida de la cola pesada: titular, esperas y expiraciones (SG-15).
     Cola,
+    /// Deja proyectos listos sin arrancar sus servicios (SG-65: _bin, target y dist al dia).
+    Precalentar {
+        /// Proyecto concreto; sin el y sin --todos no hace nada.
+        proyecto: Option<String>,
+        /// Todos los activos; se salta si cm-heavy esta ocupado o la 66 va cargada.
+        #[arg(long)]
+        todos: bool,
+        /// Instala el cron nocturno en dev66 (03:17, cortes de la propia orden).
+        #[arg(long = "instalar-cron")]
+        instalar_cron: bool,
+    },
     /// Sesion RAM local del portatil: `ram up|down|status|limpiar` (SG-22/L1, SG-30).
     #[command(subcommand)]
     Ram(RamComando),
@@ -263,7 +274,11 @@ pub enum Comando {
     },
     /// Para las sesiones del proyecto y cierra sus túneles.
     Stop {
-        id: String,
+        /// Proyecto a parar; omitible solo con --ociosos.
+        id: Option<String>,
+        /// Baja las sesiones --dev no permanentes ociosas (>6 h) sin pedir id (SG-65).
+        #[arg(long)]
+        ociosos: bool,
         #[arg(long)]
         area: Option<String>,
     },

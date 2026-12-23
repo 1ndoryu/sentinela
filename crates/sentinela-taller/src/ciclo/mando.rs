@@ -84,6 +84,9 @@ fn cerrar_en_puertos(ctx: &Contexto, pares: &[(u16, u16)], inversos: &[(u16, u16
 /// [por que sin la puerta de `usa_tunel`] Un proyecto que dejó de usar túnel conserva los ssh de
 /// cuando sí lo usaba, y el estado solo guarda el pid del modo efectivo. Sin cerrarlos, el `up`
 /// siguiente choca en el puerto local con `ExitOnForwardFailure`.
+/// `stop --ociosos` (SG-65): delega en `precalentar` (ahi vive la regla pura de ocio).
+pub fn parar_ociosos(ctx: &Contexto) -> Informe { super::precalentar::parar_ociosos(ctx) }
+
 pub fn stop(ctx: &Contexto, id: &str) -> Informe {
     match intentar_stop(ctx, id) {
         Ok(r) => r,

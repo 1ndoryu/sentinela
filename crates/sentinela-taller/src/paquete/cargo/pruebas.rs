@@ -112,8 +112,9 @@ fn la_sonda_pide_marca_caliente_de_estos_args() {
     let marca = marca_caliente(&p);
     assert!(marca.starts_with("/var/tmp/glory-target/app_main/.sentinela-caliente-") && marca.len() == "/var/tmp/glory-target/app_main/.sentinela-caliente-".len() + 16, "{marca}");
     assert!(orden.contains("[ -f "), "{orden}");
+    assert!(orden.contains("-lt 86400"), "marca de menos de 24 h: {orden}");
     assert!(orden.contains("rc=$?; touch ") && orden.contains("exit $rc"), "{orden}");
-    assert_eq!(orden.matches(&marca).count(), 2, "marca en sonda y touch: {orden}");
+    assert_eq!(orden.matches(&marca).count(), 3, "marca en sonda y touch: {orden}");
     assert!(!orden.contains("[ -d "), "{orden}");
     // Args distintos no comparten marca: un `--no-default-features` no hereda la calidez de `test`.
     assert_ne!(marca_caliente(&plan(&["test"])), marca);
@@ -135,7 +136,8 @@ fn sin_base_de_datos_la_orden_no_lleva_sqlx_ni_url() {
     assert!(!orden.contains("DATABASE_URL"), "{orden}");
     assert!(!orden.contains("SQLX_OFFLINE"), "{orden}");
     assert!(orden.starts_with("bash -lc "), "{orden}");
-    assert!(orden.contains("command -v sccache") && orden.contains("SCCACHE_CACHE_SIZE=50G"), "{orden}");
+    assert!(orden.contains("CARGO_PROFILE_DEV_DEBUG=line-tables-only"), "{orden}");
+    assert!(orden.contains("command -v sccache") && orden.contains("SCCACHE_CACHE_SIZE=80G"), "{orden}");
 }
 
 #[test]
