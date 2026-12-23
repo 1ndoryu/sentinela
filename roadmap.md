@@ -19,7 +19,7 @@ Deploys Rust: `coolify-manager deploy-service --image` (Sengi + GHCR, pull `5 s`
 Planes archivados Pistas 1–5 (`SG-22`, `SG-23`, `SG-24`, `CM-BUILD-EFIMERO`); evidencia en
 `Agente/completados/tareas-2026-12-21.md` y `Agente/completados/tareas-2026-12-22.md`. Estado del
 gate (2026-12-23): `sentinela check` `0` hallazgos; binarios nuevos instalados en 66 (`self-install`)
-y portátil (`build-exe.yml` run `51347741812`, sha256 `sha256 del artefacto verificado`);
+y portátil (`build-exe.yml` run `51347741812`);
 guard en `bloqueo`, hooks globales y `PreToolUse` activos. En OpenCode V2 el plugin local
 `sentinela.guardia` (`~/.config/opencode/plugins/sentinela-guardia.js`, hooks `execute.before` y
 `shell.create.before` → `sentinela guardia hook-claude`) bloquea `shell` directo, `tools.shell`
@@ -35,21 +35,9 @@ Al cierre del 2026-12-23: `SG-63`..`SG-75` completadas y archivadas (evidencia e
 
 ## Pendientes
 
+- [ ] `SG-76` — **Corregir falsos `STALL` de `SG-53` en Colab (`PYTHONUNBUFFERED=1`, streaming real en vivo y latido de 0 % CPU en la VM).** Plan en `Agente/planes/plan-colab-stall-y-validador-config-2026-12-23.md`. Evidencia (2026-12-23): `rd-i2-3-09pub.sh` en `replica-sonido` falló 4 veces seguidas por `infra` a los 306–386 s (`overflow.log` `1798045823..1798047018`, `boot=0`, `upload=0`, VM ya caliente) porque `scripts/colab-dev66.sh:26-29` redirige `colab exec` (Python) a `$LOG` sin `PYTHONUNBUFFERED=1` (block buffering 8 KB), silencia el preámbulo en `overflow/colab.rs:255-266` y solo hace `cat "$LOG"` al terminar. Hecho cuando: (1) `colab-dev66.sh` ejecute `colab exec` sin buffering y emita `$LOG` en vivo; (2) `script_colab_shell` imprima etapas de preámbulo y emita latido ligero (`sleep 30` ligado a `kill -0 $CMD_PID`, sin quemar CPU); (3) exista `[overflow] stall_s` y `--stall-s` (sin tocar `~/.profile` de `dev66`), con pruebas y corrida real >400 s en verde. · prioridad: alta · urgencia: alta
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+- [ ] `SG-77` — **Auditor automático de malas configuraciones de proyectos en `doctor`, `problemas` y `alta`.** Plan en `Agente/planes/plan-colab-stall-y-validador-config-2026-12-23.md`. Evidencia (2026-12-23): `doctor` (16 checks) no valida `[[registro.proyectos]]` ni pesos de tar (`PROYECTO TASKS` subió 95,8 MB / 61 s en `overflow.log:1798040407`); proyectos nuevos pueden nacer en `dev`, sin `.sqlx/`, sin `[profile.dev]`/`--bin` o con carpetas >20 MB sin ignorar. Hecho cuando `doctor`/`problemas` detecten automáticamente esas malas configuraciones (incl. `permanente` en `dev`, puertos fuera de `31xx`, pool BD sin acotar, carpetas >20 MB y `R:` montado sin uso) y `alta --aplicar` genere fichas óptimas por defecto, con pruebas y `docs-sync`. · prioridad: media · urgencia: normal
 
 ## Bloqueos
 
@@ -58,6 +46,7 @@ Al cierre del 2026-12-23: `SG-63`..`SG-75` completadas y archivadas (evidencia e
 - El respaldo de datos de la 89 no se puede hacer (fuera de servicio).
 
 ## Planes activos
-- (ninguno)
+
+- `Agente/planes/plan-colab-stall-y-validador-config-2026-12-23.md` — `SG-76`, `SG-77` — arreglar falsos stall de Colab (`SG-53`) y añadir validador automático de malas configuraciones de proyectos.
 
 
