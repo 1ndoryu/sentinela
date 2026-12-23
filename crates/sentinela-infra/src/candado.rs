@@ -233,12 +233,20 @@ pub fn edad_dueno(ruta: &Path) -> Option<u64> {
     meta.modified().ok()?.elapsed().ok().map(|d| d.as_secs())
 }
 
+/// SG-49: nombre de proyecto desde una ruta; sube por los ancestros y nunca devuelve `"?"`.
+fn proyecto_desde_ruta(dir: Option<&Path>) -> String {
+    let mut actual = dir;
+    while let Some(p) = actual {
+        if let Some(n) = p.file_name().map(|n| n.to_string_lossy().into_owned()) { if !n.trim().is_empty() { return n; } }
+        actual = p.parent();
+    }
+    "sin-proyecto".to_owned()
+}
+
 /// Proyecto del proceso: `CM_PROYECTO` o el nombre de la carpeta actual.
 pub fn proyecto_por_defecto() -> String {
     if let Ok(p) = std::env::var("CM_PROYECTO") { if !p.trim().is_empty() { return p; } }
-    std::env::current_dir().ok()
-        .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| "?".to_owned())
+    proyecto_desde_ruta(std::env::current_dir().ok().as_deref())
 }
 
 /// ¿Ese PID sigue vivo? Un buzón viejo de un proceso muerto no debe asustar a nadie.
@@ -290,6 +298,14 @@ mod pruebas {
         let ruta = temporal("ajeno");
         let _ = std::fs::write(buzon(&ruta), "no-es-un-pid\n");
         assert_eq!(leer_dueno(&ruta), None);
+    }
+
+    #[test]
+    fn sg49_el_proyecto_nunca_sale_como_interrogacion() {
+        assert_eq!(proyecto_desde_ruta(Some(Path::new("/"))), "sin-proyecto");
+        assert_eq!(proyecto_desde_ruta(None), "sin-proyecto");
+        assert_eq!(proyecto_desde_ruta(Some(Path::new("/home/dev/taller/sentinela"))), "sentinela");
+        assert_ne!(proyecto_desde_ruta(Some(Path::new("/"))), "?");
     }
 
     #[test]
