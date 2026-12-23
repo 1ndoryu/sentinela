@@ -61,6 +61,5 @@ Al cierre del 2026-12-23: `SG-63`..`SG-75` completadas y archivadas (evidencia e
 
 ## Planes activos
 
-- `Agente/planes/plan-cero-colas-2026-12-23.md` — `SG-88`..`SG-92` — cero colas con 2–3 agentes en paralelo (`66` + `colab-1` + `colab-2`): desbloqueo de `sqlx` sin Postgres, `--test <archivo>` en `tiene_filtro()`, overflow en `sentinela test <filtro>`, `umbral_cola_s = 5` / `R:` y lecturas `sed -n`/`cut`.
 
 
