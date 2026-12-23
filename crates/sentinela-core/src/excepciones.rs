@@ -185,15 +185,20 @@ fn validar_ruta(ruta: &str) -> Result<(), String> {
         return Err(format!("`{r}`: empieza por comodín y callaría el árbol entero"));
     }
     for (i, s) in segmentos.iter().enumerate() {
-        // `*`, `**` o un sufijo como `*.rs`: tres formas, y solo una por segmento.
+        // `**` entero es el comodín total y vale solo como último segmento: se reconoce
+        // antes del conteo, que si no lo rechazaba siempre (bug destapado por SG-54).
+        if *s == "**" {
+            if i + 1 != segmentos.len() {
+                return Err(format!("`{r}`: `**` solo puede ser el último segmento"));
+            }
+            continue;
+        }
+        // `*` o un sufijo como `*.rs`: dos formas, y solo una por segmento.
         if s.matches('*').count() > 1 {
             return Err(format!("`{r}`: un solo comodín por segmento"));
         }
         if s.contains('*') && i == 0 {
             return Err(format!("`{r}`: el primer segmento no puede ser comodín (callaría todo)"));
-        }
-        if *s == "**" && i + 1 != segmentos.len() {
-            return Err(format!("`{r}`: `**` solo puede ser el último segmento"));
         }
         if s.contains('*') && *s != "*" && *s != "**" && !s.starts_with('*') && !s.ends_with('*') {
             return Err(format!("`{r}`: el comodín va al principio o al final del segmento"));
@@ -305,6 +310,19 @@ mod pruebas {
         assert!(!e.cubre(&h("archivo-enorme", "a/b.rs")));
     }
 
+    /// Una ruta con comodín total al final acota una carpeta entera: el conteo de comodines
+    /// rechazaba ese segmento antes de reconocerlo y toda excepción de carpeta caía (bug SG-54).
+    #[test]
+    fn la_ruta_con_doble_comodin_final_es_valida() {
+        let e = cargar(
+            "[[excepcion]]\nruta = \"interfaz/src/editor/**\"\nregla = \"ui-primitiva-cruda\"\n\
+             motivo = \"herramienta interna de editor visual sin sistema\"\nduenio = \"Wan\"\nhasta = \"2099-01-01\"\n",
+        );
+        let Some(e) = e else { return };
+        assert!(e.avisos.is_empty(), "{:?}", e.avisos);
+        assert!(e.cubre(&h("ui-primitiva-cruda", "interfaz/src/editor/panel/x.tsx")));
+        assert!(!e.cubre(&h("ui-primitiva-cruda", "interfaz/src/otra/x.tsx")));
+    }
     #[test]
     fn lo_invalido_se_rechaza_con_aviso() {
         let casos = [
