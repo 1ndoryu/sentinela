@@ -31,12 +31,11 @@ Al cierre del 2026-12-23: `SG-63`..`SG-73` completadas y archivadas (evidencia e
 
 ## Siguiente bloque
 
-- `SG-74` — bajar el `up` ya-arriba a <10 s (medido 11–13 s el 2026-12-23).
+- `SG-74` — bajar el `up` ya-arriba a <10 s y que el frío desborde al pool (medido: 11–13 s ya-arriba; TASKS frío >1200 s en la 66).
 
 ## Pendientes
 
-- [ ] `SG-74` — **Bajar `sentinela up --sin-bd` ya-arriba de 11–13 s a <10 s (resto del DoD de `SG-63`).** Medido 2026-12-23 en WANDORI-OS: 30 s con trabajo por delante y 11 s ya-arriba (`motores.log`: `up ok 11`) con el front saltado por huella; el resto es arranque en frío del binario y los SSH de situación/sonda. Hecho cuando: dos mediciones seguidas <10 s en `WANDORI-OS` sin perder la sonda de estado que evita arranques duplicados.
-- [ ] `SG-75` — **Cerrar la Fase 6 de `SG-65`: mediciones en 4 proyectos y envs/cron en la 66.** Medir `up --sin-bd` sin cambios (objetivo <10 s; WANDORI-OS ya midió 11–13 s el 2026-12-23) en `MN-Inmobiliaria`, `PROYECTO TASKS` y `separador-vst`; instalar el cron nocturno (`sentinela precalentar --instalar-cron`) y verificar `CM_HEAVY_MIN_MB` (3072) y el barrido 80/60 en la 66. Plan: `Agente/planes/plan-flota-caliente-sin-esperas-2026-12-23.md` (Fase 6).
+- [ ] `SG-74` — **Bajar `sentinela up --sin-bd` ya-arriba de 11–13 s a <10 s (resto del DoD de `SG-63`).** Medido 2026-12-23 en WANDORI-OS: 30 s con trabajo por delante y 11 s ya-arriba (`motores.log`: `up ok 11`) con el front saltado por huella; el resto es arranque en frío del binario y los SSH de situación/sonda. Hecho cuando: dos mediciones seguidas <10 s en `WANDORI-OS` sin perder la sonda de estado que evita arranques duplicados. Incluye el hallazgo del 2026-12-23: el frío de `PROYECTO TASKS` en la 66 agota los 1200 s de `precompilar` (y `precalentar` falla a los 497 s en su propio build): revisar por qué el frío no desborda al pool y el error de compilación de ese repo.
 
 
 
