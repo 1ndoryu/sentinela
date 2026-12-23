@@ -175,7 +175,7 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
     let tops_txt = tops.join(" ");
     let b64_remoto = base64_ascii(remoto.as_bytes());
     format!(
-        "set -e; {ENV_COLAB}; \
+        "set -e; set -o pipefail; {ENV_COLAB}; \
          command -v colab >/dev/null 2>&1 || {{ echo 'falta colab CLI en dev66'; exit 125; }}; \
          test -f \"$HOME/.local/share/python_keyring/keyring_pass.cfg\" || {{ echo 'colab sin OAuth en dev66'; exit 125; }}; \
          BASE=\"$HOME/.local/share/sentinela\"; mkdir -p \"$BASE/colab-trabajos\"; \
@@ -183,11 +183,11 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
          TAR=\"/tmp/sentinela-colab-{id_s}_$$.tar.gz\"; SCR=\"/tmp/sentinela-colab-{id_s}_$$.sh\"; \
          LOG=\"/tmp/sentinela-colab-{id_s}_$$.log\"; \
          trap 'rm -f \"$MARCA\" \"$TAR\" \"$SCR\" \"$LOG\"; date +%s > \"$BASE/colab-actividad.ts\"' EXIT; \
-         tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner{excl} -C {} {tops_txt} | gzip -n > \"$TAR\"; \
+         tar -c --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner{excl} -C {} {tops_txt} | gzip -n > \"$TAR\"; \
          echo \"__SENTINELA_COLAB_BYTES__=$(wc -c < \"$TAR\" | tr -d ' ')\"; \
          SHA=$(sha256sum \"$TAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_SHA__=$SHA\"; \
          RAIZ={raiz66}; HAYLOCK=0; for d in {tops_txt}; do if [ -f \"$RAIZ/$d/Cargo.lock\" ]; then HAYLOCK=1; fi; done; CACHE_TAR=\"\"; \
-         if [ \"$HAYLOCK\" = 1 ]; then LOCKSHA=$(for d in {tops_txt}; do cat \"$RAIZ/$d/Cargo.lock\" 2>/dev/null; done | sha256sum | cut -c1-16); CACHE_DIR=\"$BASE/colab-cache\"; mkdir -p \"$CACHE_DIR\"; CACHE_TAR=\"$CACHE_DIR/cargo-$LOCKSHA.tar.gz\"; if [ ! -f \"$CACHE_TAR\" ]; then tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -C \"$HOME/.cargo\" registry git 2>/dev/null | gzip -n > \"$CACHE_TAR.tmp\" && mv \"$CACHE_TAR.tmp\" \"$CACHE_TAR\"; fi; ls -t \"$CACHE_DIR\"/cargo-*.tar.gz 2>/dev/null | tail -n +5 | xargs -r rm -f; fi; \
+         if [ \"$HAYLOCK\" = 1 ]; then LOCKSHA=$(for d in {tops_txt}; do cat \"$RAIZ/$d/Cargo.lock\" 2>/dev/null; done | sha256sum | cut -c1-16); CACHE_DIR=\"$BASE/colab-cache\"; mkdir -p \"$CACHE_DIR\"; CACHE_TAR=\"$CACHE_DIR/cargo-$LOCKSHA.tar.gz\"; if [ ! -f \"$CACHE_TAR\" ] || [ $(wc -c < \"$CACHE_TAR\" 2>/dev/null || echo 0) -lt 10240 ]; then tar -c --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -C \"$HOME/.cargo\" registry git 2>/dev/null | gzip -n > \"$CACHE_TAR.tmp\" && mv \"$CACHE_TAR.tmp\" \"$CACHE_TAR\"; fi; ls -t \"$CACHE_DIR\"/cargo-*.tar.gz 2>/dev/null | tail -n +5 | xargs -r rm -f; fi; \
          B0=$(date +%s); \
          ACT=$(cat \"$BASE/colab-actividad.ts\" 2>/dev/null || echo 0); \
          crear() {{ ( if command -v flock >/dev/null 2>&1; then flock 9; fi; \
@@ -437,7 +437,7 @@ mod pruebas {
         let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
         let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[] };
         let s = script_dev66_con(&dest, &w, "echo ok", 60);
-        assert!(s.contains("--sort=name"));
+        assert!(s.contains("-c --sort=name"));
         assert!(s.contains("sha256sum"));
         assert!(s.contains(".sentinela-src-"));
         assert!(s.contains("__SENTINELA_COLAB_UPLOAD_S__="));
