@@ -168,6 +168,7 @@ pub fn cargo(args: &[String], env: &[String], prepath: &[String], proyecto: &Opt
         env: env.to_vec(),
         prepath: prepath.to_vec(),
         local_ram: false,
+        stall_s: None,
     };
     sentinela_taller::cargo::ejecutar(&ctx, &op, args)
 }
@@ -220,7 +221,9 @@ fn proyecto_actual() -> String {
 /// comando pesado lanzado a mano no tiene ni la cola ni el techo de disco, y ese es el fallo que
 /// este verbo existe para evitar.
 /// Binarios de lectura pura que no deben esperar el candado Rust (`cm-heavy`).
-pub fn run(comando: &[String], colab: bool, proyecto: &Option<String>, area: &Option<String>) -> i32 {
+pub fn run(comando: &[String], colab: bool, stall_s: Option<u64>, proyecto: &Option<String>, area: &Option<String>) -> i32 {
+    // SG-76: `--stall-s` del llamante manda sobre `[overflow] stall_s` sin tocar perfiles.
+    if let Some(n) = stall_s.filter(|n| *n > 0) { std::env::set_var("SENTINELA_COLAB_STALL_S", n.to_string()); }
     if comando.is_empty() {
         eprintln!("sentinela: falta el comando; ejemplo: sentinela run -- npm run build");
         return 2;

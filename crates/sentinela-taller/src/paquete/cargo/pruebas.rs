@@ -13,7 +13,7 @@ fn plan(args: &[&str]) -> Plan {
         },
         args: args.iter().map(|s| (*s).to_owned()).collect(),
         env: Vec::new(), prepath: Vec::new(),
-        nombre_bd: None, base_bd: None, semilla: None,
+        nombre_bd: None, base_bd: None, semilla: None, stall_s: None,
     }
 }
 
@@ -91,9 +91,10 @@ fn el_entorno_extra_llega_al_taller_citado() {
 
 #[test]
 fn los_flags_del_taller_no_llegan_a_cargo() {
-    let args: Vec<String> = ["--env=A=1", "--prepath=/x", "--proyecto=app", "--local", "--dry-run", "test", "-p", "app"]
+    let args: Vec<String> = ["--env=A=1", "--prepath=/x", "--proyecto=app", "--local", "--dry-run", "--stall-s=300", "--stall-s", "45", "test", "-p", "app"]
         .iter().map(|s| (*s).to_owned()).collect();
-    let Ok((env, prepath, proyecto, cargo, _local_ram)) = partir_flags(&args) else { return };
+    let Ok((env, prepath, proyecto, cargo, _local_ram, stall_s)) = partir_flags(&args) else { return };
+    assert_eq!(stall_s, Some(45));
     assert_eq!(proyecto.as_deref(), Some("app"));
     assert_eq!(env, vec!["A=1".to_owned()]);
     assert_eq!(prepath, vec!["/x".to_owned()]);

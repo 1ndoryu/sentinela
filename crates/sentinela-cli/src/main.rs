@@ -121,7 +121,7 @@ fn comando(cli: Cli) -> i32 {
         Comando::PublicarHost { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area } => {
             mando::publicar_host(&mando::PublicarArgs { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area })
         }
-        Comando::Run { comando, colab, proyecto, area } => mando::run(&comando, colab, &proyecto, &area),
+        Comando::Run { comando, colab, stall_s, proyecto, area } => mando::run(&comando, colab, stall_s, &proyecto, &area),
         Comando::Guardia { accion, comando } => mando::guardia(&accion, &comando),
         Comando::Config(ConfigComando::Doctor) => resultado(sentinela_taller::config::doctor()),
         Comando::Config(ConfigComando::Migrar { area, aplicar }) => {

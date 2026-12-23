@@ -212,7 +212,7 @@ fn compilar_en_pool(ctx: &Contexto, id: &str, raiz: &Path, rutas: &Rutas, argv: 
     let args_pool: Vec<String> = argv.iter().skip(1).cloned().collect();
     let plan = crate::paquete::cargo::Plan {
         id: id.to_owned(), raiz: raiz.to_path_buf(), rutas: rutas.clone(), args: args_pool,
-        env: Vec::new(), prepath: Vec::new(), nombre_bd: None, base_bd: None, semilla: None,
+        env: Vec::new(), prepath: Vec::new(), nombre_bd: None, base_bd: None, semilla: None, stall_s: None,
     };
     if !matches!(crate::overflow::despachar(ctx, &plan, ""), Some(Ok(0))) { return false; }
     descargar_exe_colab(ctx, id, rutas, paquete)

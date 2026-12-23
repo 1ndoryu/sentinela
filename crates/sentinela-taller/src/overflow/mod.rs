@@ -216,7 +216,7 @@ fn ejecutar_en(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverflow, cfg: &Overfl
         for p in ctx.taller.ignores(&plan.id) { excl.push(p.trim_matches('/').to_owned()); }
         let hermanas = hermanas_de(&plan.raiz);
         let timeout_s = w.timeout_s.unwrap_or(cfg.timeout_s);
-        let (clase, dur_s, boot_s, bytes, upload_s, cache_s) = colab::ejecutar_en_colab(ctx, plan, w, &excl, &hermanas, timeout_s)?;
+        let (clase, dur_s, boot_s, bytes, upload_s, cache_s) = colab::ejecutar_en_colab(ctx, plan, w, &excl, &hermanas, timeout_s, cfg.stall_s)?;
         registrar(w, plan, "ejecutado", TelemetriaColab { total_s: dur_s, boot_s, bytes, upload_s, cache_s });
         return Ok(clase);
     }

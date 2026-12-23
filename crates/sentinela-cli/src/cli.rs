@@ -420,6 +420,9 @@ pub enum Comando {
         /// Ejecuta en Colab Pro CPU High-RAM (`8 vCPU / 50 GiB`) fuera de la `66` y de `cm-heavy`.
         #[arg(long)]
         colab: bool,
+        /// Segundos sin salida antes de cortar por stall en Colab (`--stall-s`, SG-76).
+        #[arg(long = "stall-s")]
+        stall_s: Option<u64>,
         /// Proyecto del taller; por defecto, el del directorio actual.
         #[arg(long)]
         proyecto: Option<String>,

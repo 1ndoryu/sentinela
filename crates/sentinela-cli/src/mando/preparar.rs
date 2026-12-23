@@ -1,7 +1,7 @@
 //! Preparación del subcomando `test`: resuelve de la config lo que la prueba necesita para
 //! llegar al taller (SG-73 REV-36: fuera de `main.rs`, que solo despacha).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::prueba;
 

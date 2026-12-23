@@ -69,7 +69,7 @@ fn mutagen_y_duenos(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, ra
     })?;
     res_mutagen?;
     eprintln!("[up {}] mutagen: {}s", ficha.id, t_mutagen.elapsed().as_secs());
-    Ok(consulta?)
+    consulta
 }
 
 /// Situación y trato del front a la vez (SG-74): son dos ssh independientes y en el camino

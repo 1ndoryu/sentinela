@@ -23,10 +23,10 @@ set -e; set -o pipefail; %%ENV_COLAB%%; \
          %%capa_ref%%\
          rm -f "$TAR"; \
          printf '%s' %%b64%% | base64 -d > "$SCR"; \
-         correr_celda() { cat "$SCR" | timeout %%timeout_s%% colab exec -s %%ses%% --timeout 0; }; \
-         STALL_S=${SENTINELA_COLAB_STALL_S:-240}; : > "$LOG"; correr_celda > "$LOG" 2>&1 & PID_CELDA=$!; ULT=$(date +%s); TAM=0; INI=$ULT; \
-         while kill -0 $PID_CELDA 2>/dev/null; do sleep 15; TAM_N=$(wc -c < "$LOG" 2>/dev/null || echo 0); if [ "$TAM_N" != "$TAM" ]; then TAM=$TAM_N; ULT=$(date +%s); fi; SIN=$(( $(date +%s) - ULT )); if [ $SIN -ge $STALL_S ]; then echo "__SENTINELA_COLAB_STALL__=1 sin salida en ${SIN}s" >> "$LOG"; kill $PID_CELDA 2>/dev/null; sleep 2; kill -9 $PID_CELDA 2>/dev/null; break; fi; if [ $((SIN % 60)) -lt 15 ]; then echo "[colab] celda en curso en %%ses%%: ${SIN}s sin salida nueva" >&2; fi; done; \
-         wait $PID_CELDA 2>/dev/null || true; cat "$LOG"; \
+         correr_celda() { cat "$SCR" | PYTHONUNBUFFERED=1 stdbuf -oL -eL timeout %%timeout_s%% colab exec -s %%ses%% --timeout 0; }; \
+         STALL_S=${SENTINELA_COLAB_STALL_S:-240}; : > "$LOG"; correr_celda > "$LOG" 2>&1 & PID_CELDA=$!; ULT=$(date +%s); TAM=0; INI=$ULT; EMIT=0; \
+         while kill -0 $PID_CELDA 2>/dev/null; do sleep 15; TAM_N=$(wc -c < "$LOG" 2>/dev/null || echo 0); if [ "$TAM_N" != "$TAM" ]; then TAM=$TAM_N; ULT=$(date +%s); fi; if [ "$TAM_N" -gt "$EMIT" ]; then tail -c +$((EMIT+1)) "$LOG" 2>/dev/null; EMIT=$TAM_N; fi; SIN=$(( $(date +%s) - ULT )); if [ $SIN -ge $STALL_S ]; then echo "__SENTINELA_COLAB_STALL__=1 sin salida en ${SIN}s" >> "$LOG"; kill $PID_CELDA 2>/dev/null; sleep 2; kill -9 $PID_CELDA 2>/dev/null; break; fi; if [ $((SIN % 60)) -lt 15 ]; then echo "[colab] celda en curso en %%ses%%: ${SIN}s sin salida nueva" >&2; fi; done; \
+         wait $PID_CELDA 2>/dev/null || true; FINT=$(wc -c < "$LOG" 2>/dev/null || echo 0); if [ "$FINT" -gt "$EMIT" ]; then tail -c +$((EMIT+1)) "$LOG" 2>/dev/null; fi; \
          if grep -q '__SENTINELA_COLAB_STALL__=1' "$LOG"; then echo 'colab: celda muda cortada por stall (SG-53); sin reintento a ciegas' >&2; elif ! grep -q '__SENTINELA_COLAB_RC__=' "$LOG"; then \
            if ! colab status -s %%ses%% 2>&1 | grep -qiE 'not found|error'; then \
              echo 'colab: reconectando websocket (reintento 1/1)...' >&2; \

@@ -29,6 +29,7 @@ pub(crate) fn ejecutar_en_colab(
     exclusiones: &[String],
     hermanas: &[String],
     timeout_s: u64,
+    stall_cfg: u64,
 ) -> anyhow::Result<(Clase, u64, u64, u64, u64, u64)> {
     let inicio = Instant::now();
     if !transporte::host_permitido(&ctx.ajustes.host, &ctx.ajustes.host) {
@@ -36,7 +37,7 @@ pub(crate) fn ejecutar_en_colab(
     }
     let dir_local = plan.raiz.file_name().map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| plan.id.clone());
-    let script = script_dev66(&ctx.ajustes.dir_remoto, &dir_local, hermanas, exclusiones, w, plan, timeout_s);
+    let script = script_dev66(&ctx.ajustes.dir_remoto, &dir_local, hermanas, exclusiones, w, plan, timeout_s, stall_efectivo(plan.stall_s, stall_cfg));
     let mut cmd = ssh_taller(&ctx.ajustes.host);
     cmd.arg(format!("bash -lc {} 2>&1", cita(&script)));
     let (codigo, cola) = super::transmitir(cmd)?;
@@ -48,6 +49,18 @@ pub(crate) fn ejecutar_en_colab(
     let cache_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_CACHE_S__=").unwrap_or(0);
     registrar_glibc_vm(&w.id, &plan.id, &cola);
     Ok((clasificar_salida_colab(codigo, &cola), total_s, boot_s, bytes, upload_s, cache_s))
+}
+
+/// SG-76: techo de stall efectivo (env del llamante > `--stall-s` del plan > `[overflow] stall_s` > 240).
+fn stall_desde_env(texto: Option<&str>) -> Option<u64> {
+    texto.and_then(|t| t.trim().parse::<u64>().ok()).filter(|n| *n > 0)
+}
+
+pub(super) fn stall_efectivo(plan_s: Option<u64>, cfg_s: u64) -> u64 {
+    let env = std::env::var("SENTINELA_COLAB_STALL_S").ok();
+    stall_desde_env(env.as_deref())
+        .or_else(|| plan_s.filter(|n| *n > 0))
+        .unwrap_or(if cfg_s > 0 { cfg_s } else { 240 })
 }
 
 /// Línea `__SENTINELA_COLAB_GLIBC__=...` que emite la celda (SG-68 REV-06).
@@ -124,7 +137,7 @@ pub fn correr_run_en_colab(
     // SG-58: la capa `ref` (varios MB) solo se sube si el comando la menciona.
     let menciona_ref = comando.iter().any(|a| a == "ref" || a.contains("ref/"));
     let dest = DestinoColab { dir_remoto: &ctx.ajustes.dir_remoto, id, dir_local: &dir_local, hermanas: &hermanas, exclusiones: &excl, servir_ref: excl.iter().any(|p| p.trim_matches('/') == "ref") && menciona_ref };
-    let script = script_dev66_con(&dest, &colab_w, &remoto, timeout_s);
+    let script = script_dev66_con(&dest, &colab_w, &remoto, timeout_s, stall_efectivo(None, ctx.taller.overflow.stall_s));
     let mut cmd = ssh_taller(&ctx.ajustes.host);
     cmd.arg(format!("bash -lc {} 2>&1", cita(&script)));
     let inicio = Instant::now();
@@ -163,6 +176,8 @@ fn reescribir_rutas_target(linea: &str, seguro: &str) -> String {
     out
 }
 
+// Destino, trabajador y plan ya vienen agrupados; partir la firma escondería el contrato de la plantilla (SG-76).
+#[allow(clippy::too_many_arguments)]
 fn script_dev66(
     dir_remoto: &str,
     dir_local: &str,
@@ -171,11 +186,12 @@ fn script_dev66(
     w: &TrabajadorOverflow,
     plan: &Plan,
     timeout_s: u64,
+    stall_s: u64,
 ) -> String {
     let remoto = script_colab_remoto(&plan.id, dir_local, w.jobs, plan);
     let servir_ref = exclusiones.iter().any(|p| p.trim_matches('/') == "ref") && !matches!(plan.args.first().map(String::as_str), Some("check" | "clippy" | "build"));
     let dest = DestinoColab { dir_remoto, id: &plan.id, dir_local, hermanas, exclusiones, servir_ref };
-    script_dev66_con(&dest, w, &remoto, timeout_s)
+    script_dev66_con(&dest, w, &remoto, timeout_s, stall_s)
 }
 
 struct DestinoColab<'a> {
@@ -187,7 +203,7 @@ struct DestinoColab<'a> {
     servir_ref: bool,
 }
 
-fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &str, timeout_s: u64) -> String {
+fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &str, timeout_s: u64, stall_s: u64) -> String {
     let sesion = if w.maquina.is_empty() { SESION_DEFECTO } else { w.maquina.as_str() };
     let mut excl = String::new();
     for p in dest.exclusiones {
@@ -206,7 +222,7 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
     // SG-72 REV-16/37: la plantilla `dev66` vive en `scripts/colab-dev66.sh` con marcadores `%%…%%`.
     let plantilla = include_str!("../../../../scripts/colab-dev66.sh");
     plantilla
-        .replace("%%ENV_COLAB%%", ENV_COLAB)
+        .replace("%%ENV_COLAB%%", &format!("{ENV_COLAB} SENTINELA_COLAB_STALL_S={stall_s}"))
         .replace("%%DIR_REMOTO%%", &cita(dest.dir_remoto))
         .replace("%%excl%%", &excl)
         .replace("%%tops_txt%%", &tops_txt)
@@ -244,30 +260,42 @@ pub(crate) fn script_colab_remoto(id: &str, dir_local: &str, jobs: u64, plan: &P
 
 fn script_colab_shell(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sqlx: &str, cmd_linea: &str) -> String {
     let seguro = super::estado::sanitiza_segmento(id);
+    let dir = dir_local.replace('\'', "");
+    format!("!bash -lc {}", cita(&format!("{}{}", celda_preambulo(&seguro, jobs, xwin_setup, sqlx), celda_cierre(&dir, cmd_linea))))
+}
+
+fn celda_preambulo(seguro: &str, jobs: u64, xwin_setup: &str, sqlx: &str) -> String {
     format!(
-        "!bash -lc {}",
-        cita(&format!(
             "set -o pipefail; mkdir -p /content/cargo /content/rustup /content/target /content/ws /tmp; \
              export CARGO_HOME=/content/cargo RUSTUP_HOME=/content/rustup \
                     PATH=/content/target/{seguro}/release-rapido:/content/target/{seguro}/release:/content/node22/bin:/content/cargo/bin:$PATH \
                     CARGO_TARGET_DIR=/content/target/{seguro} TMPDIR=/tmp RUSTC_WRAPPER= CARGO_BUILD_JOBS={jobs} \
                     NO_COLOR=1 CARGO_TERM_PROGRESS_WHEN=never CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_INCREMENTAL=0; \
-             if [ ! -x /content/node22/bin/node ] && ! command -v node >/dev/null 2>&1; then mkdir -p /content/node22; curl -sL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.gz -o /tmp/node22.tar.gz && echo \"9d942932535988091034dc94cc5f42b6dc8784d6366df3a36c4c9ccb3996f0c2  /tmp/node22.tar.gz\" | sha256sum -c - >/dev/null && tar -xzf /tmp/node22.tar.gz -C /content/node22 --strip-components=1; fi; \
-             if [ ! -x /content/cargo/bin/cargo ]; then \
+             {bootstrap}\
+             echo \"[colab-prep] xwin/sqlx\"; {xwin_setup}{sqlx}"
+        , bootstrap = celda_bootstrap()
+    )
+}
+
+fn celda_bootstrap() -> String {
+             "echo \"[colab-prep] base\"; \
+             echo \"[colab-prep] node\"; if [ ! -x /content/node22/bin/node ] && ! command -v node >/dev/null 2>&1; then mkdir -p /content/node22; curl -sL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.gz -o /tmp/node22.tar.gz && echo \"9d942932535988091034dc94cc5f42b6dc8784d6366df3a36c4c9ccb3996f0c2  /tmp/node22.tar.gz\" | sha256sum -c - >/dev/null && tar -xzf /tmp/node22.tar.gz -C /content/node22 --strip-components=1; fi; \
+             echo \"[colab-prep] rustup\"; if [ ! -x /content/cargo/bin/cargo ]; then \
                if [ -f /content/drive/MyDrive/sentinela-colab/cargo-cache.tar ]; then \
                  tar -xf /content/drive/MyDrive/sentinela-colab/cargo-cache.tar -C /content >/dev/null 2>&1 || true; \
                fi; \
                if [ ! -x /content/cargo/bin/cargo ]; then \
                  curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain 1.96.0 >/dev/null 2>&1; \
                fi; \
-             fi; \
-             {xwin_setup}{sqlx}\
-             SHA_R=$(sha256sum /content/src.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$SHA_R\" ] && [ -f \"/content/.sentinela-src-$SHA_R.ok\" ] && [ -d \"/content/ws/{dir}\" ]; then echo \"__SENTINELA_COLAB_SRC_CACHE__=1\"; else rm -rf /content/ws/{dir}; tar -xzf /content/src.tar.gz -C /content/ws && touch \"/content/.sentinela-src-$SHA_R.ok\"; fi; \
-             if [ -f /content/ref.tar.gz ]; then RSHA_R=$(sha256sum /content/ref.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$RSHA_R\" ] && [ ! -f \"/content/.sentinela-ref-$RSHA_R.ok\" ]; then rm -rf /content/ws/{dir}/ref; tar -xzf /content/ref.tar.gz -C /content/ws && touch \"/content/.sentinela-ref-$RSHA_R.ok\" && echo \"__SENTINELA_COLAB_REF_EXTRACT__=1\"; fi; fi; \
+             fi;".to_owned()
+}
+
+fn celda_cierre(dir: &str, cmd_linea: &str) -> String {
+    format!(
+             "echo \"[colab-prep] src\"; SHA_R=$(sha256sum /content/src.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$SHA_R\" ] && [ -f \"/content/.sentinela-src-$SHA_R.ok\" ] && [ -d \"/content/ws/{dir}\" ]; then echo \"__SENTINELA_COLAB_SRC_CACHE__=1\"; else rm -rf /content/ws/{dir}; tar -xzf /content/src.tar.gz -C /content/ws && touch \"/content/.sentinela-src-$SHA_R.ok\"; fi; \
+             echo \"[colab-prep] ref\"; if [ -f /content/ref.tar.gz ]; then RSHA_R=$(sha256sum /content/ref.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$RSHA_R\" ] && [ ! -f \"/content/.sentinela-ref-$RSHA_R.ok\" ]; then rm -rf /content/ws/{dir}/ref; tar -xzf /content/ref.tar.gz -C /content/ws && touch \"/content/.sentinela-ref-$RSHA_R.ok\" && echo \"__SENTINELA_COLAB_REF_EXTRACT__=1\"; fi; fi; \
              echo \"__SENTINELA_COLAB_GLIBC__=$(ldd --version 2>/dev/null | head -1)\"; \
-              cd /content/ws/{dir} && {cmd_linea}; RC=$?; echo \"__SENTINELA_COLAB_RC__=$RC\"",
-            dir = dir_local.replace('\'', ""),
-        ))
+             echo \"[colab-prep] cmd\"; cd /content/ws/{dir} && {{ {cmd_linea} & CMD_PID=$!; ( while kill -0 $CMD_PID 2>/dev/null; do sleep 30; echo \"[colab] vivo: el comando sigue ($SECONDSs)\"; done ) & LATIDO=$!; wait $CMD_PID; RC=$?; kill $LATIDO 2>/dev/null; echo \"__SENTINELA_COLAB_RC__=$RC\"; }}"
     )
 }
 
@@ -306,7 +334,7 @@ pub(crate) fn pruebas_plan_xwin() -> Plan {
         prepath: Vec::new(),
         nombre_bd: None,
         base_bd: None,
-        semilla: None,
+        semilla: None, stall_s: None,
     }
 }
 
@@ -333,10 +361,25 @@ mod pruebas {
     }
 
     #[test]
+    fn sg76_celda_con_preambulo_latido_y_stall_configurable() {
+        let celda = super::script_colab_shell("x", "x", 8, "", "", "sleep 5");
+        let plantilla = std::fs::read_to_string(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/colab-dev66.sh")).unwrap_or_default();
+        assert!(plantilla.contains("PYTHONUNBUFFERED=1 stdbuf -oL -eL"), "sin buffering en colab exec");
+        assert!(plantilla.contains("tail -c +$((EMIT+1))"), "streaming real en vivo desde $LOG");
+        assert!(celda.contains("[colab-prep] cmd"), "preambulo por etapas: {celda}");
+        assert!(celda.contains("[colab] vivo: el comando sigue"), "latido de 0 % CPU: {celda}");
+        assert!(celda.contains("kill -0 $CMD_PID"), "el latido muere con el comando: {celda}");
+        assert_eq!(super::stall_desde_env(Some("300")), Some(300));
+        assert_eq!(super::stall_desde_env(Some("0")), None);
+        assert_eq!(super::stall_desde_env(None), None);
+    }
+
+    #[test]
     fn sg68_timeout_configurado_y_glibc_en_vivo() {
         let w = crate::taller::TrabajadorOverflow { maquina: "taller-cpu".to_owned(), ..Default::default() };
         let dest = super::DestinoColab { dir_remoto: "/home/dev/taller", id: "x", dir_local: "x", hermanas: &[], exclusiones: &[], servir_ref: false };
-        let script = super::script_dev66_con(&dest, &w, "true", 1200);
+        let script = super::script_dev66_con(&dest, &w, "true", 1200, 240);
+        assert!(script.contains("SENTINELA_COLAB_STALL_S=240"), "stall_s de config llega a la plantilla: {script}");
         assert!(script.contains("timeout 1200 colab exec"), "sin suelo de 3600: respeta timeout_s=1200");
         let celda = super::script_colab_shell("x", "x", 8, "", "", "true");
         assert!(celda.contains("__SENTINELA_COLAB_GLIBC__="), "la celda reporta su glibc en vivo");
@@ -360,7 +403,7 @@ mod pruebas {
             prepath: Vec::new(),
             nombre_bd: None,
             base_bd: None,
-            semilla: None,
+            semilla: None, stall_s: None,
         }
     }
 
@@ -392,12 +435,12 @@ mod pruebas {
     fn script_colab_serializa_creacion_con_candado() {
         let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
         let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };
-        let s = script_dev66_con(&dest, &w, "echo ok", 60);
+        let s = script_dev66_con(&dest, &w, "echo ok", 60, 240);
         assert!(s.contains("colab-crear-taller-cpu.lock"));
         assert!(s.contains("flock 9"));
         assert!(s.contains("crear() {"));
         let w2 = TrabajadorOverflow { id: "colab-2".into(), tipo: "colab".into(), maquina: "taller-cpu-2".into(), jobs: 8, ..Default::default() };
-        let s2 = script_dev66_con(&dest, &w2, "echo ok", 60);
+        let s2 = script_dev66_con(&dest, &w2, "echo ok", 60, 240);
         assert!(s2.contains("colab-crear-taller-cpu-2.lock"));
         assert!(s2.contains("'taller-cpu-2'"));
     }
@@ -406,7 +449,7 @@ mod pruebas {
     fn sg51_tar_determinista_y_subida_saltable_por_hash() {
         let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
         let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };
-        let s = script_dev66_con(&dest, &w, "echo ok", 60);
+        let s = script_dev66_con(&dest, &w, "echo ok", 60, 240);
         assert!(s.contains("-c --sort=name"));
         assert!(s.contains("sha256sum"));
         assert!(s.contains(".sentinela-src-"));
@@ -421,7 +464,7 @@ mod pruebas {
         // la cache de 346 MB por sesion fría; ninguna capa supera 2x su subida.
         let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
         let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };
-        let s = script_dev66_con(&dest, &w, "echo ok", 60);
+        let s = script_dev66_con(&dest, &w, "echo ok", 60, 240);
         assert!(!s.contains("CACHE_TAR"));
         assert!(!s.contains("colab-cache"));
         assert!(!s.contains(".sentinela-cargo-"));
@@ -431,7 +474,7 @@ mod pruebas {
         assert!(remoto.contains("/content/node22/bin/node"));
         let excl_ref = vec!["ref".to_owned()];
         let dest_ref = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &excl_ref, servir_ref: true };
-        let sref = script_dev66_con(&dest_ref, &w, "echo ok", 60);
+        let sref = script_dev66_con(&dest_ref, &w, "echo ok", 60, 240);
         assert!(sref.contains("/content/ref.tar.gz") && sref.contains(".sentinela-ref-") && sref.contains("colab-ref-"), "falta la capa ref");
         assert!(!s.contains("ref.tar.gz"), "sin servir_ref no debe subir ref");
         assert!(remoto.contains("__SENTINELA_COLAB_REF_EXTRACT__=1"));

@@ -43,6 +43,8 @@ pub struct Opciones {
     pub prepath: Vec<String>,
     /// Pista local en RAM (SG-22/L2): opt-in por --local-ram en los args o [local_ram] activo.
     pub local_ram: bool,
+    /// Techo de stall para Colab (`--stall-s`, SG-76); `None` manda la config/env/240.
+    pub stall_s: Option<u64>,
 }
 
 /// Ejecuta cargo en el taller y devuelve su código, sin traducirlo: quien llama decide.
@@ -51,7 +53,7 @@ pub fn ejecutar(ctx: &Contexto, op: &Opciones, args: &[String]) -> i32 {
     // detrás del subcomando y perderlos cambiaría el build en silencio.
     let (completa, motivo, args) = partir_completa(args);
     let args: &[String] = &args;
-    let (env, prepath, proyecto, cargo_args, local_ram) = match partir_flags(args) {
+    let (env, prepath, proyecto, cargo_args, local_ram, stall_s) = match partir_flags(args) {
         Ok(partes) => partes,
         Err(e) => {
             eprintln!("sentinela cargo: {e}");
@@ -67,6 +69,7 @@ pub fn ejecutar(ctx: &Contexto, op: &Opciones, args: &[String]) -> i32 {
     op.prepath.extend(prepath);
     op.proyecto = op.proyecto.clone().or(proyecto);
     op.local_ram = op.local_ram || local_ram;
+    op.stall_s = op.stall_s.or(stall_s).filter(|n| *n > 0);
     // Candado SG-12: `cargo test` sin filtro es la suite entera (ver `candado_suite`).
     if let Some(codigo) = candado_suite(ctx, &op, &cargo_args, completa, motivo.as_deref()) {
         return codigo;
@@ -109,7 +112,7 @@ fn candado_suite(ctx: &Contexto, op: &Opciones, cargo_args: &[String], completa:
 /// `--local`, `--remoto` y `--dry-run` no existen aquí: `sentinela cargo` siempre compila en el
 /// taller. Se aceptan para no romper un script viejo, se avisa y no llegan a cargo.
 /// `(env, prepath, proyecto, args de cargo, --local-ram)` ya separados.
-pub type FlagsCargo = (Vec<String>, Vec<String>, Option<String>, Vec<String>, bool);
+pub type FlagsCargo = (Vec<String>, Vec<String>, Option<String>, Vec<String>, bool, Option<u64>);
 
 pub fn partir_flags(args: &[String]) -> anyhow::Result<FlagsCargo> {
     let mut env = Vec::new();
@@ -117,7 +120,10 @@ pub fn partir_flags(args: &[String]) -> anyhow::Result<FlagsCargo> {
     let mut proyecto = None;
     let mut cargo_args = Vec::new();
     let mut local_ram = false;
-    for a in args {
+    let mut stall_s: Option<u64> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
         if let Some(id) = a.strip_prefix("--proyecto=") {
             if id.is_empty() { anyhow::bail!("--proyecto espera un id"); }
             proyecto = Some(id.to_owned());
@@ -133,13 +139,20 @@ pub fn partir_flags(args: &[String]) -> anyhow::Result<FlagsCargo> {
             prepath.push(dir.to_owned());
         } else if a == "--local-ram" {
             local_ram = true;
+        } else if let Some(n) = a.strip_prefix("--stall-s=") {
+            stall_s = Some(n.parse().map_err(|_| anyhow::anyhow!("--stall-s espera segundos, no «{n}»"))?);
+        } else if a == "--stall-s" {
+            let n = args.get(i + 1).ok_or_else(|| anyhow::anyhow!("--stall-s espera segundos"))?;
+            stall_s = Some(n.parse().map_err(|_| anyhow::anyhow!("--stall-s espera segundos, no «{n}»"))?);
+            i += 1;
         } else if matches!(a.as_str(), "--local" | "--remoto" | "--dry-run") {
             eprintln!("sentinela cargo: {a} no aplica; siempre compila en el taller");
         } else {
             cargo_args.push(a.clone());
         }
+        i += 1;
     }
-    Ok((env, prepath, proyecto, cargo_args, local_ram))
+    Ok((env, prepath, proyecto, cargo_args, local_ram, stall_s))
 }
 
 /// Separa `--completa`/`--motivo` (del candado SG-12) de los argumentos de cargo.
@@ -200,6 +213,7 @@ pub(crate) struct Plan {
     pub(crate) nombre_bd: Option<String>,
     pub(crate) base_bd: Option<String>,
     pub(crate) semilla: Option<String>,
+    pub(crate) stall_s: Option<u64>,
 }
 
 fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i32> {
@@ -257,7 +271,7 @@ fn planificar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<
     Ok(Plan {
         id, raiz, rutas, args: con_target(args),
         env: op.env.clone(), prepath: op.prepath.clone(),
-        nombre_bd, base_bd, semilla,
+        nombre_bd, base_bd, semilla, stall_s: op.stall_s,
     })
 }
 

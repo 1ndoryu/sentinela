@@ -289,7 +289,7 @@ fn ejecutar_precompilar(
     }
     // Frío en Colab (SG-63 Fase 2): una sola orden de build, target frío en la 66 y glibc
     // compatible (la de la 66 no más vieja que la de la VM, medida en la Fase 0).
-    if frio_para_colab(&sonda) && comandos::glibc_vm_permite(Some(GLIBC_COLAB), sonda.glibc) {
+    if frio_para_colab(sonda) && comandos::glibc_vm_permite(Some(GLIBC_COLAB), sonda.glibc) {
         if let Some(bin) = binario_colab_candidato(&ficha.precompilar, bins) {
             let argv = &ficha.precompilar[0];
             let t = Instant::now();
