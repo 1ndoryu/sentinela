@@ -103,7 +103,9 @@ pub fn correr_run_en_colab(
     let seguro = super::estado::sanitiza_segmento(id);
     let linea = reescribir_rutas_target(&crate::cita::unir(comando), &seguro);
     let remoto = script_colab_shell(id, &dir_local, colab_w.jobs, "", "", &linea);
-    let dest = DestinoColab { dir_remoto: &ctx.ajustes.dir_remoto, id, dir_local: &dir_local, hermanas: &hermanas, exclusiones: &excl, servir_ref: excl.iter().any(|p| p.trim_matches('/') == "ref") };
+    // SG-58: la capa `ref` (varios MB) solo se sube si el comando la menciona.
+    let menciona_ref = comando.iter().any(|a| a == "ref" || a.contains("ref/"));
+    let dest = DestinoColab { dir_remoto: &ctx.ajustes.dir_remoto, id, dir_local: &dir_local, hermanas: &hermanas, exclusiones: &excl, servir_ref: excl.iter().any(|p| p.trim_matches('/') == "ref") && menciona_ref };
     let script = script_dev66_con(&dest, &colab_w, &remoto, timeout_s);
     let mut cmd = ssh_taller(&ctx.ajustes.host);
     cmd.arg(format!("bash -lc {} 2>&1", cita(&script)));

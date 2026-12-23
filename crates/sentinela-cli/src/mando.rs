@@ -306,7 +306,24 @@ fn es_ligero_segmento(segmento: &str) -> bool {
     let mut i = 0;
     while i < tokens.len() && tokens[i].contains('=') && !tokens[i].starts_with('-') && !tokens[i].contains('/') { i += 1; }
     let Some(primero) = tokens.get(i) else { return false };
-    LECTURA.contains(&binario_base(primero).as_str()) && sin_escritura(segmento)
+    let bin = binario_base(primero);
+    // SG-60: `cd <dir>` no ejecuta nada y `sentinela check --en-taller` es análisis de solo
+    // lectura en la 66; la orden anidada no debe esperar a `cm-heavy`.
+    if bin == "cd" { return tokens.len() == i + 2 && sin_escritura(segmento); }
+    if bin == "sentinela" && tokens.get(i + 1).copied() == Some("check")
+        && tokens.iter().any(|t| *t == "--en-taller") { return sin_escritura(segmento); }
+    LECTURA.contains(&bin.as_str()) && sin_escritura(segmento)
+}
+
+/// SG-58: orden de solo lectura (`LECTURA` o `bash -c` con todos los segmentos de lectura).
+fn es_lectura_pura(comando: &[String]) -> bool {
+    let Some(primero) = comando.first() else { return false };
+    let bin = binario_base(primero);
+    if LECTURA.contains(&bin.as_str()) { return sin_escritura(&comando.join(" ")); }
+    if matches!(bin.as_str(), "bash" | "sh") {
+        return cuerpo_shell(comando).is_some_and(|cuerpo| es_ligero_shell(&cuerpo));
+    }
+    false
 }
 
 /// Divide por operadores fuera de comillas (`&&`, `||`, `;`, `|`, `&`, salto de línea).
@@ -376,6 +393,13 @@ pub fn run(comando: &[String], colab: bool, proyecto: &Option<String>, area: &Op
     if colab {
         if let Some(canon) = sentinela_taller::guardia::bloqueo_node_envuelto(comando) {
             eprintln!("sentinela run --colab: no envuelvas npm/vite con `node …`; usa `sentinela run --colab -- {canon}`");
+            return 75;
+        }
+        // SG-58: una lectura pura sobre la réplica no justifica Colab (225 s y 6 MB por un `ls`);
+        // la 66 la responde sin `cm-heavy`, salvo que apunte a `/content`, que solo existe allí.
+        let texto = comando.join(" ");
+        if es_lectura_pura(comando) && !texto.contains("/content") {
+            eprintln!("sentinela run --colab: `{texto}` es lectura pura; usa `sentinela run -- {texto}` (sin `--colab`, no toma `cm-heavy`)");
             return 75;
         }
     }
@@ -493,6 +517,15 @@ mod pruebas {
         ] {
             assert!(!es_ligero(&vecs(&malo)), "debió ser pesado: {malo:?}");
         }
+    }
+
+    #[test]
+    fn check_en_taller_anidado_es_ligero_y_la_lectura_pura_se_detecta() {
+        assert!(es_ligero(&vecs(&["bash", "-lc", "cd /home/dev/taller/granulador-vst && ~/.local/bin/sentinela check --en-taller interfaz/src/ModalEnvolvente.tsx"])));
+        assert!(!es_ligero(&vecs(&["bash", "-lc", "cd /home/dev/taller/x && cargo test filtro"])));
+        assert!(es_lectura_pura(&vecs(&["bash", "-c", "ls ref/ckh6e | head -8; echo RC=$?"])));
+        assert!(!es_lectura_pura(&vecs(&["bash", "ref/ckh6e/sh/rd-i2-3-verify.sh"])));
+        assert!(!es_lectura_pura(&vecs(&["npm", "run", "typecheck"])));
     }
 
     #[test]
