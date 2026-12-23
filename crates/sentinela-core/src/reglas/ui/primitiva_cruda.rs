@@ -25,6 +25,12 @@ pub fn hallazgos(
         for uso in &archivo.crudos {
             // El propio dueño no se acusa de usar su primitiva: renderizarla ES su trabajo.
             if archivo.es_dueno_de(uso.primitiva) { continue; }
+            // Interno de un compuesto en carpeta de componentes (el botón de cierre del Modal):
+            // no es la primitiva del sistema, es detalle interno. Medido en el taller (SG-54):
+            // sin esta exención, todo compuesto de la base salía como uso crudo.
+            let interno = archivo.en_componentes
+                && archivo.crudos.iter().any(|u| u.primitiva == uso.primitiva);
+            if interno { continue; }
             if ajuste.omitir.contains(&uso.primitiva.nombre().to_owned()) { continue; }
             if ajuste.excluir.iter().any(|p| crate::excepciones::coincide(p, &archivo.ruta)) { continue; }
             let mensaje = match dueno_externo.get(&uso.primitiva).or_else(|| dueno_interno.get(&uso.primitiva)) {

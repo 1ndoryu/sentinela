@@ -94,25 +94,27 @@ fn presentable(absoluta: &Path, padre: Option<&Path>) -> String {
 }
 
 /// Mapa primitiva -> primer dueño candidato, en orden de ruta para que dos pasadas coincidan.
+/// Mapa primitiva -> mejor dueño candidato.
+///
+/// [por que ranking y no orden de ruta] El primero alfabético era `BarraVentana` o `Presets`
+/// (renderizan botones/entradas anidados), no el componente de la primitiva. Gana el
+/// envoltorio fuerte, luego el elemento raíz; desempata envolver menos primitivas y la ruta.
 fn resolver(archivos: &[ArchivoUi]) -> BTreeMap<Primitiva, Dueno> {
-    let mut ordenados: Vec<&ArchivoUi> = archivos.iter().collect();
-    ordenados.sort_by(|a, b| a.ruta.cmp(&b.ruta));
     let mut salida: BTreeMap<Primitiva, Dueno> = BTreeMap::new();
-    for archivo in ordenados {
-        for primitiva in primitiva_duplicada::TODAS_LAS {
-            insertar_si_dueno(&mut salida, archivo, *primitiva);
+    for primitiva in primitiva_duplicada::TODAS_LAS {
+        let mut candidatos: Vec<&ArchivoUi> = archivos.iter()
+            .filter(|a| a.es_dueno_de(*primitiva)).collect();
+        // El genérico (Modal: solo el cierre) gana al específico (Licencia: sus botones propios):
+        // menos crudos internos = más probable que sea la primitiva y no un caso de dominio.
+        candidatos.sort_by_key(|a| (a.nivel_dueno(*primitiva), a.dueno_lineas.len(), a.crudos.len(), a.ruta.clone()));
+        if let Some(mejor) = candidatos.first() {
+            salida.insert(*primitiva, Dueno {
+                nombre: mejor.exporta.clone(),
+                ruta: mejor.ruta.clone(),
+            });
         }
     }
     salida
-}
-
-/// Inserta el dueño si el archivo lo es de la primitiva y aún no hay uno registrado.
-fn insertar_si_dueno(salida: &mut BTreeMap<Primitiva, Dueno>, archivo: &ArchivoUi, primitiva: Primitiva) {
-    if salida.contains_key(&primitiva) || !archivo.es_dueno_de(primitiva) { return; }
-    salida.insert(primitiva, Dueno {
-        nombre: archivo.exporta.clone(),
-        ruta: archivo.ruta.clone(),
-    });
 }
 
 #[cfg(test)]
@@ -127,7 +129,7 @@ mod pruebas {
             None => ArchivoUi {
                 ruta: ruta.to_owned(), exporta: String::new(),
                 en_componentes: indice::en_componentes(ruta), crudos: Vec::new(),
-                dueno_lineas: BTreeMap::new(),
+                dueno_lineas: BTreeMap::new(), fuertes: BTreeMap::new(), raiz_lineas: BTreeMap::new(),
             },
         }
     }
@@ -166,6 +168,18 @@ mod pruebas {
         assert!(crudos[0].mensaje.contains("componente centralizado"), "{}", crudos[0].mensaje);
         let ajuste = AjusteUi { excluir: vec!["interfaz/src/Pantalla.tsx".into()], omitir: vec![] };
         assert!(primitiva_cruda::hallazgos(&producto, &vacio, &vacio, &ajuste).is_empty());
+    }
+
+    /// Entre dos raíces de diálogo, cita al genérico (menos crudos internos) y no al específico.
+    #[test]
+    fn el_dueno_generico_gana_sobre_el_especifico() {
+        use super::indice::Primitiva;
+        let generico = archivo("componentes/Modal.tsx",
+            "export function Modal() { return <div role=\"dialog\" aria-modal=\"true\"><button>x</button></div>; }\n");
+        let especifico = archivo("componentes/Licencia.tsx",
+            "export function Licencia() {\n return <div role=\"dialog\">\n<button>a</button>\n<button>b</button>\n</div>; }\n");
+        let mapa = resolver(&[generico, especifico]);
+        assert_eq!(mapa.get(&Primitiva::Dialogo).map(|d| d.nombre.as_str()), Some("Modal"));
     }
 
     /// Dos dueños internos de la misma primitiva: duplicada en ambos archivos.

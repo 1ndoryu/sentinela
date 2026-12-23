@@ -8,9 +8,11 @@ dueño salen del propio árbol, nunca de una tabla en Rust.
 [por que solo .tsx/.jsx] La señal cruda es JSX: un `<button>` dentro de una cadena de un `.ts`
 de utilidades no es un control. Los archivos de prueba quedan fuera en `extraer`.
 
-[por que dos marcas de dueño] Envuelve una librería de primitivas (Radix, Base UI,
-Headless UI) o acumula la señal en carpeta de componentes (`ui/`, `componentes/`, `components/`).
-Sin ninguna de las dos, renderizar la etiqueta es uso crudo, no implementación. */
+[por que dos marcas de dueño, calibrado con medición real] Envuelve una librería de
+primitivas (Radix, Base UI, Headless UI, `data-slot`, `ComponentProps`) o devuelve la
+primitiva como elemento raíz en carpeta de componentes (`ui/`, `componentes/`, `components/`).
+Renderizarla anidada dentro de otro elemento es detalle interno de un compuesto (el botón de
+cierre de un modal), no implementación de la primitiva: no cuenta como dueño ni como crudo. */
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -84,12 +86,27 @@ pub struct ArchivoUi {
     /// Primitiva -> primera línea que la envuelve (librería, `data-slot`, `ComponentProps`
     /// o el propio render de la señal cruda).
     pub dueno_lineas: BTreeMap<Primitiva, usize>,
+    /// Envoltorios fuertes: import de librería de primitivas, `data-slot`, `ComponentProps`.
+    /// [por que dos marcas] Medido en el taller (SG-54): todo componente compuesto renderiza
+    /// botones internos (el cierre del Modal, la barra de ventana); contar eso como dueño
+    /// daba 11-16 dueños por primitiva. Dueño es quien envuelve librería o devuelve la
+    /// primitiva como elemento raíz (`raiz_lineas`); el render anidado es interno, no dueño.
+    pub fuertes: BTreeMap<Primitiva, usize>,
+    /// Primitivas cuyo elemento raíz devuelve el componente (solo en carpeta de componentes).
+    pub raiz_lineas: BTreeMap<Primitiva, usize>,
 }
 
 impl ArchivoUi {
     /// ¿Este archivo implementa (y por tanto puede ser dueño de) la primitiva?
+    ///
+    /// La carpeta ya se exigió al anotar la raíz; el envoltorio fuerte vale en cualquier carpeta.
     pub fn es_dueno_de(&self, primitiva: Primitiva) -> bool {
-        self.en_componentes && self.dueno_lineas.contains_key(&primitiva)
+        self.dueno_lineas.contains_key(&primitiva)
+    }
+
+    /// Nivel de la señal de dueño: 0 = envoltorio fuerte, 1 = elemento raíz.
+    pub fn nivel_dueno(&self, primitiva: Primitiva) -> u8 {
+        if self.fuertes.contains_key(&primitiva) { 0 } else { 1 }
     }
 }
 
@@ -120,6 +137,10 @@ static IMPORT_NOMBRADO: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static IMPORT_RUTA: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r#"(?:from\s+|import\s+)["']([^"']+)["']"#)
 });
+/// Elemento raíz que devuelve un componente: el primer tag tras `return (` o `=> (`.
+static RAIZ: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    apoyo::compilar(r"(?s)(?:return\s*\(?\s*|=>\s*\(?\s*)<([a-zA-Z][\w.]*)((?:\s[^>]*)?)>")
+});
 static EXPORTA: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r"export\s+(?:default\s+)?(?:function\s+|class\s+|const\s+|let\s+|var\s+)([A-Za-z_$][\w$]*)")
 });
@@ -137,14 +158,17 @@ pub fn extraer(ruta: &str, vista: &Vista) -> Option<ArchivoUi> {
     // `con_cadenas`: los comentarios ya están en blanco y los valores (`role="dialog"`) viven.
     let texto = &vista.con_cadenas;
     let mut crudos: Vec<UsoCrudo> = Vec::new();
-    let mut dueno_lineas: BTreeMap<Primitiva, usize> = BTreeMap::new();
-    anotar_etiquetas(texto, vista, &mut crudos, &mut dueno_lineas);
-    anotar_entradas(texto, vista, &mut crudos, &mut dueno_lineas);
-    anotar_roles(texto, vista, &mut crudos, &mut dueno_lineas);
-    anotar_envoltorios(texto, vista, &mut dueno_lineas);
-    for uso in &crudos {
-        let entrada = dueno_lineas.entry(uso.primitiva).or_insert(uso.linea);
-        *entrada = (*entrada).min(uso.linea);
+    let mut fuertes: BTreeMap<Primitiva, usize> = BTreeMap::new();
+    let mut raiz_lineas: BTreeMap<Primitiva, usize> = BTreeMap::new();
+    anotar_etiquetas(texto, vista, &mut crudos);
+    anotar_entradas(texto, vista, &mut crudos);
+    anotar_roles(texto, vista, &mut crudos);
+    anotar_envoltorios(texto, vista, &mut fuertes);
+    if en_componentes(ruta) { anotar_raices(texto, vista, &mut raiz_lineas); }
+    let mut dueno_lineas = fuertes.clone();
+    for (primitiva, linea) in &raiz_lineas {
+        let entrada = dueno_lineas.entry(*primitiva).or_insert(*linea);
+        *entrada = (*entrada).min(*linea);
     }
     crudos.sort_by(|a, b| (a.linea, a.primitiva, &a.senal).cmp(&(b.linea, b.primitiva, &b.senal)));
     crudos.dedup_by(|a, b| a.primitiva == b.primitiva && a.linea == b.linea && a.senal == b.senal);
@@ -154,6 +178,8 @@ pub fn extraer(ruta: &str, vista: &Vista) -> Option<ArchivoUi> {
         en_componentes: en_componentes(ruta),
         crudos,
         dueno_lineas,
+        fuertes,
+        raiz_lineas,
     })
 }
 
@@ -169,7 +195,7 @@ pub fn en_componentes(ruta: &str) -> bool {
 }
 
 /// Etiquetas directamente vigiladas: button, select, textarea, table, dialog.
-fn anotar_etiquetas(texto: &str, vista: &Vista, crudos: &mut Vec<UsoCrudo>, dueno: &mut BTreeMap<Primitiva, usize>) {
+fn anotar_etiquetas(texto: &str, vista: &Vista, crudos: &mut Vec<UsoCrudo>) {
     let Some(re) = ETIQUETA.as_ref() else { return };
     for c in re.captures_iter(texto) {
         let (Some(tag), Some(total)) = (c.get(1), c.get(0)) else { continue };
@@ -183,11 +209,10 @@ fn anotar_etiquetas(texto: &str, vista: &Vista, crudos: &mut Vec<UsoCrudo>, duen
         let linea = vista.linea_de(total.start());
         crudos.push(UsoCrudo { primitiva, linea, senal: format!("<{}>", tag.as_str()) });
     }
-    let _ = dueno;
 }
 
 /// `<input>` con su `type`: los excluidos no cuentan; checkbox/radio son `casilla`.
-fn anotar_entradas(texto: &str, vista: &Vista, crudos: &mut Vec<UsoCrudo>, dueno: &mut BTreeMap<Primitiva, usize>) {
+fn anotar_entradas(texto: &str, vista: &Vista, crudos: &mut Vec<UsoCrudo>) {
     let Some(re) = ENTRADA.as_ref() else { return };
     let tipo_re = TIPO.as_ref();
     for c in re.captures_iter(texto) {
@@ -203,11 +228,10 @@ fn anotar_entradas(texto: &str, vista: &Vista, crudos: &mut Vec<UsoCrudo>, dueno
         };
         crudos.push(UsoCrudo { primitiva, linea, senal });
     }
-    let _ = dueno;
 }
 
 /// Roles ARIA de primitiva y `aria-modal`, que delata un diálogo sin role explícito.
-fn anotar_roles(texto: &str, vista: &Vista, crudos: &mut Vec<UsoCrudo>, dueno: &mut BTreeMap<Primitiva, usize>) {
+fn anotar_roles(texto: &str, vista: &Vista, crudos: &mut Vec<UsoCrudo>) {
     if let Some(re) = ROL.as_ref() {
         for c in re.captures_iter(texto) {
             let (Some(rol), Some(total)) = (c.get(1), c.get(0)) else { continue };
@@ -235,9 +259,51 @@ fn anotar_roles(texto: &str, vista: &Vista, crudos: &mut Vec<UsoCrudo>, dueno: &
             crudos.push(UsoCrudo { primitiva: Primitiva::Dialogo, linea, senal: "aria-modal=\"true\"".to_owned() });
         }
     }
-    let _ = dueno;
 }
 
+/// Elementos raíz que devuelve el componente: si la primitiva ES el elemento devuelto
+/// (el `<button>` de Boton, el `<div role="dialog">` de Modal), el archivo la implementa.
+/// Un botón anidado dentro de otro elemento es interno del compuesto, no su primitiva.
+fn anotar_raices(texto: &str, vista: &Vista, raiz_lineas: &mut BTreeMap<Primitiva, usize>) {
+    let Some(re) = RAIZ.as_ref() else { return };
+    let tipo_re = TIPO.as_ref();
+    for c in re.captures_iter(texto) {
+        let (Some(tag), Some(attrs), Some(total)) = (c.get(1), c.get(2), c.get(0)) else { continue };
+        let Some(primitiva) = primitiva_de_raiz(tag.as_str(), attrs.as_str(), tipo_re) else { continue };
+        let linea = vista.linea_de(total.start());
+        let entrada = raiz_lineas.entry(primitiva).or_insert(linea);
+        *entrada = (*entrada).min(linea);
+    }
+}
+
+/// Primitiva de un elemento raíz según su etiqueta o su rol; ninguna si no lo es.
+fn primitiva_de_raiz(tag: &str, attrs: &str, tipo_re: Option<&Regex>) -> Option<Primitiva> {
+    match tag {
+        "button" => return Some(Primitiva::Boton),
+        "select" => return Some(Primitiva::Selector),
+        "textarea" => return Some(Primitiva::AreaTexto),
+        "table" => return Some(Primitiva::Tabla),
+        "dialog" => return Some(Primitiva::Dialogo),
+        "input" => {
+            let tipo = tipo_re.and_then(|r| r.captures(attrs)).and_then(|t| t.get(1)).map_or("", |t| t.as_str());
+            if EXCLUIDOS_ENTRADA.contains(&tipo) { return None; }
+            return Some(if matches!(tipo, "checkbox" | "radio") { Primitiva::Casilla } else { Primitiva::Entrada });
+        }
+        _ => {}
+    }
+    if attrs.contains("aria-modal") && attrs.contains("true") { return Some(Primitiva::Dialogo); }
+    for (rol, primitiva) in [
+        ("dialog", Primitiva::Dialogo), ("alertdialog", Primitiva::Dialogo),
+        ("listbox", Primitiva::Selector), ("switch", Primitiva::Casilla),
+        ("checkbox", Primitiva::Casilla), ("radio", Primitiva::Casilla),
+        ("menu", Primitiva::Menu), ("menubar", Primitiva::Menu),
+    ] {
+        if attrs.contains(&format!("\"{rol}\"")) || attrs.contains(&format!("'{rol}'")) {
+            return Some(primitiva);
+        }
+    }
+    None
+}
 /// Señales de que el archivo envuelve una librería de primitivas o declara el slot/tipo nativo.
 fn anotar_envoltorios(texto: &str, vista: &Vista, dueno: &mut BTreeMap<Primitiva, usize>) {
     let marcar = |primitiva: Primitiva, offset: usize, dueno: &mut BTreeMap<Primitiva, usize>| {
@@ -374,7 +440,7 @@ mod pruebas {
             None => ArchivoUi {
                 ruta: ruta.to_owned(), exporta: String::new(),
                 en_componentes: en_componentes(ruta), crudos: Vec::new(),
-                dueno_lineas: BTreeMap::new(),
+                dueno_lineas: BTreeMap::new(), fuertes: BTreeMap::new(), raiz_lineas: BTreeMap::new(),
             },
         }
     }
@@ -407,6 +473,19 @@ mod pruebas {
         assert_eq!(a.exporta, "Button");
         assert!(en_componentes("src/components/ui/button.tsx"));
         assert!(!en_componentes("src/Pantalla.tsx"));
+    }
+
+    /// La raíz manda: devolver el <button> en componentes/ es dueño; anidarlo en un <div>
+    /// es interno de un compuesto (medido: sin esto salían 11-16 dueños por primitiva).
+    #[test]
+    fn la_raiz_es_dueno_y_lo_anidado_no() {
+        let raiz = extrae("src/componentes/Boton.tsx",
+            "export function Boton() { return <button type=\"button\">ok</button>; }\n");
+        assert!(raiz.es_dueno_de(Primitiva::Boton), "{raiz:?}");
+        let anidado = extrae("src/componentes/BarraVentana.tsx",
+            "export function BarraVentana() { return <div><button type=\"button\">x</button></div>; }\n");
+        assert!(!anidado.es_dueno_de(Primitiva::Boton), "{anidado:?}");
+        assert_eq!(anidado.nivel_dueno(Primitiva::Boton), 1);
     }
 
     /// Los archivos de prueba no entran al índice.
