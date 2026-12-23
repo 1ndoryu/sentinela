@@ -181,7 +181,9 @@ fn pid_de_salida_wmi(salida: &str) -> Option<u32> {
 fn lanzar_wmi(args: &[String], log: &std::path::Path) -> std::io::Result<u32> {
     let linea = comando_wmi(&crate::transporte::cliente(), args, log);
     let script = format!("$e = '{}'; $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = $e }}; if ($r.ReturnValue -ne 0) {{ exit 1 }}; Write-Output $r.ProcessId", linea.replace('\'', "''"));
-    let salida = Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]).output()?;
+    let mut orden_wmi = Command::new("powershell.exe");
+    orden_wmi.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: el ayudante no debe asomar en el escritorio
+    let salida = orden_wmi.args(["-NoProfile", "-NonInteractive", "-Command", &script]).output()?;
     if !salida.status.success() { return Err(std::io::Error::new(std::io::ErrorKind::Other, "WMI rechazó el proceso")); }
     pid_de_salida_wmi(&String::from_utf8_lossy(&salida.stdout)).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "WMI sin PID"))
 }
