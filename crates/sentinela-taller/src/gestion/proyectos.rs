@@ -186,7 +186,7 @@ pub fn alta(entrada: Option<&str>, area: Option<&str>, aplicar: bool) -> Result<
     let config = crate::config::ruta_config();
     // `ruta` es relativa a la raíz del área (la carpeta con AGENTS.md).
     let relativa = plan.ruta.strip_prefix(&area).unwrap_or(&plan.ruta).to_string_lossy().replace('\\', "/");
-    let ficha_txt = format!("id = {:?}\nruta = {:?}\nboton = []\npuertos = []\nhealths = []", plan.id, relativa);
+    let ficha_txt = format!("id = {:?}\nruta = {:?}\nmodo = \"build\"\nboton = []\npuertos = []  # rango del taller: 31xx\nhealths = []\n# SG-77: declara comandos (gate/test) y excluye en sync.ignorar las carpetas > 20 MB.", plan.id, relativa);
     if !aplicar {
         println!("plan: añadir a {} →\n[[registro.proyectos]]\n{ficha_txt}", config.display());
         println!("OK (alta {id} lista; repite con --aplicar para escribir)", id = plan.id);
@@ -203,6 +203,7 @@ pub fn alta(entrada: Option<&str>, area: Option<&str>, aplicar: bool) -> Result<
     nueva["ruta"] = toml_edit::value(relativa.as_str());
     nueva["boton"] = toml_edit::value(toml_edit::Array::new());
     nueva["puertos"] = toml_edit::value(toml_edit::Array::new());
+    nueva["modo"] = toml_edit::value("build");
     nueva["healths"] = toml_edit::value(toml_edit::Array::new());
     tabla.push(nueva);
     let respaldo = config.with_extension("toml.pre-alta.bak");

@@ -10,6 +10,9 @@ taller con un fallo: `1` es «hay algo mal», `2` es «no pude mirar». */
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Result};
+use super::diagnostico_config::{comprobar_fichas, comprobar_ram_local, ficha_de, hallazgos_config, ignores_de};
+use super::diagnostico_planes::{revisar_planes, revisar_roadmap};
+pub(crate) use super::diagnostico_planes::{dias_hoy, parsear_fecha};
 
 /// Una comprobación con su resultado y el detalle que se imprime.
 #[derive(Debug, Clone)]
@@ -34,6 +37,8 @@ pub fn doctor(json: bool) -> i32 {
     };
     let mut lista = vec![comprobar_config()];
     lista.extend(super::pool::comprobar_aceleracion());
+    lista.push(comprobar_fichas());
+    lista.push(comprobar_ram_local());
     match informe_remoto(&ajustes.host, &crate::config::umbrales_disco()) {
         Ok(remotas) => lista.extend(remotas),
         Err(e) => {
@@ -63,6 +68,7 @@ fn comprobar_config() -> Comprobacion {
     }
     Comprobacion { nombre: "config".into(), ok, detalle }
 }
+
 
 /// Un solo ssh que devuelve las cuatro comprobaciones del taller como líneas `clave=valor`.
 fn informe_remoto(host: &str, u: &crate::config::UmbralesDisco) -> Result<Vec<Comprobacion>> {
@@ -214,157 +220,10 @@ pub fn revisar(raiz: &Path) -> Vec<(String, String)> {
     if raiz.join("target").is_dir() {
         salida.push(("rust".into(), "`target/` dentro del árbol: usa un target fuera o ignóralo".into()));
     }
-    if let Ok(cargo) = std::fs::read_to_string(raiz.join("Cargo.toml")) {
-        if cargo.contains("sqlx") && !raiz.join(".sqlx").is_dir() {
-            salida.push(("rendimiento".into(), "usa sqlx sin .sqlx/ (excluido del overflow); corre `cargo sqlx prepare`".into()));
-        }
-    }
+    { let f = ficha_de(raiz); let id = f.as_ref().map(|x| x.id.clone()).unwrap_or_default(); salida.extend(hallazgos_config(f.as_ref(), raiz, &ignores_de(&id))); }
     salida
 }
 
-/// Roadmap: secciones del protocolo, líneas pendientes bien formadas y tope de 400 líneas.
-fn revisar_roadmap(raiz: &Path) -> Vec<(String, String)> {
-    let ruta = raiz.join("roadmap.md");
-    let Ok(texto) = std::fs::read_to_string(&ruta) else {
-        return vec![("roadmap".into(), "falta roadmap.md".into())];
-    };
-    let mut salida = Vec::new();
-    let lineas = texto.lines().count();
-    if lineas > 400 { salida.push(("roadmap".into(), format!("{lineas} líneas (tope 400)"))); }
-    for linea in texto.lines() {
-        if let Some(titulo) = linea.strip_prefix("## ") {
-            if !SECCIONES.contains(&titulo.trim()) {
-                salida.push(("roadmap".into(), format!("sección fuera del protocolo: «{}»", titulo.trim())));
-            }
-        } else if linea.starts_with("- [ ]") && !pendiente_valida(linea) {
-            salida.push(("roadmap".into(), format!("pendiente sin formato: {}", linea.trim())));
-        }
-    }
-    salida
-}
-
-/// `` - [ ] `ID` — **Título.** `` es la única forma que ve el tablero.
-fn pendiente_valida(linea: &str) -> bool {
-    let resto = linea.trim_start_matches("- [ ]").trim_start();
-    let Some(resto) = resto.strip_prefix('`') else { return false };
-    let Some((id, resto)) = resto.split_once('`') else { return false };
-    !id.is_empty() && resto.trim_start().starts_with('—')
-}
-
-
-/// Planes activos (SG-13): checklist, enlace en el roadmap, cierre archivado y antigüedad.
-/// Sin esto, un plan sin checklist o abandonado no salía en ningún informe y el paso del
-/// tiempo lo volvía invisible. Solo se reporta; el cierre decide si bloquea (solo lo tocado).
-fn revisar_planes(raiz: &Path) -> Vec<(String, String)> {
-    let dir = raiz.join("Agente").join("planes");
-    let Ok(entradas) = std::fs::read_dir(&dir) else { return Vec::new(); };
-    let roadmap = std::fs::read_to_string(raiz.join("roadmap.md")).unwrap_or_default();
-    let hoy = dias_hoy();
-    let mut archivos: Vec<PathBuf> = entradas.flatten().map(|e| e.path())
-        .filter(|p| p.extension().map(|x| x == "md").unwrap_or(false) && p.is_file()).collect();
-    archivos.sort();
-    let mut salida = Vec::new();
-    for ruta in archivos {
-        let nombre = ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let rel = format!("Agente/planes/{nombre}");
-        let texto = std::fs::read_to_string(&ruta).unwrap_or_default();
-        let (mut marcados, mut abiertos) = (0usize, 0usize);
-        for linea in texto.lines() {
-            let t = linea.trim_start();
-            if t.starts_with("- [ ]") { marcados += 1; abiertos += 1; }
-            else if t.starts_with("- [x]") || t.starts_with("- [X]") { marcados += 1; }
-        }
-        if marcados == 0 {
-            salida.push(("planes".into(), format!("plan sin checklist: {rel}")));
-        } else if abiertos == 0 {
-            salida.push(("planes".into(), format!("plan terminado sin archivar: {rel} (muévelo a Agente/planes/completados/)")));
-        }
-        if !roadmap.contains(&nombre) {
-            salida.push(("planes".into(), format!("plan sin enlazar en el roadmap: {rel}")));
-        }
-        let mtime = std::fs::metadata(&ruta).ok()
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| (d.as_secs() / 86_400) as i64);
-        if let Some(dias) = dias_sin_actualizar(&nombre, &texto, mtime, hoy) {
-            if dias > 7 {
-                salida.push(("planes".into(), format!("plan sin actualizar hace {dias} días: {rel} (revisar, actualizar estado y fecha, completar y archivar, o eliminar)")));
-            }
-        }
-    }
-    salida
-}
-
-/// Días desde la última revisión de un plan: cabecera Actualizado, fecha del nombre o mtime.
-/// Se toma el máximo: actualizar el archivo (estado nuevo) rejuvenece el plan aunque el
-/// nombre lleve la fecha de creación.
-fn dias_sin_actualizar(nombre: &str, texto: &str, mtime: Option<i64>, hoy: i64) -> Option<i64> {
-    let mut candidatas: Vec<i64> = Vec::new();
-    if let Some(d) = fecha_de_nombre(nombre) { candidatas.push(d); }
-    if let Some(d) = fecha_de_cabecera(texto) { candidatas.push(d); }
-    if let Some(d) = mtime { candidatas.push(d); }
-    candidatas.iter().max().map(|ultima| hoy - ultima)
-}
-
-pub(crate) fn dias_hoy() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .map(|d| (d.as_secs() / 86_400) as i64).unwrap_or(0)
-}
-
-/// Fecha AAAA-MM-DD de un nombre plan-tema-AAAA-MM-DD.md; valida ida y vuelta a civil.
-fn fecha_de_nombre(nombre: &str) -> Option<i64> {
-    let base = nombre.strip_suffix(".md")?;
-    let mut partes = base.rsplit('-');
-    let d: u32 = partes.next()?.parse().ok()?;
-    let m: u32 = partes.next()?.parse().ok()?;
-    let a: i64 = partes.next()?.parse().ok()?;
-    parsear_fecha(a, m, d)
-}
-
-fn fecha_de_cabecera(texto: &str) -> Option<i64> {
-    for linea in texto.lines() {
-        if let Some(resto) = linea.trim_start().strip_prefix("Actualizado:") {
-            let token = resto.split_whitespace().next()?;
-            let mut p = token.split('-');
-            return parsear_fecha(p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?);
-        }
-    }
-    None
-}
-
-pub(crate) fn parsear_fecha(a: i64, m: u32, d: u32) -> Option<i64> {
-    if !(1970..=2100).contains(&a) || !(1..=12).contains(&m) || !(1..=31).contains(&d) { return None; }
-    let dias = dias_desde_civil(a, m, d);
-    if civil(dias) == (a, m, d) { Some(dias) } else { None }
-}
-
-/// Días desde 1970-01-01 (algoritmo de Howard Hinnant).
-fn dias_desde_civil(a: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { a - 1 } else { a };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = if m > 2 { (m - 3) as i64 } else { (m + 9) as i64 };
-    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-fn civil(dias: i64) -> (i64, u32, u32) {
-    let z = dias + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
-}
-
-/// Tope general de .md (SG-14): 600 líneas crudas, salvo supresión motivada registrada.
-/// El roadmap no pasa por aquí (su tope es 400 en revisar_roadmap); lo generado e histórico
-/// (completados, backups) no cuenta: es archivo, no documento vivo.
 fn revisar_docs(raiz: &Path) -> Vec<(String, String)> {
     let excepciones = sentinela_core::excepciones::Excepciones::cargar(raiz);
     let mut archivos = Vec::new();
@@ -479,12 +338,12 @@ mod pruebas {
 
     #[test]
     fn la_antiguedad_mira_nombre_cabecera_y_mtime() {
-        let hoy = dias_desde_civil(2026, 12, 21);
-        assert_eq!(dias_sin_actualizar("plan-x-2026-12-01.md", "sin fecha", Some(hoy - 20), hoy), Some(20));
-        assert_eq!(dias_sin_actualizar("plan-x-2026-12-01.md", "Actualizado: 2026-12-20\n", Some(hoy - 20), hoy), Some(1));
-        assert_eq!(dias_sin_actualizar("plan-x-2026-12-01.md", "sin fecha", Some(hoy), hoy), Some(0));
-        assert_eq!(fecha_de_nombre("plan-tema-2026-02-30.md"), None);
-        assert_eq!(fecha_de_nombre("plan-tema-2026-12-21.md"), Some(hoy));
+        let hoy = crate::gestion::diagnostico_planes::dias_desde_civil(2026, 12, 21);
+        assert_eq!(crate::gestion::diagnostico_planes::dias_sin_actualizar("plan-x-2026-12-01.md", "sin fecha", Some(hoy - 20), hoy), Some(20));
+        assert_eq!(crate::gestion::diagnostico_planes::dias_sin_actualizar("plan-x-2026-12-01.md", "Actualizado: 2026-12-20\n", Some(hoy - 20), hoy), Some(1));
+        assert_eq!(crate::gestion::diagnostico_planes::dias_sin_actualizar("plan-x-2026-12-01.md", "sin fecha", Some(hoy), hoy), Some(0));
+        assert_eq!(crate::gestion::diagnostico_planes::fecha_de_nombre("plan-tema-2026-02-30.md"), None);
+        assert_eq!(crate::gestion::diagnostico_planes::fecha_de_nombre("plan-tema-2026-12-21.md"), Some(hoy));
     }
 
     #[test]
@@ -504,4 +363,22 @@ mod pruebas {
         assert!(!con_supresion.iter().any(|(_, d)| d.contains("grande.md")), "{con_supresion:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn sg77_hallazgos_config_separa_falla_de_aviso() {
+        let dir = std::env::temp_dir().join(format!("sentinela-sg77-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(dir.join("grande"));
+        let _ = std::fs::write(dir.join("Cargo.toml"), "[package]\nname=\"x\"\n[dependencies]\nsqlx=\"0\"\n");
+        let f = std::fs::File::create(dir.join("grande/blob.bin"));
+        if let Ok(fh) = &f { let _ = fh.set_len(21 * 1024 * 1024); }
+        let ficha = crate::ficha::Ficha { id: "x".into(), ruta: String::new(), estado: None, host: None, boton: vec![], boton_remoto: None, puertos: vec![8080], puertos_remotos: None, puertos_locales: None, healths: vec![], modo: Some(crate::ficha::Modo::Dev), build: Some(crate::ficha::BloqueBuild { puertos: vec![], puertos_locales: None, boton: None, healths: None, construir_front: vec![], dist_front: None, front: None, autologin_dev: false }), tunel_ssh: None, tuneles_extra: vec![], tunel_portatil: vec![], tunel_inverso: vec![], env: Default::default(), env_remoto: None, precompilar: vec![], dependencias: vec![], arranque_ms: None, permanente: true, supervisar: false, sin_servicio: false, bd_desde_local: None, consume_artefacto: None, app_escritorio: None, app_cli: None, app_gui: None, sin_escanear: false, comandos: Default::default() };
+        let hs = super::hallazgos_config(Some(&ficha), &dir, &[]);
+        let fallos = hs.iter().filter(|(c, _)| c.ends_with("FALLA")).count();
+        let avisos = hs.iter().filter(|(c, _)| c.ends_with("AVISO")).count();
+        assert!(fallos >= 3, "permanente+dev, build en dev, puerto 8080: {hs:?}");
+        assert!(avisos >= 3, "sqlx, profile.dev, carpeta grande: {hs:?}");
+        let hs2 = super::hallazgos_config(Some(&ficha), &dir, &["grande".into()]);
+        assert!(!hs2.iter().any(|(_, d)| d.contains("grande")), "excluida ya no avisa: {hs2:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }
