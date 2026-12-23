@@ -39,10 +39,15 @@ use crate::comandos::XWIN_CACHE;
 
 /// `sentinela app <id>`.
 pub fn ejecutar(ctx: &Contexto, id: &str) -> Informe {
-    match intentar(ctx, id) {
+    let inicio = std::time::Instant::now();
+    let informe = match intentar(ctx, id) {
         Ok(resumen) => Informe::ok(resumen),
         Err(e) => Informe::mal(format!("app {id}: {e}")),
-    }
+    };
+    // SG-85: la ruta 66 de `app` también deja fila en motores.log (uso --motores la ve).
+    let res = if informe.codigo == 0 { "ok" } else { "error" };
+    crate::uso::registrar_motor("66", id, "app", res, inicio.elapsed().as_secs(), 0, 0, 0.0);
+    informe
 }
 
 fn intentar(ctx: &Contexto, id: &str) -> anyhow::Result<String> {

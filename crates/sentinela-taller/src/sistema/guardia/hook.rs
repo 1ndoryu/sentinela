@@ -239,7 +239,6 @@ fn recolectar_en_tokens(tokens: &[String], prof: u8, salida: &mut Vec<Bloqueo>) 
 }
 
 /// Payload real de `sentinela run [flags] -- <comando...>` (o sin `--`, saltando flags).
-
 /// SG-83: además del payload, si el `run` lleva `--colab` (su carga ya no corre en la 66).
 pub(super) fn payload_run_colab(tokens: &[String]) -> Option<(String, bool)> {
     if tokens.first().map(|t| base(t)).as_deref() != Some("sentinela") { return None; }
@@ -257,7 +256,13 @@ pub(super) fn payload_run_colab(tokens: &[String]) -> Option<(String, bool)> {
 
 /// SG-32: dentro de `sentinela run` no se duerme (`sleep`), no se desacopla trabajo con
 /// `tmux new-session`/`new` y no se oculta el comando en `base64 -d`. Mira subshells `bash -c`.
-fn bloqueo_en_payload(texto: &str, prof: u8) -> Option<Bloqueo> {
+pub(super) fn bloqueo_en_payload(texto: &str, prof: u8) -> Option<Bloqueo> {
+    // SG-85: la tubería se comprueba entera (`curl … | sh`): los segmentos la cortan en dos.
+    let partes: Vec<&str> = texto.split('|').collect();
+    if partes.len() > 1 && (partes[0].contains("curl") || partes[0].contains("wget")) {
+        let destino_sh = partes[1..].iter().any(|p| { let t = tokenizar(p); t.first().is_some_and(|x| matches!(base(x).as_str(), "sh" | "bash")) });
+        if destino_sh { return Some(Bloqueo { motivo: "ejecutar con `curl | sh` dentro de sentinela run".to_owned(), sugerencia: "descarga el script, revísalo y córrelo con `sentinela run --colab -- bash <script>`".to_owned() }); }
+    }
     for segmento in segmentos(texto) {
         let tokens = tokenizar(&segmento);
         let resto = desenvolver_prefijos(&tokens);
@@ -274,6 +279,21 @@ fn bloqueo_en_payload(texto: &str, prof: u8) -> Option<Bloqueo> {
             let b = t.to_ascii_lowercase();
             b == "--decode" || (b.starts_with("-d") && !b.starts_with("--"))
         });
+        // SG-85: `find` sin acotar recorre la réplica entera bajo cm-heavy; se acota con rutas concretas.
+        if primero == "find" {
+            return bloq("`find` sin acotar dentro de sentinela run", "acota la búsqueda (ruta concreta) o usa `rg --files <ruta>`");
+        }
+        // SG-85: `curl | sh` ejecuta red sin revisión; pasa por `--colab` o descarga y revisa antes.
+        let es_tuberia_sh = resto.iter().position(|t| t == "|").is_some_and(|p| resto[p + 1..].iter().any(|t| matches!(base(t).as_str(), "sh" | "bash")));
+        if matches!(primero.as_str(), "curl" | "wget") && es_tuberia_sh {
+            return bloq("ejecutar con `curl | sh` dentro de sentinela run", "descarga el script, revísalo y córrelo con `sentinela run --colab -- bash <script>`");
+        }
+        // SG-85: escrituras en rutas sensibles del taller (binarios/config) no van por run suelto.
+        let redirige_sensible = resto.iter().enumerate().any(|(k, t)| t.starts_with('>') && (ruta_sensible(t) || resto.get(k + 1).is_some_and(|n| ruta_sensible(n))));
+        let escribe_sensible = redirige_sensible || (resto.iter().any(|t| ruta_sensible(t)) && matches!(primero.as_str(), "cp" | "mv" | "install" | "tee" | "rsync" | "touch" | "mkdir" | "ln"));
+        if escribe_sensible {
+            return bloq("escritura en ruta sensible (~/.local/bin, ~/.config) dentro de sentinela run", "instala con el flujo previsto (sentinela app/self-install o coolify-manager)");
+        }
         if primero == "base64" && decodifica {
             return bloq("comando codificado en base64 dentro de sentinela run", "pasa el comando directo por `sentinela cargo` o `sentinela run --colab -- ...`");
         }
@@ -287,6 +307,11 @@ fn bloqueo_en_payload(texto: &str, prof: u8) -> Option<Bloqueo> {
 }
 
 /// Bloqueo del payload de `sentinela run` para `mando::run` (defensa aunque no pase el hook).
+/// SG-85: rutas del taller que `run` no debe escribir (binarios y config del portátil/66).
+fn ruta_sensible(token: &str) -> bool {
+    [".local/bin", ".config"].iter().any(|p| token.contains(p)) && (token.contains('~') || token.contains("$HOME") || token.contains("$home"))
+}
+
 pub fn bloqueo_en_run(comando: &[String]) -> Option<String> {
     if let Some(b) = bloqueo_en_payload(&comando.join(" "), 0) {
         return Some(format!("sentinela run: {}. Usa: {}", b.motivo, b.sugerencia));

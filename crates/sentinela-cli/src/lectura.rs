@@ -1,7 +1,7 @@
 //! Clasificación de comandos de solo lectura para `sentinela run` (SG-58/SG-60):
 //! qué puede correr fuera de `cm-heavy` y qué se bloquea antes de salir del portátil.
 
-const LECTURA: &[&str] = &["echo", "grep", "rg", "tail", "head", "cat", "ls", "stat", "ps", "pgrep", "ldd", "nproc", "uname", "uptime", "which", "realpath", "readlink", "dirname", "basename", "wc", "du", "df", "test", "md5sum", "jq", "printf", "true"];
+const LECTURA: &[&str] = &["echo", "grep", "rg", "tail", "head", "cat", "ls", "stat", "ps", "pgrep", "ldd", "nproc", "uname", "uptime", "which", "realpath", "readlink", "dirname", "basename", "wc", "du", "df", "test", "md5sum", "sha256sum", "jq", "printf", "true"];
 
 pub(crate) fn binario_base(token: &str) -> String {
     token.rsplit(['/', '\\']).next().unwrap_or(token).to_ascii_lowercase()
