@@ -32,7 +32,7 @@ pub(super) fn ejecutar_en_caja(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverfl
         subido?;
         let timeout_s = w.timeout_s.unwrap_or(cfg.timeout_s);
         let (codigo, cola) = correr_remoto(w, &env, plan, timeout_s)?;
-        registrar(w, plan, "ejecutado", inicio.elapsed().as_secs(), boot_s, bytes);
+        registrar(w, plan, "ejecutado", inicio.elapsed().as_secs(), boot_s, bytes, 0);
         Ok(clasificar(codigo, &cola))
     })();
     pausar_despues(w, &env);

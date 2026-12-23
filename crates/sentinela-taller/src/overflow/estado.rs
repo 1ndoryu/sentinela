@@ -25,14 +25,34 @@ pub(crate) fn leer_env(tipo: &str) -> BTreeMap<String, String> {
 
 fn epoch() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
 
-pub(super) fn registrar(w: &TrabajadorOverflow, plan: &Plan, resultado: &str, total_s: u64, boot_s: u64, bytes: u64) {
+pub(super) fn registrar(w: &TrabajadorOverflow, plan: &Plan, resultado: &str, total_s: u64, boot_s: u64, bytes: u64, upload_s: u64) {
     registrar_linea(&[&epoch().to_string(), &w.id, &plan.id, &plan.args.join(" "), resultado,
-        &total_s.to_string(), &boot_s.to_string(), &bytes.to_string(), "0"]);
+        &total_s.to_string(), &boot_s.to_string(), &bytes.to_string(), "0", &upload_s.to_string()]);
+}
+
+/// SG-51: misma linea que `registrar` pero para `run --colab` (sin `Plan` de cargo).
+pub(super) fn registrar_run(w: &TrabajadorOverflow, proyecto: &str, comando: &[String], resultado: &str, total_s: u64, boot_s: u64, bytes: u64, upload_s: u64) {
+    registrar_linea(&[&epoch().to_string(), &w.id, proyecto, &comando.join(" "), resultado,
+        &total_s.to_string(), &boot_s.to_string(), &bytes.to_string(), "0", &upload_s.to_string()]);
+}
+
+/// SG-51: ultimo trabajador Colab que ejecuto algo de este proyecto (para afinidad de sesion
+/// y su target caliente); `None` si nunca desbordo.
+pub(super) fn ultimo_worker_colab_de(proyecto: &str) -> Option<String> {
+    let texto = std::fs::read_to_string(dir_estado().join("overflow.log")).ok()?;
+    ultimo_en_lineas(&texto, proyecto)
+}
+
+fn ultimo_en_lineas(texto: &str, proyecto: &str) -> Option<String> {
+    texto.lines().rev().find_map(|l| {
+        let p: Vec<&str> = l.split('\t').collect();
+        if p.len() >= 5 && p[2] == proyecto && p[1].starts_with("colab") && matches!(p[4], "ejecutado" | "codigo") { Some(p[1].to_owned()) } else { None }
+    })
 }
 
 pub(super) fn registrar_suelto(plan: &Plan, resultado: &str, total_s: u64) {
     registrar_linea(&[&epoch().to_string(), "-", &plan.id, &plan.args.join(" "), resultado,
-        &total_s.to_string(), "0", "0", "1"]);
+        &total_s.to_string(), "0", "0", "1", "0"]);
 }
 
 fn registrar_linea(campos: &[&str]) {
@@ -118,7 +138,14 @@ pub(super) fn sanitiza_segmento(s: &str) -> String {
 
 #[cfg(test)]
 mod pruebas {
-    use super::transicion;
+    use super::{transicion, ultimo_en_lineas};
+
+    #[test]
+    fn sg51_ultimo_worker_colab_sale_del_log() {
+        let log = "1\tcolab-1\treplica-sonido\tcheck\tcodigo\t9\t0\t0\t0\t0\n2\tcolab-2\treplica-sonido\tbash x.sh\tejecutado\t9\t0\t0\t0\t0\n3\tcolab-1\totro\ttest\tcodigo\t9\t0\t0\t0\t0\n4\tcolab-1\treplica-sonido\ttest\tsaltado-ocupado\t0\t0\t0\t0\t0\n";
+        assert_eq!(ultimo_en_lineas(log, "replica-sonido").as_deref(), Some("colab-2"));
+        assert_eq!(ultimo_en_lineas(log, "nadie"), None);
+    }
 
     #[test]
     fn la_pausa_vencida_reinicia_el_contador_y_el_exito_limpia() {

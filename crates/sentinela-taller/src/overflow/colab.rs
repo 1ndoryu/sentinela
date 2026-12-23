@@ -26,7 +26,7 @@ pub(crate) fn ejecutar_en_colab(
     exclusiones: &[String],
     hermanas: &[String],
     timeout_s: u64,
-) -> anyhow::Result<(Clase, u64, u64, u64)> {
+) -> anyhow::Result<(Clase, u64, u64, u64, u64)> {
     let inicio = Instant::now();
     if !transporte::host_permitido(&ctx.ajustes.host, &ctx.ajustes.host) {
         anyhow::bail!("host '{}' no permitido para Colab", ctx.ajustes.host);
@@ -41,7 +41,8 @@ pub(crate) fn ejecutar_en_colab(
     let total_s = inicio.elapsed().as_secs();
     let bytes = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BYTES__=").unwrap_or(0);
     let boot_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BOOT__=").unwrap_or(0);
-    Ok((clasificar_salida_colab(codigo, &cola), total_s, boot_s, bytes))
+    let upload_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_UPLOAD_S__=").unwrap_or(0);
+    Ok((clasificar_salida_colab(codigo, &cola), total_s, boot_s, bytes, upload_s))
 }
 
 fn clasificar_salida_colab(codigo: i32, cola: &str) -> Clase {
@@ -77,6 +78,10 @@ pub fn correr_run_en_colab(
     let mut colab_ws: Vec<TrabajadorOverflow> = ctx.taller.overflow.trabajadores.iter().filter(|w| w.tipo == "colab").cloned().collect();
     if colab_ws.is_empty() { colab_ws.push(TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), maquina: SESION_DEFECTO.into(), jobs: 8, ..Default::default() }); }
     colab_ws.sort_by_key(|w| w.prioridad);
+    // SG-51: afinidad: prefiere la ultima sesion Colab de este proyecto (target caliente).
+    if let Some(pref) = super::estado::ultimo_worker_colab_de(id) {
+        if let Some(pos) = colab_ws.iter().position(|w| w.id == pref) { let w = colab_ws.remove(pos); colab_ws.insert(0, w); }
+    }
     // SG-47: pool de hasta 6 sesiones: espera un slot libre (máx. 300 s) y lo retiene hasta el fin.
     let limite = Instant::now() + Duration::from_secs(300);
     let mut elegido = None;
@@ -106,6 +111,10 @@ pub fn correr_run_en_colab(
     let Ok((codigo, cola)) = super::transmitir(cmd) else { return 2 };
     super::creditos::guardar_colab_si_presente(&cola);
     let dur = inicio.elapsed().as_secs();
+    let boot_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BOOT__=").unwrap_or(0);
+    let bytes = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BYTES__=").unwrap_or(0);
+    let upload_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_UPLOAD_S__=").unwrap_or(0);
+    super::estado::registrar_run(&colab_w, id, comando, "ejecutado", dur, boot_s, bytes, upload_s);
     let res = match clasificar_salida_colab(codigo, &cola) {
         Clase::Codigo(0) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), "ok", dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 0 }
         Clase::Codigo(n) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), &format!("error:{n}"), dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); n }
@@ -172,17 +181,19 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
          TAR=\"/tmp/sentinela-colab-{id_s}_$$.tar.gz\"; SCR=\"/tmp/sentinela-colab-{id_s}_$$.sh\"; \
          LOG=\"/tmp/sentinela-colab-{id_s}_$$.log\"; \
          trap 'rm -f \"$MARCA\" \"$TAR\" \"$SCR\" \"$LOG\"; date +%s > \"$BASE/colab-actividad.ts\"' EXIT; \
-         tar -czf \"$TAR\"{excl} -C {} {tops_txt}; \
+         tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner{excl} -C {} {tops_txt} | gzip -n > \"$TAR\"; \
          echo \"__SENTINELA_COLAB_BYTES__=$(wc -c < \"$TAR\" | tr -d ' ')\"; \
+         SHA=$(sha256sum \"$TAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_SHA__=$SHA\"; \
          B0=$(date +%s); \
          ACT=$(cat \"$BASE/colab-actividad.ts\" 2>/dev/null || echo 0); \
          crear() {{ ( if command -v flock >/dev/null 2>&1; then flock 9; fi; \
            (! colab status -s {ses} 2>&1 | grep -qiE 'not found|error' || colab new -s {ses} --high-mem) ) 9>\"$BASE/colab-crear-{ses_lock}.lock\"; }}; \
          if [ $(($(date +%s) - ACT)) -ge 300 ]; then crear; fi; \
          echo \"__SENTINELA_COLAB_BOOT__=$(($(date +%s)-B0))\"; \
-         if ! colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; then \
+         U0=$(date +%s); SUBE=1; printf 'test -f /content/.sentinela-src-%s.ok && echo SENTINELA_SRC_OK\\n' \"$SHA\" | timeout 30 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_SRC_OK && SUBE=0; \
+         if [ \"$SUBE\" = 1 ]; then if ! colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; then \
            crear && colab upload -s {ses} \"$TAR\" /content/src.tar.gz >/dev/null 2>&1; \
-         fi; \
+         fi; fi; echo \"__SENTINELA_COLAB_UPLOAD_S__=$(( $(date +%s) - U0 ))\"; \
          rm -f \"$TAR\"; \
          printf '%s' {b64} | base64 -d > \"$SCR\"; \
          correr_celda() {{ cat \"$SCR\" | timeout {timeout_s} colab exec -s {ses} --timeout 0; }}; \
@@ -240,7 +251,7 @@ fn script_colab_shell(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sq
                fi; \
              fi; \
              {xwin_setup}{sqlx}\
-             rm -rf /content/ws/{dir}; tar -xzf /content/src.tar.gz -C /content/ws; \
+             SHA_R=$(sha256sum /content/src.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$SHA_R\" ] && [ -f \"/content/.sentinela-src-$SHA_R.ok\" ] && [ -d \"/content/ws/{dir}\" ]; then echo \"__SENTINELA_COLAB_SRC_CACHE__=1\"; else rm -rf /content/ws/{dir}; tar -xzf /content/src.tar.gz -C /content/ws && touch \"/content/.sentinela-src-$SHA_R.ok\"; fi; \
              cd /content/ws/{dir} && {cmd_linea}; RC=$?; echo \"__SENTINELA_COLAB_RC__=$RC\"",
             dir = dir_local.replace('\'', ""),
         ))
@@ -412,6 +423,19 @@ mod pruebas {
         let s2 = script_dev66_con(&dest, &w2, "echo ok", 60);
         assert!(s2.contains("colab-crear-taller-cpu-2.lock"));
         assert!(s2.contains("'taller-cpu-2'"));
+    }
+
+    #[test]
+    fn sg51_tar_determinista_y_subida_saltable_por_hash() {
+        let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[] };
+        let s = script_dev66_con(&dest, &w, "echo ok", 60);
+        assert!(s.contains("--sort=name"));
+        assert!(s.contains("sha256sum"));
+        assert!(s.contains(".sentinela-src-"));
+        assert!(s.contains("__SENTINELA_COLAB_UPLOAD_S__="));
+        let remoto = script_colab_remoto("replica-sonido", "replica-sonido", 8, &plan_demo(&["check"]));
+        assert!(remoto.contains("__SENTINELA_COLAB_SRC_CACHE__=1"));
     }
 
     #[test]
