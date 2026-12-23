@@ -139,28 +139,28 @@ pub(crate) fn estado_worker(id: &str) -> (u64, u64) {
 
 /// SG-33: una pausa vencida reinicia el contador; el éxito lo limpia y la tercera falla seguida
 /// abre 2 h de cooldown.
-fn transicion(fallos: u64, hasta_prev: u64, ahora: u64, bien: bool) -> (u64, u64) {
+fn transicion(fallos: u64, hasta_prev: u64, ahora: u64, bien: bool, fallos_max: u64, cooldown_s: u64) -> (u64, u64) {
     if bien { return (0, 0); }
     let previos = if hasta_prev > 0 && hasta_prev <= ahora { 0 } else { fallos };
     let f = previos + 1;
-    (f, if f >= 3 { ahora + 7200 } else { 0 })
+    (f, if f >= fallos_max { ahora + cooldown_s } else { 0 })
 }
 
-pub(super) fn anota_resultado(id: &str, bien: bool) {
+pub(super) fn anota_resultado(id: &str, bien: bool, fallos_max: u64, cooldown_s: u64) {
     con_candado_estado(|| {
         let mut mapa = leer_estado();
         let (fallos, hasta) = mapa.get(id).copied().unwrap_or((0, 0));
-        mapa.insert(id.to_owned(), transicion(fallos, hasta, epoch(), bien));
+        mapa.insert(id.to_owned(), transicion(fallos, hasta, epoch(), bien, fallos_max, cooldown_s));
         guardar_estado(&mapa);
     });
 }
 
 /// Si el proveedor reporta cuota/créditos agotados, entra directo a pausa de 2 h sin quemar
 /// intentos; al expirar la pausa reintenta solo por si ya recargaron créditos.
-pub(super) fn anota_cuota_agotada(id: &str) {
+pub(super) fn anota_cuota_agotada(id: &str, fallos_max: u64, cooldown_s: u64) {
     con_candado_estado(|| {
         let mut mapa = leer_estado();
-        mapa.insert(id.to_owned(), (3, epoch() + 7200));
+        mapa.insert(id.to_owned(), (fallos_max, epoch() + cooldown_s));
         guardar_estado(&mapa);
     });
 }
@@ -241,10 +241,10 @@ mod pruebas {
 
     #[test]
     fn la_pausa_vencida_reinicia_el_contador_y_el_exito_limpia() {
-        assert_eq!(transicion(3, 100, 100, false), (1, 0));
-        assert_eq!(transicion(3, 100, 101, false), (1, 0));
-        assert_eq!(transicion(2, 0, 500, false), (3, 7700));
-        assert_eq!(transicion(2, 0, 500, true), (0, 0));
-        assert_eq!(transicion(3, 900, 800, false), (4, 800 + 7200));
+        assert_eq!(transicion(3, 100, 100, false, 3, 7200), (1, 0));
+        assert_eq!(transicion(3, 100, 101, false, 3, 7200), (1, 0));
+        assert_eq!(transicion(2, 0, 500, false, 3, 7200), (3, 7700));
+        assert_eq!(transicion(2, 0, 500, true, 3, 7200), (0, 0));
+        assert_eq!(transicion(3, 900, 800, false, 3, 7200), (4, 800 + 7200));
     }
 }

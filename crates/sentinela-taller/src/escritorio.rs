@@ -226,8 +226,7 @@ fn descargar_exe_colab(ctx: &Contexto, id: &str, rutas: &Rutas, paquete: &str) -
     let tmp = format!("{dir_destino}/.{paquete}.nuevo.exe");
     let seg: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' }).collect();
     let origen = format!("/content/target/{}/{TARGET_WINDOWS}/release/{paquete}.exe", seg.replace("..", "-"));
-    let mut sesiones: Vec<String> = ctx.taller.overflow.trabajadores.iter()
-        .filter(|w| w.tipo == "colab").map(|w| if w.maquina.is_empty() { "taller-cpu".to_owned() } else { w.maquina.clone() }).collect();
+    let mut sesiones: Vec<String> = crate::overflow::colab::sesiones_desde(&ctx.taller.overflow.trabajadores);
     if sesiones.is_empty() { sesiones = vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned()]; }
     let q = |r: &str| crate::cita::cita_remota(r).unwrap_or_else(|_| cita(r));
     for sesion in &sesiones {

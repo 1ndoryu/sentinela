@@ -85,6 +85,25 @@ pub const DIR_BIN: &str = "$HOME/taller/_bin";
 /// Registro de supervisión, fuera de `/var/tmp` y `~/.cache`: `cm-sweep` los barre sin umbral.
 pub const DIR_SUPERVISAR: &str = "$HOME/.local/share/taller/supervisar";
 
+/// `dir_remoto` en forma para órdenes remotas: `~/x` se escribe `$HOME/x` (al citado va con `cita_remota`).
+fn base_remota(dir_remoto: &str) -> String {
+    let limpio = dir_remoto.trim().trim_end_matches('/');
+    if let Some(resto) = limpio.strip_prefix("~/") { format!("$HOME/{resto}") }
+    else if limpio == "~" { "$HOME".to_owned() }
+    else { limpio.to_owned() }
+}
+
+/// Carpeta de binarios publicados derivada de `dir_remoto` (SG-71 REV-12): con el `~/taller`
+/// por defecto es exactamente `DIR_BIN`; cambiar `dir_remoto` mueve `_bin` con él.
+pub fn dir_bin_remoto(dir_remoto: &str) -> String { format!("{}/_bin", base_remota(dir_remoto)) }
+
+/// Registro de supervisión derivado de `dir_remoto` (SG-71 REV-12): `~/.local/share/<nombre>/supervisar`
+/// con el nombre de la carpeta del taller; con `~/taller` es exactamente `DIR_SUPERVISAR`.
+pub fn dir_supervisar_remoto(dir_remoto: &str) -> String {
+    let nombre = dir_remoto.trim().trim_end_matches('/').rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or("taller");
+    format!("$HOME/.local/share/{nombre}/supervisar")
+}
+
 /// Triple del build cruzado a Windows (única fuente: SG-71 REV-26; antes duplicada en `escritorio` y `paquete::cargo`).
 pub const TARGET_WINDOWS: &str = "x86_64-pc-windows-msvc";
 
@@ -98,16 +117,22 @@ pub fn sesion_tmux(proyecto: &str, puerto: u16) -> String {
 }
 
 /// Ruta del registro de supervisión de esa sesión.
-pub fn ruta_registro(sesion: &str) -> String {
-    format!("{DIR_SUPERVISAR}/{sesion}.sh")
+pub fn ruta_registro(sesion: &str) -> String { ruta_registro_con("~/taller", sesion) }
+
+/// Ruta del registro de supervisión derivada de `dir_remoto` (SG-71 REV-12).
+pub fn ruta_registro_con(dir_remoto: &str, sesion: &str) -> String {
+    format!("{}/{sesion}.sh", dir_supervisar_remoto(dir_remoto))
 }
 
 /// Ruta publicada del binario de un proyecto.
-pub fn ruta_bin_remota(proyecto: &str, bin: &str) -> anyhow::Result<String> {
+pub fn ruta_bin_remota(proyecto: &str, bin: &str) -> anyhow::Result<String> { ruta_bin_remota_con("~/taller", proyecto, bin) }
+
+/// Ruta publicada del binario derivada de `dir_remoto` (SG-71 REV-12).
+pub fn ruta_bin_remota_con(dir_remoto: &str, proyecto: &str, bin: &str) -> anyhow::Result<String> {
     if !es_nombre_de_binario(bin) {
         anyhow::bail!("nombre de binario no válido: {bin}");
     }
-    Ok(format!("{DIR_BIN}/{}/{bin}", crate::mutagen::slug(proyecto)))
+    Ok(format!("{}/{}/{bin}", dir_bin_remoto(dir_remoto), crate::mutagen::slug(proyecto)))
 }
 
 fn es_nombre_de_binario(bin: &str) -> bool {
@@ -120,8 +145,11 @@ fn es_nombre_de_binario(bin: &str) -> bool {
 /// dentro del mismo sistema de archivos es un `rename` y el inodo visible es entero o no existe.
 /// [por que fuera del target] Un ejecutable dentro de `glory-target` se protege a sí mismo del
 /// barrido para siempre; publicado en `_bin`, el target queda podable al terminar el build.
-pub fn publicar_binarios(target: &str, proyecto: &str, bins: &[String]) -> anyhow::Result<String> {
-    let destino = format!("{DIR_BIN}/{}", crate::mutagen::slug(proyecto));
+pub fn publicar_binarios(target: &str, proyecto: &str, bins: &[String]) -> anyhow::Result<String> { publicar_binarios_con("~/taller", target, proyecto, bins) }
+
+/// Como `publicar_binarios`, con la carpeta `_bin` derivada de `dir_remoto` (SG-71 REV-12).
+pub fn publicar_binarios_con(dir_remoto: &str, target: &str, proyecto: &str, bins: &[String]) -> anyhow::Result<String> {
+    let destino = format!("{}/{}", dir_bin_remoto(dir_remoto), crate::mutagen::slug(proyecto));
     let mut pasos = vec![format!("mkdir -p {}", cita_remota(&destino)?)];
     for bin in bins.iter().filter(|b| es_nombre_de_binario(b)) {
         let origen = format!("{}/{bin}", target.trim_end_matches('/'));
@@ -219,9 +247,9 @@ pub fn orden_up(
         ),
     ];
     if supervisar {
-        let ruta = ruta_registro(&sesion);
+        let ruta = ruta_registro_con(dir_remoto, &sesion);
         partes.push(format!(
-            "mkdir -p {DIR_SUPERVISAR} && printf '%s' {} > {} && chmod 600 {}",
+            "mkdir -p {} && printf '%s' {} > {} && chmod 600 {}", cita_remota(&dir_supervisar_remoto(dir_remoto))?,
             cita(&contenido_registro(proyecto, puerto, &sesion, dir_remoto, &argumento)),
             cita_remota(&ruta)?, cita_remota(&ruta)?,
         ));
@@ -256,11 +284,14 @@ pub fn orden_precompilar(
 }
 
 /// Ruta de la huella Rust guardada junto al binario publicado.
-pub fn ruta_huella_rust_remota(proyecto: &str, bin: &str) -> anyhow::Result<String> {
+pub fn ruta_huella_rust_remota(proyecto: &str, bin: &str) -> anyhow::Result<String> { ruta_huella_rust_remota_con("~/taller", proyecto, bin) }
+
+/// Como `ruta_huella_rust_remota`, derivada de `dir_remoto` (SG-71 REV-12).
+pub fn ruta_huella_rust_remota_con(dir_remoto: &str, proyecto: &str, bin: &str) -> anyhow::Result<String> {
     if !es_nombre_de_binario(bin) {
         anyhow::bail!("nombre de binario no válido: {bin}");
     }
-    Ok(format!("{DIR_BIN}/{}/.taller-rust-{bin}.sha256", crate::mutagen::slug(proyecto)))
+    Ok(format!("{}/{}/.taller-rust-{bin}.sha256", dir_bin_remoto(dir_remoto), crate::mutagen::slug(proyecto)))
 }
 
 /// Ruta de la huella del front guardada dentro del propio dist.
@@ -431,11 +462,11 @@ pub fn orden_duenos(proyecto: &str, puertos: &[u16], dir_remoto: &str) -> String
 ///
 /// [por que el registro primero] Si se matara antes, el vigilante podría recrearla entre las dos
 /// órdenes y el `stop` no pararía nada.
-pub fn orden_parar_sesion(proyecto: &str, puerto: u16) -> anyhow::Result<String> {
+pub fn orden_parar_sesion(dir_remoto: &str, proyecto: &str, puerto: u16) -> anyhow::Result<String> {
     let sesion = sesion_tmux(proyecto, puerto);
     Ok(format!(
         "rm -f {}; tmux send-keys -t {} C-c 2>/dev/null; sleep 2; tmux kill-session -t {} 2>/dev/null; true",
-        cita_remota(&ruta_registro(&sesion))?, cita(&sesion), cita(&sesion),
+        cita_remota(&ruta_registro_con(dir_remoto, &sesion))?, cita(&sesion), cita(&sesion),
     ))
 }
 
@@ -483,6 +514,18 @@ mod pruebas {
         let o = publicar_binarios("/var/tmp/glory-target/x_main/debug", "PROYECTO TASKS", &["api".into()])?;
         assert!(o.contains("cp '/var/tmp/glory-target/x_main/debug/api' \"$HOME/taller/_bin/PROYECTO-TASKS/.api.tmp\""));
         assert!(o.contains("mv -f \"$HOME/taller/_bin/PROYECTO-TASKS/.api.tmp\" \"$HOME/taller/_bin/PROYECTO-TASKS/api\""));
+        Ok(())
+    }
+
+    #[test]
+    fn sg71_dir_bin_y_supervisar_derivan_de_dir_remoto() -> anyhow::Result<()> {
+        assert_eq!(dir_bin_remoto("~/taller"), DIR_BIN);
+        assert_eq!(dir_supervisar_remoto("~/taller"), DIR_SUPERVISAR);
+        assert_eq!(dir_bin_remoto("/home/dev/xyz/"), "/home/dev/xyz/_bin");
+        assert!(dir_supervisar_remoto("/home/dev/xyz").contains(".local/share/xyz/supervisar"));
+        let ruta = ruta_bin_remota_con("/home/dev/xyz", "P", "api")?;
+        assert!(ruta.contains("xyz/_bin"), "{ruta}");
+        assert!(!ruta.contains("taller/_bin"), "{ruta}");
         Ok(())
     }
 

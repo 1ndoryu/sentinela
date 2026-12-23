@@ -13,6 +13,7 @@ use crate::transporte;
 
 mod cajas;
 pub mod colab;
+pub mod colab_cli;
 pub mod creditos;
 mod estado;
 mod hermanas;
@@ -82,7 +83,7 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
         eprintln!("[sentinela -> {} ({}) | {motivo} | 0 bytes SSD]", w.id, w.tipo);
         match ejecutar_en(ctx, plan, w, cfg) {
             Ok(Clase::Codigo(n)) => {
-                anota_resultado(&w.id, true);
+                anota_resultado(&w.id, true, cfg.cooldown_fallos, cfg.cooldown_s);
                 let dur = inicio.elapsed().as_secs();
                 registrar(w, plan, "codigo", TelemetriaColab::de(dur));
                 let res = if n == 0 { "ok".to_owned() } else { format!("error:{n}") };
@@ -90,21 +91,21 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
                 return Some(Ok(n));
             }
             Ok(Clase::Infra) => {
-                anota_resultado(&w.id, false);
+                anota_resultado(&w.id, false, cfg.cooldown_fallos, cfg.cooldown_s);
                 let dur = inicio.elapsed().as_secs();
                 registrar(w, plan, "infra", TelemetriaColab::de(dur));
                 crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "infra", dur, 0, 0, cu_estimado(w, dur));
             }
             Ok(Clase::CuotaAgotada) => {
-                anota_cuota_agotada(&w.id);
+                anota_cuota_agotada(&w.id, cfg.cooldown_fallos, cfg.cooldown_s);
                 let dur = inicio.elapsed().as_secs();
                 registrar(w, plan, "cuota-agotada", TelemetriaColab::de(dur));
                 crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "cuota-agotada", dur, 0, 0, cu_estimado(w, dur));
-                eprintln!("sentinela cargo: {} sin cuota; pausa 2 h y salta al siguiente motor", w.id);
+                eprintln!("sentinela cargo: {} sin cuota; pausa configurada y salta al siguiente motor", w.id);
             }
             Err(e) => {
                 let msg = format!("{e}");
-                if es_cuota_agotada(&msg) { anota_cuota_agotada(&w.id); } else { anota_resultado(&w.id, false); }
+                if es_cuota_agotada(&msg) { anota_cuota_agotada(&w.id, cfg.cooldown_fallos, cfg.cooldown_s); } else { anota_resultado(&w.id, false, cfg.cooldown_fallos, cfg.cooldown_s); }
                 let dur = inicio.elapsed().as_secs();
                 registrar(w, plan, &format!("infra:{e}"), TelemetriaColab::de(dur));
                 crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "infra", dur, 0, 0, cu_estimado(w, dur));

@@ -63,6 +63,60 @@ pub fn ajustes() -> anyhow::Result<Ajustes> {
     })
 }
 
+/// Ruta del binario de cola: si `lock` ya es una ruta absoluta se usa tal cual; si no, vive en
+/// `/usr/local/bin` (SG-71 REV-15: antes la ruta se componía a mano en tres sitios).
+pub fn ruta_lock(lock: &str) -> String {
+    if lock.starts_with('/') { lock.to_owned() } else { format!("/usr/local/bin/{lock}") }
+}
+
+/// Un texto de `[taller]` de la config viva, sin obligar a tocar `Ajustes` (SG-71 REV-14).
+pub fn texto_taller(clave: &str) -> Option<String> {
+    let texto = std::fs::read_to_string(ruta_config()).ok()?;
+    let valor: toml::Value = toml::from_str(&texto).ok()?;
+    valor.get("taller")?.get(clave)?.as_str().map(str::to_owned)
+}
+
+/// Repo de GitHub del que `self-install` baja los artefactos (`[taller] repo_gh`; SG-71 REV-14).
+pub fn repo_gh() -> String { texto_taller("repo_gh").unwrap_or_else(|| "1ndoryu/sentinela".to_owned()) }
+
+/// Carpeta temporal local: `[taller] dir_tmp` si está declarada; si no, `C:\tmp` en Windows cuando
+/// existe (nunca `%TEMP%`, protocolo del área) y el temporal del sistema en el resto (SG-71 REV-14).
+pub fn dir_temporal_local() -> std::path::PathBuf {
+    if let Some(dir) = texto_taller("dir_tmp") { return std::path::PathBuf::from(dir); }
+    let fija = std::path::PathBuf::from(r"C:\tmp");
+    if fija.is_dir() { fija } else { std::env::temp_dir() }
+}
+
+/// Umbrales de `doctor` sobre disco y cola (`[disco]`; SG-71 REV-15). Sin claves: los valores de siempre.
+#[derive(Debug, Clone, Copy)]
+pub struct UmbralesDisco {
+    pub aviso_gb: u64,
+    pub objetivo_gb: u64,
+    pub lentos_ventana: u64,
+    pub lentos_min_s: u64,
+    pub ram_min_mb: u64,
+}
+
+impl Default for UmbralesDisco {
+    fn default() -> Self { Self { aviso_gb: 60, objetivo_gb: 80, lentos_ventana: 200, lentos_min_s: 300, ram_min_mb: 3072 } }
+}
+
+/// Lee `[disco]` con los defectos actuales cuando falta cada clave (SG-71 REV-15).
+pub fn umbrales_disco() -> UmbralesDisco {
+    let defecto = UmbralesDisco::default();
+    let Ok(texto) = std::fs::read_to_string(ruta_config()) else { return defecto };
+    let Ok(valor) = toml::from_str::<toml::Value>(&texto) else { return defecto };
+    let disco = valor.get("disco");
+    let entero = |clave: &str, defecto: u64| disco.and_then(|t| t.get(clave)).and_then(|v| v.as_integer()).filter(|n| *n >= 0).map(|n| n as u64).unwrap_or(defecto);
+    UmbralesDisco {
+        aviso_gb: entero("aviso_gb", defecto.aviso_gb),
+        objetivo_gb: entero("objetivo_gb", defecto.objetivo_gb),
+        lentos_ventana: entero("lentos_ventana", defecto.lentos_ventana),
+        lentos_min_s: entero("lentos_min_s", defecto.lentos_min_s),
+        ram_min_mb: entero("ram_min_mb", defecto.ram_min_mb),
+    }
+}
+
 /// `sentinela config doctor`: existe, claves conocidas, permisos 0600 fuera de Windows.
 pub fn doctor() -> anyhow::Result<()> {
     let ruta = ruta_config();

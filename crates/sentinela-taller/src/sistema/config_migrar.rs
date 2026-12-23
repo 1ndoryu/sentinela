@@ -85,7 +85,7 @@ pub fn generar(raiz: &Path) -> Result<String> {
     doc.insert("analisis".into(), toml::Value::Table(analisis));
 
     let mut t = toml::map::Map::new();
-    let host = taller.get("host").and_then(|v| v.as_str()).unwrap_or("dev66");
+    let host = taller.get("host").and_then(|v| v.as_str()).ok_or_else(|| anyhow::anyhow!("taller.json no declara host: sin fallback (SG-71 REV-15)"))?;
     t.insert("host".into(), toml::Value::String(host.to_owned()));
     t.insert(
         "dir_remoto".into(),

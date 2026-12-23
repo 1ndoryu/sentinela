@@ -121,14 +121,11 @@ fn segmento_colab(id: &str) -> String {
 /// prueba cada sesión, valida ELF y que sus símbolos glibc resuelven aquí, y publica con el
 /// mismo mv atómico que la copia desde el target local.
 fn descargar_binario_colab(ctx: &Contexto, ficha: &Ficha, bin: &str) -> bool {
-    let Ok(fin) = comandos::ruta_bin_remota(&ficha.id, bin) else { return false };
+    let Ok(fin) = comandos::ruta_bin_remota_con(&ctx.ajustes.dir_remoto, &ficha.id, bin) else { return false };
     let Some((dir_bin, _)) = fin.rsplit_once('/') else { return false };
     let tmp = format!("{dir_bin}/.{bin}.nuevo");
     let origen = format!("/content/target/{}/debug/{bin}", segmento_colab(&ficha.id));
-    let mut sesiones: Vec<String> = ctx.taller.overflow.trabajadores.iter()
-        .filter(|w| w.tipo == "colab")
-        .map(|w| if w.maquina.is_empty() { "taller-cpu".to_owned() } else { w.maquina.clone() })
-        .collect();
+    let mut sesiones: Vec<String> = crate::overflow::colab::sesiones_desde(&ctx.taller.overflow.trabajadores);
     if sesiones.is_empty() { sesiones = vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned()]; }
     let q = |ruta: &str| cita::cita_remota(ruta).unwrap_or_else(|_| cita::cita(ruta));
     for sesion in &sesiones {
@@ -385,7 +382,7 @@ fn publicar_botones(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas, raiz: &Path, m
     bins.dedup();
     if !bins.is_empty() {
         let debug = format!("{}/debug", rutas.target.trim_end_matches('/'));
-        let orden = comandos::publicar_binarios(&debug, &ficha.id, &bins)?;
+        let orden = comandos::publicar_binarios_con(&ctx.ajustes.dir_remoto, &debug, &ficha.id, &bins)?;
         super::remoto(&ctx.ajustes, &orden)
             .map_err(|e| anyhow::anyhow!("no se pudo copiar el binario a ~/taller/_bin ({e})"))?;
     }
@@ -393,7 +390,7 @@ fn publicar_botones(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas, raiz: &Path, m
     for (i, boton) in botones.iter().enumerate() {
         match &resueltos[i] {
             Some((bin, original)) => {
-                let ruta = comandos::ruta_bin_remota(&ficha.id, bin)?;
+                let ruta = comandos::ruta_bin_remota_con(&ctx.ajustes.dir_remoto, &ficha.id, bin)?;
                 salida.push(crate::binario::reescribir_lanzamiento(original, &ruta).unwrap_or_else(|| boton.clone()));
             }
             None => salida.push(boton.clone()),

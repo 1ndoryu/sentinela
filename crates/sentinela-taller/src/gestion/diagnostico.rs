@@ -34,7 +34,7 @@ pub fn doctor(json: bool) -> i32 {
     };
     let mut lista = vec![comprobar_config()];
     lista.extend(super::pool::comprobar_aceleracion());
-    match informe_remoto(&ajustes.host) {
+    match informe_remoto(&ajustes.host, &crate::config::umbrales_disco()) {
         Ok(remotas) => lista.extend(remotas),
         Err(e) => {
             eprintln!("sentinela doctor: no se pudo comprobar {host}: {e}", host = ajustes.host);
@@ -65,7 +65,7 @@ fn comprobar_config() -> Comprobacion {
 }
 
 /// Un solo ssh que devuelve las cuatro comprobaciones del taller como líneas `clave=valor`.
-fn informe_remoto(host: &str) -> Result<Vec<Comprobacion>> {
+fn informe_remoto(host: &str, u: &crate::config::UmbralesDisco) -> Result<Vec<Comprobacion>> {
     let orden = "echo cmheavy=$(test -x /usr/local/bin/cm-heavy && echo ok || echo falta); \
                  echo taller=$(test -d ~/taller && echo ok || echo falta); \
                  echo target=$(test -d /var/tmp/glory-target && echo ok || echo falta); \
@@ -77,37 +77,38 @@ fn informe_remoto(host: &str) -> Result<Vec<Comprobacion>> {
                  echo mutagen=$(pgrep -c mutagen-agent 2>/dev/null || echo 0); \
                  echo bucles=$(pgrep -u dev -f 'bash -c ([u]ntil|[w]hile).*sleep' 2>/dev/null | wc -l); \
                  echo lentos=$(test -f ~/.local/share/cm-heavy/esperas.log && tail -n 200 ~/.local/share/cm-heavy/esperas.log | awk '/estado=fin/ { for(i=1;i<=NF;i++) if ($i ~ /^espera=[0-9]+s$/) { s=$i; gsub(/[^0-9]/,\"\",s); if (s+0 >= 300) c++ } } END { print c+0 }' || echo 0)";
+    let orden = orden.replace("__VENTANA__", &u.lentos_ventana.to_string()).replace("__MIN_S__", &u.lentos_min_s.to_string());
     let salida = std::process::Command::new(crate::transporte::cliente())
-        .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, orden])
+        .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, &orden])
         .output()?;
     if !salida.status.success() {
         bail!("ssh devolvió {}", salida.status.code().unwrap_or(-1));
     }
     let txt = String::from_utf8_lossy(&salida.stdout);
     crate::overflow::creditos::guardar_colab_si_presente(&txt);
-    Ok(interpretar(&txt))
+    Ok(interpretar(u, &txt))
 }
 
 /// Traduce el informe `clave=valor` a comprobaciones. Pura y probada: el ssh no.
-fn interpretar(texto: &str) -> Vec<Comprobacion> {
+fn interpretar(u: &crate::config::UmbralesDisco, texto: &str) -> Vec<Comprobacion> {
     let mut salida = Vec::new();
     for linea in texto.lines() {
         let Some((clave, valor)) = linea.trim().split_once('=') else { continue };
         let ok = match clave {
-            "disco" => valor.parse::<u64>().is_ok_and(|gb| gb >= 60),
+            "disco" => valor.parse::<u64>().is_ok_and(|gb| gb >= u.aviso_gb),
             "lentos" | "colab_cu" | "bucles" | "ram_mb" | "mutagen" => true,
 
             _ => valor == "ok",
         };
         let detalle = match clave {
             "disco" => match valor.parse::<u64>().unwrap_or(0) {
-                n if n >= 80 => format!("{n} GB libres (objetivo SG-65 >=80 para Coolify)"),
-                n if n >= 60 => format!("{n} GB libres (aviso: bajo el objetivo de 80 GB; recolecta cache)"),
-                n => format!("{n} GB libres (poda progresiva activa bajo 60 GB)"),
+                n if n >= u.objetivo_gb => format!("{n} GB libres (objetivo SG-65 >={} para Coolify)", u.objetivo_gb),
+                n if n >= u.aviso_gb => format!("{n} GB libres (aviso: bajo el objetivo de {} GB; recolecta cache)", u.objetivo_gb),
+                n => format!("{n} GB libres (poda progresiva activa bajo {} GB)", u.aviso_gb),
             },
             "ram_mb" => match valor.parse::<u64>().unwrap_or(0) {
-                n if n >= 3072 => format!("{n} MB disponibles (cm-heavy pide 3072)"),
-                n => format!("{n} MB disponibles (aviso: cm-heavy pide 3072; cierra sesiones --dev ociosas)"),
+                n if n >= u.ram_min_mb => format!("{n} MB disponibles (cm-heavy pide {})", u.ram_min_mb),
+                n => format!("{n} MB disponibles (aviso: cm-heavy pide {}; cierra sesiones --dev ociosas)", u.ram_min_mb),
             },
             "mutagen" => format!("{valor} agentes mutagen-agent en dev66 (pausa los proyectos sin actividad)"),
             "colab" => if valor == "ok" { "keyring OAuth presente en dev66".into() } else { "falta keyring en dev66 (`sentinela colab status`)".into() },
@@ -118,8 +119,8 @@ fn interpretar(texto: &str) -> Vec<Comprobacion> {
                 n => format!("{n} bucles until/while durmiendo en dev66 (limpiar tras confirmar el pid)", ),
             },
             "lentos" => match valor.parse::<u64>().unwrap_or(0) {
-                0 => "0 jobs >= 5 min en los últimos 200 de esperas.log".to_owned(),
-                n => format!("{n} jobs >= 5 min en esperas.log (enrutar con `sentinela cargo`)"),
+                0 => format!("0 jobs >= {} min en los últimos {} de esperas.log", u.lentos_min_s / 60, u.lentos_ventana),
+                n => format!("{n} jobs >= {} min en esperas.log (enrutar con `sentinela cargo`)", u.lentos_min_s / 60),
             },
             _ => valor.to_owned(),
         };
@@ -421,12 +422,12 @@ mod pruebas {
 
     #[test]
     fn el_informe_remoto_se_lee_y_el_disco_bajo_60_falla() {
-        let lista = interpretar("cmheavy=ok\ntaller=ok\ntarget=falta\ndisco=12\n");
+        let lista = interpretar(&crate::config::UmbralesDisco::default(), "cmheavy=ok\ntaller=ok\ntarget=falta\ndisco=12\n");
         assert_eq!(lista.len(), 4);
         assert!(lista.iter().find(|c| c.nombre == "cmheavy").is_some_and(|c| c.ok));
         assert!(lista.iter().find(|c| c.nombre == "target").is_some_and(|c| !c.ok));
         assert!(lista.iter().find(|c| c.nombre == "disco").is_some_and(|c| !c.ok), "12 GB no llega al suelo");
-        let sano = interpretar("disco=85\n"); // SG-65: sano = sobre el objetivo de 80 GB
+        let sano = interpretar(&crate::config::UmbralesDisco::default(), "disco=85\n"); // SG-65: sano = sobre el objetivo de 80 GB
         assert!(sano.iter().all(|c| c.ok));
     }
 

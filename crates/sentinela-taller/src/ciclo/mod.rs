@@ -74,7 +74,7 @@ pub fn remoto(ajustes: &Ajustes, orden: &str) -> anyhow::Result<String> {
 /// sesión; unirlos en un solo `tmux kill-server` mataría también lo de otros agentes.
 pub fn parar_sesiones(ctx: &Contexto, proyecto: &str, puertos: &[u16]) -> anyhow::Result<()> {
     for p in puertos {
-        remoto(&ctx.ajustes, &crate::comandos::orden_parar_sesion(proyecto, *p)?)?;
+        remoto(&ctx.ajustes, &crate::comandos::orden_parar_sesion(&ctx.ajustes.dir_remoto, proyecto, *p)?)?;
     }
     Ok(())
 }

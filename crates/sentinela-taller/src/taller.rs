@@ -64,6 +64,9 @@ pub struct OverflowCfg {
     pub excluir: Vec<String>,
     pub umbral_cola_s: u64,
     pub timeout_s: u64,
+    /// Fallos seguidos que abren cooldown y su duración (`[overflow]`, SG-71 REV-11).
+    pub cooldown_fallos: u64,
+    pub cooldown_s: u64,
     pub trabajadores: Vec<TrabajadorOverflow>,
 }
 
@@ -130,6 +133,8 @@ struct CrudoOverflow {
     excluir: Option<Vec<String>>,
     umbral_cola_s: Option<u64>,
     timeout_s: Option<u64>,
+    cooldown_fallos: Option<u64>,
+    cooldown_s: Option<u64>,
     trabajadores: Option<Vec<CrudoTrabajador>>,
 }
 
@@ -214,6 +219,8 @@ fn overflow_cfg_desde(c: CrudoOverflow) -> OverflowCfg {
         excluir: c.excluir.unwrap_or_default(),
         umbral_cola_s: c.umbral_cola_s.unwrap_or(15),
         timeout_s: c.timeout_s.unwrap_or(900),
+        cooldown_fallos: c.cooldown_fallos.unwrap_or(3),
+        cooldown_s: c.cooldown_s.unwrap_or(7200),
         trabajadores: c.trabajadores.unwrap_or_default().into_iter().map(|t| TrabajadorOverflow {
             id: t.id.unwrap_or_default(), tipo: t.tipo.unwrap_or_default(),
             prioridad: t.prioridad.unwrap_or(0), maquina: t.maquina.unwrap_or_default(),
@@ -243,7 +250,7 @@ pub fn desde_texto(texto: &str, ajustes: &Ajustes) -> anyhow::Result<Taller> {
     Ok(Taller {
         dir_remoto_base: ajustes.dir_remoto.clone(),
         target_base: ajustes.target_base.clone(),
-        lock_url: format!("/usr/local/bin/{}", ajustes.lock),
+        lock_url: crate::config::ruta_lock(&ajustes.lock),
         mutagen: crudo.sync.binario,
         ignorar: crudo.sync.ignorar,
         ignorar_por_proyecto: crudo.sync.ignorar_por_proyecto,

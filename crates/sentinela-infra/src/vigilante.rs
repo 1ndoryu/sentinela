@@ -122,7 +122,8 @@ pub fn pasada(dir_registros: &Path, log: &mut dyn FnMut(&str)) -> Pasada {
 /// Corre el vigilante con la rotación del log (10 MB, una copia).
 pub fn ejecutar() -> i32 {
     let casa = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/home/dev"));
-    let registros = casa.join(".local/share/taller/supervisar");
+    // SG-71 REV-12: el taller puede mover los registros con `SENTINELA_DIR_SUPERVISAR` (derivado de `dir_remoto`); sin él, la ruta de siempre.
+    let registros = std::env::var_os("SENTINELA_DIR_SUPERVISAR").map(PathBuf::from).unwrap_or_else(|| casa.join(".local/share/taller/supervisar"));
     if std::fs::create_dir_all(&registros).is_err() { return 1; }
     let log = casa.join("taller/_logs/taller-vigilante.log");
     if let Some(padre) = log.parent() { let _ = std::fs::create_dir_all(padre); }

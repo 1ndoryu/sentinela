@@ -38,10 +38,7 @@ pub const MARCA_ENVOLTORIO: &str = "SENTINELA_ENVOLTORIO";
 
 /// Base temporal del envoltorio (SG-70 REV-19): `C:\\tmp` si existe en Windows (no `%TEMP%`);
 /// en el resto, el temporal del sistema.
-fn dir_temporal() -> std::path::PathBuf {
-    let fija = std::path::PathBuf::from(r"C:\tmp");
-    if fija.is_dir() { fija } else { std::env::temp_dir() }
-}
+fn dir_temporal() -> std::path::PathBuf { crate::config::dir_temporal_local() }
 
 /// Borra envoltorios huérfanos de más de una hora (un hijo muerto a mitad los deja atrás).
 fn limpiar_huerfanos(base: &std::path::Path) {
