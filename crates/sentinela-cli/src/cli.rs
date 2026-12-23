@@ -251,6 +251,12 @@ pub enum Comando {
         /// Solo reabre el túnel del portátil, sin sesiones ni preparación.
         #[arg(long = "solo-tunel")]
         solo_tunel: bool,
+        /// No compila el Rust: usa el binario ya publicado en el taller (SG-63).
+        #[arg(long = "sin-compilar")]
+        sin_compilar: bool,
+        /// Recompila Rust y front aunque la huella de SG-63 parezca al día.
+        #[arg(long = "forzar-build")]
+        forzar_build: bool,
         /// Carpeta del área de trabajo; por defecto se busca hacia arriba.
         #[arg(long)]
         area: Option<String>,

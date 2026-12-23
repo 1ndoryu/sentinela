@@ -12,6 +12,7 @@ un `?` perdería el código 2 («no se pudo preguntar») frente al 1 («no está
 pub mod arranque;
 pub mod cloudflare;
 pub mod estado_arranque;
+pub mod huella;
 pub mod mando;
 pub mod preparar;
 pub mod publicar;

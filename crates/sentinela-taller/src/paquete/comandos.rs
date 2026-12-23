@@ -223,23 +223,98 @@ pub fn orden_up(
 /// Precompilación: el build en frío corre antes del tmux y deja el target listo.
 ///
 /// La salida va a un log: una compilación en frío no cabe en la salida de ssh.
+#[allow(clippy::too_many_arguments)]
 pub fn orden_precompilar(
     dir_remoto: &str, dir_logs: &str, target: &str, proyecto: &str, argv: &Argv,
-    env: &std::collections::BTreeMap<String, String>, candado: &str,
+    env: &std::collections::BTreeMap<String, String>, candado: &str, sin_incremental: bool,
 ) -> String {
     let log = format!("{dir_logs}/precompilar-{proyecto}.log");
     // `cargo` va bajo el candado de carga pesada; un `npm` no lo necesita y lo esperaría de balde.
     let mut completo: Vec<String> = Vec::with_capacity(argv.len() + 1);
     if argv.first().is_some_and(|a| a == "cargo") { completo.push(candado.to_owned()); }
     completo.extend(argv.iter().cloned());
+    // SG-63: con sccache activo, sin incremental se comparte la caché entre proyectos
+    // 'glory-template' en vez de guardar artefactos debug propios de cada target.
+    let incremental = if sin_incremental { "CARGO_INCREMENTAL=0 " } else { "" };
     let interno = format!(
-        "{}; {SQLX_OFFLINE}{}CARGO_TARGET_DIR={} {}",
+        "{}; {SQLX_OFFLINE}{}{incremental}CARGO_TARGET_DIR={} {}",
         prefijo_rustc(rustflags_lld_aplica(&completo)), prefijo_env(env), cita(target), crate::cita::unir(&completo),
     );
     format!(
         "mkdir -p {} && cd {} && bash -lc {} >> {} 2>&1",
         cita(dir_logs), cita(dir_remoto), cita(&interno), cita(&log),
     )
+}
+
+/// Ruta de la huella Rust guardada junto al binario publicado.
+pub fn ruta_huella_rust_remota(proyecto: &str, bin: &str) -> anyhow::Result<String> {
+    if !es_nombre_de_binario(bin) {
+        anyhow::bail!("nombre de binario no válido: {bin}");
+    }
+    Ok(format!("{DIR_BIN}/{}/.taller-rust-{bin}.sha256", crate::mutagen::slug(proyecto)))
+}
+
+/// Ruta de la huella del front guardada dentro del propio dist.
+pub fn ruta_huella_front_remota(dir_remoto: &str, dist: &str) -> String {
+    format!("{}/{dist}/.taller-front-sha256", dir_remoto.trim_end_matches('/'))
+}
+
+/// Sonda agrupada de preparación (SG-63): en un solo ssh responde rustc, sccache, glibc,
+/// si el target está frío (más de 24 h sin tocarse), qué binarios publicados existen y qué
+/// huella guardó cada uno, más el índice y la huella del front. Nunca falla: cada dato
+/// que falte vuelve vacío y el llamante decide no saltarse nada.
+pub fn orden_sonda_huellas(
+    dir_remoto: &str, target: &str, proyecto: &str, bins: &[String], dist: Option<&str>,
+) -> String {
+    let mut pasos: Vec<String> = vec![
+        "echo \"rustc=$(rustc --version 2>/dev/null)\"".to_owned(),
+        "echo \"sccache=$(command -v sccache >/dev/null 2>&1 && echo 1 || echo 0)\"".to_owned(),
+        "echo \"glibc=$(ldd --version 2>/dev/null | head -1)\"".to_owned(),
+    ];
+    pasos.push(format!(
+        "if [ -d {t} ]; then mod=$(stat -c %Y {t} 2>/dev/null || echo 0); ahora=$(date +%s); if [ $((ahora-mod)) -gt 86400 ]; then echo target_frio=1; else echo target_frio=0; fi; else echo target_frio=1; fi",
+        t = cita(target),
+    ));
+    for (i, bin) in bins.iter().filter(|b| es_nombre_de_binario(b)).enumerate() {
+        let (Ok(ruta), Ok(huella)) = (ruta_bin_remota(proyecto, bin), ruta_huella_rust_remota(proyecto, bin)) else { continue };
+        pasos.push(format!("echo \"bin{i}_existe=$([ -x {} ] && echo 1 || echo 0)\"", cita_remota(&ruta).unwrap_or_else(|_| cita(&ruta))));
+        pasos.push(format!("echo \"bin{i}_huella=$(cat {} 2>/dev/null)\"", cita_remota(&huella).unwrap_or_else(|_| cita(&huella))));
+    }
+    if let Some(dist) = dist {
+        let indice = format!("{}/{dist}/index.html", dir_remoto.trim_end_matches('/'));
+        let huella = ruta_huella_front_remota(dir_remoto, dist);
+        pasos.push(format!("echo \"front_index=$([ -f {} ] && echo 1 || echo 0)\"", cita_remota(&indice).unwrap_or_else(|_| cita(&indice))));
+        pasos.push(format!("echo \"front_huella=$(cat {} 2>/dev/null)\"", cita_remota(&huella).unwrap_or_else(|_| cita(&huella))));
+    }
+    pasos.join("; ")
+}
+
+/// Parsea la salida de 'orden_sonda_huellas' como pares 'clave=valor'.
+pub fn parsear_sonda_huellas(salida: &str) -> std::collections::BTreeMap<String, String> {
+    salida.lines().filter_map(|l| l.trim().split_once('=')).map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned())).collect()
+}
+
+/// Primer 'mayor.menor' con forma de versión en un texto libre (la línea de 'ldd --version').
+pub fn version_glibc(texto: &str) -> Option<(u32, u32)> {
+    let mut hallada = None;
+    let caracteres: Vec<char> = texto.chars().collect();
+    let mut i = 0;
+    while i < caracteres.len() {
+        if !caracteres[i].is_ascii_digit() { i += 1; continue; }
+        let mut j = i;
+        while j < caracteres.len() && caracteres[j].is_ascii_digit() { j += 1; }
+        if j + 1 < caracteres.len() && caracteres[j] == '.' && caracteres[j + 1].is_ascii_digit() {
+            let mayor: String = caracteres[i..j].iter().collect();
+            let mut k = j + 1;
+            while k < caracteres.len() && caracteres[k].is_ascii_digit() { k += 1; }
+            let menor: String = caracteres[j + 1..k].iter().collect();
+            if let (Ok(a), Ok(b)) = (mayor.parse(), menor.parse()) { hallada = Some((a, b)); }
+            i = k;
+        } else {
+            i = j.max(i + 1);
+        }
+    }
+    hallada
 }
 
 /// Build del front en modo `build`, **sin** `cm-heavy`.
@@ -397,9 +472,9 @@ mod pruebas {
     fn el_boton_cargo_va_bajo_el_candado() {
         let mut env = std::collections::BTreeMap::new();
         env.insert("PORT".to_owned(), "3100".to_owned());
-        let o = orden_precompilar("~/taller/x", "~/taller/x/logs", "/var/tmp/t", "x", &vec!["cargo".into(), "build".into()], &env, "/usr/local/bin/cm-heavy");
+        let o = orden_precompilar("~/taller/x", "~/taller/x/logs", "/var/tmp/t", "x", &vec!["cargo".into(), "build".into()], &env, "/usr/local/bin/cm-heavy", false);
         assert!(o.contains("/usr/local/bin/cm-heavy cargo build"), "{o}");
-        let npm = orden_precompilar("~/taller/x", "~/taller/x/logs", "/var/tmp/t", "x", &vec!["npm".into(), "run".into(), "build".into()], &env, "cm-heavy");
+        let npm = orden_precompilar("~/taller/x", "~/taller/x/logs", "/var/tmp/t", "x", &vec!["npm".into(), "run".into(), "build".into()], &env, "cm-heavy", false);
         assert!(!npm.contains("cm-heavy npm"));
     }
 
@@ -410,6 +485,30 @@ mod pruebas {
             assert!(linea.contains('\'') && linea.matches('\'').count() == 2, "{linea}");
         }
         assert!(c.contains("UFJPWUVDVE8gVEFTS1M="));
+    }
+
+    #[test]
+    fn la_sonda_agrupada_pide_huellas_y_se_parsea() {
+        let o = orden_sonda_huellas("~/taller/x", "/var/tmp/t", "PROYECTO TASKS", &["api".into()], Some("frontend/dist"));
+        assert!(o.contains("bin0_existe="), "{o}");
+        assert!(o.contains("bin0_huella="), "{o}");
+        assert!(o.contains("front_huella="), "{o}");
+        assert!(o.contains("target_frio="), "{o}");
+        let m = parsear_sonda_huellas("rustc=rustc 1.85\nbin0_existe=1\nbasura\n");
+        assert_eq!(m.get("bin0_existe").map(String::as_str), Some("1"));
+        assert_eq!(m.get("rustc").map(String::as_str), Some("rustc 1.85"));
+        assert_eq!(version_glibc("ldd (Debian GLIBC 2.36-9+deb12u13) 2.36"), Some((2, 36)));
+        assert_eq!(version_glibc("sin versión"), None);
+    }
+
+    #[test]
+    fn sin_incremental_solo_cuando_se_pide() {
+        let env = std::collections::BTreeMap::new();
+        let argv = vec!["cargo".into(), "build".into()];
+        let si = orden_precompilar("~/taller/x", "~/taller/x/logs", "/var/tmp/t", "x", &argv, &env, "cm-heavy", true);
+        assert!(si.contains("CARGO_INCREMENTAL=0"), "{si}");
+        let no = orden_precompilar("~/taller/x", "~/taller/x/logs", "/var/tmp/t", "x", &argv, &env, "cm-heavy", false);
+        assert!(!no.contains("CARGO_INCREMENTAL"), "{no}");
     }
 
     #[test]

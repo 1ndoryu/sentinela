@@ -32,14 +32,22 @@ pub struct Opciones {
     pub build: bool,
     pub permanente: Option<bool>,
     pub solo_tunel: bool,
+    /// No compila el Rust en este 'up': usa el binario ya publicado (SG-63).
+    pub sin_compilar: bool,
+    /// Ignora las huellas de SG-63 y recompila Rust y front aunque parezcan al día.
+    pub forzar_build: bool,
 }
 
 /// Arranca (o repara) el proyecto.
 pub fn ejecutar(ctx: &Contexto, id: &str, op: &Opciones) -> Informe {
-    match intentar(ctx, id, op) {
+    let inicio = std::time::Instant::now();
+    let informe = match intentar(ctx, id, op) {
         Ok(r) => r,
         Err(e) => Informe::mal(format!("up {id}: {e}: NO verde")),
-    }
+    };
+    // SG-63: cada 'up' deja fila con su duración total; antes solo se veía en la salida.
+    crate::uso::registrar_motor("66", id, "up", if informe.codigo == 0 { "ok" } else { "error" }, inicio.elapsed().as_secs(), 0, 0, 0.0);
+    informe
 }
 
 fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> {
@@ -51,7 +59,10 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
     if op.solo_tunel { return super::mando::solo_tunel(ctx, ficha, modo); }
     // El túnel necesita la réplica igual que el arranque: se sincroniza antes de decidir nada.
     let raiz = ctx.raiz(ficha);
+    let t_mutagen = std::time::Instant::now();
+    eprintln!("[up {id}] mutagen...");
     mutagen::asegurar(&ajustes_mutagen(ctx)?, &ficha.id, &raiz, &ctx.taller.ignores_sync(&ficha.id), &ctx.ajustes)?;
+    eprintln!("[up {id}] mutagen: {}s", t_mutagen.elapsed().as_secs());
     let ajenos_antes = estado_arranque::ajenos(ctx, ficha, modo, &rutas)?;
     if !ajenos_antes.is_empty() {
         return Ok(Informe::mal(format!("up {id}: {ajenos_antes}: NO verde")));
@@ -65,10 +76,10 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
     let sincronizar = ficha.bd_desde_local.is_some() && !op.sin_bd
         && (!matches!(previo, Situacion::Arriba { .. }) || op.bd);
     if let Situacion::Arriba { sesiones, tunel } = previo {
-        if !sincronizar && op.permanente.is_none() {
+        if !sincronizar && op.permanente.is_none() && !op.forzar_build {
             // Ya está arriba: en build se rehace el front (el backend lo sirve del disco) y se sale.
-            if modo == Modo::Build { preparar::construir_front_publico(ctx, ficha, &rutas)?; }
-            return Ok(Informe::ok(format!("up {id}: ya-arriba (modo {}, tmux {sesiones}, tunel {}); front reconstruido",
+            if modo == Modo::Build { preparar::construir_front_publico(ctx, ficha, &rutas, op.forzar_build)?; }
+            return Ok(Informe::ok(format!("up {id}: ya-arriba (modo {}, tmux {sesiones}, tunel {}); front tratado",
                 modo.como_texto(), tunel.map_or_else(|| "caído".to_owned(), |p| format!("pid {p}")))));
         }
     }
@@ -78,13 +89,15 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
         sondas::esperar_libre(&ctx.ajustes, &ficha.puertos_remotos(modo), ESPERA_ESCUCHA)
             .map_err(|m| anyhow::anyhow!("{m}"))?;
     }
-    let prep = preparar::preparar(ctx, ficha, &rutas, &rama, modo)?;
+    let prep = preparar::preparar(ctx, ficha, &rutas, &rama, modo, &preparar::OpcionesPrep { sin_compilar: op.sin_compilar, forzar_build: op.forzar_build })?;
     if sincronizar {
         let tablas = ficha.bd_desde_local.as_ref().map(|b| b.verificar.clone()).unwrap_or_default();
         let nombre = prep.nombre_bd.clone().ok_or_else(|| anyhow::anyhow!("bdDesdeLocal sin base: la ficha no declara Cargo.toml con [package]"))?;
         crate::bd::sincronizar(&ctx.ajustes, &ctx.taller, &nombre, &raiz, &tablas, op.bd)?;
     }
     let remotos = ficha.puertos_remotos(modo);
+    let t_tmux = std::time::Instant::now();
+    eprintln!("[up {id}] tmux...");
     for (i, p) in remotos.iter().enumerate() {
         let Some(boton) = prep.botones.get(i).or_else(|| prep.botones.first()) else {
             anyhow::bail!("la ficha no declara botón para el puerto {p}");
@@ -92,6 +105,8 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
         let orden = crate::comandos::orden_up(&rutas.dir_remoto, &rutas.dir_logs, &rutas.target, &ficha.id, *p, boton, &prep.env, permanente)?;
         super::remoto(&ctx.ajustes, &orden)?;
     }
+    crate::uso::registrar_motor("66", id, "tmux", "ok", t_tmux.elapsed().as_secs(), 0, 0, 0.0);
+    eprintln!("[up {id}] tmux: {}s", t_tmux.elapsed().as_secs());
     if let Err(m) = estado_arranque::esperar_escucha(ctx, &remotos, Duration::from_millis(ficha.arranque_ms())) {
         // Un puerto público en el taller queda expuesto sin firewall: se paran las sesiones propias.
         super::parar_sesiones(ctx, &ficha.id, &remotos)?;
@@ -104,6 +119,8 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
         }
     }
     let pid = abrir_tunel(ctx, ficha, modo)?;
+    let t_sonda = std::time::Instant::now();
+    eprintln!("[up {id}] sonda...");
     for (i, p) in remotos.iter().enumerate() {
         let (ruta, marcador) = ficha.ruta_sonda(modo, *p);
         let locales = ficha.puertos_locales(modo);
@@ -118,6 +135,8 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
                 if ficha.usa_tunel() { "por el túnel" } else { "en el taller" });
         }
     }
+    crate::uso::registrar_motor("66", id, "sonda", "ok", t_sonda.elapsed().as_secs(), 0, 0, 0.0);
+    eprintln!("[up {id}] sonda: {}s", t_sonda.elapsed().as_secs());
     estado::escribir(&ficha.id, &Estado {
         host: ctx.ajustes.host.clone(), tunel_pid: pid, puertos: remotos.clone(), creado_en: crate::bd::marca_tiempo(),
     })?;

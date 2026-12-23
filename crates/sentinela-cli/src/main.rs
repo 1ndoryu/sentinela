@@ -13,6 +13,7 @@ use cli::{Cli, ColabComando, Comando, ConfigComando, HookComando, RamComando, Ta
 mod alcance;
 mod check;
 mod check_todos;
+mod lectura;
 mod mando;
 mod prueba;
 mod remoto;
@@ -93,11 +94,11 @@ fn comando(cli: Cli) -> i32 {
         }
         Comando::Sonda { registrar } => sentinela_infra::sonda::ejecutar(registrar),
         Comando::Vigilar => sentinela_infra::vigilante::ejecutar(),
-        Comando::Up { id, bd, sin_bd, dev, build, permanente, no_permanente, solo_tunel, area } => {
+        Comando::Up { id, bd, sin_bd, dev, build, permanente, no_permanente, solo_tunel, sin_compilar, forzar_build, area } => {
             let args = mando::UpArgs {
                 id: id.clone(), bd, sin_bd, dev, build,
                 permanente: if permanente { Some(true) } else if no_permanente { Some(false) } else { None },
-                solo_tunel, area,
+                solo_tunel, sin_compilar, forzar_build, area,
             };
             con_bloqueo(&id, || mando::up(&args))
         }
