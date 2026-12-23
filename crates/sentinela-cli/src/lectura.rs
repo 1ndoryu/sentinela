@@ -1,7 +1,7 @@
 //! Clasificación de comandos de solo lectura para `sentinela run` (SG-58/SG-60):
 //! qué puede correr fuera de `cm-heavy` y qué se bloquea antes de salir del portátil.
 
-const LECTURA: &[&str] = &["echo", "grep", "rg", "tail", "head", "cat", "ls", "stat", "ps", "pgrep", "wc", "du", "df", "test", "md5sum", "jq", "printf", "true"];
+const LECTURA: &[&str] = &["echo", "grep", "rg", "tail", "head", "cat", "ls", "stat", "ps", "pgrep", "ldd", "nproc", "uname", "uptime", "which", "realpath", "readlink", "dirname", "basename", "wc", "du", "df", "test", "md5sum", "jq", "printf", "true"];
 
 pub(crate) fn binario_base(token: &str) -> String {
     token.rsplit(['/', '\\']).next().unwrap_or(token).to_ascii_lowercase()
@@ -32,6 +32,13 @@ pub(crate) fn es_ligero(comando: &[String]) -> bool {
         return true;
     }
     if bin == "cargo" && comando.get(1).map(|s| binario_base(s)).as_deref() == Some("fmt") { return true; }
+    // SG-64: consultas de solo lectura aunque el binario no lo sea en general.
+    if bin == "tmux" && matches!(comando.get(1).map(|s| binario_base(s)).as_deref(), Some("ls" | "list-sessions" | "has-session")) {
+        return sin_escritura(&comando.join(" "));
+    }
+    if bin == "sentinela" && matches!(comando.get(1).map(String::as_str), Some("--version" | "-V" | "version" | "reglas")) {
+        return sin_escritura(&comando.join(" "));
+    }
     if matches!(bin.as_str(), "npm" | "pnpm" | "yarn") {
         return es_typecheck(comando);
     }
@@ -118,6 +125,8 @@ fn es_ligero_segmento(segmento: &str) -> bool {
     if bin == "cd" { return tokens.len() == i + 2 && sin_escritura(segmento); }
     if bin == "sentinela" && tokens.get(i + 1).copied() == Some("check")
         && tokens.contains(&"--en-taller") { return sin_escritura(segmento); }
+    if bin == "tmux" && matches!(tokens.get(i + 1).copied(), Some("ls" | "list-sessions" | "has-session")) { return sin_escritura(segmento); }
+    if bin == "sentinela" && matches!(tokens.get(i + 1).copied(), Some("--version" | "-V" | "version" | "reglas")) { return sin_escritura(segmento); }
     LECTURA.contains(&bin.as_str()) && sin_escritura(segmento)
 }
 

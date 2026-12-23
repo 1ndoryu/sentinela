@@ -24,6 +24,32 @@ pub fn orden_con_manifiesto(destino: &str, sub: &str) -> String {
 }
 
 /// Ejecuta `orden` en `host` con `entrada` en su stdin. Devuelve el código de salida del remoto.
+/// Como `delegar` con techo: al vencer mata el ssh y devuelve 75 (bloqueo deliberado:
+/// se reencola el mismo comando cuando el titular libere). Sin techo, delega tal cual.
+fn delegar_con_techo(host: &str, orden: &str, entrada: &[u8], techo: Option<std::time::Duration>) -> i32 {
+    let Some(techo) = techo else { return delegar(host, orden, entrada) };
+    let mut hijo = match std::process::Command::new("ssh")
+        .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", host, orden])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+    {
+        Ok(h) => h,
+        Err(e) => { eprintln!("sentinela: no se pudo abrir ssh: {e}"); return 2; }
+    };
+    if let Some(mut destino) = hijo.stdin.take() { let _ = destino.write_all(entrada); }
+    let inicio = std::time::Instant::now();
+    loop {
+        match hijo.try_wait() {
+            Ok(Some(s)) => return if s.success() { 0 } else { codigo_de_salida(s.code()) },
+            Ok(None) => {
+                if inicio.elapsed() >= techo { let _ = hijo.kill(); let _ = hijo.wait(); return 75; }
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+            Err(e) => { eprintln!("sentinela: ssh terminó mal: {e}"); return 2; }
+        }
+    }
+}
+
 pub fn delegar(host: &str, orden: &str, entrada: &[u8]) -> i32 {
     let mut hijo = match std::process::Command::new("ssh")
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", host, orden])
@@ -207,6 +233,16 @@ fn parsear_run_saliente(texto: &str) -> (String, String) {
     (id, head)
 }
 
+/// Último commit que tocó código (`crates/`, manifests) hasta `sha` (SG-64): dos HEAD
+/// que solo difieren en commits de docs comparten código y el mismo artefacto les sirve.
+fn commit_de_codigo(sha: &str) -> Option<String> {
+    git_salida(&["log", "-1", "--format=%H", sha, "--", "crates/", "Cargo.toml", "Cargo.lock"])
+}
+
+fn mismo_codigo(a: Option<&str>, b: Option<&str>) -> bool {
+    a.is_some() && a == b
+}
+
 fn git_salida(args: &[&str]) -> Option<String> {
     let salida = std::process::Command::new("git").args(args).output().ok()?;
     if !salida.status.success() { return None; }
@@ -225,7 +261,9 @@ fn artefacto_linux_reciente() -> Option<(Vec<u8>, String, String)> {
     if !salida.status.success() { return None; }
     let texto = String::from_utf8_lossy(&salida.stdout);
     let (id, head_run) = parsear_run_saliente(&texto);
-    if id.is_empty() || !artefacto_vigente(&head_local, &head_run, limpio) {
+    let vigente = artefacto_vigente(&head_local, &head_run, limpio)
+        || (limpio && mismo_codigo(commit_de_codigo(&head_local).as_deref(), commit_de_codigo(&head_run).as_deref()));
+    if id.is_empty() || !vigente {
         eprintln!("sentinela: el último workflow verde no es este árbol (HEAD {}; {}); compilo en el taller", head_local.get(..7).unwrap_or(&head_local), if limpio { "commit distinto" } else { "árbol sucio" });
         return None;
     }
@@ -263,6 +301,12 @@ pub fn self_install(host: &str, dir: &str, rollback: bool) -> i32 {
         if codigo != 0 { eprintln!("sentinela: rollback en {host} falló (código {codigo})"); }
         return codigo;
     }
+    // SG-64: árbol sucio se rechaza en 0 s. Compilar el trabajo a medias de otra sesión
+    // (o instalar un binario sin commit) es justo lo que el blindaje evita.
+    if git_salida(&["status", "--porcelain"]).is_some_and(|s| !s.is_empty()) {
+        eprintln!("sentinela: árbol sucio: commitea o descarta antes de self-install (nada compilado)");
+        return 2;
+    }
     // `bash -lc` no es adorno: por ssh no interactivo el PATH no trae `~/.cargo/bin`, y `cm-heavy`
     // no encuentra `cargo`. La sesión de login sí carga el PATH del taller.
     let inicio = std::time::Instant::now();
@@ -297,7 +341,22 @@ pub fn self_install(host: &str, dir: &str, rollback: bool) -> i32 {
         ruta_remota_citada(dir),
         compilar,
     );
-    let codigo = delegar(host, &orden, b"");
+    // SG-64: si cm-heavy está ocupado, su titular se ve al instante y la espera tiene
+    // techo (SENTINELA_ESPERA_CM_HEAVY_S, 120 s): al vencer, 75 deliberado para reencolar
+    // el mismo comando, en vez de minutos mudos en cola.
+    let titular = delegar_captura(host, "cat ~/.local/share/cm-heavy/cm-heavy.lock.owner 2>/dev/null || true", b"")
+        .map(|s| String::from_utf8_lossy(&s.stdout).trim().to_owned())
+        .unwrap_or_default();
+    let ocupado = titular.contains("pid=");
+    let ventana_s: u64 = std::env::var("SENTINELA_ESPERA_CM_HEAVY_S").ok().and_then(|v| v.parse().ok()).unwrap_or(120);
+    if ocupado {
+        eprintln!("[self-install] cm-heavy ocupado ({titular}); espero hasta {ventana_s}s y si no libera, salgo con 75 para reencolar");
+    }
+    let techo = if ocupado { Some(std::time::Duration::from_secs(ventana_s)) } else { None };
+    let codigo = delegar_con_techo(host, &orden, b"", techo);
+    if codigo == 75 && ocupado {
+        eprintln!("sentinela: cm-heavy sigue ocupado tras {ventana_s}s ({titular}); reencola el mismo self-install cuando libere");
+    }
     registrar_self_install("taller-66", inicio.elapsed().as_secs(), 0, codigo == 0);
     if codigo != 0 { eprintln!("sentinela: la instalación en {host} falló (código {codigo})"); }
     codigo
@@ -328,6 +387,14 @@ mod pruebas {
 
     /// `75` y `2` cruzan el ssh intactos: aplastarlos a `1` convertiría «taller ocupado» en
     /// «hay hallazgos», y el agente reintentaría contra un gate que nunca corrió.
+    #[test]
+    fn mismo_codigo_acepta_solo_docs_intermedios() {
+        assert!(super::mismo_codigo(Some("abc"), Some("abc")));
+        assert!(!super::mismo_codigo(Some("abc"), Some("abd")));
+        assert!(!super::mismo_codigo(None, None));
+        assert!(!super::mismo_codigo(Some("abc"), None));
+    }
+
     #[test]
     fn artefacto_solo_si_head_coincide_y_arbol_limpio() {
         assert!(super::artefacto_vigente("abc", "abc", true));

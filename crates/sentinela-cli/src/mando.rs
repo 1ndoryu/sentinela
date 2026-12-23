@@ -359,6 +359,17 @@ mod pruebas {
     }
 
     #[test]
+    fn sg64_lecturas_de_sistema_y_consultas_son_ligeras() {
+        assert!(es_ligero(&vecs(&["bash", "-c", "ldd --version | head -1; nproc"])));
+        assert!(es_ligero(&vecs(&["bash", "-c", "tmux ls"])));
+        assert!(es_ligero(&vecs(&["tmux", "has-session", "-t", "x"])));
+        assert!(!es_ligero(&vecs(&["tmux", "new-session", "-d", "-s", "x"])));
+        assert!(es_ligero(&vecs(&["sentinela", "--version"])));
+        assert!(es_ligero(&vecs(&["bash", "-c", "sentinela reglas 2>/dev/null | head -3"])));
+        assert!(!es_ligero(&vecs(&["bash", "-c", "uname -a > /tmp/x"])));
+    }
+
+    #[test]
     fn bloquea_polling_y_daemons_en_run() {
         assert!(bloqueo_run(&vecs(&["bash", "-c", "while true; do sleep 60; tail a; done"])).is_some());
         assert!(bloqueo_run(&vecs(&["nohup", "mi-bin", "&"])).is_some());

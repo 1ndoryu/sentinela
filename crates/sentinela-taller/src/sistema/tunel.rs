@@ -94,7 +94,7 @@ pub fn cuenta_reenvios(orden: &str, bandera: &str) -> usize {
 /// existió y un `up` fallido tardaría lo mismo que uno bueno.
 /// Puertos locales que abrirán los `-L` de `args` (los `-R` escuchan en remoto: no cuentan).
 /// Formas de `fragmento`: `<local>:<host>:<remoto>` o `<bind>:<local>:<host>:<remoto>`.
-fn puertos_de_L(args: &[String]) -> Vec<u16> {
+fn puertos_de_l(args: &[String]) -> Vec<u16> {
     let mut salida = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -135,7 +135,7 @@ pub fn abrir(ajustes: &Ajustes, args: &[String], log: &Path, espera: Duration) -
     // Vivo no basta: un ssh recién lanzado pasa la comprobación y puede morir después
     // (banner cortado, red caída) dejando la sonda quemando su ventana entera. Se exige que
     // el puerto local de cada `-L` escuche de verdad antes de dar el túnel por arriba.
-    let puertos = puertos_de_L(args);
+    let puertos = puertos_de_l(args);
     let limite = Instant::now() + espera;
     let mut ausencias = 0;
     while Instant::now() < limite {

@@ -49,7 +49,7 @@ pub fn esperar_sonda(puerto: u16, ruta: &str, limite: Duration, marcador: Option
     loop {
         intentos += 1;
         if acepta_local(puerto, ruta, marcador) { return true; }
-        if intentos % 15 == 0 { eprintln!("[sonda] puerto {puerto} sin respuesta todavía ({}s, intento {intentos})...", inicio.elapsed().as_secs()); }
+        if intentos.is_multiple_of(15) { eprintln!("[sonda] puerto {puerto} sin respuesta todavía ({}s, intento {intentos})...", inicio.elapsed().as_secs()); }
         if Instant::now() >= fin { return false; }
         std::thread::sleep(Duration::from_millis(1_000));
     }
@@ -66,7 +66,7 @@ pub fn esperar_sonda_remota(ajustes: &Ajustes, puerto: u16, ruta: &str, limite: 
         if let Ok(s) = transporte::correr(&ajustes.host, &orden, &[], ajustes) {
             if s.stdout.trim() == "200" { return true; }
         }
-        if intentos % 15 == 0 { eprintln!("[sonda] puerto {puerto} (remota) sin respuesta todavía ({}s, intento {intentos})...", inicio.elapsed().as_secs()); }
+        if intentos.is_multiple_of(15) { eprintln!("[sonda] puerto {puerto} (remota) sin respuesta todavía ({}s, intento {intentos})...", inicio.elapsed().as_secs()); }
         if Instant::now() >= fin { return false; }
         std::thread::sleep(Duration::from_millis(1_000));
     }
