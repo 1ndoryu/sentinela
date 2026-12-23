@@ -312,6 +312,10 @@ pub fn clasificar(comando: &[String]) -> Option<Bloqueo> {
         return bloq("comando pesado en el portátil", sugerencia(&tokens));
     }
     if let Some(canon) = bloqueo_node_envuelto(&tokens) {
+        if canon.starts_with("npx tsc") {
+            let sug = if canon.contains("--noEmit") { format!("sentinela run -- {canon}") } else { format!("sentinela run -- {canon} --noEmit") };
+            return bloq("node envuelve tsc: typecheck ligero en la 66", sug);
+        }
         return bloq("node envuelve npm/vite en vez del binario directo", format!("sentinela run --colab -- {canon}"));
     }
     if en_node_bin(primero_o) {
@@ -368,6 +372,14 @@ pub fn es_pesado(comando: &[String]) -> bool {
     clasificar(comando).is_some()
 }
 
+/// Typecheck ligero en la 66: `tsc --noEmit` no necesita Colab ni cuota de compilación.
+fn sugerencia_tsc(resto: &[String]) -> String {
+    let mut s = "sentinela run -- npx tsc".to_owned();
+    if !resto.is_empty() { s.push(' '); s.push_str(&resto.join(" ")); }
+    if !resto.iter().any(|a| a == "--noEmit") { s.push_str(" --noEmit"); }
+    s
+}
+
 /// El comando exacto de `sentinela` que sustituye a `comando` (una línea, sin ejecutar).
 pub fn sugerencia(comando: &[String]) -> String {
     let tokens: Vec<String> = comando.iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect();
@@ -386,9 +398,11 @@ pub fn sugerencia(comando: &[String]) -> String {
         }
         return format!("sentinela cargo {}", tokens[1..].join(" "));
     }
+    if primero == "tsc" { return sugerencia_tsc(&tokens[1..]); }
     if matches!(primero.as_str(), "npm" | "npx" | "pnpm" | "yarn") {
         let segundo = tokens.get(1).map(|s| base(s)).unwrap_or_default();
         if segundo == "test" { return "sentinela test".to_owned(); }
+        if segundo == "tsc" { return sugerencia_tsc(&tokens[2..]); }
     }
     format!("sentinela run -- {linea}")
 }

@@ -15,7 +15,7 @@ falsos desalineados en cada arranque.
 se copia por `scp`, no por sync. Un modo bidireccional convertiría cualquier artefacto de build en
 un cambio del portátil. */
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -91,12 +91,50 @@ pub fn ignores_al_dia(esperados: &[String], vivos: &[String]) -> bool {
     esperados.len() == vivos.len() && esperados.iter().all(|p| vivos.contains(p))
 }
 
+/// Huella de la config y de los ignores declarados: si no cambió, la sesión sigue al día
+/// y basta un `flush` (Fase 2: se evita el `sync list` en cada comando).
+fn huella_config(ruta: &Path, ignores: &[String]) -> Option<String> {
+    let meta = std::fs::metadata(ruta).ok()?;
+    let mtime = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    Some(format!("{mtime}:{}:{}", meta.len(), ignores.join("\u{1f}")))
+}
+
+fn ruta_marcador(casa: &Path, proyecto: &str) -> PathBuf {
+    let base = casa.join(".local").join("share").join("sentinela").join("mutagen-ok");
+    let base = base.canonicalize().unwrap_or_else(|_| base.to_path_buf());
+    base.join(format!("{}.txt", slug(proyecto)))
+}
+
+fn casa_local() -> PathBuf {
+    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
+        .map_or_else(|| PathBuf::from("."), PathBuf::from)
+}
+
+fn marcador_al_dia_en(ruta_marcador: &Path, huella: &str) -> bool {
+    std::fs::read_to_string(ruta_marcador).is_ok_and(|h| h.trim() == huella)
+}
+
+fn guardar_marcador_en(ruta_marcador: &Path, huella: &str) {
+    if let Some(padre) = ruta_marcador.parent() { let _ = std::fs::create_dir_all(padre); }
+    let _ = std::fs::write(ruta_marcador, huella);
+}
+
 /// Deja la sesión viva y sincronizada. `Ok(true)` si hubo que crearla o recrearla.
 pub fn asegurar(mutagen: &str, proyecto: &str, ruta_local: &Path, ignores: &[String], ajustes: &Ajustes) -> anyhow::Result<bool> {
     // SG-1: Mutagen vive en el portatil; dentro del taller la replica ya es el arbol local
     // y no hay binario que invocar (la ruta de config es la del portatil: os error 2).
     if cfg!(not(target_os = "windows")) { return Ok(false); }
     let sesion = nombre_sesion(proyecto);
+    // Atajo Fase 2: config e ignores sin cambios desde la última vez -> directo a `flush`.
+    // Si el `flush` falla, se sigue el flujo completo de abajo (list y recreación si hace falta).
+    let huella = huella_config(&crate::config::ruta_config(), ignores);
+    if let Some(h) = &huella {
+        let marca = ruta_marcador(&casa_local(), proyecto);
+        if marcador_al_dia_en(&marca, h) {
+            let flush = correr_con_espera(mutagen, &["sync", "flush", &sesion], ESPERA_FLUSH)?;
+            if flush.codigo == 0 { return Ok(false); }
+        }
+    }
     let listado = correr(mutagen, &["sync", "list", "--template", "{{json .}}", &sesion])?;
     let vivos = if listado.codigo == 0 { ignores_de_salida(&listado.stdout) } else { None };
     let desalineada = vivos.as_ref().is_some_and(|v| !ignores_al_dia(ignores, v));
@@ -124,6 +162,7 @@ pub fn asegurar(mutagen: &str, proyecto: &str, ruta_local: &Path, ignores: &[Str
     if flush.codigo != 0 {
         anyhow::bail!("mutagen no pudo sincronizar {sesion}: {}", flush.stderr.trim());
     }
+    if let Some(h) = &huella { guardar_marcador_en(&ruta_marcador(&casa_local(), proyecto), h); }
     Ok(creada)
 }
 
@@ -241,6 +280,17 @@ mod pruebas {
             ignores_de_salida(r#"[{"ignore":{"paths":["target",".env*"]}}]"#),
             Some(vec!["target".to_owned(), ".env*".to_owned()]),
         );
+    }
+
+    #[test]
+    fn el_marcador_de_ignores_se_escribe_y_se_lee() {
+        let dir = std::env::temp_dir().join(format!("sentinela-mutagen-ok-{}", std::process::id()));
+        let marca = ruta_marcador(&dir, "PROYECTO TASKS");
+        assert!(!marcador_al_dia_en(&marca, "1:2:x"));
+        guardar_marcador_en(&marca, "1:2:x");
+        assert!(marcador_al_dia_en(&marca, "1:2:x"));
+        assert!(!marcador_al_dia_en(&marca, "1:2:y"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

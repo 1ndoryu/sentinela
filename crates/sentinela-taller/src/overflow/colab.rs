@@ -241,9 +241,10 @@ fn script_colab_shell(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sq
         cita(&format!(
             "set -o pipefail; mkdir -p /content/cargo /content/rustup /content/target /content/ws /tmp; \
              export CARGO_HOME=/content/cargo RUSTUP_HOME=/content/rustup \
-                    PATH=/content/target/{seguro}/release-rapido:/content/target/{seguro}/release:/content/cargo/bin:$PATH \
+                    PATH=/content/target/{seguro}/release-rapido:/content/target/{seguro}/release:/content/node22/bin:/content/cargo/bin:$PATH \
                     CARGO_TARGET_DIR=/content/target/{seguro} TMPDIR=/tmp RUSTC_WRAPPER= CARGO_BUILD_JOBS={jobs} \
                     NO_COLOR=1 CARGO_TERM_PROGRESS_WHEN=never; \
+             if [ ! -x /content/node22/bin/node ] && ! command -v node >/dev/null 2>&1; then mkdir -p /content/node22; curl -sL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.gz | tar -xz -C /content/node22 --strip-components=1; fi; \
              if [ ! -x /content/cargo/bin/cargo ]; then \
                if [ -f /content/drive/MyDrive/sentinela-colab/cargo-cache.tar ]; then \
                  tar -xf /content/drive/MyDrive/sentinela-colab/cargo-cache.tar -C /content >/dev/null 2>&1 || true; \
@@ -453,6 +454,7 @@ mod pruebas {
         let remoto = script_colab_remoto("replica-sonido", "replica-sonido", 8, &plan_demo(&["check"]));
         assert!(!remoto.contains("/content/cargo-cache.tar.gz"));
         assert!(!remoto.contains("CSHA_R"));
+        assert!(remoto.contains("/content/node22/bin/node"));
     }
 
     #[test]

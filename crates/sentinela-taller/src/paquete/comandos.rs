@@ -20,8 +20,26 @@ pub const PATH_NODE: &str = "export PATH=\"$HOME/.local/share/fnm/aliases/defaul
 /// `sqlx` compila contra la caché `.sqlx/`, no contra la base del taller (que puede estar vacía).
 pub const SQLX_OFFLINE: &str = "SQLX_OFFLINE=true ";
 
-/// El `rustc` del taller no lleva wrapper: `sccache` ya está en la cola de `cm-heavy`.
+/// Sin wrapper: solo las órdenes xwin lo conservan tal cual (el target Windows no usa sccache ni lld de la 66).
 pub const SIN_RUSTC_WRAPPER: &str = "RUSTC_WRAPPER= ";
+
+/// Prefijo de compilación en la 66 (Fase 2): activa `sccache` solo si el taller lo tiene
+/// instalado (`~/.local/bin/sccache`, caché en `~/.local/share/sccache` con tope de 50 GB)
+/// y, si se pide, `lld` para el target GNU vía `CARGO_TARGET_*_RUSTFLAGS` (no toca otros
+/// targets). Es un grupo `{ ...; }` para poder encadenarlo con `&&` o `;` según la orden.
+pub fn prefijo_rustc(con_lld: bool) -> String {
+    let mut s = String::from("{ if command -v sccache >/dev/null 2>&1; then export RUSTC_WRAPPER=sccache SCCACHE_DIR=\"$HOME/.local/share/sccache\" SCCACHE_CACHE_SIZE=50G; else export RUSTC_WRAPPER=; fi;");
+    if con_lld {
+        s.push_str(" if command -v ld.lld >/dev/null 2>&1; then export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=\"-C link-arg=-fuse-ld=lld\"; fi;");
+    }
+    s.push_str(" }");
+    s
+}
+
+/// `lld` solo tiene sentido en builds Linux: con `xwin` o un target `*windows*` no se aplica.
+pub fn rustflags_lld_aplica(args: &[String]) -> bool {
+    !args.iter().any(|a| a == "xwin" || a.contains("windows"))
+}
 
 /// Carpeta de binarios publicados, fuera del target podable.
 pub const DIR_BIN: &str = "$HOME/taller/_bin";
@@ -142,8 +160,8 @@ pub fn orden_up(
     let log = format!("{dir_logs}/dev-up-{proyecto}-{puerto}.log");
     let argv = boton.iter().map(|a| cita_remota(a).unwrap_or_else(|_| cita(a))).collect::<Vec<_>>().join(" ");
     let base = format!(
-        "{PATH_NODE}{SQLX_OFFLINE}{SIN_RUSTC_WRAPPER}{}CARGO_TARGET_DIR={} {argv}",
-        prefijo_env(env), cita(target),
+        "{}; {PATH_NODE}{SQLX_OFFLINE}{}CARGO_TARGET_DIR={} {argv}",
+        prefijo_rustc(rustflags_lld_aplica(boton)), prefijo_env(env), cita(target),
     );
     let interno = if supervisar { bucle_supervisado(&base, &log) } else { format!("{base} >> {} 2>&1", cita(&log)) };
     let sesion = sesion_tmux(proyecto, puerto);
@@ -179,8 +197,8 @@ pub fn orden_precompilar(
     if argv.first().is_some_and(|a| a == "cargo") { completo.push(candado.to_owned()); }
     completo.extend(argv.iter().cloned());
     let interno = format!(
-        "{SQLX_OFFLINE}{SIN_RUSTC_WRAPPER}{}CARGO_TARGET_DIR={} {}",
-        prefijo_env(env), cita(target), crate::cita::unir(&completo),
+        "{}; {SQLX_OFFLINE}{}CARGO_TARGET_DIR={} {}",
+        prefijo_rustc(rustflags_lld_aplica(&completo)), prefijo_env(env), cita(target), crate::cita::unir(&completo),
     );
     format!(
         "mkdir -p {} && cd {} && bash -lc {} >> {} 2>&1",

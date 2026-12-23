@@ -241,6 +241,17 @@ fn el_hook_no_acepta_escape_inline_de_agente() {
 }
 
 #[test]
+fn fase2_tsc_sugiere_typecheck_ligero_en_la_66() {
+    let directo = vec_tokens(&["tsc", "--project", "frontend"]);
+    let s = sugerencia(&directo);
+    assert!(s.contains("sentinela run -- npx tsc") && s.contains("--noEmit") && !s.contains("--colab"), "{s}");
+    let envuelto = vec_tokens(&["node", "frontend/node_modules/typescript/bin/tsc", "--project", "frontend"]);
+    assert!(clasificar(&envuelto).is_some_and(|b| b.sugerencia.contains("sentinela run -- npx tsc") && b.sugerencia.contains("--noEmit") && !b.sugerencia.contains("--colab")));
+    let con_noemit = vec_tokens(&["npx", "tsc", "--noEmit"]);
+    assert_eq!(sugerencia(&con_noemit), "sentinela run -- npx tsc --noEmit");
+}
+
+#[test]
 fn sg48_node_envuelve_npm_vite_y_no_node_e() {
     let npm = vec_tokens(&["node", "/usr/lib/node_modules/npm/bin/npm-cli.js", "--prefix", "frontend", "ci", "--ignore-scripts"]);
     assert_eq!(bloqueo_node_envuelto(&npm).as_deref(), Some("npm --prefix frontend ci --ignore-scripts"));

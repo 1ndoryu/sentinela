@@ -111,7 +111,7 @@ fn sin_base_de_datos_la_orden_no_lleva_sqlx_ni_url() {
     assert!(!orden.contains("DATABASE_URL"), "{orden}");
     assert!(!orden.contains("SQLX_OFFLINE"), "{orden}");
     assert!(orden.starts_with("bash -lc "), "{orden}");
-    assert!(orden.contains("RUSTC_WRAPPER= "), "{orden}");
+    assert!(orden.contains("command -v sccache") && orden.contains("SCCACHE_CACHE_SIZE=50G"), "{orden}");
 }
 
 #[test]

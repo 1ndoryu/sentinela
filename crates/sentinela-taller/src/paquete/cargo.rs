@@ -352,10 +352,8 @@ pub fn carpeta_del_lock(args: &[String]) -> String {
 /// La orden que corre en el taller: base de datos de la rama, entorno del taller y `cm-heavy` delante.
 fn orden_remota(plan: &Plan, ajustes: &Ajustes, bd: &BaseDatos, sqlx_offline: bool, sin_espera: Option<u64>) -> String {
     let mut pasos = vec![format!("cd {}", cita(&plan.rutas.dir_remoto))];
-    let mut entorno = vec![
-        crate::comandos::SIN_RUSTC_WRAPPER.to_owned(),
-        format!("CARGO_TARGET_DIR={}", cita(&plan.rutas.target)),
-    ];
+    let mut entorno = vec![format!("CARGO_TARGET_DIR={}", cita(&plan.rutas.target))];
+    pasos.push(crate::comandos::prefijo_rustc(crate::comandos::rustflags_lld_aplica(&plan.args)));
     if plan.args.first().map(String::as_str) == Some("xwin") { entorno.push(XWIN_CACHE.to_owned()); }
     if sqlx_offline { entorno.push(crate::comandos::SQLX_OFFLINE.trim_end().to_owned()); }
     // Modo sin-espera del overflow (SG-23 + A1.2): si la 66 está ocupada o el target está frío, sale 76 en el mismo SSH.

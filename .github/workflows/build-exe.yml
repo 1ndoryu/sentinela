@@ -35,3 +35,25 @@ jobs:
           name: sentinela-exe-windows
           path: out/
           retention-days: 7
+
+  # SG-25: el binario Linux se compila en paralelo en Sengi, no en la 66; `self-install`
+  # lo descarga como artefacto y solo compila en el taller si no hay artefacto reciente.
+  linux-binary:
+    runs-on: sengi-basic-8-ubuntu-2404
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Compilar sentinela (Linux x86_64)
+        run: cargo build --release -p sentinela-cli
+      - name: Empaquetar binario y sha256
+        run: |
+          mkdir -p out
+          cp target/release/sentinela out/sentinela-linux
+          sha256sum out/sentinela-linux > out/sentinela-linux.sha256
+          cat out/sentinela-linux.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sentinela-linux
+          path: out/
+          retention-days: 7
