@@ -36,6 +36,25 @@ fn excluido(args: &[String]) -> bool {
 /// `./1` (estado y logs escritos en el directorio actual).
 pub const MARCA_ENVOLTORIO: &str = "SENTINELA_ENVOLTORIO";
 
+/// Base temporal del envoltorio (SG-70 REV-19): `C:\\tmp` si existe en Windows (no `%TEMP%`);
+/// en el resto, el temporal del sistema.
+fn dir_temporal() -> std::path::PathBuf {
+    let fija = std::path::PathBuf::from(r"C:\tmp");
+    if fija.is_dir() { fija } else { std::env::temp_dir() }
+}
+
+/// Borra envoltorios huérfanos de más de una hora (un hijo muerto a mitad los deja atrás).
+fn limpiar_huerfanos(base: &std::path::Path) {
+    let Ok(entradas) = std::fs::read_dir(base) else { return };
+    for entrada in entradas.flatten() {
+        let nombre = entrada.file_name().to_string_lossy().into_owned();
+        if !nombre.starts_with("sentinela-envoltorio-") { continue; }
+        let vieja = entrada.metadata().and_then(|m| m.modified())
+            .map(|m| m.elapsed().is_ok_and(|d| d.as_secs() > 3600)).unwrap_or(false);
+        if vieja { let _ = std::fs::remove_file(entrada.path()); }
+    }
+}
+
 /// Envoltorio: corre el comando real en un hijo, imprime la línea y su salida, y devuelve el código.
 ///
 /// Devuelve `None` cuando el comando no lleva línea (se ejecuta en el proceso actual).
@@ -54,7 +73,8 @@ pub fn envolver() -> Option<i32> {
         return None;
     }
     let Ok(ejecutable) = std::env::current_exe() else { return None };
-    let base = std::env::temp_dir();
+    let base = dir_temporal();
+    limpiar_huerfanos(&base);
     // sentinela-ok(path-join-sin-canonicalize): el segmento solo lleva el pid propio, no entrada externa
     let out_path = base.join(format!("sentinela-envoltorio-{}.out", std::process::id()));
     // sentinela-ok(path-join-sin-canonicalize): el segmento solo lleva el pid propio, no entrada externa

@@ -4,8 +4,8 @@
 hacía el barrido poco usable. El portátil sincroniza la config si cambió y delega una vez; en el
 taller el binario recorre las réplicas locales de `~/taller/<id>` en secuencia.
 
-[por que secuencial] El taller comparte RAM con producción: 21 análisis en paralelo lo ahogarían.
-La suma de los ~56 s de antes se queda en ~10–15 s solo por quitar el costo de las conexiones. */
+[por que de dos en dos] El taller comparte RAM con producción: el barrido va con 2 hilos
+como mucho (SG-70 REV-21); el resto del coste ya se fue al quitar una conexión por proyecto. */
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -90,10 +90,20 @@ fn en_taller(opciones: &Opciones) -> i32 {
         }
     };
     let base = sentinela_taller::ruta::con_tilde(Path::new(&ajustes.dir_remoto));
-    let resultados: Vec<ResultadoProyecto> = ids
-        .iter()
-        .map(|id| analizar(id, &sentinela_taller::ruta::dentro(&base, id)))
-        .collect();
+    let mut resultados: Vec<ResultadoProyecto> = Vec::with_capacity(ids.len());
+    for grupo in ids.chunks(2) {
+        let medidos: Vec<ResultadoProyecto> = std::thread::scope(|s| {
+            let handles: Vec<_> = grupo.iter().map(|id| {
+                let raiz = sentinela_taller::ruta::dentro(&base, id);
+                (id.clone(), s.spawn(move || analizar(id, &raiz)))
+            }).collect();
+            handles.into_iter().map(|(id, h)| h.join().unwrap_or_else(|_| ResultadoProyecto {
+                proyecto: id, estado: "error".to_owned(), hallazgos: 0, reglas_principales: Vec::new(),
+                tiempo_ms: 0, detalle: "hilo de análisis en pánico".to_owned(),
+            })).collect()
+        });
+        resultados.extend(medidos);
+    }
     if opciones.json {
         imprimir_json(&resultados);
     } else {

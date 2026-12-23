@@ -85,6 +85,12 @@ pub fn suprimida(ruta: &str, vista: &Vista, regla: &str, linea: usize) -> bool {
     let _ = ruta;
     if desactivada_en_archivo(vista, regla) { return true; }
     if alias_de(regla).iter().any(|a| suprimida_por_nombre(vista, a, linea)) { return true; }
+    // SG-70 REV-18: sin ninguna marca en las dos líneas candidatas no se aloca etiqueta alguna.
+    let anterior = linea.saturating_sub(1);
+    let hay_marcas = [linea, anterior].iter().any(|l| {
+        *l > 0 && { let t = vista.texto_linea(*l); t.contains("sentinela-ok(") || t.contains("sentinel-disable") }
+    });
+    if !hay_marcas { return false; }
     let etiqueta = format!("sentinela-ok({regla})");
     // La sintaxis vieja de glory-sentinel sigue viva en el taller: `sentinel-disable path-join-…`
     // en la misma línea, o `sentinel-disable-next-line` en la anterior. Ignorarla reportaba
@@ -120,6 +126,11 @@ fn desactivada_en_archivo(vista: &Vista, regla: &str) -> bool {
 
 /// ¿La regla (o su alias) está silenciada en la línea o en la anterior?
 fn suprimida_por_nombre(vista: &Vista, nombre: &str, linea: usize) -> bool {
+    // SG-70 REV-18: igual que en `suprimida`, las `format!` solo si hay alguna marca.
+    let hay_marcas = [linea, linea.saturating_sub(1)].iter().any(|l| {
+        *l > 0 && { let t = vista.texto_linea(*l); t.contains("sentinela-ok(") || t.contains("sentinel-disable") || t.contains("varsense-disable") }
+    });
+    if !hay_marcas { return false; }
     let propias = [format!("sentinela-ok({nombre})"), format!("sentinel-disable {nombre}"),
         format!("sentinel-disable-next-line {nombre}"), format!("varsense-disable {nombre}")];
     [linea, linea.saturating_sub(1)].iter().any(|l| {

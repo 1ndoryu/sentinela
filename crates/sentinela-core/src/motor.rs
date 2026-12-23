@@ -64,7 +64,7 @@ pub fn correr(raiz: &Path, archivos: Vec<Descubierto>, completa: bool) -> Result
     // analizar solo `boton.css` marcaría `var(--azul)` como indefinida aunque `tokens.css` la
     // declare, y `boton` como huérfana aunque un `.tsx` la use. El índice se completa con el
     // árbol y los hallazgos se filtran a lo tocado.
-    completar_indice(raiz, &rutas, &mut resultado);
+    completar_arbol(raiz, &rutas, completa, &mut resultado);
     // [por que los hermanos] Cuando el CSS analizado es una base compartida, sus clases se usan en
     // proyectos vecinos que ya declaran la dependencia de interfaz en su configuración. Sin ellos
     // todas las clases de la base parecen huérfanas. Solo se suma lo que usan: nada de su árbol.
@@ -88,7 +88,6 @@ pub fn correr(raiz: &Path, archivos: Vec<Descubierto>, completa: bool) -> Result
     resultado.avisos.extend(excepciones.avisos.iter().cloned());
     let hay_tsx = rutas.iter().any(|r| reglas::ui::es_tsx(r));
     if hay_tsx || completa {
-        if !completa { completar_ui(raiz, &rutas, &mut resultado); }
         let dueno_externo = reglas::ui::duenos_externos(raiz, &resultado.ui);
         let dueno_interno = reglas::ui::duenos_internos(&resultado.ui);
         let ajuste = reglas::ui::AjusteUi {
@@ -143,26 +142,39 @@ pub fn correr(raiz: &Path, archivos: Vec<Descubierto>, completa: bool) -> Result
 /// [por que también las fuentes] `css-clase-huerfana` cruza archivos igual que los tokens: la
 /// clase se define en el CSS y se usa en un `.tsx` que el cambio no toca. Solo se leen las fuentes
 /// cuando el CSS tocado define alguna clase, que es cuando esa regla puede hablar.
-fn completar_indice(raiz: &Path, rutas: &[String], resultado: &mut Resultado) -> bool {
-    if !rutas.iter().any(|r| r.ends_with(".css")) { return false; }
-    let fuentes_tambien = !resultado.indice.clases.is_empty();
-    let mut vistos: std::collections::HashSet<String> = rutas.iter().cloned().collect();
-    let mut parcial = false;
+/// Completa índice CSS y hechos UI en un solo recorrido del árbol (SG-70 REV-17):
+/// antes, `completar_indice` y `completar_ui` hacían cada uno su `descubrir` y releían
+/// los `.tsx` que ya habían pasado por el índice.
+fn completar_arbol(raiz: &Path, rutas: &[String], completa: bool, resultado: &mut Resultado) {
+    let hay_css = rutas.iter().any(|r| r.ends_with(".css"));
+    let hay_tsx = rutas.iter().any(|r| reglas::ui::es_tsx(r));
+    let necesita_ui = !completa && hay_tsx;
+    if !hay_css && !necesita_ui { return; }
+    let fuentes_tambien = hay_css && !resultado.indice.clases.is_empty();
+    let vistos: std::collections::HashSet<&str> = rutas.iter().map(String::as_str).collect();
     let base = raiz.canonicalize().unwrap_or_else(|_| raiz.to_path_buf());
     for archivo in descubrir::descubrir(raiz) {
-        let css = archivo.ruta.ends_with(".css");
-        let fuente = matches!(
-            Lenguaje::de(std::path::Path::new(&archivo.ruta)),
-            Lenguaje::Ts | Lenguaje::Js
-        );
-        if !(css || (fuentes_tambien && fuente)) || !vistos.insert(archivo.ruta.clone()) { continue; }
+        if vistos.contains(archivo.ruta.as_str()) { continue; }
+        let lengua = Lenguaje::de(Path::new(&archivo.ruta));
+        let es_css = archivo.ruta.ends_with(".css");
+        let es_fuente = matches!(lengua, Lenguaje::Ts | Lenguaje::Js);
+        let para_indice = hay_css && (es_css || (fuentes_tambien && es_fuente));
+        let para_ui = necesita_ui && reglas::ui::es_tsx(&archivo.ruta);
+        if !para_indice && !para_ui { continue; }
         if archivo.bytes > TAMANO_MAXIMO { continue; }
         // La ruta viene del disco, pero se resuelve y se comprueba que no salga de la raíz.
         let Ok(absoluta) = base.join(&archivo.ruta).canonicalize() else { continue };
         if !absoluta.starts_with(&base) { continue; }
         let Ok(texto) = std::fs::read_to_string(&absoluta) else { continue };
-        resultado.indice.sumar(&archivo.ruta, &Vista::nueva(Lenguaje::de(&absoluta), texto));
-        parcial = true;
+        if para_indice {
+            resultado.indice.sumar(&archivo.ruta, &Vista::nueva(Lenguaje::de(&absoluta), texto.clone()));
+        }
+        if para_ui && !es_generado(&texto) {
+            let vista = Vista::nueva(Lenguaje::de(&absoluta), texto);
+            if let Some(hechos) = reglas::ui::indice::extraer(&archivo.ruta, &vista) {
+                resultado.ui.push(hechos);
+            }
+        }
     }
     if fuentes_tambien {
         for archivo in descubrir::descubrir_html(raiz) {
@@ -172,29 +184,6 @@ fn completar_indice(raiz: &Path, rutas: &[String], resultado: &mut Resultado) ->
             if let Ok(texto) = std::fs::read_to_string(&absoluta) {
                 resultado.indice.sumar_html(&archivo.ruta, &texto);
             }
-        }
-    }
-    parcial
-}
-
-/// Suma al índice UI los .tsx/.jsx del árbol que la pasada no tocó (dueños y duplicados).
-///
-/// [por que] Como con los tokens CSS: el dueño de una primitiva puede vivir en un archivo que el
-/// cambio no toca, y sin él todo crudo pediría «centralizar» habiendo ya componente. Los
-/// hallazgos se filtran luego a lo tocado; aquí solo se completan hechos.
-fn completar_ui(raiz: &Path, rutas: &[String], resultado: &mut Resultado) {
-    let vistos: std::collections::HashSet<&str> = rutas.iter().map(String::as_str).collect();
-    let base = raiz.canonicalize().unwrap_or_else(|_| raiz.to_path_buf());
-    for archivo in descubrir::descubrir(raiz) {
-        if !reglas::ui::es_tsx(&archivo.ruta) || vistos.contains(archivo.ruta.as_str()) { continue; }
-        if archivo.bytes > TAMANO_MAXIMO { continue; }
-        let Ok(absoluta) = base.join(&archivo.ruta).canonicalize() else { continue };
-        if !absoluta.starts_with(&base) { continue; }
-        let Ok(texto) = std::fs::read_to_string(&absoluta) else { continue };
-        if es_generado(&texto) { continue; }
-        let vista = Vista::nueva(Lenguaje::de(&absoluta), texto);
-        if let Some(hechos) = reglas::ui::indice::extraer(&archivo.ruta, &vista) {
-            resultado.ui.push(hechos);
         }
     }
 }

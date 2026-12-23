@@ -110,8 +110,8 @@ fn puertos_de_l(args: &[String]) -> Vec<u16> {
 }
 
 fn puerto_escucha(puerto: u16) -> bool {
-    use std::net::ToSocketAddrs as _;
-    let Some(destino) = format!("127.0.0.1:{puerto}").to_socket_addrs().ok().and_then(|mut i| i.next()) else { return false };
+    // SG-70 REV-28: la dirección es numérica; nada de resolverla por nombre en cada sondeo.
+    let destino = std::net::SocketAddr::from(([127, 0, 0, 1], puerto));
     std::net::TcpStream::connect_timeout(&destino, Duration::from_millis(300)).is_ok()
 }
 

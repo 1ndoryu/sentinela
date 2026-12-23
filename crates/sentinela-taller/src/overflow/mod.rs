@@ -277,15 +277,15 @@ pub(super) fn transmitir(mut cmd: Command) -> anyhow::Result<(i32, String)> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null());
     let mut hijo = cmd.spawn().map_err(|e| anyhow::anyhow!("no se pudo lanzar el ejecutor: {e}"))?;
     let stdout = hijo.stdout.take().ok_or_else(|| anyhow::anyhow!("sin stdout del ejecutor"))?;
-    let mut cola: Vec<String> = Vec::new();
+    let mut cola: std::collections::VecDeque<String> = std::collections::VecDeque::new();
     for linea in BufReader::new(stdout).lines() {
         let Ok(l) = linea else { break };
         println!("{l}");
-        cola.push(l);
-        if cola.len() > 200 { cola.remove(0); }
+        cola.push_back(l);
+        if cola.len() > 200 { cola.pop_front(); }
     }
     let codigo = hijo.wait().map(|s| s.code().unwrap_or(1)).unwrap_or(1);
-    Ok((codigo, cola.join("\n")))
+    Ok((codigo, cola.into_iter().collect::<Vec<_>>().join("\n")))
 }
 
 #[cfg(test)]
