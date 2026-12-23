@@ -10,6 +10,9 @@ parado» (0) y de «está en deriva» (2): el gate y el tablero deciden por el n
 
 use std::path::PathBuf;
 mod scripts;
+pub mod bloqueo;
+pub mod instalar;
+pub mod preparar;
 use scripts::bloqueo_script;
 
 use sentinela_taller::ciclo::{self, arranque, Informe};

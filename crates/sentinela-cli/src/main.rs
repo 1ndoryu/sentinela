@@ -39,18 +39,18 @@ fn comando(cli: Cli) -> i32 {
                 alcance: alcance.map(PathBuf::from), en_taller }),
         Comando::Alcance { raiz: r, proyecto, completo, completa, motivo, nivel, salida } => {
             let r = ruta(r);
-            let proyecto = proyecto.unwrap_or_else(|| nombre_de_proyecto(&r));
+            let proyecto = proyecto.unwrap_or_else(|| mando::preparar::nombre_de_proyecto(&r));
             alcance::ejecutar(&alcance::Opciones { raiz: r, proyecto, completo, completa, motivo, nivel, salida: salida.map(PathBuf::from) })
         }
         Comando::Test { filtro, alcance, raiz: r, proyecto, en_taller, completa, motivo } => {
-            preparar_prueba(&ruta(r), &proyecto, filtro, alcance.map(PathBuf::from), en_taller, completa, motivo)
+            mando::preparar::preparar_prueba(&ruta(r), &proyecto, filtro, alcance.map(PathBuf::from), en_taller, completa, motivo)
         }
         Comando::Close { id, tarea, raiz: r } => sentinela_taller::cierre::ejecutar(
             &sentinela_taller::cierre::Opciones { id: id.as_deref(), tarea: &tarea, raiz: ruta(r) }),
         Comando::Reglas { json } => resultado(sentinela_taller::reglas(json)),
         Comando::Explicar { regla, json } => resultado(sentinela_taller::explicar(&regla, json)),
-        Comando::SelfInstall { host, dir, rollback } => instalar(host, dir, rollback),
-        Comando::DocsSync { host } => docs_sync(host),
+        Comando::SelfInstall { host, dir, rollback } => mando::instalar::instalar(host, dir, rollback),
+        Comando::DocsSync { host } => mando::instalar::docs_sync(host),
         Comando::Ignore { id, motivo } => uno(sentinela_taller::proyectos::ignorar(&id, &motivo)),
         Comando::Unignore { id } => uno(sentinela_taller::proyectos::designorar(&id)),
         Comando::Doctor { json } => sentinela_taller::diagnostico::doctor(json),
@@ -100,7 +100,7 @@ fn comando(cli: Cli) -> i32 {
                 permanente: if permanente { Some(true) } else if no_permanente { Some(false) } else { None },
                 solo_tunel, sin_compilar, forzar_build, area,
             };
-            con_bloqueo(&id, || mando::up(&args))
+            mando::bloqueo::con_bloqueo(&id, || mando::up(&args))
         }
         Comando::Stop { id, area, ociosos } => stop_despacho(id, area, ociosos),
         Comando::Precalentar { proyecto, todos, instalar_cron } => mando::precalentar(proyecto.as_deref(), todos, instalar_cron, &None),
@@ -110,7 +110,7 @@ fn comando(cli: Cli) -> i32 {
         Comando::Permanente { id, si, no, area } => {
             mando::permanente(&id, if si { Some(true) } else if no { Some(false) } else { None }, &area)
         }
-        Comando::App { id, area } => con_bloqueo(&id, || mando::app(&id, &area)),
+        Comando::App { id, area } => mando::bloqueo::con_bloqueo(&id, || mando::app(&id, &area)),
         Comando::Artefactos { json, area } => mando::artefactos(json, &area),
         Comando::Puertos { json, area } => mando::puertos(json, &area),
         Comando::Cargo { args, env, prepath, proyecto, area } => comando_cargo(&args, &env, &prepath, &proyecto, &area),
@@ -135,11 +135,11 @@ fn comando(cli: Cli) -> i32 {
 
 /// A2.1: solo serializa `Cargo.lock` (`update`/`generate-lockfile`); check/clippy/test corren en paralelo por motor.
 fn comando_cargo(args: &[String], env: &[String], prepath: &[String], proyecto: &Option<String>, area: &Option<String>) -> i32 {
-    let id = proyecto.clone().unwrap_or_else(|| nombre_de_proyecto(&PathBuf::from(".")));
+    let id = proyecto.clone().unwrap_or_else(|| mando::preparar::nombre_de_proyecto(&PathBuf::from(".")));
     let muta_lock = args.iter().find(|a| !a.starts_with('-'))
         .is_some_and(|s| matches!(s.as_str(), "update" | "generate-lockfile"));
     if muta_lock {
-        con_bloqueo(&id, || mando::cargo(args, env, prepath, proyecto, area))
+        mando::bloqueo::con_bloqueo(&id, || mando::cargo(args, env, prepath, proyecto, area))
     } else {
         mando::cargo(args, env, prepath, proyecto, area)
     }
@@ -190,7 +190,7 @@ fn cola() -> i32 {
 /// `stop [<id>] [--ociosos]`: con id manda el bloqueo por proyecto; sin id, solo ociosos.
 fn stop_despacho(id: Option<String>, area: Option<String>, ociosos: bool) -> i32 {
     match (id, ociosos) {
-        (Some(id), _) => con_bloqueo(&id, || mando::stop(&id, &area)),
+        (Some(id), _) => mando::bloqueo::con_bloqueo(&id, || mando::stop(&id, &area)),
         (None, true) => mando::stop_ociosos(&area),
         (None, false) => { eprintln!("sentinela: stop sin <id> (usa --ociosos para las sesiones --dev ociosas)"); 2 }
     }
@@ -211,71 +211,8 @@ fn bloquear(id: &str, espera: u64, mantener: u64) -> i32 {
     }
 }
 
-/// Resuelve de la config lo que `test` necesita para llegar al taller.
-fn preparar_prueba(
-    raiz: &std::path::Path,
-    proyecto: &Option<String>,
-    filtro: Option<String>,
-    alcance: Option<PathBuf>,
-    en_taller: bool,
-    completa: bool,
-    motivo: Option<String>,
-) -> i32 {
-    let ajustes = match sentinela_taller::config::ajustes() {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("sentinela: {e}");
-            return 2;
-        }
-    };
-    // El análisis vive en el taller; sin esta parada, `--local` compilaría en el portátil.
-    if !en_taller && ajustes.lugar != "taller" {
-        eprintln!("sentinela: [analisis] lugar = {:?}: `test` solo sabe correr en el taller", ajustes.lugar);
-        return 2;
-    }
-    let nombre = proyecto.clone().or_else(|| {
-        alcance.as_ref().and_then(|r| sentinela_alcance::Manifiesto::leer(r).ok()).map(|m| m.proyecto)
-    }).unwrap_or_else(|| nombre_de_proyecto(raiz));
-    let rama = alcance_de_rama(&alcance);
-    prueba::ejecutar(&prueba::Opciones {
-        alcance,
-        // En el taller la réplica ya es la raíz; llega con `~` y se expande aquí.
-        raiz: sentinela_taller::ruta::con_tilde(raiz),
-        proyecto: Some(nombre.clone()),
-        filtro,
-        completa,
-        motivo,
-        host: ajustes.host,
-        dir_remoto: format!("{}/{}", ajustes.dir_remoto.trim_end_matches('/'), nombre),
-        target: format!("{}/{}_{}", ajustes.target_base.trim_end_matches('/'), nombre, rama),
-        target_base: ajustes.target_base.clone(),
-        // `cm-heavy` vive en `/usr/local/bin`, que el PATH no interactivo de ssh puede no traer
-        // (y el `preludio` del taller mete el node por delante). Ruta absoluta, sin adivinar.
-        lock: sentinela_taller::config::ruta_lock(&ajustes.lock),
-        en_taller,
-    })
-}
 
-/// Rama del manifiesto, saneada como `rcargo`: el target es `<proyecto>_<rama-slug>`.
-fn alcance_de_rama(alcance: &Option<PathBuf>) -> String {
-    let rama = alcance.as_ref()
-        .and_then(|r| sentinela_alcance::Manifiesto::leer(r).ok())
-        .map(|m| m.rama)
-        .unwrap_or_else(|| "main".to_owned());
-    let limpio: String = rama.to_lowercase().chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect();
-    let limpio = limpio.trim_matches('-').to_owned();
-    if limpio.is_empty() { "main".to_owned() } else { limpio }
-}
 
-/// Nombre del proyecto a partir de su carpeta: `MN-Inmobiliaria`, no `MN-Inmobiliaria/.`.
-fn nombre_de_proyecto(raiz: &std::path::Path) -> String {
-    raiz.canonicalize().ok()
-        .and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| "proyecto".to_owned())
-}
 
 /// Traduce un `Result` de la CLI a código de salida, diciendo el error por stderr.
 fn resultado(r: anyhow::Result<()>) -> i32 {
@@ -287,43 +224,5 @@ fn resultado(r: anyhow::Result<()>) -> i32 {
         }
     }
 }
-/// `self-install`: host y carpeta por defecto salen de la config del taller.
-fn docs_sync(host: Option<String>) -> i32 {
-    let ajustes = match sentinela_taller::config::ajustes() {
-        Ok(a) => a,
-        Err(e) => { eprintln!("sentinela: {e}"); return 2; }
-    };
-    let host = host.unwrap_or_else(|| ajustes.host.clone());
-    let area = match sentinela_taller::contexto::area_por_defecto() {
-        Ok(a) => a,
-        Err(e) => { eprintln!("sentinela: {e}"); return 2; }
-    };
-    let casa = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
-        .map_or_else(|| std::path::PathBuf::from("."), std::path::PathBuf::from);
-    remoto::docs_sync(&host, &area, &casa)
-}
 
-fn instalar(host: Option<String>, dir: Option<String>, rollback: bool) -> i32 {
-    let ajustes = match sentinela_taller::config::ajustes() {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("sentinela: {e}");
-            return 2;
-        }
-    };
-    let host = host.unwrap_or_else(|| ajustes.host.clone());
-    let dir = dir.unwrap_or_else(|| format!("{}/sentinela", ajustes.dir_remoto.trim_end_matches('/')));
-    remoto::self_install(&host, &dir, rollback)
-}
 
-/// Serializa los comandos que mueven un proyecto: dos agentes en el mismo repo se esperan.
-fn con_bloqueo(id: &str, dentro: impl FnOnce() -> i32) -> i32 {
-    match sentinela_taller::bloqueo::tomar_o_bloquear(id) {
-        Ok(bloqueo) => {
-            let codigo = dentro();
-            bloqueo.soltar();
-            codigo
-        }
-        Err(codigo) => codigo,
-    }
-}
