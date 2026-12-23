@@ -302,10 +302,51 @@ fn calcular(opciones: &Opciones, version: &str) -> anyhow::Result<Plan> {
     plan::desde_arbol(&opciones.raiz, &proyecto, version, Nivel::Completo)
 }
 
+/// SG-90: sonda sin espera al candado del taller (misma señal 76 que usa el desborde
+/// de `cargo`): `true` si `cm-heavy` está ocupado ahora mismo.
+fn cm_ocupado(lock: &str) -> bool {
+    std::process::Command::new(lock)
+        .env("CM_HEAVY_SIN_ESPERA", "1")
+        .args(["bash", "-lc", "true"])
+        .status()
+        .map(|s| s.code() == Some(76))
+        .unwrap_or(false)
+}
+
+/// SG-90: target frío = el directorio no existe o está vacío (nada compilado que reusar).
+fn target_frio(target: &str) -> bool {
+    std::fs::read_dir(target).map(|mut d| d.next().is_none()).unwrap_or(true)
+}
+
+/// SG-90: intenta correr la etapa en el pool. `Some(rc)` = ejecutada fuera (0 verde,
+/// otro = su código, sin reintentar en el taller); `None` = corre en el taller como hoy.
+fn intentar_pool(opciones: &Opciones, args: &[String]) -> Option<i32> {
+    let proyecto = match &opciones.alcance {
+        Some(ruta) => Manifiesto::leer(ruta).ok()?.proyecto,
+        None => opciones.proyecto.clone()?,
+    };
+    let raiz = Path::new(&opciones.dir_remoto);
+    let ctx = sentinela_taller::contexto::Contexto::nuevo(raiz.parent()).ok()?;
+    let ocupado = cm_ocupado(&opciones.lock);
+    let frio = target_frio(&opciones.target);
+    match sentinela_taller::overflow::despachar_etapa(&ctx, &proyecto, raiz, args, ocupado, frio) {
+        Some(Ok(rc)) => Some(rc),
+        Some(Err(e)) => { eprintln!("sentinela: el pool de la etapa falló ({e}); corre en el taller"); None }
+        None => None,
+    }
+}
+
 /// Corre una etapa con el entorno del wrapper. `Err(codigo)` si falla lo que se mide.
 fn correr(opciones: &Opciones, plan: &Plan, etapa: Etapa) -> Result<(), i32> {
     if etapa == Etapa::Tsc { return correr_tsc(opciones, plan); }
     let args = argumentos(opciones, plan, etapa);
+    // SG-90: con la 66 ocupada o el target frío, la etapa sin BD desborda al pool en vez
+    // de esperar la cola; el bucle firma el sello al volver igual que hoy.
+    if matches!(etapa, Etapa::CargoCheck | Etapa::TestsCrate | Etapa::Clippy) {
+        if let Some(rc) = intentar_pool(opciones, &args) {
+            return if rc == 0 { Ok(()) } else { Err(rc) };
+        }
+    }
     eprintln!("sentinela: {etapa} en el taller…", etapa = etapa.etiqueta());
     // `cm-heavy` es el envoltorio del taller: sin él, dos builds pisan el mismo target. Se pasa por
     // `bash -lc` para tener el PATH del login (cargo vive en `~/.cargo/bin`, node en `~/.local/bin`),

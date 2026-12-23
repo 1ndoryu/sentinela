@@ -120,6 +120,36 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
     None
 }
 
+/// SG-90: decisión pura de ruta para una etapa del gate (`check`/`test` en el taller):
+/// al pool solo con la 66 ocupada o el target frío; `test` con BD o sin filtro nunca
+/// desborda (Postgres vive en la 66); en `check`/`clippy` manda después `apto` (`.sqlx`).
+fn debe_desbordar_etapa(sub: &str, filtro: bool, usa_bd: bool, ocupado: bool, frio: bool) -> bool {
+    if !(ocupado || frio) { return false; }
+    match sub {
+        "test" => filtro && !usa_bd,
+        "check" | "clippy" => true,
+        _ => false,
+    }
+}
+
+/// SG-90: desborde de una etapa del gate al pool cuando la 66 está ocupada o el target
+/// está frío. `args` lleva el binario (`cargo`) delante, como lo compone `prueba.rs`.
+/// `None` = la etapa corre en el taller como siempre. La decisión ya garantiza
+/// `ocupado || frio`, así que la sonda de desborde se fuerza con `exit 76` (la misma
+/// señal que devuelve `cm-heavy` sin espera) y `despachar` salta al pool sin resondear.
+pub fn despachar_etapa(ctx: &Contexto, id: &str, raiz: &std::path::Path, args: &[String], ocupado: bool, frio: bool) -> Option<anyhow::Result<i32>> {
+    let args: &[String] = if args.first().map(String::as_str) == Some("cargo") { &args[1..] } else { args };
+    let sub = args.first().map(String::as_str).unwrap_or("");
+    let proyecto = ctx.taller.proyectos.get(id).cloned().unwrap_or_default();
+    let toml = std::fs::read_to_string(raiz.join("Cargo.toml")).unwrap_or_default();
+    let con_filtro = args.len() > 1 && crate::cargo::tiene_filtro(&args[1..]);
+    if !debe_desbordar_etapa(sub, con_filtro, crate::cargo::usa_bd(&proyecto, &toml), ocupado, frio) { return None; }
+    let rama = crate::rutas::rama_local(raiz);
+    let rutas = crate::rutas::de(&ctx.ajustes, id, &rama);
+    let plan = Plan { id: id.to_owned(), raiz: raiz.to_path_buf(), rutas, args: args.to_vec(), env: Vec::new(), prepath: Vec::new(), nombre_bd: None, base_bd: None, semilla: None, stall_s: None };
+    despachar(ctx, &plan, "exit 76")
+}
+
 /// Marcas reales de cuota agotada. No valen `compute units` ni `billing` sueltos: `colab usage`
 /// imprime el saldo normal al final de cada corrida y convertía cualquier fallo en cuota agotada.
 const MARCAS_CUOTA: &[&str] = &[
@@ -316,7 +346,22 @@ mod pruebas {
     use super::*;
 
     #[test]
-fn sg53_stall_es_infra() {
+fn sg90_decision_de_ruta_etapas() {
+        // 66 libre y caliente: siempre el taller, ni con BD ni sin ella.
+        assert!(!super::debe_desbordar_etapa("check", false, false, false, false));
+        assert!(!super::debe_desbordar_etapa("test", true, false, false, false));
+        // Ocupada o fría: check/clippy desbordan; `apto` filtra después la caché `.sqlx`.
+        assert!(super::debe_desbordar_etapa("check", false, true, true, false));
+        assert!(super::debe_desbordar_etapa("clippy", false, true, false, true));
+        // Test filtrado sin BD desborda; con BD (Postgres en la 66) o sin filtro, no.
+        assert!(super::debe_desbordar_etapa("test", true, false, true, false));
+        assert!(!super::debe_desbordar_etapa("test", true, true, true, false));
+        assert!(!super::debe_desbordar_etapa("test", false, false, true, true));
+        assert!(!super::debe_desbordar_etapa("bench", true, false, true, false));
+    }
+
+    #[test]
+    fn sg53_stall_es_infra() {
     assert_eq!(clasificar(0, "__SENTINELA_COLAB_STALL__=1 sin salida"), Clase::Infra);
     assert_eq!(clasificar(0, "todo bien"), Clase::Codigo(0));
 }
@@ -365,8 +410,11 @@ fn sg53_stall_es_infra() {
         let subs = vec!["test".to_owned(), "bench".to_owned()];
         assert!(!bloquea_por_bd(&ProyectoTaller { bd: Some(false), ..Default::default() }, paquete, "test", &subs));
         assert!(!bloquea_por_bd(&ProyectoTaller::default(), paquete, "test", &subs));
-        let con_sqlx = "[package]\nname = \"app\"\n[dependencies]\nsqlx = \"0.8\"\n";
+        let con_sqlx = "[package]\nname = \"app\"\n[dependencies]\nsqlx = { version = \"0.8\", features = [\"postgres\"] }\n";
         assert!(bloquea_por_bd(&ProyectoTaller::default(), con_sqlx, "test", &subs));
+        // SG-88: `sqlx` solo sqlite no bloquea el overflow de tests.
+        let con_sqlite = "[package]\nname = \"app\"\n[dependencies]\nsqlx = { version = \"0.8\", features = [\"sqlite\"] }\n";
+        assert!(!bloquea_por_bd(&ProyectoTaller::default(), con_sqlite, "test", &subs));
         let con_basedatos = ProyectoTaller { basedatos: Some("app".into()), ..Default::default() };
         assert!(bloquea_por_bd(&con_basedatos, paquete, "test", &subs));
         assert!(!bloquea_por_bd(&con_basedatos, paquete, "check", &subs));

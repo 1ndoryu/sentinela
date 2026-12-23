@@ -162,6 +162,7 @@ fn rehabilitar_std(quitados: &[isize]) {
 /// Línea de órdenes para lanzar el ssh vía WMI: el propio ssh, sin `cmd.exe` intermedio
 /// (vía WMI moría al instante sin escribir nada) y sin redirección (WMI no redirige; el
 /// estado del túnel lo dan `status` y la sonda, no el log). Pura y probada; el lanzamiento no.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn comando_wmi(cliente: &std::path::Path, args: &[String], _log: &std::path::Path) -> String {
     fn cita(token: &str) -> String { if token.contains([' ', '"']) || token.is_empty() { format!("\"{}\"", token.replace('"', "")) } else { token.to_owned() } }
     let mut cmd = cita(&cliente.to_string_lossy());
@@ -170,6 +171,7 @@ fn comando_wmi(cliente: &std::path::Path, args: &[String], _log: &std::path::Pat
 }
 
 /// Extrae el PID de la salida de `Win32_Process.Create` (último entero de la salida).
+#[cfg_attr(not(windows), allow(dead_code))]
 fn pid_de_salida_wmi(salida: &str) -> Option<u32> {
     salida.split_whitespace().rev().find_map(|t| t.parse::<u32>().ok())
 }
