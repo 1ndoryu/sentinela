@@ -59,6 +59,6 @@ Al cierre del 2026-12-23: `SG-63`..`SG-73` completadas y archivadas (evidencia e
 - El respaldo de datos de la 89 no se puede hacer (fuera de servicio).
 
 ## Planes activos
-- `Agente/planes/plan-flota-caliente-sin-esperas-2026-12-23.md` — `SG-75` — Fase 6 de la flota caliente: mediciones en 4 proyectos, cron nocturno y envs de la 66 (SG-65 Fases 1–5 ya hechas).
+- (ninguno)
 
 
