@@ -300,7 +300,7 @@ fn anotar_raices(texto: &str, vista: &Vista, raiz_lineas: &mut BTreeMap<Primitiv
 
 /// Diálogo en las dos aperturas siguientes a la raíz (velo/portal exterior), si lo hay.
 fn dialogo_anidado(texto: &str, desde: usize, tipo_re: Option<&Regex>) -> Option<Primitiva> {
-    let Some(re) = APERTURA.as_ref() else { return None };
+    let re = APERTURA.as_ref()?;
     for c in re.captures_iter(texto.get(desde..)?).take(2) {
         let (Some(tag), Some(attrs)) = (c.get(1), c.get(2)) else { continue };
         if primitiva_de_raiz(tag.as_str(), attrs.as_str(), tipo_re) == Some(Primitiva::Dialogo) {
