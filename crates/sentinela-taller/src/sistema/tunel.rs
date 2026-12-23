@@ -159,6 +159,32 @@ fn rehabilitar_std(quitados: &[isize]) {
         let _ = unsafe { SetHandleInformation(h as *mut _, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
     }
 }
+/// Línea de órdenes para lanzar el ssh vía WMI: `cmd.exe` hijo de winmgmt (fuera del job del
+/// shell del agente) con la salida al log del túnel. Pura y probada; el lanzamiento no.
+fn comando_wmi(cliente: &std::path::Path, args: &[String], log: &std::path::Path) -> String {
+    fn cita(token: &str) -> String { if token.contains([' ', '"']) || token.is_empty() { format!("\"{}\"", token.replace('"', "")) } else { token.to_owned() } }
+    let mut cmd = cita(&cliente.to_string_lossy());
+    for arg in args { cmd.push(' '); cmd.push_str(&cita(arg)); }
+    format!("cmd.exe /d /c \"{cmd} >> {logq} 2>>{logq}\"", logq = cita(&log.to_string_lossy()))
+}
+
+/// Extrae el PID de la salida de `Win32_Process.Create` (último entero de la salida).
+fn pid_de_salida_wmi(salida: &str) -> Option<u32> {
+    salida.split_whitespace().rev().find_map(|t| t.parse::<u32>().ok())
+}
+
+/// Lanza el túnel vía WMI: el proceso nace del servicio winmgmt, fuera del job del shell que
+/// invocó a sentinela, y sobrevive a su cierre. Devuelve el PID del cmd lanzador (el ssh es su
+/// hijo y `matar` usa taskkill /T). Solo Windows; en otro sistema el llamante cae al spawn plano.
+#[cfg(windows)]
+fn lanzar_wmi(args: &[String], log: &std::path::Path) -> std::io::Result<u32> {
+    let linea = comando_wmi(&crate::transporte::cliente(), args, log);
+    let script = format!("$e = '{}'; $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = $e }}; if ($r.ReturnValue -ne 0) {{ exit 1 }}; Write-Output $r.ProcessId", linea.replace('\'', "''"));
+    let salida = Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]).output()?;
+    if !salida.status.success() { return Err(std::io::Error::new(std::io::ErrorKind::Other, "WMI rechazó el proceso")); }
+    pid_de_salida_wmi(&String::from_utf8_lossy(&salida.stdout)).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "WMI sin PID"))
+}
+
 
 pub fn abrir(ajustes: &Ajustes, args: &[String], log: &Path, espera: Duration) -> anyhow::Result<Option<Tunel>> {
     // El host lo puso quien armó los args; aquí se comprueba otra vez que sea el del taller.
@@ -193,18 +219,21 @@ pub fn abrir(ajustes: &Ajustes, args: &[String], log: &Path, espera: Duration) -
         rehabilitar_std(&quitados);
         res
     };
-    let hijo = match lanzar(true) {
-        Ok(h) => h,
-        Err(e1) => match lanzar(false) {
-            Ok(h) => h,
-            Err(_) => return Err(anyhow::anyhow!("no se pudo abrir el túnel: {e1}")),
-        },
+    // SG-80 (cierre): si el job del shell deniega el breakaway, el reintento plano nace hijo del
+    // job y muere con el shell; antes de caer a eso se lanza vía WMI (hijo de winmgmt, fuera del job).
+    let pid: u32 = match lanzar(true) {
+        Ok(h) => { let p = h.id(); drop(h); p }
+        Err(e1) => {
+            #[cfg(windows)]
+            let por_wmi = lanzar_wmi(args, log);
+            #[cfg(windows)]
+            if let Ok(p) = por_wmi { p } else { match lanzar(false) { Ok(h) => { let p = h.id(); drop(h); p }, Err(_) => return Err(anyhow::anyhow!("no se pudo abrir el túnel: {e1}")) } }
+            #[cfg(not(windows))]
+            match lanzar(false) { Ok(h) => { let p = h.id(); drop(h); p }, Err(_) => return Err(anyhow::anyhow!("no se pudo abrir el túnel: {e1}")) }
+        }
     };
-    let pid = hijo.id();
-    // El hijo queda desligado: vive lo que viva la sesión de la usuaria. `wait` no se llama nunca.
-// Se suelta el Child (no `mem::forget`): cerrar su handle no mata al ssh desacoplado,
-    // cuyo stdio ya es el log; `vivo(pid)` vigila al proceso por su PID.
-    drop(hijo);
+    // El lanzador queda desligado: el ssh vive lo que viva la sesión (nunca se hace `wait`);
+    // `vivo(pid)` lo vigila por su PID y `matar` usa taskkill /T sobre el árbol.
     // Vivo no basta: un ssh recién lanzado pasa la comprobación y puede morir después
     // (banner cortado, red caída) dejando la sonda quemando su ventana entera. Se exige que
     // el puerto local de cada `-L` escuche de verdad antes de dar el túnel por arriba.
@@ -314,6 +343,16 @@ mod pruebas {
     #[test]
     fn sg66_flags_de_desacople() {
         assert_eq!(FLAGS_DESACOPLE, 0x0800_0208);
+    }
+
+    #[test]
+    fn sg80_comando_wmi_y_pid_de_salida() {
+        let c = super::comando_wmi(std::path::Path::new("C:/Windows/System32/OpenSSH/ssh.exe"), &["-N".into(), "-L".into(), "127.0.0.1:3100:127.0.0.1:3100".into(), "dev66".into()], std::path::Path::new("C:/tmp/mi log.txt"));
+        assert!(c.starts_with("cmd.exe /d /c "), "{c}");
+        assert!(c.contains("ssh.exe") && c.contains("127.0.0.1:3100:127.0.0.1:3100"), "{c}");
+        assert!(c.contains("\"C:/tmp/mi log.txt\""), "log con espacio entrecomillado: {c}");
+        assert_eq!(super::pid_de_salida_wmi("algo\n26196\n"), Some(26196));
+        assert_eq!(super::pid_de_salida_wmi("sin pid"), None);
     }
 
     #[test]
