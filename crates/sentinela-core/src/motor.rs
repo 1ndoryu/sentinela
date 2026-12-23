@@ -89,7 +89,7 @@ pub fn correr(raiz: &Path, archivos: Vec<Descubierto>, completa: bool) -> Result
     let hay_tsx = rutas.iter().any(|r| reglas::ui::es_tsx(r));
     if hay_tsx || completa {
         if !completa { completar_ui(raiz, &rutas, &mut resultado); }
-        let dueno_externo = reglas::ui::duenos_externos(raiz);
+        let dueno_externo = reglas::ui::duenos_externos(raiz, &resultado.ui);
         let dueno_interno = reglas::ui::duenos_internos(&resultado.ui);
         let ajuste = reglas::ui::AjusteUi {
             excluir: excepciones.ui_excluir.clone(),

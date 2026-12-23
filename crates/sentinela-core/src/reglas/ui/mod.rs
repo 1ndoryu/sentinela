@@ -45,8 +45,12 @@ pub fn duenos_internos(archivos: &[ArchivoUi]) -> BTreeMap<Primitiva, Dueno> {
 }
 
 /// Dueños que aportan las bases hermanas declaradas en los manifiestos de `raiz`.
-pub fn duenos_externos(raiz: &Path) -> BTreeMap<Primitiva, Dueno> {
-    resolver(&externos_de(raiz))
+///
+/// [por que el uso cuenta también en el producto] El Modal genérico apenas se renderiza
+/// dentro de su base (lo usan los productos): contando solo la base ganaba Licencia, que sí
+/// se monta en el arranque de la propia base. Los usos de `internos` desempatan igual.
+pub fn duenos_externos(raiz: &Path, internos: &[ArchivoUi]) -> BTreeMap<Primitiva, Dueno> {
+    resolver_con_usos(&externos_de(raiz), internos)
 }
 
 /// Archivos UI de las bases hermanas, con ruta de presentación desde el padre común.
@@ -100,6 +104,11 @@ fn presentable(absoluta: &Path, padre: Option<&Path>) -> String {
 /// (renderizan botones/entradas anidados), no el componente de la primitiva. Gana el
 /// envoltorio fuerte, luego el elemento raíz; desempata envolver menos primitivas y la ruta.
 fn resolver(archivos: &[ArchivoUi]) -> BTreeMap<Primitiva, Dueno> {
+    resolver_con_usos(archivos, &[])
+}
+
+/// Como `resolver`, pero contando usos de etiqueta también en `otros` (el producto consumidor).
+fn resolver_con_usos(archivos: &[ArchivoUi], otros: &[ArchivoUi]) -> BTreeMap<Primitiva, Dueno> {
     let mut salida: BTreeMap<Primitiva, Dueno> = BTreeMap::new();
     for primitiva in primitiva_duplicada::TODAS_LAS {
         let mut candidatos: Vec<&ArchivoUi> = archivos.iter()
@@ -109,7 +118,7 @@ fn resolver(archivos: &[ArchivoUi]) -> BTreeMap<Primitiva, Dueno> {
         candidatos.sort_by(|a, b| {
             let clave = |x: &ArchivoUi| (
                 x.nivel_dueno(*primitiva), x.dueno_lineas.len(),
-                std::cmp::Reverse(usos(x, archivos)), x.crudos.len(), x.ruta.clone(),
+                std::cmp::Reverse(usos(x, archivos) + usos(x, otros)), x.crudos.len(), x.ruta.clone(),
             );
             clave(a).cmp(&clave(b))
         });
