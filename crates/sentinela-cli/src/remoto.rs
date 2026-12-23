@@ -290,7 +290,7 @@ fn artefacto_linux_reciente() -> Option<(Vec<u8>, String, String)> {
         artefacto_vigente(&head_local, head_run, limpio)
             || (limpio && mismo_codigo(commit_de_codigo(&head_local).as_deref(), commit_de_codigo(head_run).as_deref()))
     };
-    let Some(mut par) = ultimo_run_verde() else { return None };
+    let mut par = ultimo_run_verde()?;
     let (mut id, mut head_run) = (par.0.clone(), par.1.clone());
     // SG-84: sin run verde de este árbol (y árbol limpio), se dispara `build-exe.yml` en Sengi
     // (~64 s) y se espera su verde, en vez de compilar 5-22 min en la 66 bajo cm-heavy.

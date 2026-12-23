@@ -95,6 +95,7 @@ fn texto_trabajo_pesado(texto: &str) -> bool {
 
 /// SG-40/SG-44/SG-46: un script con `cargo`/`rustc` directo o trabajo pesado no puede correr bajo
 /// `sentinela run` en la 66: debe pasar por `sentinela cargo` (pool) o `--colab`.
+#[cfg(test)]
 fn bloqueo_script_en(cwd: &std::path::Path, comando: &[String]) -> Option<&'static str> {
     bloqueo_script_en_bases(&[cwd.to_path_buf()], comando)
 }
