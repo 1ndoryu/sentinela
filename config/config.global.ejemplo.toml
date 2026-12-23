@@ -35,7 +35,7 @@ excluir = []
 umbral_cola_s = 15
 timeout_s = 900
 
-# Pool Colab Pro (SG-47): hasta 6 sesiones en paralelo; el overflow usa la primera libre.
+# Pool Colab Pro (SG-47): el codigo soporta hasta 6 sesiones; esta cuenta rechazo la 3a (config max. 2).
 [[overflow.trabajadores]]
 id = "colab-1"
 tipo = "colab"
@@ -64,65 +64,13 @@ min_libre_gb = 5
 jobs = 8
 timeout_s = 1200
 
-[[overflow.trabajadores]]
-id = "colab-3"
-tipo = "colab"
-prioridad = 2
-maquina = "taller-cpu-3"
-workspace_dir = "/content/ws"
-target_dir = "/content/target"
-cargo_home = "/content/cargo"
-tmp_dir = "/tmp"
-techo_disco_gb = 40
-min_libre_gb = 5
-jobs = 8
-timeout_s = 1200
 
-[[overflow.trabajadores]]
-id = "colab-4"
-tipo = "colab"
-prioridad = 3
-maquina = "taller-cpu-4"
-workspace_dir = "/content/ws"
-target_dir = "/content/target"
-cargo_home = "/content/cargo"
-tmp_dir = "/tmp"
-techo_disco_gb = 40
-min_libre_gb = 5
-jobs = 8
-timeout_s = 1200
 
-[[overflow.trabajadores]]
-id = "colab-5"
-tipo = "colab"
-prioridad = 4
-maquina = "taller-cpu-5"
-workspace_dir = "/content/ws"
-target_dir = "/content/target"
-cargo_home = "/content/cargo"
-tmp_dir = "/tmp"
-techo_disco_gb = 40
-min_libre_gb = 5
-jobs = 8
-timeout_s = 1200
 
-[[overflow.trabajadores]]
-id = "colab-6"
-tipo = "colab"
-prioridad = 5
-maquina = "taller-cpu-6"
-workspace_dir = "/content/ws"
-target_dir = "/content/target"
-cargo_home = "/content/cargo"
-tmp_dir = "/tmp"
-techo_disco_gb = 40
-min_libre_gb = 5
-jobs = 8
-timeout_s = 1200
 [[overflow.trabajadores]]
 id = "freestyle-1"
 tipo = "freestyle"
-prioridad = 6
+prioridad = 2
 maquina = "overflow-1"
 workspace_dir = "/home/ubuntu/ws"
 target_dir = "/home/ubuntu/targets"
@@ -135,7 +83,7 @@ jobs = 4
 [[overflow.trabajadores]]
 id = "instabox-1"
 tipo = "instabox"
-prioridad = 7
+prioridad = 3
 maquina = "wan"
 workspace_dir = "/data/workspace"
 target_dir = "/data/targets"

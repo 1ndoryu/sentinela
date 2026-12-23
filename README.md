@@ -23,7 +23,7 @@ aplicado desde el 2026-12-14; queda la migración de los wrappers por proyecto (
 
 ## Compilar
 
-Nunca `cargo` directo: `sentinela cargo` enruta solo (`R:` local → 66 → Colab Pro (pool de hasta 6 sesiones en paralelo, SG-47) → Freestyle →
+Nunca `cargo` directo: `sentinela cargo` enruta solo (`R:` local → 66 → Colab Pro (pool en paralelo; config máx. 2 por límite de la cuenta, código hasta 6, SG-47) → Freestyle →
 Instabox → 66). El binario Linux se instala con `sentinela self-install`; el `.exe` de Windows se
 compila con `sentinela cargo xwin` o el workflow `build-exe.yml` (Sengi Basic 8).
 
