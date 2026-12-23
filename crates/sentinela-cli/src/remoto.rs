@@ -180,14 +180,13 @@ fn instalar_exe_portatil(run_id: &str) -> bool {
     if !cfg!(windows) { return true; }
     let Some(casa) = std::env::var_os("USERPROFILE") else { return false };
     let destino = std::path::PathBuf::from(casa).join("bin").join("sentinela.exe");
-    let base = std::path::PathBuf::from(r"C:\tmp");
-    let base = if base.is_dir() { base } else { std::env::temp_dir() };
+    let base = sentinela_taller::config::dir_temporal_local();
     let base = base.canonicalize().unwrap_or(base);
     let dir = base.join(format!("sentinela-exe-{run_id}"));
     let _ = std::fs::remove_dir_all(&dir);
     if std::fs::create_dir_all(&dir).is_err() { return false; }
     let descarga = std::process::Command::new("gh")
-        .args(["run", "download", run_id, "-R", "1ndoryu/sentinela", "-n", "sentinela-exe-windows", "-D", &dir.to_string_lossy()])
+        .args(["run", "download", run_id, "-R", sentinela_taller::config::repo_gh().as_str(), "-n", "sentinela-exe-windows", "-D", &dir.to_string_lossy()])
         .status();
     if !descarga.is_ok_and(|s| s.success()) {
         let _ = std::fs::remove_dir_all(&dir);
@@ -267,7 +266,7 @@ fn artefacto_linux_reciente() -> Option<(Vec<u8>, String, String)> {
     let head_local = git_salida(&["rev-parse", "HEAD"])?;
     let limpio = git_salida(&["status", "--porcelain"]).is_some_and(|s| s.is_empty());
     let salida = std::process::Command::new("gh")
-        .args(["run", "list", "-R", "1ndoryu/sentinela", "--workflow", "build-exe.yml", "--branch", "main", "--status", "success", "--limit", "1", "--json", "databaseId,headSha"])
+        .args(["run", "list", "-R", sentinela_taller::config::repo_gh().as_str(), "--workflow", "build-exe.yml", "--branch", "main", "--status", "success", "--limit", "1", "--json", "databaseId,headSha"])
         .output().ok()?;
     if !salida.status.success() { return None; }
     let texto = String::from_utf8_lossy(&salida.stdout);
@@ -278,14 +277,13 @@ fn artefacto_linux_reciente() -> Option<(Vec<u8>, String, String)> {
         eprintln!("sentinela: el último workflow verde no es este árbol (HEAD {}; {}); compilo en el taller", head_local.get(..7).unwrap_or(&head_local), if limpio { "commit distinto" } else { "árbol sucio" });
         return None;
     }
-    let base_tmp = std::path::PathBuf::from(r"C:\tmp");
-    let base_tmp = if cfg!(windows) && base_tmp.is_dir() { base_tmp } else { std::env::temp_dir() };
+    let base_tmp = sentinela_taller::config::dir_temporal_local();
     let base = base_tmp.canonicalize().unwrap_or_else(|_| base_tmp.to_path_buf());
     let dir = base.join(format!("sentinela-self-{id}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).ok()?;
     let descarga = std::process::Command::new("gh")
-        .args(["run", "download", &id, "-R", "1ndoryu/sentinela", "-n", "sentinela-linux", "-D", &dir.to_string_lossy()])
+        .args(["run", "download", &id, "-R", sentinela_taller::config::repo_gh().as_str(), "-n", "sentinela-linux", "-D", &dir.to_string_lossy()])
         .status().ok()?;
     if !descarga.success() { let _ = std::fs::remove_dir_all(&dir); return None; }
     let bytes = std::fs::read(dir.join("sentinela-linux")).ok()?;
@@ -340,9 +338,10 @@ pub fn self_install(host: &str, dir: &str, rollback: bool) -> i32 {
     // El binario nuevo se prueba ANTES de pisar el que corre; si no arranca, no se toca nada.
     // La cadena va toda con `&&` (un `;` después del `if` hacía el `mv` aunque el build fallara) y
     // el log del build se imprime si algo se rompe.
+    let log_self = sentinela_taller::config::texto_taller("log_self").unwrap_or_else(|| "/tmp/sentinela-self.log".to_owned());
     let orden = format!(
         "set -e; cd {} && \
-         if ! cm-heavy bash -lc {} >/tmp/sentinela-self.log 2>&1; then echo 'sentinela: falló el build'; tail -5 /tmp/sentinela-self.log; exit 1; fi && \
+         if ! cm-heavy bash -lc {} >{log_self} 2>&1; then echo 'sentinela: falló el build'; tail -5 {log_self}; exit 1; fi && \
          install -m 755 /var/tmp/glory-target/sentinela_self/release/sentinela $HOME/.local/bin/sentinela.new && \
          $HOME/.local/bin/sentinela.new --version >/dev/null && \
          $HOME/.local/bin/sentinela.new explicar archivo-enorme >/dev/null && \

@@ -4,7 +4,6 @@
 //! `/content` caliente en NVMe (bootstrap idempotente + caché opcional en Drive) y clasifica
 //! cortes de websocket como `Infra` con 1 reintento antes de caer a Freestyle/Instabox/66.
 
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use crate::cita::cita;
@@ -14,10 +13,14 @@ use crate::sistema::transporte;
 use crate::taller::TrabajadorOverflow;
 
 use super::Clase;
+use super::colab_cli::ssh_taller;
+
+pub use super::colab_cli::ejecutar_cli;
+pub use super::colab_cli::sesiones_desde;
 
 pub const CU_POR_HORA: f64 = 0.26;
-const SESION_DEFECTO: &str = "taller-cpu";
-const ENV_COLAB: &str = "export PATH=\"$HOME/.local/bin:$HOME/.cargo/bin:$PATH\" PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring";
+pub(super) const SESION_DEFECTO: &str = "taller-cpu";
+pub(super) const ENV_COLAB: &str = "export PATH=\"$HOME/.local/bin:$HOME/.cargo/bin:$PATH\" PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring";
 
 pub(crate) fn ejecutar_en_colab(
     ctx: &Contexto,
@@ -268,76 +271,6 @@ fn script_colab_shell(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sq
     )
 }
 
-/// `sentinela colab up|status|stop`: gestión directa de la sesión `taller-cpu` en `dev66`.
-pub fn ejecutar_cli(accion: &str) -> i32 {
-    let Ok(ajustes) = crate::config::ajustes() else {
-        eprintln!("sentinela colab: sin config.toml");
-        return 2;
-    };
-    if !transporte::host_permitido(&ajustes.host, &ajustes.host) {
-        eprintln!("sentinela colab: host '{}' no permitido", ajustes.host);
-        return 2;
-    }
-    let orden = match accion {
-        "up" => format!(
-            "bash -lc {}",
-            cita(&format!(
-                "{ENV_COLAB}; mkdir -p \"$HOME/.local/share/sentinela\"; \
-                 ( if command -v flock >/dev/null 2>&1; then flock 9; fi; \
-                   (! colab status -s {SESION_DEFECTO} 2>&1 | grep -qiE 'not found|error' || colab new -s {SESION_DEFECTO} --high-mem) \
-                 ) 9>\"$HOME/.local/share/sentinela/colab-crear-taller-cpu.lock\"; \
-                 date +%s > \"$HOME/.local/share/sentinela/colab-actividad.ts\"; \
-                 colab status -s {SESION_DEFECTO}; colab usage"
-            ))
-        ),
-        "status" => format!(
-            "bash -lc {}",
-            cita(&format!(
-                "{ENV_COLAB}; test -f \"$HOME/.local/share/python_keyring/keyring_pass.cfg\" && echo 'keyring: ok' || echo 'keyring: falta'; \
-                 colab sessions; colab usage"
-            ))
-        ),
-        "stop" => format!("bash -lc {}", cita(&script_detener_taller())),
-        "limpiar" => format!("bash -lc {}", cita(&script_limpiar_huerfanas())),
-        _ => {
-            eprintln!("sentinela colab: usa up | status | stop | limpiar");
-            return 64;
-        }
-    };
-    let mut cmd = ssh_taller(&ajustes.host);
-    cmd.arg(&orden);
-    let Ok((codigo, cola)) = super::transmitir(cmd) else {
-        return transporte::correr_heredando(&ajustes, &orden).unwrap_or(1);
-    };
-    super::creditos::guardar_colab_si_presente(&cola);
-    codigo
-}
-
-/// SG-41: libera asignaciones Colab activas sin sesión local (`[?]`), p. ej. una huérfana
-/// creada al duplicar `taller-cpu`; no toca las sesiones locales de este equipo.
-/// SG-47: `colab stop` apaga todas las sesiones del pool (`taller-cpu`..`taller-cpu-6`).
-fn script_detener_taller() -> String {
-    format!(
-        "{ENV_COLAB}; for s in taller-cpu taller-cpu-2 taller-cpu-3 taller-cpu-4 taller-cpu-5 taller-cpu-6; do colab stop -s \"$s\" 2>/dev/null || true; done; \
-         rm -f \"$HOME/.local/share/sentinela/colab-actividad.ts\"; \
-         colab usage"
-    )
-}
-
-fn script_limpiar_huerfanas() -> String {
-    format!(
-        "{ENV_COLAB}; PY=\"$HOME/.local/share/uv/tools/google-colab-cli/bin/python\"; \
-         test -x \"$PY\" || {{ echo 'falta python de colab CLI'; exit 1; }}; \
-         \"$PY\" -c 'from colab_cli.common import state; l, a = state.sync_sessions(); k = {{s.endpoint for s in l.values()}}; h = [x for x in a if x.endpoint not in k]; [state.client.unassign(x.endpoint) for x in h]; print(\"huerfanas=\" + str(len(h)))'; \
-         colab usage 2>/dev/null || true"
-    )
-}
-
-fn ssh_taller(host: &str) -> Command {
-    let mut cmd = Command::new(transporte::cliente());
-    cmd.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=20", host]);
-    cmd
-}
 
 pub(crate) fn extraer_marcador_i32(texto: &str, prefijo: &str) -> Option<i32> {
     texto.lines().rev().find_map(|l| l.trim().strip_prefix(prefijo)?.trim().parse::<i32>().ok())
@@ -387,6 +320,16 @@ mod pruebas {
         if let Ok(salida) = std::process::Command::new("bash").args(["-n"]).arg(&ruta).output() {
             assert!(salida.status.success(), "bash -n {}: {}", ruta.display(), String::from_utf8_lossy(&salida.stderr));
         }
+    }
+
+    #[test]
+    fn sg71_sesiones_desde_config() {
+        let mut w = TrabajadorOverflow { tipo: "colab".into(), maquina: "taller-cpu-x".into(), ..Default::default() };
+        assert_eq!(super::sesiones_desde(&[w.clone()]), vec!["taller-cpu-x".to_owned()]);
+        w.maquina = String::new();
+        assert!(super::sesiones_desde(&[w]).is_empty(), "sin maquina no hay sesion");
+        let otro = TrabajadorOverflow { tipo: "freestyle".into(), maquina: "fs-1".into(), ..Default::default() };
+        assert!(super::sesiones_desde(&[otro]).is_empty(), "solo colab");
     }
 
     #[test]
@@ -496,7 +439,8 @@ mod pruebas {
 
     #[test]
     fn detener_apaga_todas_las_sesiones_del_pool() {
-        let s = script_detener_taller();
+        let pool: Vec<String> = ["taller-cpu", "taller-cpu-2", "taller-cpu-3", "taller-cpu-4", "taller-cpu-5", "taller-cpu-6"].iter().map(|s| s.to_string()).collect();
+        let s = super::super::colab_cli::script_detener_taller(&pool);
         for n in ["taller-cpu", "taller-cpu-2", "taller-cpu-3", "taller-cpu-4", "taller-cpu-5", "taller-cpu-6"] {
             assert!(s.contains(n), "falta {n}");
         }
@@ -506,7 +450,7 @@ mod pruebas {
 
     #[test]
     fn limpiar_huerfanas_usa_la_api_de_colab_solo_con_endpoints_sin_sesion_local() {
-        let s = script_limpiar_huerfanas();
+        let s = super::super::colab_cli::script_limpiar_huerfanas();
         assert!(s.contains("sync_sessions"));
         assert!(s.contains("state.client.unassign"));
         assert!(s.contains("not in k"));

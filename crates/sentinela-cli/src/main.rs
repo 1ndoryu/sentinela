@@ -251,7 +251,7 @@ fn preparar_prueba(
         target_base: ajustes.target_base.clone(),
         // `cm-heavy` vive en `/usr/local/bin`, que el PATH no interactivo de ssh puede no traer
         // (y el `preludio` del taller mete el node por delante). Ruta absoluta, sin adivinar.
-        lock: format!("/usr/local/bin/{}", ajustes.lock),
+        lock: sentinela_taller::config::ruta_lock(&ajustes.lock),
         en_taller,
     })
 }
