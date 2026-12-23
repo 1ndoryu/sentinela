@@ -46,7 +46,6 @@ Al cierre del 2026-12-23: `SG-63`..`SG-75` completadas y archivadas (evidencia e
 
 
 
-- [ ] `SG-88` — **Desbloquear `sqlx` sin Postgres en `overflow` (`cap-rust`, `PROYECTO TASKS`, `WANDORI-OS`).** Plan en `Agente/planes/plan-cero-colas-2026-12-23.md`. Evidencia (2026-12-23): `cap-rust` (`sqlite`, 0 macros `query!`, sin `.sqlx/`) quedó bloqueado al 100 % del overflow y retuvo `cm-heavy` 907 s con Colab libre; `PROYECTO TASKS` y `WANDORI-OS` (28 macros `query!`, sin `.sqlx/` en raíz) también quedan bloqueados. Hecho cuando `usa_bd()`/`overflow::apto()` solo exijan Postgres si hay feature `postgres` o `bd = true`/`basedatos`, `cap-rust` tenga `bd = false` en `config.toml`, se revise `.sqlx/` en `PROYECTO TASKS`/`WANDORI-OS` y pasen las pruebas unitarias. · prioridad: alta · urgencia: alta
 
 
 - [ ] `SG-90` — **Desborde al pool en `sentinela test <filtro>` y etapas sin BD de `sentinela check` cuando la 66 está ocupada.** Plan en `Agente/planes/plan-cero-colas-2026-12-23.md`. Evidencia (2026-12-23): `sentinela test sg84_scripts` esperó 864 s en `cm-heavy` detrás de `cap-rust` con `colab-1`/`colab-2` ociosos porque `prueba.rs:146-159` nunca pasa por `overflow::despachar`. Hecho cuando `sentinela test <filtro>` y etapas `CargoCheck`/`TestsCrate` filtrado/`Clippy` sin BD desborden a Colab ante cola/target frío anotando el sello al volver, manteniendo pruebas con Postgres en la 66, con pruebas unitarias. · prioridad: alta · urgencia: alta
