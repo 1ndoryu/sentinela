@@ -156,6 +156,10 @@ pub struct Ficha {
     pub sin_servicio: bool,
     #[serde(default)]
     pub bd_desde_local: Option<BdDesdeLocal>,
+    /// `bdSqlite` (SG-93): el proyecto usa SQLite embebido con su propia `DATABASE_URL`:
+    /// no se crea base PostgreSQL del taller ni se sustituye su URL en el entorno.
+    #[serde(default)]
+    pub bd_sqlite: Option<bool>,
     #[serde(default)]
     pub consume_artefacto: Option<ConsumoArtefacto>,
     #[serde(default)]

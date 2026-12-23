@@ -211,6 +211,15 @@ mod pruebas {
     }
 
     #[test]
+    fn el_env_sin_url_del_taller_conserva_la_sqlite_local() {
+        // SG-93: proyecto SQLite (bdSqlite): filtrar_env sin URL no toca su DATABASE_URL.
+        let env = "DATABASE_URL=sqlite://./cap.db?mode=rwc\nPORT=3108\n";
+        let r = filtrar_env(env, &EnvRemoto::Claves(vec!["DATABASE_URL".into(), "PORT".into()]), None);
+        assert!(r.faltan.is_empty());
+        assert!(r.contenido.contains("DATABASE_URL=sqlite://./cap.db?mode=rwc"));
+    }
+
+    #[test]
     fn al_front_solo_van_las_vite() {
         let env = "PORT=1\nVITE_API=http://x\nVITE_DEV_AUTOLOGIN=1\n";
         assert_eq!(filtrar_env_front(env, false).unwrap_or_default(), "VITE_API=http://x\nVITE_DEV_AUTOLOGIN=1\n");

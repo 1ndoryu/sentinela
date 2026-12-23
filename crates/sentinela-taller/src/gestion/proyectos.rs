@@ -259,7 +259,7 @@ mod pruebas {
             build: None, tunel_ssh: None, tuneles_extra: vec![], tunel_portatil: vec![],
             tunel_inverso: vec![], env: Default::default(), env_remoto: None, precompilar: vec![],
             dependencias: vec![], arranque_ms: None, permanente: false, supervisar: false,
-            sin_servicio: false, bd_desde_local: None, consume_artefacto: None,
+            sin_servicio: false, bd_desde_local: None, bd_sqlite: None, consume_artefacto: None,
             app_escritorio: None, app_cli: None, app_gui: None, sin_escanear: false,
             comandos: Default::default(),
         };
