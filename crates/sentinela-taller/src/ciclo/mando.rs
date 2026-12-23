@@ -167,7 +167,7 @@ fn intentar_status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool) -> any
     let mut deriva = false;
     for ((ficha, _, _), s) in objetivos.iter().zip(situaciones.iter()) {
         if matches!(s, Situacion::Deriva(_)) { deriva = true; }
-        lineas.push(format!("{:<28} {}", ficha.id, describir(s)));
+        lineas.push(format!("{:<28} {}", ficha.id, con_reparacion_tunel(describir(s), &ficha.id)));
     }
     if lineas.is_empty() {
         return Ok(Informe::ok("status: no hay proyectos con servicio en el registro"));
@@ -176,6 +176,11 @@ fn intentar_status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool) -> any
 }
 
 /// Texto de una situación, con lo que la sostiene.
+/// SG-80: una deriva por túnel caído dice cómo repararla sin reiniciar el servicio.
+fn con_reparacion_tunel(desc: String, id: &str) -> String {
+    if desc.contains("tunel caído") { format!("{desc} (repara: sentinela up {id} --solo-tunel)") } else { desc }
+}
+
 fn describir(s: &Situacion) -> String {
     match s {
         // Sin puertos ni túnel (`sesiones: 0, tunel: None`) no hay nada que sostener: decirlo
@@ -328,6 +333,13 @@ mod pruebas {
         assert!(!procesos::ocupa_puertos(&otro, "dev66", &locales));
         let nuestro = procesos::Proceso { pid: 2, imagen: "ssh.exe".into(), orden: "ssh -L 3100:127.0.0.1:3100 dev66".into() };
         assert!(procesos::ocupa_puertos(&nuestro, "dev66", &locales));
+    }
+
+    #[test]
+    fn sg80_status_sugiere_solo_tunel_si_el_tunel_cayo() {
+        let d = super::con_reparacion_tunel("deriva: dev66: tmux 1/1, tunel caído, probe verde".to_owned(), "x");
+        assert!(d.contains("sentinela up x --solo-tunel"), "{d}");
+        assert!(!super::con_reparacion_tunel("parado".to_owned(), "x").contains("solo-tunel"));
     }
 
     #[test]

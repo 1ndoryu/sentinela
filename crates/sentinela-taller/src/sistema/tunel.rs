@@ -119,7 +119,11 @@ fn puerto_escucha(puerto: u16) -> bool {
 /// CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW. Sin ellos, el ssh hereda los handles
 /// del pipe del padre y PowerShell no ve EOF aunque `sentinela up` ya haya salido.
 #[cfg(windows)]
-const FLAGS_DESACOPLE: u32 = 0x0000_0008 | 0x0000_0200 | 0x0800_0000;
+const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+/// Desacople (SG-66) + breakaway del job del shell del agente (SG-80): sin el breakaway,
+/// cerrar el shell mata el ssh aunque nazca desacoplado; si el job no lo permite, `abrir` reintenta sin él.
+#[cfg(windows)]
+const FLAGS_DESACOPLE: u32 = 0x0000_0008 | 0x0000_0200 | 0x0800_0000 | CREATE_BREAKAWAY_FROM_JOB;
 
 /// Quita `HANDLE_FLAG_INHERIT` a los std handles propios (SG-66). Devuelve los handles
 /// limpiados para rehabilitarlos tras el spawn. Sin esto, el ssh hereda el pipe de
@@ -165,23 +169,37 @@ pub fn abrir(ajustes: &Ajustes, args: &[String], log: &Path, espera: Duration) -
     let archivo = std::fs::OpenOptions::new().create(true).append(true).open(log)
         .map_err(|e| anyhow::anyhow!("no se pudo abrir {}: {e}", log.display()))?;
     let err = archivo.try_clone()?;
-    let mut orden_tunel = Command::new(crate::transporte::cliente());
-    // SG-66: proceso desacoplado en Windows; sus stdio ya van al log y a null, nunca al pipe del padre.
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        orden_tunel.creation_flags(FLAGS_DESACOPLE);
-    }
-    // SG-66: sin herencia de nuestros std handles durante el spawn (ver `desheredar_std`).
-    #[cfg(windows)]
-    let quitados = desheredar_std();
-    let hijo_res = orden_tunel
-        .args(args)
-        .stdin(Stdio::null()).stdout(Stdio::from(archivo)).stderr(Stdio::from(err))
-        .spawn();
-    #[cfg(windows)]
-    rehabilitar_std(&quitados);
-    let hijo = hijo_res.map_err(|e| anyhow::anyhow!("no se pudo abrir el túnel: {e}"))?;
+    // SG-80: primer intento con breakaway (sobrevive al cierre del shell); si el job no lo
+    // permite, reintento sin breakaway (el desacople SG-66 se conserva en ambos casos).
+    let lanzar = |con_breakaway: bool| -> std::io::Result<std::process::Child> {
+        let out = archivo.try_clone()?;
+        let err2 = err.try_clone()?;
+        let mut orden_tunel = Command::new(crate::transporte::cliente());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt as _;
+            let flags = if con_breakaway { FLAGS_DESACOPLE } else { FLAGS_DESACOPLE & !CREATE_BREAKAWAY_FROM_JOB };
+            orden_tunel.creation_flags(flags);
+        }
+        #[cfg(not(windows))]
+        let _ = con_breakaway;
+        #[cfg(windows)]
+        let quitados = desheredar_std();
+        let res = orden_tunel
+            .args(args)
+            .stdin(Stdio::null()).stdout(Stdio::from(out)).stderr(Stdio::from(err2))
+            .spawn();
+        #[cfg(windows)]
+        rehabilitar_std(&quitados);
+        res
+    };
+    let hijo = match lanzar(true) {
+        Ok(h) => h,
+        Err(e1) => match lanzar(false) {
+            Ok(h) => h,
+            Err(_) => return Err(anyhow::anyhow!("no se pudo abrir el túnel: {e1}")),
+        },
+    };
     let pid = hijo.id();
     // El hijo queda desligado: vive lo que viva la sesión de la usuaria. `wait` no se llama nunca.
 // Se suelta el Child (no `mem::forget`): cerrar su handle no mata al ssh desacoplado,
