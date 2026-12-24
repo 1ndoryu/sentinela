@@ -155,6 +155,19 @@ pub(crate) fn cooldown_restante_s(id: &str) -> Option<u64> {
     (hasta > ahora).then_some(hasta - ahora)
 }
 
+/// SG-111: ultima fila de overflow.log de un trabajador (ts, resultado) para causa en ruta.
+pub(crate) fn ultimo_resultado(id: &str) -> Option<(u64, String)> {
+    let texto = std::fs::read_to_string(dir_estado().join("overflow.log")).ok()?;
+    ultimo_resultado_en_lineas(&texto, id)
+}
+
+fn ultimo_resultado_en_lineas(texto: &str, id: &str) -> Option<(u64, String)> {
+    texto.lines().rev().find_map(|l| {
+        let p: Vec<&str> = l.split('\t').collect();
+        if p.len() >= 5 && p[1] == id { Some((p[0].parse().ok()?, p[4].to_owned())) } else { None }
+    })
+}
+
 pub(crate) fn estado_worker(id: &str) -> (u64, u64) {
     leer_estado().get(id).copied().unwrap_or((0, 0))
 }
@@ -295,6 +308,15 @@ mod pruebas {
         assert_eq!(d.resumen(160), "pid=7 proy=p hace 60s cmd=cargo check");
         assert_eq!(d.resumen(50), "pid=7 proy=p hace 0s cmd=cargo check");
         assert!(!formatear_dueno(1, "a\tb", "c\nd", 0).contains("a\tb"));
+    }
+
+    #[test]
+    fn sg111_ultimo_resultado_lee_la_fila_del_trabajador() {
+        use super::ultimo_resultado_en_lineas;
+        let texto = "100\tcolab-1\tp\tcargo check\tcodigo\t3\t0\t0\t0\t0\t0\n101\tfreestyle-1\tp\tcargo test x\tinfra:freestyle no llego\t150\t0\t0\t0\t0\t0\n102\tcolab-1\tp\tcargo check\tejecutado\t4\t0\t0\t0\t0\t0";
+        assert_eq!(ultimo_resultado_en_lineas(texto, "freestyle-1"), Some((101, "infra:freestyle no llego".to_owned())));
+        assert_eq!(ultimo_resultado_en_lineas(texto, "colab-1"), Some((102, "ejecutado".to_owned())));
+        assert_eq!(ultimo_resultado_en_lineas(texto, "instabox-1"), None);
     }
 
     #[test]

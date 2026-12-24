@@ -39,6 +39,12 @@ pub(crate) enum Clase {
     CuotaAgotada,
 }
 
+/// SG-111: el infra de una caja (freestyle/instabox) si abre cooldown; el de Colab no
+/// (SG-81: ahi se recrea la sesion y se reintenta en el acto, sin quemar el cupo de fallos).
+fn infra_cuenta_para_cooldown(tipo: &str) -> bool {
+    tipo != "colab"
+}
+
 /// SG-108: presupuesto del reintento del pool en cargo (0 = un solo intento).
 pub(crate) fn debe_reintentar_pool(transcurrido_s: u64, bound_s: u64) -> bool {
     bound_s > 0 && transcurrido_s < bound_s
@@ -117,6 +123,8 @@ pub(crate) fn despachar_con_resumen(ctx: &Contexto, plan: &Plan, orden_sin_esper
                 return (Some(Ok(n)), saltados);
             }
             Ok(Clase::Infra) => {
+                // SG-111: el infra de caja (freestyle/instabox) si abre cooldown; el de Colab no (SG-81).
+                if infra_cuenta_para_cooldown(&w.tipo) { anota_resultado(&w.id, false, cfg.cooldown_fallos, cfg.cooldown_s); }
                 // SG-81: Infra no suma al cooldown (la sesión ya se recreó y reintentó una vez);
                 // el cooldown queda para fallos de código/cuota, no para la VM.
                 let dur = inicio.elapsed().as_secs();
@@ -447,6 +455,13 @@ fn sg90_decision_de_ruta_etapas() {
         assert!(!super::debe_reintentar_pool(0, 0));
         assert_eq!(super::resumen_saltados(&[]), "sin detalle");
         assert_eq!(super::resumen_saltados(&["colab-1:ocupado".into(), "freestyle-1:infra".into()]), "colab-1:ocupado; freestyle-1:infra");
+    }
+
+    #[test]
+    fn sg111_infra_de_caja_si_cuenta_para_cooldown() {
+        assert!(super::infra_cuenta_para_cooldown("freestyle"));
+        assert!(super::infra_cuenta_para_cooldown("instabox"));
+        assert!(!super::infra_cuenta_para_cooldown("colab"));
     }
 
     #[test]
