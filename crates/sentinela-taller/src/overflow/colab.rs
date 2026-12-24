@@ -83,6 +83,8 @@ fn registrar_glibc_vm(worker: &str, proyecto: &str, cola: &str) {
 }
 
 fn clasificar_salida_colab(codigo: i32, cola: &str) -> Clase {
+    // SG-105: Allocation refused cierra con RC=0 sin correr el comando: es infra, no verde.
+    if cola.contains("Allocation refused") { return Clase::Infra; }
     if let Some(rc) = extraer_marcador_i32(cola, "__SENTINELA_COLAB_RC__=") {
         return if rc == 0 { Clase::Codigo(0) } else { super::clasificar(rc, cola) };
     }
@@ -362,6 +364,7 @@ mod pruebas {
     }
 
 
+
     #[test]
     fn sg71_sesiones_desde_config() {
         let mut w = TrabajadorOverflow { tipo: "colab".into(), maquina: "taller-cpu-x".into(), ..Default::default() };
@@ -520,6 +523,8 @@ mod pruebas {
         assert_eq!(clasificar_salida_colab(1, &sin_marca), Clase::Infra);
         assert_eq!(clasificar_salida_colab(0, &sin_marca), Clase::Infra);
         assert_eq!(clasificar_salida_colab(0, "[colab] Allocation refused (precondition failed)"), Clase::Infra);
+        // SG-105: ni con RC=0 (la plantilla cierra sin correr el comando si Google rechaza la asignacion).
+        assert_eq!(clasificar_salida_colab(0, "[colab] Allocation refused\n__SENTINELA_COLAB_RC__=0"), Clase::Infra);
         let real = "error: build\n__SENTINELA_COLAB_RC__=1\nQuota exceeded: compute units exhausted";
         assert_eq!(clasificar_salida_colab(1, real), Clase::CuotaAgotada);
     }
