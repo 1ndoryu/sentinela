@@ -32,7 +32,7 @@ pub const CODIGO_DESBORDABLE: i32 = 76;
 /// Exclusiones fijas de seguridad, además de las de la config (sync.ignorar y familia).
 const EXCLUSIONES_FIJAS: &[&str] = &[
     "target", ".git", "node_modules", ".env", ".env.*", "*.pem", "*.key",
-    "config/settings.json", "Agente/usuario", "Agente",
+    "config/settings.json", "config/backups", "Agente/usuario", "Agente",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -480,6 +480,13 @@ fn sg90_decision_de_ruta_etapas() {
     }
 
     #[test]
+    /// SG-141: los backups del proyecto nunca viajan en el tar del overflow (789 MB medidos).
+    #[test]
+    fn sg141_backups_fuera_del_tar() {
+        assert!(super::EXCLUSIONES_FIJAS.contains(&"config/backups"));
+    }
+
+
     fn sg111_infra_de_caja_si_cuenta_para_cooldown() {
         assert!(super::infra_cuenta_para_cooldown("freestyle"));
         assert!(super::infra_cuenta_para_cooldown("instabox"));

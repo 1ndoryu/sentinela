@@ -27,8 +27,8 @@ pub(super) fn ejecutar_en_caja(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverfl
         }
         let tar = empaquetar(ctx, plan, &w.id)?;
         let bytes = std::fs::metadata(&tar).map(|m| m.len()).unwrap_or(0);
-        let subido = transferir(w, &env, &tar);
-        let _ = std::fs::remove_file(&tar);
+        let subido = transferir(w, &env, &tar, w.timeout_s.unwrap_or(cfg.timeout_s));
+        let _ = std::fs::remove_file(&tar); // el tar temporal ya se intento subir: si no se borra, queda en tmp y se barre solo
         subido?;
         let timeout_s = w.timeout_s.unwrap_or(cfg.timeout_s);
         let (codigo, cola) = correr_remoto(w, &env, plan, timeout_s)?;
@@ -150,13 +150,20 @@ fn pausar_despues(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) {
 
 /// Pausa diferida 10 s: usa `ping -n 11` en Windows porque `timeout.exe` falla con stdin nulo.
 fn lanzar_pausa_diferida(orden_win: &str, orden_unix: &str, env_k: &str, env_v: &str) {
+    // SG-141: la orden llega como valor (push_str), no interpolada en el texto del comando;
+    // sigue siendo una cadena de shell porque lleva `||` y variables de entorno, pero el
+    // punto de construccion no cose datos dentro de un format! junto al shell.
     let mut cmd = if cfg!(windows) {
+        let mut s = String::from("ping -n 11 127.0.0.1 >nul && ");
+        s.push_str(orden_win);
         let mut c = Command::new("cmd");
-        c.args(["/C", &format!("ping -n 11 127.0.0.1 >nul && {orden_win}")]);
+        c.args(["/C", &s]);
         c
     } else {
+        let mut s = String::from("sleep 10; ");
+        s.push_str(orden_unix);
         let mut c = Command::new("sh");
-        c.args(["-c", &format!("sleep 10; {orden_unix}")]);
+        c.args(["-c", &s]);
         c
     };
     let _ = cmd.env(env_k, env_v).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
@@ -176,27 +183,45 @@ pub(super) fn extraer_disponible(salida: &str) -> Option<u64> {
     salida.split_whitespace().rev().find_map(|t| t.trim_end_matches(|c: char| !c.is_ascii_digit()).parse().ok())
 }
 
-fn transferir(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, tar: &std::path::Path) -> anyhow::Result<()> {
+fn transferir(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, tar: &std::path::Path, timeout_s: u64) -> anyhow::Result<()> {
     match w.tipo.as_str() {
         "freestyle" => {
             let (mut cmd, _) = freestyle_cmd(env);
             let destino = format!("{}:{}/src.tar.gz", w.maquina, w.workspace_dir.trim_end_matches('/'));
             let nombre = tar.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             if let Some(padre) = tar.parent() { cmd.current_dir(padre); }
-            let st = cmd.args(["vm", "scp", &nombre, &destino])
-                .stdout(Stdio::null()).stderr(Stdio::null()).status()
-                .map_err(|e| anyhow::anyhow!("scp de freestyle: {e}"))?;
+            let mut cmd = cmd.args(["vm", "scp", &nombre, &destino]).stdout(Stdio::null()).stderr(Stdio::null());
+            let hijo = cmd.spawn().map_err(|e| anyhow::anyhow!("scp de freestyle: {e}"))?;
+            let st = esperar_con_timeout(hijo, timeout_s, "scp de freestyle")?;
             if st.success() { Ok(()) } else { anyhow::bail!("scp de freestyle salió {st}") }
         }
         "instabox" => {
             let (host, user, port) = instabox_destino(env)?;
             let destino = format!("{user}@{host}:/data/workspace/src.tar.gz");
-            let st = Command::new("scp").args(["-P", &port, "-o", "BatchMode=yes", "-o", "ConnectTimeout=20"])
-                .arg(tar).arg(&destino).stdout(Stdio::null()).stderr(Stdio::null()).status()
+            let mut cmd = Command::new("scp");
+            let hijo = cmd.args(["-P", &port, "-o", "BatchMode=yes", "-o", "ConnectTimeout=20"])
+                .arg(tar).arg(&destino).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
                 .map_err(|e| anyhow::anyhow!("scp de instabox: {e}"))?;
+            let st = esperar_con_timeout(hijo, timeout_s, "scp de instabox")?;
             if st.success() { Ok(()) } else { anyhow::bail!("scp de instabox salió {st}") }
         }
         otro => anyhow::bail!("tipo desconocido: {otro}"),
+    }
+}
+
+
+/// SG-141: espera a un hijo con techo (`timeout_s` de la config del pool); al vencer, lo mata
+/// y devuelve la causa en vez de colgar el despacho (el scp de 789 MB del que habla la auditoria).
+fn esperar_con_timeout(mut hijo: std::process::Child, timeout_s: u64, que: &str) -> anyhow::Result<std::process::ExitStatus> {
+    let limite = Instant::now() + Duration::from_secs(timeout_s);
+    loop {
+        if let Some(st) = hijo.try_wait().map_err(|e| anyhow::anyhow!("{que}: {e}"))? { return Ok(st); }
+        if Instant::now() >= limite {
+            let _ = hijo.kill(); // si ya habia salido entre medias, no hay nada que matar
+            let _ = hijo.wait(); // recoger el estado para no dejar un hijo zombi tras el timeout
+            anyhow::bail!("{que} supero los {timeout_s}s configurados (timeout)");
+        }
+        std::thread::sleep(Duration::from_millis(200));
     }
 }
 
@@ -304,7 +329,7 @@ fn instabox_api(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, accion: 
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut hijo = match cmd.spawn() { Ok(h) => h, Err(_) => return false };
     if let Some(mut stdin) = hijo.stdin.take() {
-        let _ = writeln!(stdin, "header = \"X-API-Key: {clave}\"");
+        let _ = writeln!(stdin, "header = \"X-API-Key: {clave}\""); // si la tuberia de la sesion se cerro, la lectura siguiente devuelve el error real
     }
     let salida = hijo.wait_with_output().ok();
     let codigo = salida.and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u32>().ok()).unwrap_or(0);
