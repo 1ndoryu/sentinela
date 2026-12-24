@@ -20,9 +20,10 @@ function buscarBinario() {
 
 const binario = buscarBinario()
 
-function revisar(comando) {
+function revisar(comando, workdir) {
   if (typeof comando !== "string" || !comando.trim()) return
-  const entrada = JSON.stringify({ tool_input: { command: comando } })
+  const cwd = workdir || process.cwd()
+  const entrada = JSON.stringify({ tool_input: { command: comando, cwd, workdir: cwd } })
   const r = spawnSync(binario, ["guardia", "hook-claude"], {
     input: entrada,
     encoding: "utf8",
@@ -45,11 +46,11 @@ export default Plugin.define({
     await ctx.tool.hook("execute.before", (event) => {
       const input = event.input || {}
       if (!["shell", "bash"].includes(event.tool)) return
-      revisar(input.command)
+      revisar(input.command, input.workdir || input.cwd)
     })
     // Shell directo de la API/UI (`POST /api/session/{id}/shell` y terminal): no pasa por tools.
     await ctx.shell.hook("create.before", (event) => {
-      revisar(event.command)
+      revisar(event.command, event.workdir || event.cwd)
     })
   },
 })

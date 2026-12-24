@@ -3,6 +3,13 @@
 use super::*;
 
 /// Extrae `tool_input.command` del JSON de `PreToolUse` (Claude Code / DeepSeek).
+/// SG-113: cwd/workdir del JSON de PreToolUse (tool_input o raiz), para rutas relativas.
+pub fn cwd_de_pretooluse(json: &str) -> Option<String> {
+    let valor: serde_json::Value = serde_json::from_str(json).ok()?;
+    let busca = |c: &serde_json::Value| ["cwd", "workdir", "workingDirectory"].iter().find_map(|k| c.get(*k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_owned));
+    busca(valor.get("tool_input").unwrap_or(&valor)).or_else(|| busca(&valor))
+}
+
 pub fn comando_de_pretooluse(json: &str) -> Option<String> {
     let valor: serde_json::Value = serde_json::from_str(json).ok()?;
     valor.get("tool_input")?.get("command")?.as_str().map(str::to_owned)
@@ -163,11 +170,12 @@ pub fn hook_claude(entrada_json: &str) -> i32 {
         return 0;
     }
     let estado = leer();
-    let codigo = hook_claude_con(&comando, &estado);
+    let cwd_txt = cwd_de_pretooluse(entrada_json);
+    let codigo = hook_claude_con_cwd(&comando, &estado, cwd_txt.as_deref().map(std::path::Path::new));
     if codigo == 2 {
         // SG-37: el motivo queda en guardia-bloqueos.log (sin el comando, por privacidad).
         let mut bloqueos = Vec::new();
-        recolectar_bloqueos(&comando, 0, &mut bloqueos);
+        recolectar_bloqueos(&comando, 0, &mut bloqueos, cwd_txt.as_deref().map(std::path::Path::new));
         if let Some(b) = bloqueos.first() {
             super::registrar_bloqueo(&b.motivo, &b.sugerencia);
         }
@@ -176,15 +184,21 @@ pub fn hook_claude(entrada_json: &str) -> i32 {
 }
 
 /// Clasificación del hook con el estado ya leído (no acepta `SENTINELA_PASAR=1` inline).
+#[allow(dead_code)] // lo usan las pruebas; hook_claude entra por hook_claude_con_cwd
 pub(super) fn hook_claude_con(comando: &str, estado: &Estado) -> i32 {
-    hook_claude_nivel(comando, estado, 0)
+    hook_claude_nivel(comando, estado, 0, None)
+}
+
+/// SG-113: variante con cwd para resolver rutas relativas de Get-Content/base64.
+pub(super) fn hook_claude_con_cwd(comando: &str, estado: &Estado, cwd: Option<&std::path::Path>) -> i32 {
+    hook_claude_nivel(comando, estado, 0, cwd)
 }
 
 /// Devuelve `2` en modo bloqueo al primer bloqueo; en aviso imprime todos y devuelve `0`.
-fn hook_claude_nivel(comando: &str, estado: &Estado, prof: u8) -> i32 {
+fn hook_claude_nivel(comando: &str, estado: &Estado, prof: u8, cwd: Option<&std::path::Path>) -> i32 {
     if !estado.activo { return 0; }
     let mut bloqueos = Vec::new();
-    recolectar_bloqueos(comando, prof, &mut bloqueos);
+    recolectar_bloqueos(comando, prof, &mut bloqueos, cwd);
     if bloqueos.is_empty() { return 0; }
     if estado.modo == "bloqueo" {
         let b = &bloqueos[0];
@@ -197,28 +211,28 @@ fn hook_claude_nivel(comando: &str, estado: &Estado, prof: u8) -> i32 {
     0
 }
 
-fn recolectar_bloqueos(texto: &str, prof: u8, salida: &mut Vec<Bloqueo>) {
+fn recolectar_bloqueos(texto: &str, prof: u8, salida: &mut Vec<Bloqueo>, cwd: Option<&std::path::Path>) {
     for segmento in segmentos(texto) {
         let tokens = tokenizar(&segmento);
-        recolectar_en_tokens(&tokens, prof, salida);
+        recolectar_en_tokens(&tokens, prof, salida, cwd);
     }
 }
 
-fn recolectar_en_tokens(tokens: &[String], prof: u8, salida: &mut Vec<Bloqueo>) {
+fn recolectar_en_tokens(tokens: &[String], prof: u8, salida: &mut Vec<Bloqueo>, cwd: Option<&std::path::Path>) {
     let tokens = desenvolver_prefijos(tokens);
     if tokens.is_empty() { return; }
-    if let Some(bloqueo) = clasificar(tokens) {
+    if let Some(bloqueo) = clasificar_en(tokens, cwd) {
         salida.push(bloqueo);
         return;
     }
     if prof >= 2 { return; }
     if let Some(sub) = payload_subshell(tokens) {
-        recolectar_bloqueos(&sub, prof + 1, salida);
+        recolectar_bloqueos(&sub, prof + 1, salida, cwd);
         return;
     }
     if let Some(sub) = payload_heavy(tokens) {
         // SG-96: heavy -- npx/npm se inspecciona como cualquier comando directo.
-        recolectar_bloqueos(&sub, prof + 1, salida);
+        recolectar_bloqueos(&sub, prof + 1, salida, cwd);
         return;
     }
     if let Some((sub, es_colab)) = payload_run_colab(tokens) {
@@ -231,7 +245,7 @@ fn recolectar_en_tokens(tokens: &[String], prof: u8, salida: &mut Vec<Bloqueo>) 
         // SG-83: con `--colab` el payload no corre en la 66: `npm ci`/`npx` están permitidos.
         if es_colab { return; }
         let mut del_run = Vec::new();
-        recolectar_bloqueos(&sub, prof + 1, &mut del_run);
+        recolectar_bloqueos(&sub, prof + 1, &mut del_run, cwd);
         let primero = tokenizar(&sub).first().map(|t| base(t)).unwrap_or_default();
         for mut b in del_run {
             if RED.contains(&primero.as_str()) {
@@ -360,7 +374,7 @@ pub fn bloqueo_en_run(comando: &[String]) -> Option<String> {
         return Some(format!("sentinela run: {}. Usa: {}", b.motivo, b.sugerencia));
     }
     let mut bloqueos = Vec::new();
-    recolectar_en_tokens(comando, 0, &mut bloqueos);
+    recolectar_en_tokens(comando, 0, &mut bloqueos, None);
     let b = bloqueos.into_iter().next()?;
     let primero = comando.first().map(|t| base(t)).unwrap_or_default();
     let (motivo, sugerencia) = if RED.contains(&primero.as_str()) {
@@ -372,6 +386,98 @@ pub fn bloqueo_en_run(comando: &[String]) -> Option<String> {
         (b.motivo.replacen(" en el portátil", " dentro de sentinela run", 1), b.sugerencia)
     };
     Some(format!("sentinela run: {motivo}. Usa: {sugerencia}"))
+}
+
+/// SG-113: salidas gigantes que cuelgan al agente (caso 2026-12-23): Get-Content -Tail sobre
+/// archivo grande o destino de redireccion, y base64 de archivo grande sin redirigir a fichero.
+pub(super) fn bloqueo_salida_grande(tokens: &[String], cwd: Option<&std::path::Path>) -> Option<Bloqueo> {
+    let primero = tokens.first().map(|t| base(t)).unwrap_or_default();
+    if matches!(primero.as_str(), "get-content" | "gc") { return bloqueo_get_content(tokens, cwd); }
+    if primero == "base64" { return bloqueo_base64(tokens, cwd); }
+    None
+}
+
+fn resolver_ruta(fichero: &str, cwd: Option<&std::path::Path>) -> std::path::PathBuf {
+    let p = std::path::Path::new(fichero);
+    if p.is_absolute() { return p.to_path_buf(); }
+    // Empuje por componentes sobre la base canonizada (la regla path-join-sin-canonicalize).
+    let base = cwd.map(|c| c.canonicalize().unwrap_or_else(|_| c.to_path_buf()))
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    let mut out = base;
+    for comp in p.components() {
+        match comp {
+            std::path::Component::Normal(s) => out.push(s),
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => { out.pop(); }
+            _ => return out,
+        }
+    }
+    out
+}
+
+/// Primer token que no es flag (saltando el valor de -Tail/-TotalCount/-First/-Last).
+fn primer_fichero(tokens: &[String]) -> Option<String> {
+    let mut i = 1usize;
+    while i < tokens.len() {
+        let t = tokens[i].as_str();
+        if matches!(t.to_ascii_lowercase().as_str(), "-tail" | "-totalcount" | "-first" | "-last") { i += 2; continue; }
+        if t.starts_with('-') { i += 1; continue; }
+        return Some(t.to_owned());
+    }
+    None
+}
+
+/// SG-113: true si alguna linea supera el limite (streaming por trozos, sin guardar lineas).
+fn linea_supera(ruta: &std::path::Path, limite: usize) -> bool {
+    use std::io::Read as _;
+    let Ok(mut f) = std::fs::File::open(ruta) else { return false };
+    let mut trozo = [0u8; 65536];
+    let mut actual = 0usize;
+    loop {
+        match f.read(&mut trozo) {
+            Ok(0) => return actual > limite,
+            Ok(n) => if trozo_supera_linea(&trozo[..n], &mut actual, limite) { return true; },
+            Err(_) => return false,
+        }
+    }
+}
+
+/// Escanea un trozo llevando la cuenta de la linea en curso; true si supera el limite.
+fn trozo_supera_linea(trozo: &[u8], actual: &mut usize, limite: usize) -> bool {
+    for b in trozo {
+        *actual += 1;
+        if *b == b'\n' { if *actual - 1 > limite { return true; } *actual = 0; }
+        if *actual > limite { return true; }
+    }
+    false
+}
+
+fn bloqueo_get_content(tokens: &[String], cwd: Option<&std::path::Path>) -> Option<Bloqueo> {
+    let mut n_tail = 40usize;
+    let mut tiene_tail = false;
+    for (i, t) in tokens.iter().enumerate() {
+        if t.eq_ignore_ascii_case("-tail") { tiene_tail = true; if let Some(v) = tokens.get(i + 1).and_then(|s| s.parse::<usize>().ok()) { n_tail = v; } }
+    }
+    if !tiene_tail { return None; }
+    let fichero = primer_fichero(tokens)?;
+    let ruta = resolver_ruta(&fichero, cwd);
+    let grande = std::fs::metadata(&ruta).is_ok_and(|m| m.len() > 1_000_000 || linea_supera(&ruta, 65_536));
+    let destino = !ruta.exists() && tokens.windows(2).any(|w| (w[0] == ">" || w[0] == ">>") && w[1] == fichero);
+    if grande || destino {
+        return Some(Bloqueo { motivo: "Get-Content -Tail sobre archivo grande se cuelga en PowerShell".to_owned(), sugerencia: format!("sentinela leer {fichero} --tail {n_tail}") });
+    }
+    None
+}
+
+fn bloqueo_base64(tokens: &[String], cwd: Option<&std::path::Path>) -> Option<Bloqueo> {
+    let decodifica = tokens.iter().any(|t| t == "-d" || t == "--decode" || (t.starts_with('-') && !t.starts_with("--") && t[1..].chars().any(|c| c == 'd')));
+    if decodifica || tokens.iter().any(|t| t == ">") { return None; }
+    let fichero = primer_fichero(tokens)?;
+    let ruta = resolver_ruta(&fichero, cwd);
+    if std::fs::metadata(&ruta).is_ok_and(|m| m.len() > 1_000_000) {
+        return Some(Bloqueo { motivo: "base64 de archivo grande sin redireccion vuelca MB a la salida".to_owned(), sugerencia: format!("base64 {fichero} > {fichero}.b64 (o sentinela run --colab --out)") });
+    }
+    None
 }
 
 fn payload_subshell(tokens: &[String]) -> Option<String> {

@@ -348,3 +348,27 @@ fn sg96_sugerencias_sin_circulos_y_consultas() {
     assert_eq!(hook_claude_con("sentinela run -- npx tsc --noEmit", &bloqueo), 0);
     assert_eq!(hook_claude_con("sentinela run --colab -- find . -name '*.log'", &bloqueo), 0);
 }
+
+#[test]
+fn sg113_get_content_y_base64_grandes_bloquean() {
+    let dir = std::env::temp_dir().join(format!("sentinela-sg113-{}", std::process::id()));
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    let gigante = "x".repeat(1_960_000);
+    assert!(std::fs::write(dir.join("big.txt"), format!("a\n{gigante}\nb\n")).is_ok());
+    assert!(std::fs::write(dir.join("small.txt"), "hola\n").is_ok());
+    let cwd = Some(dir.as_path());
+    let b = clasificar_en(&vec_tokens(&["Get-Content", "big.txt", "-Tail", "40"]), cwd);
+    assert!(b.as_ref().is_some_and(|x| x.sugerencia == "sentinela leer big.txt --tail 40"), "{b:?}");
+    assert!(clasificar_en(&vec_tokens(&["gc", "big.txt", "-Tail", "5"]), cwd).is_some());
+    assert!(clasificar_en(&vec_tokens(&["Get-Content", "small.txt", "-Tail", "40"]), cwd).is_none());
+    assert!(clasificar_en(&vec_tokens(&["Get-Content", "big.txt"]), cwd).is_none());
+    assert!(clasificar_en(&vec_tokens(&["Get-Content", "nuevo.txt", "-Tail", "40", ">", "nuevo.txt"]), cwd).is_some());
+    let bb = clasificar_en(&vec_tokens(&["base64", "big.txt"]), cwd);
+    assert!(bb.as_ref().is_some_and(|x| x.sugerencia.contains("> big.txt.b64")), "{bb:?}");
+    assert!(clasificar_en(&vec_tokens(&["base64", "big.txt", ">", "big.b64"]), cwd).is_none());
+    assert!(clasificar_en(&vec_tokens(&["base64", "-d", "big.txt"]), cwd).is_none());
+    assert!(clasificar_en(&vec_tokens(&["base64", "small.txt"]), cwd).is_none());
+    assert_eq!(super::hook::cwd_de_pretooluse("{\"tool_input\":{\"command\":\"ls\",\"cwd\":\"D:/x\"}}").as_deref(), Some("D:/x"));
+    assert_eq!(super::hook::cwd_de_pretooluse("{\"tool_input\":{\"command\":\"ls\"}}"), None);
+    let _ = std::fs::remove_dir_all(&dir);
+}

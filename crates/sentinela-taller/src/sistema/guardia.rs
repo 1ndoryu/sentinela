@@ -286,6 +286,11 @@ fn bloqueo_git(tokens: &[String]) -> Option<Bloqueo> {
 
 /// Clasifica un comando. `None` si pasa; `Some` con el motivo y el comando exacto a usar.
 pub fn clasificar(comando: &[String]) -> Option<Bloqueo> {
+    clasificar_en(comando, None)
+}
+
+/// SG-113: como clasificar pero resolviendo rutas relativas contra cwd (el hook lo pasa).
+pub fn clasificar_en(comando: &[String], cwd: Option<&std::path::Path>) -> Option<Bloqueo> {
     let tokens: Vec<String> = comando.iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect();
     let primero_o = tokens.first()?;
     let primero = base(primero_o);
@@ -345,6 +350,9 @@ pub fn clasificar(comando: &[String]) -> Option<Bloqueo> {
     }
     if primero == "git" {
         return bloqueo_git(&tokens);
+    }
+    if let Some(bloqueo) = hook::bloqueo_salida_grande(&tokens, cwd) {
+        return Some(bloqueo);
     }
     None
 }
@@ -507,7 +515,7 @@ pub fn comprobar(comando: &[String]) -> i32 {
         registrar_bypass(&comando.join(" "));
         return 0;
     }
-    let tokens = tokens_comprobar(comando); let Some(bloqueo) = clasificar(&tokens) else { return 0 };
+    let tokens = tokens_comprobar(comando); let Some(bloqueo) = clasificar_en(&tokens, std::env::current_dir().ok().as_deref()) else { return 0 };
     let estado = leer();
     if !estado.activo { return 0; }
     if estado.modo == "bloqueo" {
