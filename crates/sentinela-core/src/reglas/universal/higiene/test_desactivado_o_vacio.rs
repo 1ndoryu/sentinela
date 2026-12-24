@@ -153,6 +153,7 @@ mod pruebas {
         assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Rust, "#[tokio::test]\nasync fn t() {\n    corre().await;\n}\n"), 1);
         assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Ts, "it(\"x\", () => { corre(); });\n"), 1);
         assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Ts, "it(\"x\", () => { expect(correr()).toBe(1); });\n"), 0);
+        assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Ts, "it(\"x\", () => {});\n"), 0, "cuerpo vacio TS: no es sin-asercion");
     }
 
     #[test]
