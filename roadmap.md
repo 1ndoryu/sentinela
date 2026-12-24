@@ -31,7 +31,7 @@ en `scripts/guardia-opencode.js` y se instala con `sentinela guardia instalar-op
 Tareas de guard, cuota, `sentinela run`, RAM y skill cerradas; `doctor` añade `ram_disco` (avisó `FALLA` al medir 0.94 GB < umbral
 de 1.0 GB; al cierre `OK`, 13 comprobaciones y 0 fallos). Beta: todo error o falso positivo en uso real se corrige aquí en la misma tarea.
 Al cierre del 2026-12-23: `SG-63`..`SG-75` completadas y archivadas (evidencia en `Agente/completados/tareas-2026-12-23.md`); `SG-76`..`SG-87` completadas (streaming/stall de Colab, túneles con breakaway, `self-install` con Sengi, overflow sin cooldown por Infra, `run` fail-closed, guardia sin círculos, `cargo run --release` a `--colab`, validador de configs FALLA/AVISO en `doctor`/`problemas`, `precalentar` verificado en 3 proyectos y cierre útil SG-87); `doctor` con 17 comprobaciones y 0 fallos (SG-99; 18 solo con `local_ram` activo; las FALLA de fichas de TASKS/separador-vst ya no existen). Plan urgente 2026-12-23 (`SG-105`..`SG-112`): declarar y levantar `colab-3`..`colab-6`, resumir Instabox suspendida, diagnosticar Freestyle y evitar esperas mudas en `cm-heavy`.
-Auditoría 2026-12-24: pool Colab con 2 sesiones activas y 4 configuradas sin sesión; guardia con bypass en `run --colab`; `run --out` pierde stderr y contamina en Colab; overflow a Freestyle con tar de 789 MB (`config/backups`) y `scp` sin timeout; `precalentar` con cron viejo; WANDORI-OS y PROYECTO TASKS con túnel caído; `status` global en 32–40 s. Informe en `Agente/documentacion/auditorias/auditoria-taller-2026-12-24.md`; plan `SG-131`..`SG-141` cerrado el 2026-12-24 (evidencia en `Agente/completados/tareas-2026-12-24.md`, plan archivado). `SG-142` (build-web) cerrado el 2026-12-24: una llamada remota por producto, huella de entradas en el manifest, tiempos por fase y `--lote` con concurrencia limitada a sesiones Colab vivas; evidencia en `tareas-2026-12-24.md` y commit `a70f070` de `plugin-base`. Auditoría 2026-12-24-b: informe en `Agente/documentacion/auditorias/auditoria-taller-2026-12-24-b.md`; hallazgos P1 (`run --colab --out` clasifica éxitos como `infra` y abre cooldown), P2 (`precalentar` WANDORIUS/`glory-harness`, túnel de `replica-sonido`, `tar`/websocket en Colab) y P3 (6 vs 2 sesiones, `R:` con poca memoria, esperas de `cm-heavy`) corregidos en `SG-145`..`SG-151` (cerrados 2026-12-24; evidencia en `Agente/completados/tareas-2026-12-24.md`); plan archivado.
+Auditoría 2026-12-24: pool Colab con 2 sesiones activas y 4 configuradas sin sesión; guardia con bypass en `run --colab`; `run --out` pierde stderr y contamina en Colab; overflow a Freestyle con tar de 789 MB (`config/backups`) y `scp` sin timeout; `precalentar` con cron viejo; WANDORI-OS y PROYECTO TASKS con túnel caído; `status` global en 32–40 s. Informe en `Agente/documentacion/auditorias/auditoria-taller-2026-12-24.md`; plan `SG-131`..`SG-141` cerrado el 2026-12-24 (evidencia en `Agente/completados/tareas-2026-12-24.md`, plan archivado). `SG-142` (build-web) cerrado el 2026-12-24: una llamada remota por producto, huella de entradas en el manifest, tiempos por fase y `--lote` con concurrencia limitada a sesiones Colab vivas; evidencia en `tareas-2026-12-24.md` y commit `a70f070` de `plugin-base`. Auditoría 2026-12-24-b: informe en `Agente/documentacion/auditorias/auditoria-taller-2026-12-24-b.md`; hallazgos P1 (`run --colab --out` clasifica éxitos como `infra` y abre cooldown), P2 (`precalentar` WANDORIUS/`glory-harness`, túnel de `replica-sonido`, `tar`/websocket en Colab) y P3 (6 vs 2 sesiones, `R:` con poca memoria, esperas de `cm-heavy`) corregidos en `SG-145`..`SG-151` (cerrados 2026-12-24; evidencia en `Agente/completados/tareas-2026-12-24.md`); plan archivado. Auditoría 2026-12-24-c: informe en `Agente/documentacion/auditorias/auditoria-taller-2026-12-24-c.md`; `SG-152` (`config doctor`/`doctor` aceptan `[local_ram]` y validan claves raíz) y `SG-153` (`run --colab` asegura la sesión antes de `correr_celda` tras un reintento por infra) cerrados 2026-12-24; evidencia en `tareas-2026-12-24.md`; plan archivado.
 
 ## Siguiente bloque
 
@@ -39,8 +39,7 @@ Auditoría 2026-12-24: pool Colab con 2 sesiones activas y 4 configuradas sin se
 
 ## Pendientes
 
-- [ ] `SG-152` — **`config doctor`/`doctor`: aceptar `[local_ram]` y validar claves raíz con una sola función.** `config doctor` falla con `clave desconocida en la raíz: 'local_ram'`; `config.rs:132-140` omite `local_ram` y `diagnostico.rs:76-92` solo comprueba existencia/permisos. Hecho cuando `sentinela config doctor` y `sentinela doctor` den OK y exista la prueba `sg152_config_doctor_acepta_local_ram_y_rechaza_desconocida`. · prioridad: alta · urgencia: normal
-- [ ] `SG-153` — **`run --colab`: asegurar la sesión antes de `correr_celda` tras un reintento por infra.** `recrear_sesion_colab` para la sesión y el reintento con caché (`SUBE=0`) no llama a `crear`; `colab-1` quedó fuera del pool (`doctor` 1/2, `overflow.log:1798125988`). Hecho cuando `colab status`/`doctor` den 2/2, `run --colab` en `colab-1` termine `ejecutado` y exista la prueba `sg153_sesion_se_crea_antes_de_correr_celda`. · prioridad: alta · urgencia: normal
+- (ninguno)
 
 ## Bloqueos
 
@@ -52,7 +51,7 @@ Auditoría 2026-12-24: pool Colab con 2 sesiones activas y 4 configuradas sin se
 
 ## Planes activos
 
-- [plan-auditoria-taller-2026-12-24-c.md](Agente/planes/plan-auditoria-taller-2026-12-24-c.md) — `SG-152` y `SG-153` (auditoría tercera pasada).
+- (ninguno)
 
 
 
