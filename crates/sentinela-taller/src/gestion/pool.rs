@@ -168,7 +168,7 @@ pub fn ruta(proyecto: Option<&str>, vivo: bool) -> i32 {
     println!("motores (orden recomendado, saldo/capacidad y uso):");
     println!("  1. {} local  : {} | libre={libre_txt} (guarda {guarda:.1} GB) | para check/clippy/test rapido",
         lr.letra, if lr.activo && sesion { "montado" } else { "inactivo" });
-    println!("  2. taller 66 : {} ({}) | sin limite de cuota | para sello oficial, BD y fallback",
+    println!("  2. taller 66 : {} ({}) | sin limite de cuota | para sello (firmado aqui), BD y fallback; etapas sin BD pueden venir del pool",
         ajustes.host, ajustes.modo);
     for (idx, w) in workers.iter().enumerate() {
         let res = crate::overflow::creditos::resumen_trabajador(w, &cache, &seg_30d);
@@ -183,7 +183,7 @@ pub fn ruta(proyecto: Option<&str>, vivo: bool) -> i32 {
     println!("enrutado por intencion:");
     let motor_check = if local_ok { format!("{} local", lr.letra) } else if ov.activo && !con_bd { format!("66 -> overflow ({primero_ov})") } else { "66".into() };
     println!("  sentinela cargo check|clippy|test <filtro> -> {motor_check}");
-    println!("  sentinela check | sentinela test | close   -> 66 (sello oficial)");
+    println!("  sentinela check | sentinela test | close   -> sello en 66 (etapas sin BD pueden correr en el pool, SG-90)");
     println!("  cargo --release / --ignored / target frio  -> {primero_ov} -> Freestyle -> Instabox -> 66");
     println!("  cargo xwin (arbol local)                   -> {primero_ov} (8 vCPU) -> 66 xwin");
     println!("  sentinela app / build-exe.yml              -> Sengi Basic 8 / 66 xwin");
