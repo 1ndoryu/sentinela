@@ -138,7 +138,7 @@ fn podar(dir: &Path, conservar: usize) {
     if archivos.len() <= conservar { return; }
     archivos.sort_by_key(|(momento, _)| std::cmp::Reverse(*momento));
     for (_, ruta) in archivos.into_iter().skip(conservar) {
-        let _ = std::fs::remove_file(ruta);
+        let _ = std::fs::remove_file(ruta); // limpieza best-effort: si ya no existe, no importa
     }
 }
 

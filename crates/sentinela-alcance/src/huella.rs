@@ -68,9 +68,10 @@ fn componer(version: &str, raiz: &Path, rutas: &[String]) -> String {
         }
     }
     let mut texto = String::new();
+    // Escribir en un String no toca disco: en la practica no puede fallar.
     let _ = writeln!(texto, "sentinela {version} build {BUILD_HASH}");
     for (ruta, hash) in &mapa {
-        let _ = writeln!(texto, "{ruta} {hash}");
+        let _ = writeln!(texto, "{ruta} {hash}"); // en memoria: no toca disco
     }
     blake3::hash(texto.as_bytes()).to_hex().to_string()
 }
@@ -81,12 +82,13 @@ fn componer(version: &str, raiz: &Path, rutas: &[String]) -> String {
 /// se usa para sellar una corrida completa, no en el camino rápido.
 pub fn de_arbol(raiz: &Path, version: &str) -> Result<String> {
     let mut texto = String::new();
+    // Escribir en un String no toca disco: en la practica no puede fallar.
     let _ = writeln!(texto, "sentinela {version} build {BUILD_HASH}");
     for ruta in recorrer(raiz)? {
         if es_documento(&ruta) { continue; }
         let marca = std::fs::read(dentro_de(raiz, &ruta)).map(|b| blake3::hash(&b).to_hex().to_string())
             .unwrap_or_else(|_| "ausente".to_owned());
-        let _ = writeln!(texto, "{ruta} {marca}");
+        let _ = writeln!(texto, "{ruta} {marca}"); // en memoria: no toca disco
     }
     Ok(blake3::hash(texto.as_bytes()).to_hex().to_string())
 }

@@ -36,12 +36,13 @@ fn delegar_con_techo(host: &str, orden: &str, entrada: &[u8], techo: Option<std:
         Ok(h) => h,
         Err(e) => { eprintln!("sentinela: no se pudo abrir ssh: {e}"); return 2; }
     };
-    if let Some(mut destino) = hijo.stdin.take() { let _ = destino.write_all(entrada); }
+    if let Some(mut destino) = hijo.stdin.take() { let _ = destino.write_all(entrada); } // si ssh cerro la entrada, el bucle de abajo recoge su salida
     let inicio = std::time::Instant::now();
     loop {
         match hijo.try_wait() {
             Ok(Some(s)) => return if s.success() { 0 } else { codigo_de_salida(s.code()) },
             Ok(None) => {
+                // Al vencer el techo se mata: el wait solo recoge el estado de salida.
                 if inicio.elapsed() >= techo { let _ = hijo.kill(); let _ = hijo.wait(); return 75; }
                 std::thread::sleep(std::time::Duration::from_millis(250));
             }
@@ -119,7 +120,7 @@ fn delegar_captura(host: &str, orden: &str, entrada: &[u8]) -> Option<std::proce
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn().ok()?;
-    if let Some(mut destino) = hijo.stdin.take() { let _ = destino.write_all(entrada); }
+    if let Some(mut destino) = hijo.stdin.take() { let _ = destino.write_all(entrada); } // si ssh cerro la entrada, wait_with_output recoge el resto
     hijo.wait_with_output().ok()
 }
 
@@ -183,27 +184,27 @@ fn instalar_exe_portatil(run_id: &str) -> bool {
     let base = sentinela_taller::config::dir_temporal_local();
     let base = base.canonicalize().unwrap_or(base);
     let dir = base.join(format!("sentinela-exe-{run_id}"));
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&dir); // limpieza del temporal: si no existe, mejor
     if std::fs::create_dir_all(&dir).is_err() { return false; }
     let descarga = std::process::Command::new("gh")
         .args(["run", "download", run_id, "-R", sentinela_taller::config::repo_gh().as_str(), "-n", "sentinela-exe-windows", "-D", &dir.to_string_lossy()])
         .status();
     if !descarga.is_ok_and(|s| s.success()) {
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir); // limpieza del temporal: si no existe, mejor
         eprintln!("sentinela: no se pudo descargar el .exe del portátil del run {run_id}");
         return false;
     }
     let exe = dir.join("sentinela.exe");
     let sha = std::fs::read_to_string(dir.join("sentinela.exe.sha256")).ok().and_then(|t| sha_de_fichero_sha256(&t));
     let Some(sha) = sha else {
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir); // limpieza del temporal: si no existe, mejor
         eprintln!("sentinela: falta sentinela.exe.sha256 en el artefacto del run {run_id}");
         return false;
     };
     let res = sentinela_taller::instalacion::instalar(&exe, &destino, |p| {
         sentinela_taller::transporte::sha256_local(p).ok().is_some_and(|h| h == sha)
     });
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&dir); // limpieza del temporal: si no existe, mejor
     match res {
         Ok(r) => { println!("OK exe del portátil: {} (sha256 verificado, .prev guardado)", r.destino.display()); true }
         Err(e) => { eprintln!("sentinela: no se instaló el .exe del portátil: {e}"); false }
@@ -359,16 +360,16 @@ fn artefacto_linux_reciente() -> Option<(Vec<u8>, String, String)> {
     let base_tmp = sentinela_taller::config::dir_temporal_local();
     let base = base_tmp.canonicalize().unwrap_or_else(|_| base_tmp.to_path_buf());
     let dir = base.join(format!("sentinela-self-{id}"));
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&dir); // limpieza del temporal: si no existe, mejor
     std::fs::create_dir_all(&dir).ok()?;
     let descarga = std::process::Command::new("gh")
         .args(["run", "download", &id, "-R", sentinela_taller::config::repo_gh().as_str(), "-n", "sentinela-linux", "-D", &dir.to_string_lossy()])
         .status().ok()?;
-    if !descarga.success() { let _ = std::fs::remove_dir_all(&dir); return None; }
+    if !descarga.success() { let _ = std::fs::remove_dir_all(&dir); return None; } // temporal sin artefacto: se limpia y se rinde // temporal sin artefacto: se limpia y se rinde
     let bytes = std::fs::read(dir.join("sentinela-linux")).ok()?;
     let sha_txt = std::fs::read_to_string(dir.join("sentinela-linux.sha256")).ok()?;
     let sha = sha_txt.split_whitespace().next()?.to_owned();
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&dir); // limpieza del temporal: si no existe, mejor
     Some((bytes, sha, id))
 }
 

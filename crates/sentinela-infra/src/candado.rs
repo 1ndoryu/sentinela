@@ -233,7 +233,7 @@ impl Candado {
     /// está autorizado. Se pierde el diagnóstico, no la exclusión.
     fn marcar_dueno(&self) {
         let Ok(mut archivo) = File::create(buzon(&self.ruta)) else { return };
-        let _ = writeln!(archivo, "{}", self.dueno.texto());
+        let _ = writeln!(archivo, "{}", self.dueno.texto()); // buzon de diagnostico: si no se escribe, el candado manda igual
     }
 
     /// Cambia el buzón por los datos completos del dueño (proyecto, comando, desde).
@@ -248,8 +248,9 @@ impl Candado {
 
     /// Suelta el candado ahora. Sin esto, se suelta al final del ámbito.
     pub fn soltar(self) {
+        // Soltar es best-effort: el flock queda libre al cerrar el descriptor.
         let _ = self.archivo.unlock();
-        let _ = std::fs::remove_file(buzon(&self.ruta));
+        let _ = std::fs::remove_file(buzon(&self.ruta)); // buzon de diagnostico: si ya no esta, no importa
     }
 }
 
