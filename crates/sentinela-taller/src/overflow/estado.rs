@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
+use crate::contexto::Contexto;
 use crate::taller::TrabajadorOverflow;
 
 use crate::paquete::cargo::Plan;
@@ -118,7 +119,7 @@ fn registrar_linea_en(ruta: &std::path::Path, campos: &[&str]) {
     let dir = ruta.parent().unwrap_or_else(|| std::path::Path::new("."));
     con_candado_en(dir, || {
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(ruta) {
-            let _ = writeln!(f, "{}", campos.iter().map(|c| campo_tsv(c)).collect::<Vec<_>>().join("\t"));
+            let _ = writeln!(f, "{}", campos.iter().map(|c| campo_tsv(c)).collect::<Vec<_>>().join("\t")); // el tsv es telemetria: si no se puede escribir, el despacho sigue sin historial
         }
     });
 }
@@ -141,7 +142,7 @@ fn guardar_estado(mapa: &BTreeMap<String, (u64, u64)>) {
     let ruta = dir_estado().join("overflow-estado.tsv");
     let tmp = ruta.with_extension("tsv.tmp");
     if std::fs::write(&tmp, cuerpo.join("\n")).is_ok() {
-        let _ = std::fs::rename(&tmp, &ruta);
+        let _ = std::fs::rename(&tmp, &ruta); // renombrado best-effort del estado: si falla, el proximo guardado reescribe el fichero
     }
 }
 
@@ -210,14 +211,14 @@ impl Slot {
         let archivo = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(ruta).ok()?;
         archivo.try_lock().ok()?;
         let dueno_ruta = dir_estado().join(sanitiza_segmento(&format!("overflow-{id}.lock.owner")));
-        let _ = std::fs::write(&dueno_ruta, formatear_dueno(std::process::id(), proyecto, cmd, epoch()));
+        let _ = std::fs::write(&dueno_ruta, formatear_dueno(std::process::id(), proyecto, cmd, epoch())); // sidecar de dueno best-effort: sin el, el slot queda como sin-dueno legible
         Some(Slot { _archivo: archivo, dueno_ruta })
     }
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.dueno_ruta);
+        let _ = std::fs::remove_file(&self.dueno_ruta); // al soltar el slot el sidecar ya no importa: si queda, su pid muerto lo invalida solo
     }
 }
 
@@ -366,4 +367,28 @@ mod pruebas {
         assert_eq!(super::glibc_en_lineas("sin glibc"), None);
     }
 
+}
+
+
+
+/// SG-108: presupuesto del reintento del pool en cargo (0 = un solo intento).
+pub(crate) fn debe_reintentar_pool(transcurrido_s: u64, bound_s: u64) -> bool {
+    bound_s > 0 && transcurrido_s < bound_s
+}
+
+/// SG-108/SG-109: una linea con los motivos de salto del ultimo despacho, para el aviso final.
+pub(crate) fn resumen_saltados(saltados: &[String]) -> String {
+    if saltados.is_empty() { "sin detalle".to_owned() } else { saltados.join("; ") }
+}
+
+/// SG-109: titular de cm-heavy en la 66 (PID/proyecto/cmd/tiempo) para nombrarlo al agotar el pool.
+pub(crate) fn titular_cm_heavy(ctx: &Contexto) -> String {
+    match crate::transporte::correr(&ctx.ajustes.host, "~/.local/bin/sentinela cola 2>/dev/null", &[], &ctx.ajustes) {
+        Ok(s) => titular_de(&s.stdout).unwrap_or_else(|| "sin titular legible".to_owned()),
+        Err(_) => "cola no consultable".to_owned(),
+    }
+}
+
+pub(super) fn titular_de(texto: &str) -> Option<String> {
+    texto.lines().find_map(|l| l.trim().strip_prefix("titular:").map(|t| t.trim().to_owned()))
 }

@@ -14,6 +14,7 @@ use crate::taller::TrabajadorOverflow;
 
 use super::Clase;
 use super::colab_cli::ssh_taller;
+use super::preparacion::{base64_ascii, extraer_marcador_i32, extraer_marcador_u64};
 
 pub use super::colab_cli::ejecutar_cli;
 pub use super::colab_cli::sesiones_desde;
@@ -106,6 +107,21 @@ pub fn correr_run_en_colab(
     comando: &[String],
     salida: Option<&std::path::Path>,
 ) -> i32 {
+    // SG-131: las sesiones vivas se consultan una vez para todo el reintento entre workers.
+    let vivas = super::colab_cli::nombres_sesiones_vivas(&ctx.ajustes);
+    correr_run_en_colab_int(ctx, id, raiz, comando, salida, &vivas, Vec::new())
+}
+
+/// SG-131: un intento de `run --colab` en un worker; ante infra y con otro viable, reintenta ahi.
+fn correr_run_en_colab_int(
+    ctx: &Contexto,
+    id: &str,
+    raiz: &std::path::Path,
+    comando: &[String],
+    salida: Option<&std::path::Path>,
+    vivas: &Option<Vec<String>>,
+    probados: Vec<String>,
+) -> i32 {
     if !transporte::host_permitido(&ctx.ajustes.host, &ctx.ajustes.host) {
         eprintln!("sentinela run --colab: host '{}' no permitido", ctx.ajustes.host);
         return 2;
@@ -127,6 +143,7 @@ pub fn correr_run_en_colab(
     let mut elegido = None;
     while elegido.is_none() {
         for w in &colab_ws {
+            if probados.iter().any(|p| p == &w.id) || !super::colab_cli::sesion_viva_ok(w, vivas) { continue; }
             if let Some(slot) = super::estado::Slot::tomar_con_dueno(&w.id, id, "colab") { elegido = Some((w.clone(), slot)); break; }
         }
         if elegido.is_none() {
@@ -168,6 +185,17 @@ pub fn correr_run_en_colab(
     let base_run = match &clase { Clase::Codigo(0) => "ejecutado".to_owned(), Clase::Codigo(n) => format!("error:{n}:{}", super::preparacion::causa_en_cola(&cola)), Clase::Infra => format!("infra:{}", super::preparacion::causa_en_cola(&cola)), Clase::CuotaAgotada => "cuota-agotada".to_owned() };
     let resultado_run = if linea_max_salida > 1_000_000 { format!("{base_run}:aviso-salida-grande:linea_max={linea_max_salida}") } else { base_run };
     super::estado::registrar_run(&colab_w, id, comando, &resultado_run, super::estado::TelemetriaColab { total_s: dur, boot_s, bytes, upload_s, cache_s });
+    // SG-131: el infra de run abre cooldown (como el despacho) y, si queda otro worker viable,
+    // se reintenta alli en vez de devolver 1 con el pool entero disponible.
+    if matches!(clase, Clase::Infra) {
+        super::estado::anota_resultado(&colab_w.id, false, ctx.taller.overflow.cooldown_fallos, ctx.taller.overflow.cooldown_s);
+        if super::colab_cli::hay_otro_worker_viable(&colab_ws, &probados, &colab_w.id, vivas) {
+            eprintln!("sentinela run --colab: {} fallo por infraestructura; reintento en el siguiente worker", colab_w.id);
+            let mut probados = probados;
+            probados.push(colab_w.id.clone());
+            return correr_run_en_colab_int(ctx, id, raiz, comando, salida, vivas, probados);
+        }
+    }
     let res = match clase {
         Clase::Codigo(0) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), "ok", dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 0 }
         Clase::Codigo(n) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), &format!("error:{n}"), dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); n }
@@ -219,7 +247,7 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
         let dir_ref = format!("{}/ref", dest.dir_local);
         let ref_abs = cita(&format!("{}/{}", dest.dir_remoto.trim_end_matches('/'), dir_ref));
         let ref_rel = cita(&dir_ref);
-        format!("REFTAR=\"/tmp/sentinela-colab-ref-{id_s}_$$.tar.gz\"; if [ -d {ref_abs} ]; then tar -c --sort=name -C {} {ref_rel} | gzip -n > \"$REFTAR\"; RSHA=$(sha256sum \"$REFTAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_REF_SHA__=$RSHA\"; R0=$(date +%s); SUBER=1; if [ -f \"$BASE/colab-ref-{ses_lock}.sha\" ] && [ \"$(cat \"$BASE/colab-ref-{ses_lock}.sha\")\" = \"$RSHA\" ]; then SUBER=0; fi; RB=$(wc -c < \"$REFTAR\" | tr -d ' '); if [ \"$SUBER\" = 1 ] && [ \"$RB\" -ge 5242880 ]; then printf \"!bash -lc 'test -f /content/.sentinela-ref-%s.ok && echo SENTINELA_REF_OK'\\n\" \"$RSHA\" | timeout 120 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_REF_OK && SUBER=0; fi; if [ \"$SUBER\" = 1 ]; then if ! colab upload -s {ses} \"$REFTAR\" /content/ref.tar.gz >/dev/null 2>&1; then crear && colab upload -s {ses} \"$REFTAR\" /content/ref.tar.gz >/dev/null 2>&1; fi; fi; echo \"__SENTINELA_COLAB_REF_S__=$(( $(date +%s) - R0 ))\"; echo \"$RSHA\" > \"$BASE/colab-ref-{ses_lock}.sha\"; rm -f \"$REFTAR\"; fi; ", cita(dest.dir_remoto), id_s = super::estado::sanitiza_segmento(dest.id), ses_lock = super::estado::sanitiza_segmento(sesion), ses = cita(sesion))
+        format!("REFTAR=\"/tmp/sentinela-colab-ref-{id_s}_$$.tar.gz\"; if [ -d {ref_abs} ]; then tar -cf - --sort=name --directory={} {ref_rel} | gzip -n > \"$REFTAR\"; RSHA=$(sha256sum \"$REFTAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_REF_SHA__=$RSHA\"; R0=$(date +%s); SUBER=1; if [ -f \"$BASE/colab-ref-{ses_lock}.sha\" ] && [ \"$(cat \"$BASE/colab-ref-{ses_lock}.sha\")\" = \"$RSHA\" ]; then SUBER=0; fi; RB=$(stat -c%s \"$REFTAR\"); if [ \"$SUBER\" = 1 ] && [ \"$RB\" -ge 5242880 ]; then printf \"!bash -lc 'test -f /content/.sentinela-ref-%s.ok && echo SENTINELA_REF_OK'\\n\" \"$RSHA\" | timeout 120 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_REF_OK && SUBER=0; fi; if [ \"$SUBER\" = 1 ]; then if ! colab upload -s {ses} \"$REFTAR\" /content/ref.tar.gz >/dev/null 2>&1; then crear && colab upload -s {ses} \"$REFTAR\" /content/ref.tar.gz >/dev/null 2>&1; fi; fi; echo \"__SENTINELA_COLAB_REF_S__=$(( $(date +%s) - R0 ))\"; echo \"$RSHA\" > \"$BASE/colab-ref-{ses_lock}.sha\"; rm -f \"$REFTAR\"; fi; ", cita(dest.dir_remoto), id_s = super::estado::sanitiza_segmento(dest.id), ses_lock = super::estado::sanitiza_segmento(sesion), ses = cita(sesion))
     } else { String::new() };
     // SG-72 REV-16/37: la plantilla `dev66` vive en `scripts/colab-dev66.sh` con marcadores `%%…%%`.
     let plantilla = include_str!("../../../../scripts/colab-dev66.sh");
@@ -301,30 +329,6 @@ fn celda_cierre(dir: &str, cmd_linea: &str) -> String {
              echo \"__SENTINELA_COLAB_GLIBC__=$(ldd --version 2>/dev/null | head -1)\"; \
              echo \"[colab-prep] cmd\"; cd /content/ws/{dir} && {{ {cmd_linea} & CMD_PID=$!; ( while kill -0 $CMD_PID 2>/dev/null; do sleep 30; echo \"[colab] vivo: el comando sigue ($SECONDSs)\"; done ) & LATIDO=$!; wait $CMD_PID; RC=$?; kill $LATIDO 2>/dev/null; echo \"__SENTINELA_COLAB_RC__=$RC\"; }}"
     )
-}
-
-
-pub(crate) fn extraer_marcador_i32(texto: &str, prefijo: &str) -> Option<i32> {
-    texto.lines().rev().find_map(|l| l.trim().strip_prefix(prefijo)?.trim().parse::<i32>().ok())
-}
-
-pub(crate) fn extraer_marcador_u64(texto: &str, prefijo: &str) -> Option<u64> {
-    texto.lines().rev().find_map(|l| l.trim().strip_prefix(prefijo)?.trim().parse::<u64>().ok())
-}
-
-fn base64_ascii(datos: &[u8]) -> String {
-    const TAB: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut s = String::with_capacity(datos.len().div_ceil(3) * 4);
-    for c in datos.chunks(3) {
-        let b0 = c[0] as usize;
-        let b1 = *c.get(1).unwrap_or(&0) as usize;
-        let b2 = *c.get(2).unwrap_or(&0) as usize;
-        s.push(TAB[b0 >> 2] as char);
-        s.push(TAB[((b0 & 3) << 4) | (b1 >> 4)] as char);
-        s.push(if c.len() > 1 { TAB[((b1 & 15) << 2) | (b2 >> 6)] as char } else { '=' });
-        s.push(if c.len() > 2 { TAB[b2 & 63] as char } else { '=' });
-    }
-    s
 }
 
 #[cfg(test)]

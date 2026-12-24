@@ -20,6 +20,42 @@ pub fn sesiones_desde(trabajadores: &[TrabajadorOverflow]) -> Vec<String> {
     sesiones
 }
 
+
+/// SG-131: nombres de sesion Colab vivas segun `colab sessions` en dev66; `None` si la consulta
+/// falla (sin lista no se bloquea a nadie: se sigue como hasta ahora, sin sesgo a ciegas).
+pub fn nombres_sesiones_vivas(ajustes: &crate::config::Ajustes) -> Option<Vec<String>> {
+    let orden = format!("bash -lc {}", cita(&format!("{ENV_COLAB}; colab sessions 2>/dev/null")));
+    let salida = transporte::correr(&ajustes.host, &orden, &[], ajustes).ok()?;
+    Some(extraer_nombres_sesiones(&salida.stdout))
+}
+
+/// SG-131: extrae los nombres `[sesion]` de `colab sessions` (ignora los avisos `[colab]`).
+pub fn extraer_nombres_sesiones(texto: &str) -> Vec<String> {
+    let mut salida: Vec<String> = Vec::new();
+    for linea in texto.lines() {
+        let t = linea.trim();
+        let Some(resto) = t.strip_prefix('[') else { continue };
+        let Some((nombre, _)) = resto.split_once(']') else { continue };
+        let nombre = nombre.trim();
+        if !nombre.is_empty() && !nombre.eq_ignore_ascii_case("colab") && !salida.iter().any(|n| n == nombre) {
+            salida.push(nombre.to_owned());
+        }
+    }
+    salida
+}
+
+/// SG-131: ¿la sesion del trabajador esta viva? Sin lista fiable (`None`) o sin maquina declarada
+/// se da por buena; a un trabajador de caja nunca se le aplica el filtro de sesiones.
+pub fn sesion_viva_ok(w: &TrabajadorOverflow, vivas: &Option<Vec<String>>) -> bool {
+    if w.tipo != "colab" || w.maquina.is_empty() { return true; }
+    match vivas { None => true, Some(lista) => lista.iter().any(|n| n == &w.maquina) }
+}
+
+/// SG-131: queda otro trabajador Colab viable (no probado y con sesion viva) para reintentar.
+pub fn hay_otro_worker_viable(ws: &[TrabajadorOverflow], probados: &[String], actual: &str, vivas: &Option<Vec<String>>) -> bool {
+    ws.iter().any(|w| w.id != actual && !probados.iter().any(|p| p == &w.id) && sesion_viva_ok(w, vivas))
+}
+
 /// Sesiones del pool según la config viva; `None` si no se pudo leer (SG-71 REV-13).
 fn sesiones_config(ajustes: &crate::config::Ajustes) -> Vec<String> {
     crate::taller::leer(ajustes).map(|t| sesiones_desde(&t.overflow.trabajadores)).unwrap_or_default()
@@ -107,4 +143,42 @@ pub(super) fn ssh_taller(host: &str) -> Command {
     let mut cmd = Command::new(transporte::cliente());
     cmd.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=20", host]);
     cmd
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// SG-131: la lista real de `colab sessions` deja fuera los avisos `[colab]`.
+    #[test]
+    fn sg131_extrae_solo_sesiones_reales() {
+        let texto = "[taller-cpu] gpu-a | Hardware: cpu\n[colab] Session READY.\n[taller-cpu-2] gpu-b | Hardware: cpu\n";
+        assert_eq!(extraer_nombres_sesiones(texto), vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned()]);
+    }
+
+    /// SG-131: sesion no listada se salta; sin lista fiable no se bloquea a nadie.
+    #[test]
+    fn sg131_sesion_no_viva_se_salta_y_sin_lista_pasa() {
+        let mut w = TrabajadorOverflow::default();
+        w.tipo = "colab".into();
+        w.maquina = "taller-cpu-3".into();
+        let vivas = Some(vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned()]);
+        assert!(!sesion_viva_ok(&w, &vivas));
+        assert!(sesion_viva_ok(&w, &None));
+        w.maquina = "taller-cpu-2".into();
+        assert!(sesion_viva_ok(&w, &vivas));
+        w.tipo = "freestyle".into();
+        w.maquina = "lo-que-sea".into();
+        assert!(sesion_viva_ok(&w, &vivas), "las cajas no pasan por el filtro de sesiones");
+    }
+
+    /// SG-131: tras infra en un worker, solo hay reintento si queda otro viable sin probar.
+    #[test]
+    fn sg131_hay_otro_worker_viable() {
+        let mk = |id: &str, maq: &str| TrabajadorOverflow { id: id.into(), tipo: "colab".into(), maquina: maq.into(), ..Default::default() };
+        let ws = vec![mk("colab-1", "taller-cpu"), mk("colab-2", "taller-cpu-2"), mk("colab-3", "taller-cpu-3")];
+        let vivas = Some(vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned()]);
+        assert!(hay_otro_worker_viable(&ws, &[], "colab-1", &vivas));
+        assert!(!hay_otro_worker_viable(&ws, &["colab-2".to_owned()], "colab-1", &vivas), "colab-3 no vive: no es viable");
+    }
 }

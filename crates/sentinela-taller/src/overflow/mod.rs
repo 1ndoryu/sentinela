@@ -22,6 +22,9 @@ use cajas::ejecutar_en_caja;
 #[cfg(test)]
 use cajas::extraer_disponible;
 use estado::{anota_cuota_agotada, anota_resultado, en_cooldown, registrar, registrar_probe_66, registrar_suelto, sanitiza_segmento, ultimo_worker_colab_de, TelemetriaColab, Slot};
+pub(crate) use estado::{debe_reintentar_pool, resumen_saltados, titular_cm_heavy};
+#[cfg(test)]
+use estado::titular_de;
 use hermanas::{hermanas_de, hermanas_no_soportadas};
 
 /// Código dedicado de sentinela heavy en modo sin-espera: taller ocupado y desbordable.
@@ -39,32 +42,12 @@ pub(crate) enum Clase {
     CuotaAgotada,
 }
 
-/// SG-111: el infra de una caja (freestyle/instabox) si abre cooldown; el de Colab no
-/// (SG-81: ahi se recrea la sesion y se reintenta en el acto, sin quemar el cupo de fallos).
-fn infra_cuenta_para_cooldown(tipo: &str) -> bool {
-    tipo != "colab"
-}
-
-/// SG-108: presupuesto del reintento del pool en cargo (0 = un solo intento).
-pub(crate) fn debe_reintentar_pool(transcurrido_s: u64, bound_s: u64) -> bool {
-    bound_s > 0 && transcurrido_s < bound_s
-}
-
-/// SG-108/SG-109: una linea con los motivos de salto del ultimo despacho, para el aviso final.
-pub(crate) fn resumen_saltados(saltados: &[String]) -> String {
-    if saltados.is_empty() { "sin detalle".to_owned() } else { saltados.join("; ") }
-}
-
-/// SG-109: titular de cm-heavy en la 66 (PID/proyecto/cmd/tiempo) para nombrarlo al agotar el pool.
-pub(crate) fn titular_cm_heavy(ctx: &Contexto) -> String {
-    match transporte::correr(&ctx.ajustes.host, "~/.local/bin/sentinela cola 2>/dev/null", &[], &ctx.ajustes) {
-        Ok(s) => titular_de(&s.stdout).unwrap_or_else(|| "sin titular legible".to_owned()),
-        Err(_) => "cola no consultable".to_owned(),
-    }
-}
-
-fn titular_de(texto: &str) -> Option<String> {
-    texto.lines().find_map(|l| l.trim().strip_prefix("titular:").map(|t| t.trim().to_owned()))
+/// SG-131 (revierte SG-111): el infra de Colab tambien abre cooldown. SG-81 recrea la sesion
+/// y reintenta una vez en el acto; si aun asi es infra, cuenta como fallo: tras
+/// `cooldown_fallos` seguidos el worker entra en backoff en vez de reintentarse en cada despacho
+/// (sesiones inexistentes ya se filtran antes, SG-131).
+fn infra_cuenta_para_cooldown(_tipo: &str) -> bool {
+    true
 }
 
 pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> Option<anyhow::Result<i32>> {
@@ -114,8 +97,16 @@ pub(crate) fn despachar_con_resumen(ctx: &Contexto, plan: &Plan, orden_sin_esper
         if let Some(pos) = roster.iter().position(|w| w.id == pref && w.tipo == "colab") { let w = roster.remove(pos); roster.insert(0, w); }
     }
     let cmd_txt = plan.args.join(" ");
+    // SG-131: sesiones Colab vivas consultadas una vez por despacho; sin sesion viva se salta
+    // al trabajador en vez de pagar sus dos intentos de recreacion (17 min medidos en la auditoria).
+    let vivas = if roster.iter().any(|w| w.tipo == "colab") { colab_cli::nombres_sesiones_vivas(&ctx.ajustes) } else { None };
     for w in roster {
         if !apto_trabajador(w, plan) { continue; }
+        if !colab_cli::sesion_viva_ok(w, &vivas) {
+            registrar(w, plan, "saltado-sin-sesion", TelemetriaColab::de(0));
+            saltados.push(format!("{}:sin-sesion", w.id));
+            continue;
+        }
         if en_cooldown(&w.id) { registrar(w, plan, "saltado-cooldown", TelemetriaColab::de(0)); saltados.push(format!("{}:cooldown", w.id)); continue; }
         let Some(_slot) = Slot::tomar_con_dueno(&w.id, &plan.id, &cmd_txt) else {
             // SG-110: el salto nombra al dueno del slot (pid/proyecto/cmd/hace cuanto).
@@ -135,7 +126,7 @@ pub(crate) fn despachar_con_resumen(ctx: &Contexto, plan: &Plan, orden_sin_esper
                 return (Some(Ok(n)), saltados);
             }
             Ok(Clase::Infra) => {
-                // SG-111: el infra de caja (freestyle/instabox) si abre cooldown; el de Colab no (SG-81).
+                // SG-131: el infra abre cooldown en todo trabajador (Colab ya reintento con sesion recreada).
                 if infra_cuenta_para_cooldown(&w.tipo) { anota_resultado(&w.id, false, cfg.cooldown_fallos, cfg.cooldown_s); }
                 // SG-81: Infra no suma al cooldown (la sesión ya se recreó y reintentó una vez);
                 // el cooldown queda para fallos de código/cuota, no para la VM.
@@ -377,7 +368,7 @@ fn ruta_tar_temporal(ctx: &Contexto, nombre: &str) -> PathBuf {
     let limpio = sanitiza_segmento(nombre);
     if crate::ram::sesion_activa(&ctx.taller.local_ram) {
         let dir = PathBuf::from(&ctx.taller.local_ram.letra).join("tmp");
-        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir); // si falla, la ruta tmp bajo R: simplemente no existe todavia
         return crate::ruta::dentro(&dir, &limpio);
     }
     crate::ruta::dentro(&std::env::temp_dir(), &limpio)
@@ -492,7 +483,7 @@ fn sg90_decision_de_ruta_etapas() {
     fn sg111_infra_de_caja_si_cuenta_para_cooldown() {
         assert!(super::infra_cuenta_para_cooldown("freestyle"));
         assert!(super::infra_cuenta_para_cooldown("instabox"));
-        assert!(!super::infra_cuenta_para_cooldown("colab"));
+        assert!(super::infra_cuenta_para_cooldown("colab"), "SG-131: colab infra tambien cuenta tras recrear y reintentar");
     }
 
     #[test]
