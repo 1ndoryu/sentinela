@@ -26,7 +26,7 @@ static FLAG_C: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r#"(?i)(["'\s]|^)-c(["'\s,)\]]|$)|-command\b|/c(["'\s,)]|$)"#)
 });
 static INTERPOLACION: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    apoyo::compilar(r"(\$\{|\+\s*[a-zA-Z_$]|format!|\.arg\([^)]*[a-zA-Z_])")
+    apoyo::compilar(r"(\$\{|\+\s*[a-zA-Z_$]|format!|\.arg\(\s*[a-zA-Z_])")
 });
 
 pub struct ShellInterpolado;
