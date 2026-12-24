@@ -1,7 +1,9 @@
 /*! `block-en-async-rs`: bloqueo del hilo del ejecutor dentro de una función async.
 
-[por que] `block_on` o `thread::sleep` detienen todas las tareas de ese hilo, no solo la que
-duerme. Si de verdad hace falta, `spawn_blocking` lo declara y esta regla lo respeta. */
+[por que] `block_on`, `thread::sleep`, la E/S sincrona de `std::fs`, esperar un
+proceso con `Command` o un cliente `reqwest::blocking` detienen todas las tareas de
+ese hilo, no solo la que espera. Si de verdad hace falta, `spawn_blocking` lo declara
+y esta regla lo respeta (SG-126: cuerpo multilinea exento entero desde SG-123). */
 
 use std::sync::LazyLock;
 
@@ -13,7 +15,12 @@ use crate::reglas::apoyo;
 use crate::vista::Vista;
 
 static BLOQUEO: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    apoyo::compilar(r"(\bblock_on\s*\(|std::thread::sleep\s*\(|\bthread::sleep\s*\()")
+    // SG-126: std::fs sincrono (llamadas), reqwest::blocking y Command::output/status directos.
+    apoyo::compilar(r"(\bblock_on\s*\(|std::thread::sleep\s*\(|\bthread::sleep\s*\(|\bstd::fs::(read|write|read_to_string|read_to_end|remove_file|remove_dir|remove_dir_all|create_dir|create_dir_all|rename|copy|metadata|canonicalize|hard_link|symlink_metadata)\s*\(|reqwest::blocking::|\bCommand::(output|status)\s*\()")
+});
+/// SG-126: `.output()`/`.status()` de un `Command` se reconocen por la ventana previa.
+static SALIDA_DE_PROCESO: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    apoyo::compilar(r"\.(output|status)\s*\(\s*\)")
 });
 static HAY_ASYNC: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r"\basync\s+(fn|move|block)\b")
@@ -89,24 +96,27 @@ impl Regla for BlockEnAsync {
     fn descripcion(&self) -> &'static str { "Bloqueo del ejecutor dentro de una función async" }
 
     fn analizar(&self, ruta: &str, vista: &Vista) -> Vec<Hallazgo> {
-        let (Some(bloqueo), Some(es_async)) = (BLOQUEO.as_ref(), HAY_ASYNC.as_ref()) else { return Vec::new() };
-        if !es_async.is_match(&vista.codigo) { return Vec::new(); }
+        let (Some(bloqueo), Some(es_async), Some(salida)) = (BLOQUEO.as_ref(), HAY_ASYNC.as_ref(), SALIDA_DE_PROCESO.as_ref()) else { return Vec::new() };
+        if !es_async.is_match(&vista.codigo) { return Vec::new() };
         let e = vista.estructura(ruta);
         let dentro_async = lineas_en_async(&vista.codigo, es_async);
         let en_spawn = lineas_en_spawn_blocking(&vista.codigo);
-        vista.codigo.split('\n').enumerate()
-            .filter(|(i, l)| {
-                let ln = i + 1;
-                if apoyo::es_definicion_de_patron(l) { return false; }
-                !e.en_test(ln)
-                    && dentro_async.get(*i).copied().unwrap_or(false)
-                    && bloqueo.is_match(l)
-                    && !en_spawn.get(*i).copied().unwrap_or(false)
-                    && !apoyo::suprimida(ruta, vista, self.nombre(), ln)
-            })
-            .map(|(i, _)| Hallazgo::nuevo(self.nombre(), ruta, i + 1,
-                "bloquea el hilo del ejecutor; usa `.await` o `spawn_blocking`"))
-            .collect()
+        let lineas: Vec<&str> = vista.codigo.split('\n').collect();
+        let mut salida_h = Vec::new();
+        for (i, l) in lineas.iter().enumerate() {
+            let ln = i + 1;
+            if apoyo::es_definicion_de_patron(l) || e.en_test(ln) { continue; }
+            if !dentro_async.get(i).copied().unwrap_or(false) { continue; }
+            if en_spawn.get(i).copied().unwrap_or(false) { continue; }
+            // SG-126: `.output()`/`.status()` a secas solo cuentan si salen de un Command cercano.
+            let es_salida = salida.is_match(l) && !l.contains("tokio::process")
+                && (0..=3).any(|k| i >= k && lineas[i - k].contains("Command::new"));
+            if !bloqueo.is_match(l) && !es_salida { continue; }
+            if apoyo::suprimida(ruta, vista, self.nombre(), ln) { continue; }
+            salida_h.push(Hallazgo::nuevo(self.nombre(), ruta, ln,
+                "bloquea el hilo del ejecutor; usa `.await` (tokio::fs/process) o `spawn_blocking`"));
+        }
+        salida_h
     }
 }
 
@@ -128,6 +138,26 @@ mod pruebas {
         let fuente = "async fn tarea() {\n    tokio::task::spawn_blocking(|| {\n        std::thread::sleep(d);\n    }).await;\n}\n";
         let vista = Vista::nueva(Lenguaje::Rust, fuente.to_owned());
         assert!(BlockEnAsync.analizar("a.rs", &vista).is_empty(), "el sleep va en un hilo declarado");
+    }
+
+    /// SG-126: std::fs, Command::output en cadena y reqwest::blocking disparan en async;
+    /// tokio::fs, tokio::process y spawn_blocking multilinea no.
+    #[test]
+    fn sg126_bloqueo_ampliado_en_async_dispara() {
+        let fs = "async fn t() {\n    let b = std::fs::read(ruta);\n}\n";
+        assert_eq!(BlockEnAsync.analizar("a.rs", &Vista::nueva(Lenguaje::Rust, fs.to_owned())).len(), 1);
+        let cmd = "async fn t() {\n    let s = Command::new(\"ffmpeg\")\n        .args([\"-i\", x])\n        .output();\n}\n";
+        let h = BlockEnAsync.analizar("a.rs", &Vista::nueva(Lenguaje::Rust, cmd.to_owned()));
+        assert_eq!(h.len(), 1, "{h:?}");
+        assert_eq!(h[0].linea, 4);
+        let blocking = "async fn t() {\n    let c = reqwest::blocking::Client::new();\n}\n";
+        assert_eq!(BlockEnAsync.analizar("a.rs", &Vista::nueva(Lenguaje::Rust, blocking.to_owned())).len(), 1);
+        let tokio_fs = "async fn t() {\n    let b = tokio::fs::read(ruta).await;\n}\n";
+        assert!(BlockEnAsync.analizar("a.rs", &Vista::nueva(Lenguaje::Rust, tokio_fs.to_owned())).is_empty());
+        let en_spawn = "async fn t() {\n    tokio::task::spawn_blocking(|| {\n        let b = std::fs::read(ruta);\n    }).await;\n}\n";
+        assert!(BlockEnAsync.analizar("a.rs", &Vista::nueva(Lenguaje::Rust, en_spawn.to_owned())).is_empty());
+        let fuera = "fn t() {\n    let b = std::fs::read(ruta);\n}\nasync fn u() {}\n";
+        assert!(BlockEnAsync.analizar("a.rs", &Vista::nueva(Lenguaje::Rust, fuera.to_owned())).is_empty());
     }
 
     #[test]

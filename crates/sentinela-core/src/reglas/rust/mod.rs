@@ -2,6 +2,7 @@
 
 pub mod axum_ruta_sintaxis;
 pub mod block_en_async;
+pub mod cliente_http_por_llamada;
 pub mod clone_bajo_lock;
 pub mod handler_accede_bd;
 pub mod higiene_cargo;

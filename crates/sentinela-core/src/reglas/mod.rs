@@ -58,6 +58,7 @@ pub const TODAS: &[&dyn Regla] = &[
     &rust::unsafe_sin_justificacion::UnsafeSinJustificacion,
     &rust::panico_en_produccion::PanicoEnProduccion,
     &rust::resultado_ignorado::ResultadoIgnorado,
+    &rust::cliente_http_por_llamada::ClienteHttpPorLlamada,
     // TypeScript / React
     &ts::estilo::any_explicito::AnyExplicito,
     &ts::estilo::non_null_assertion::NonNullAssertion,
