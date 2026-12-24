@@ -56,7 +56,8 @@ impl Regla for ShellInterpolado {
             let hasta = (i + 6).min(lineas.len());
             let ventana = lineas[desde..hasta].join("\n");
             let ancla = shell.is_match(l) || l.contains("Command::new(");
-            // SG-121: un mismo constructo multilinea no se cuenta dos veces (Command::new y su shell).`n            let ancla_nueva = ancla && ln - ultima_ancla > 5;
+            // SG-121: un mismo constructo multilinea no se cuenta dos veces (Command::new y su shell).
+            let ancla_nueva = ancla && ln - ultima_ancla > 5;
             if ancla { ultima_ancla = ln; }
             let peligrosa = ancla_nueva && shell.is_match(&ventana) && flag_c.is_match(&ventana) && interp.is_match(&ventana) && !ventana.contains("sh_quote(");
             if bypass || peligrosa {
