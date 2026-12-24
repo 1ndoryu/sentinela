@@ -119,7 +119,7 @@ fn escanear_linea(linea: &str, pila: &mut Vec<Vec<String>>, ruta: &str, ln: usiz
 /// Si tras la cadena hay `:`, es una clave del objeto actual: se registra y se avisa si duplica.
 fn registrar_si_clave(chars: &[char], k: usize, nombre: String, pila: &mut Vec<Vec<String>>, ruta: &str, ln: usize, salida: &mut Vec<Hallazgo>) {
     if k >= chars.len() || chars[k] != ':' || nombre.is_empty() { return; }
-    let scope = pila.last_mut().expect("scope raiz");
+    let Some(scope) = pila.last_mut() else { return }; // la raiz nunca se vacia (guarda len>1)
     if scope.contains(&nombre) {
         salida.push(aviso(ruta, ln, "clave JSON duplicada en el mismo objeto"));
     } else { scope.push(nombre); }
