@@ -95,12 +95,19 @@ fn eficiencia(raiz: &Path, ruta: &str, texto: &str) -> Vec<Hallazgo> {
         .and_then(|d| d.get("opt-level")).is_some_and(|v| v.as_integer().is_some_and(|n| n >= 1) || matches!(v.as_str(), Some("s" | "z")));
     if !deps_ok { aviso("perfil dev sin `[profile.dev.package.\"*\"] opt-level = 1`: las dependencias compilan sin optimizar"); }
     if let Some(release) = perfil("release") {
-        let fat = release.get("lto").and_then(|l| l.as_str()) == Some("fat");
+        // SG-119: `lto = true` equivale a fat en cargo.
+        let fat = release.get("lto").is_some_and(|l| l.as_bool() == Some(true) || l.as_str() == Some("fat"));
+        let cgu_uno = release.get("codegen-units").and_then(|c| c.as_integer()) == Some(1);
         if fat && release.get("codegen-units").is_none() {
             aviso("`lto = \"fat\"` sin `codegen-units`: OOM probable en VPS; usa `thin` y `strip`");
+        } else if fat && cgu_uno && perfil("release-rapido").is_none() {
+            aviso("`lto = \"fat\"` con `codegen-units = 1` sin `[profile.release-rapido]`: los builds normales seran lentos; crea el perfil rapido");
         }
     }
-    let resolver_ok = valor.get("workspace").and_then(|w| w.get("resolver"))
+    // SG-119: un crate suelto con edition 2021/2024 ya resuelve como 2/3 por defecto; no avisar.
+    let edicion_ok = valor.get("package").and_then(|p| p.get("edition")).and_then(|e| e.as_str())
+        .is_some_and(|e| e == "2021" || e == "2024");
+    let resolver_ok = edicion_ok || valor.get("workspace").and_then(|w| w.get("resolver"))
         .and_then(|r| r.as_str()).is_some_and(|r| r == "2" || r == "3");
     if !resolver_ok { aviso("workspace sin `resolver = \"2\"`: mezcla versiones de dependencias"); }
     if raiz.join("target").is_dir() {
@@ -241,5 +248,29 @@ mod pruebas {
         assert!(completa.iter().any(|h| h.mensaje.contains("debug")), "{completa:?}");
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&suelto);
+    }
+
+    #[test]
+    fn sg119_resolver_por_edicion_y_lto_true_fat_cgu1() {
+        let dir = temporal("sg119", "[package]\nname = \"x\"\nedition = \"2021\"\n[profile.dev]\ndebug = \"line-tables-only\"\n[profile.dev.package.\"*\"]\nopt-level = 1\n");
+        let texto = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
+        assert!(eficiencia(&dir, "Cargo.toml", &texto).is_empty(), "edition 2021 no avisa de resolver");
+        let dir24 = temporal("sg119-24", "[package]\nname = \"x\"\nedition = \"2024\"\n[profile.dev]\ndebug = \"line-tables-only\"\n[profile.dev.package.\"*\"]\nopt-level = 1\n");
+        let texto24 = std::fs::read_to_string(dir24.join("Cargo.toml")).unwrap_or_default();
+        assert!(eficiencia(&dir24, "Cargo.toml", &texto24).is_empty(), "edition 2024 no avisa de resolver");
+        let dirws = temporal("sg119-ws", "[workspace]\nmembers = [\"a\"]\n");
+        let ws = eficiencia(&dirws, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\n");
+        assert!(ws.iter().any(|h| h.mensaje.contains("resolver")), "workspace sin resolver si avisa: {ws:?}");
+        let base = "[profile.dev]\ndebug = \"line-tables-only\"\n[profile.dev.package.\"*\"]\nopt-level = 1\n[profile.release]\nlto = true\n";
+        let lto_true = eficiencia(&dir, "Cargo.toml", base);
+        assert!(lto_true.iter().any(|h| h.mensaje.contains("codegen-units")), "lto = true cuenta como fat: {lto_true:?}");
+        let cgu1 = format!("{base}codegen-units = 1\n");
+        let sin_rapido = eficiencia(&dir, "Cargo.toml", &cgu1);
+        assert!(sin_rapido.iter().any(|h| h.mensaje.contains("release-rapido")), "fat+cgu1 sin release-rapido avisa: {sin_rapido:?}");
+        let con_rapido = eficiencia(&dir, "Cargo.toml", &format!("{cgu1}[profile.release-rapido]\ninherits = \"release\"\n"));
+        assert!(!con_rapido.iter().any(|h| h.mensaje.contains("codegen-units = 1")), "con release-rapido calla: {con_rapido:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir24);
+        let _ = std::fs::remove_dir_all(&dirws);
     }
 }
