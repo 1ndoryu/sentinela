@@ -1,0 +1,5 @@
+# SG-130 (P3-5): los lints unwrap_used/expect_used/panic de los crates
+# no rompen las suites: en tests estan permitidos.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
