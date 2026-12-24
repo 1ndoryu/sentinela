@@ -76,8 +76,8 @@ fn informe_remoto(host: &str, u: &crate::config::UmbralesDisco) -> Result<Vec<Co
                  echo colab_cu=$(PATH=\"$HOME/.local/bin:$PATH\" PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring colab usage 2>/dev/null | tr '\\n' '|' | sed 's/|$//' || echo sin-datos); \
 
                  echo ram_mb=$(free -m | awk '/^Mem:/ {print $7}' 2>/dev/null); \
-                 echo mutagen=$(pgrep -c mutagen-agent 2>/dev/null || echo 0); \
-                 echo bucles=$(pgrep -u dev -f 'bash -c ([u]ntil|[w]hile).*sleep' 2>/dev/null | wc -l); \
+                 echo mutagen=$(pgrep mutagen-agent 2>/dev/null | wc -l); \
+                 echo bucles=$(pgrep -u dev -f 'bash [-]c ([u]ntil|[w]hile).*sleep' 2>/dev/null | wc -l); \
                  echo lentos=$(test -f ~/.local/share/cm-heavy/esperas.log && tail -n 200 ~/.local/share/cm-heavy/esperas.log | awk '/estado=fin/ { for(i=1;i<=NF;i++) if ($i ~ /^espera=[0-9]+s$/) { s=$i; gsub(/[^0-9]/,\"\",s); if (s+0 >= 300) c++ } } END { print c+0 }' || echo 0)";
     let orden = orden.replace("__VENTANA__", &u.lentos_ventana.to_string()).replace("__MIN_S__", &u.lentos_min_s.to_string());
     let salida = std::process::Command::new(crate::transporte::cliente())
@@ -147,6 +147,50 @@ fn imprimir(lista: &[Comprobacion], json: bool) {
 }
 
 /// `sentinela problemas [--proyecto <id>] [--json]`: `0` limpio, `1` problemas, `2` no se pudo mirar.
+/// SG-127 (informativo): duplicados pesados en Cargo.lock y falta de [lints.clippy].
+/// Categoria `cargo-lock`: se lista en `problemas` sin contar como hallazgo bloqueante.
+fn revisar_cargo_lock(raiz: &Path) -> Vec<(String, String)> {
+    let mut salida = Vec::new();
+    if let Ok(lock) = std::fs::read_to_string(raiz.join("Cargo.lock")) {
+        for detalle in duplicados_pesados(&lock) { salida.push(("cargo-lock".into(), detalle)); }
+    }
+    if let Ok(manifiesto) = std::fs::read_to_string(raiz.join("Cargo.toml")) {
+        if !manifiesto.contains("unwrap_used") && !manifiesto.contains("expect_used") {
+            salida.push(("cargo-lock".into(),
+                "sin [lints.clippy] con unwrap_used/expect_used: los panic no se vetan al compilar".into()));
+        }
+    }
+    salida
+}
+
+/// Nombres pesados con mas de una version en el lock (duplicar el grafo cuesta minutos).
+fn duplicados_pesados(lock: &str) -> Vec<String> {
+    const PESADOS: &[&str] = &["syn", "windows-sys", "reqwest", "toml", "getrandom"];
+    let mut paquetes: Vec<(String, String)> = Vec::new();
+    let mut nombre: Option<String> = None;
+    for linea in lock.lines() {
+        let texto = linea.trim();
+        if texto == "[[package]]" { nombre = None; continue; }
+        if let Some(v) = texto.strip_prefix("name = ") {
+            nombre = Some(v.trim_matches('"').to_owned());
+        } else if let Some(v) = texto.strip_prefix("version = ") {
+            if let Some(n) = &nombre { paquetes.push((n.clone(), v.trim_matches('"').to_owned())); }
+        }
+    }
+    let mut salida = Vec::new();
+    for pesado in PESADOS {
+        let mut versiones: Vec<&str> = paquetes.iter()
+            .filter(|(n, _)| n == pesado).map(|(_, v)| v.as_str()).collect();
+        versiones.sort();
+        versiones.dedup();
+        if versiones.len() > 1 {
+            salida.push(format!("{pesado} x{} versiones en Cargo.lock ({}): unifica para reducir el grafo",
+                versiones.len(), versiones.join(", ")));
+        }
+    }
+    salida
+}
+
 pub fn problemas(proyecto: Option<&str>, json: bool, area: Option<&str>) -> i32 {
     let raiz = match raiz_de(proyecto, area) {
         Ok(r) => r,
@@ -156,15 +200,24 @@ pub fn problemas(proyecto: Option<&str>, json: bool, area: Option<&str>) -> i32 
         }
     };
     let asuntos = revisar(&raiz);
+    // SG-127: lo de Cargo.lock se lista como informativo: no cuenta ni bloquea la salida.
+    let bloqueantes: Vec<&(String, String)> = asuntos.iter().filter(|(c, _)| c != "cargo-lock").collect();
+    let informativos: Vec<&(String, String)> = asuntos.iter().filter(|(c, _)| c == "cargo-lock").collect();
     if json {
         println!("{}", serde_json::to_string_pretty(&asuntos).unwrap_or_else(|_| "[]".to_owned()));
-    } else if asuntos.is_empty() {
+    } else if bloqueantes.is_empty() && informativos.is_empty() {
         println!("OK ({} sin problemas)", raiz.display());
     } else {
-        for (categoria, detalle) in &asuntos { println!("[{categoria}] {detalle}"); }
-        println!("problemas: {} ({} hallazgos)", raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), asuntos.len());
+        for (categoria, detalle) in &bloqueantes { println!("[{categoria}] {detalle}"); }
+        for (_, detalle) in &informativos { println!("[cargo-lock] {detalle}"); }
+        let nombre = raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if bloqueantes.is_empty() {
+            println!("OK ({nombre} sin problemas bloqueantes; {} informativos de Cargo.lock)", informativos.len());
+        } else {
+            println!("problemas: {nombre} ({} hallazgos)", bloqueantes.len());
+        }
     }
-    if asuntos.is_empty() { 0 } else { 1 }
+    if bloqueantes.is_empty() { 0 } else { 1 }
 }
 
 fn raiz_de(proyecto: Option<&str>, area: Option<&str>) -> Result<PathBuf> {
@@ -217,6 +270,7 @@ pub fn revisar(raiz: &Path) -> Vec<(String, String)> {
         salida.push(("rust".into(), "`target/` dentro del árbol: usa un target fuera o ignóralo".into()));
     }
     { let f = ficha_de(raiz); let id = f.as_ref().map(|x| x.id.clone()).unwrap_or_default(); salida.extend(hallazgos_config(f.as_ref(), raiz, &ignores_de(&id))); }
+    salida.extend(revisar_cargo_lock(raiz));
     salida
 }
 
@@ -273,6 +327,16 @@ mod pruebas {
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::create_dir_all(&dir);
         dir
+    }
+
+    /// SG-127: duplicados pesados se nombran; el lock limpio calla.
+    #[test]
+    fn sg127_duplicados_pesados_del_lock() {
+        let lock = "[[package]]\nname = \"syn\"\nversion = \"1.0.0\"\n[[package]]\nname = \"syn\"\nversion = \"2.0.0\"\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\n[[package]]\nname = \"serde\"\nversion = \"1.0.1\"\n";
+        let d = duplicados_pesados(lock);
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(d[0].starts_with("syn x2"));
+        assert!(duplicados_pesados("[[package]]\nname = \"syn\"\nversion = \"2.0.0\"\n").is_empty());
     }
 
     #[test]

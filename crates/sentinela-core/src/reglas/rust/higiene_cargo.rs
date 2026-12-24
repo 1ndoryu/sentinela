@@ -124,6 +124,51 @@ fn eficiencia(raiz: &Path, ruta: &str, texto: &str) -> Vec<Hallazgo> {
     salida
 }
 
+/// SG-127: dependencias que inflan el grafo o atan la compilacion al sistema anfitrion.
+/// `tokio = full` y `reqwest` con defaults (native-tls/OpenSSL) se avisan al tocar el manifiesto.
+fn dependencias_peligrosas(ruta: &str, texto: &str) -> Vec<Hallazgo> {
+    let mut salida = Vec::new();
+    let Ok(valor) = texto.parse::<toml::Value>() else { return salida };
+    let mut tablas: Vec<&toml::Value> = Vec::new();
+    for clave in ["dependencies", "dev-dependencies", "build-dependencies"] {
+        if let Some(t) = valor.get(clave) { tablas.push(t); }
+    }
+    if let Some(targets) = valor.get("target").and_then(toml::Value::as_table) {
+        for cfg in targets.values() {
+            for clave in ["dependencies", "dev-dependencies", "build-dependencies"] {
+                if let Some(t) = cfg.get(clave) { tablas.push(t); }
+            }
+        }
+    }
+    let linea_de = |nombre: &str| -> usize {
+        texto.lines().position(|l| l.trim_start().starts_with(nombre)).map_or(1, |i| i + 1)
+    };
+    for tabla in tablas {
+        let Some(deps) = tabla.as_table() else { continue };
+        if let Some(tokio) = deps.get("tokio") {
+            let full = tokio.get("features").and_then(toml::Value::as_array)
+                .is_some_and(|fs| fs.iter().any(|f| f.as_str() == Some("full")));
+            if full {
+                salida.push(Hallazgo::nuevo(NOMBRE, ruta, linea_de("tokio"),
+                    "`tokio = full` compila todo el runtime: pide solo las features usadas"));
+            }
+        }
+        if let Some(req) = deps.get("reqwest") {
+            let sin_default = req.get("default-features").and_then(toml::Value::as_bool) == Some(false);
+            let nativo = req.get("features").and_then(toml::Value::as_array)
+                .is_some_and(|fs| fs.iter().any(|f| f.as_str() == Some("native-tls")));
+            if nativo {
+                salida.push(Hallazgo::nuevo(NOMBRE, ruta, linea_de("reqwest"),
+                    "`reqwest` con native-tls: usa rustls-tls para no arrastrar OpenSSL del sistema"));
+            } else if !sin_default {
+                salida.push(Hallazgo::nuevo(NOMBRE, ruta, linea_de("reqwest"),
+                    "`reqwest` con features por defecto: usa `default-features = false` + rustls-tls"));
+            }
+        }
+    }
+    salida
+}
+
 /// Los hallazgos de un manifiesto concreto, en el formato común.
 fn revisar(ruta: &str, texto: &str) -> Vec<Hallazgo> {
     let mut salida = Vec::new();
@@ -149,12 +194,27 @@ fn revisar(ruta: &str, texto: &str) -> Vec<Hallazgo> {
             salida.push(Hallazgo::nuevo(NOMBRE, ruta, ln, "`path` sale del workspace; declara la dependencia arriba"));
         }
     }
+    salida.extend(dependencias_peligrosas(ruta, texto));
     salida
 }
 
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    /// SG-127: tokio full y reqwest default/native-tls avisan; rustls con defaults fuera no.
+    #[test]
+    fn sg127_tokio_full_y_reqwest_default_avisan() {
+        let texto = "[dependencies]\ntokio = { version = \"1\", features = [\"full\"] }\nreqwest = \"0.12\"\n";
+        let h = dependencias_peligrosas("Cargo.toml", texto);
+        assert_eq!(h.len(), 2, "{h:?}");
+        let bien = "[dependencies]\ntokio = { version = \"1\", features = [\"rt-multi-thread\", \"macros\"] }\nreqwest = { version = \"0.12\", default-features = false, features = [\"rustls-tls\"] }\n";
+        assert!(dependencias_peligrosas("Cargo.toml", bien).is_empty());
+        let nativo = "[dependencies]\nreqwest = { version = \"0.12\", features = [\"native-tls\"] }\n";
+        let h = dependencias_peligrosas("Cargo.toml", nativo);
+        assert_eq!(h.len(), 1);
+        assert!(h[0].mensaje.contains("native-tls"));
+    }
 
     #[test]
     fn marca_version_abierta_git_sin_revision_y_path_externo() {
