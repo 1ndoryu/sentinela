@@ -41,6 +41,7 @@ pub const TODAS: &[&dyn Regla] = &[
     &seguridad::n_plus_1::NPlus1Query,
     &seguridad::toctou_select_insert::ToctouSelectInsert,
     &seguridad::shell_interpolado::ShellInterpolado,
+    &seguridad::shell_remoto_interpolado::ShellRemotoInterpolado,
     &seguridad::html_sin_sanitizar::HtmlSinSanitizar,
     &seguridad::mime_type_cliente::MimeTypeCliente,
     // Rust

@@ -26,6 +26,7 @@ pub fn de(regla: &str) -> &'static str {
         "n-plus-1-query" => "Resuelve con un solo `IN (...)` o un `JOIN` en vez de N consultas.",
         "toctou-select-insert" => "Usa `INSERT ... ON CONFLICT` o una transacción con `SERIALIZABLE`.",
         "shell-interpolado" => "Pasa los datos como argumentos separados, nunca dentro del texto de la orden.",
+        "shell-remoto-interpolado" => "Escapa cada dato con sh_quote o usa una lista blanca; nunca interpole texto remoto.",
         "html-sin-sanitizar" => "Escapa el valor o sanitízalo con la librería del proyecto.",
         "mime-type-cliente" => "No confíes en el `Content-Type` del cliente: detecta el tipo en el servidor.",
         "eval-en-codigo" => "No ejecutes texto como código: usa una tabla de operaciones permitidas o `JSON.parse`.",

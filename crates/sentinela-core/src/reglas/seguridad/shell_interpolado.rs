@@ -1,8 +1,12 @@
 /*! `shell-interpolado`: un comando de shell armado con datos.
 
-[por que exige las dos cosas] Lanzar `git status` con argumentos literales es normal; lanzar
-`sh -c` con una cadena que trae una variable es una inyección de comandos. Solo cuenta cuando hay
-shell del sistema **y** interpolación en la misma línea. */
+[por que exige las tres cosas] Lanzar `git status` con argumentos literales es normal; lanzar
+`sh -c` con una cadena que trae una variable es una inyeccion de comandos. Solo cuenta cuando hay
+shell del sistema, flag de interpretacion (`-c`/`-Command`/`/C`) e interpolacion en la misma ventana.
+
+SG-121: la ventana cubre varias lineas (un `Command::new(` multilinea), el ancla ya no exige el
+nombre al final de la linea (perdia `powershell`/`pwsh`), `-ExecutionPolicy Bypass` dispara por si
+solo y `sh_quote(...)` exime. */
 
 use std::sync::LazyLock;
 
@@ -13,12 +17,14 @@ use crate::regla::{Familia, Regla};
 use crate::reglas::apoyo;
 use crate::vista::Vista;
 
-/// El binario de shell aparece en la línea, con o sin ruta (`"sh"`, `/bin/bash`, `cmd.exe`).
+/// El binario de shell en cualquier posicion de la ventana: cadena entrecomillada o palabra.
 static SHELL_SISTEMA: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    apoyo::compilar(r#"(?i)["'/(]?(sh|bash|dash|zsh|cmd(\.exe)?|powershell|pwsh)["')]?$|["'](sh|bash|cmd)"#)
+    apoyo::compilar(r#"(?i)(["'][^"']*\b(sh|bash|dash|zsh|powershell|pwsh|cmd(\.exe)?)\b[^"']*["']|\b(sh|bash|dash|zsh|powershell|pwsh)\b)"#)
 });
-/// El flag `-c`: la cadena que se interpreta como programa.
-static FLAG_C: LazyLock<Option<Regex>> = LazyLock::new(|| apoyo::compilar(r#"(?i)["']?-c["']?"#));
+/// El flag que interpreta la cadena como programa: `-c`, `-Command` o `/C`.
+static FLAG_C: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    apoyo::compilar(r#"(?i)(["'\s]|^)-c(["'\s,)\]]|$)|-command\b|/c(["'\s,)]|$)"#)
+});
 static INTERPOLACION: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r"(\$\{|\+\s*[a-zA-Z_$]|format!|\.arg\([^)]*[a-zA-Z_])")
 });
@@ -37,18 +43,49 @@ impl Regla for ShellInterpolado {
             return Vec::new();
         };
         let e = vista.estructura(ruta);
-        vista.con_cadenas.split('\n').enumerate()
-            .filter(|(i, l)| {
-                let ln = i + 1;
-                if apoyo::es_definicion_de_patron(l) { return false; }
-                !e.en_test(ln)
-                    && shell.is_match(l)
-                    && flag_c.is_match(l)
-                    && interp.is_match(l)
-                    && !apoyo::suprimida(ruta, vista, self.nombre(), ln)
-            })
-            .map(|(i, _)| Hallazgo::nuevo(self.nombre(), ruta, i + 1,
-                "shell con datos interpolados; pasa argumentos separados o usa una allowlist"))
-            .collect()
+        let lineas: Vec<&str> = vista.con_cadenas.split('\n').collect();
+        let mut salida = Vec::new();
+        let mut ultima_ancla = 0usize;
+        for (i, l) in lineas.iter().enumerate() {
+            let ln = i + 1;
+            if apoyo::es_definicion_de_patron(l) || e.en_test(ln) { continue; }
+            if apoyo::suprimida(ruta, vista, self.nombre(), ln) { continue; }
+            let baja = l.to_ascii_lowercase();
+            let bypass = baja.contains("-executionpolicy") && baja.contains("bypass");
+            let desde = i.saturating_sub(2);
+            let hasta = (i + 6).min(lineas.len());
+            let ventana = lineas[desde..hasta].join("\n");
+            let ancla = shell.is_match(l) || l.contains("Command::new(");
+            // SG-121: un mismo constructo multilinea no se cuenta dos veces (Command::new y su shell).`n            let ancla_nueva = ancla && ln - ultima_ancla > 5;
+            if ancla { ultima_ancla = ln; }
+            let peligrosa = ancla_nueva && shell.is_match(&ventana) && flag_c.is_match(&ventana) && interp.is_match(&ventana) && !ventana.contains("sh_quote(");
+            if bypass || peligrosa {
+                salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln,
+                    "shell con datos interpolados; pasa argumentos separados o usa una allowlist"));
+            }
+        }
+        salida
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn cuenta(texto: &str) -> usize {
+        ShellInterpolado.analizar("a.rs", &Vista::nueva(crate::lenguaje::Lenguaje::Rust, texto.to_owned())).len()
+    }
+
+    /// SG-121: multilinea, powershell/-Command, /C y ExecutionPolicy Bypass disparan; literal y sh_quote pasan.
+    #[test]
+    fn sg121_multilinea_powershell_y_bypass_disparan() {
+        assert_eq!(cuenta("let c = Command::new(\"powershell\").arg(\"-Command\").arg(format!(\"Get-Date {x}\"));\n"), 1);
+        assert_eq!(cuenta("let c = Command::new(\n    \"sh\",\n).arg(\"-c\").arg(format!(\"ls {d}\"));\n"), 1);
+        assert_eq!(cuenta("let c = Command::new(\"pwsh\").arg(\"/C\").arg(format!(\"ls {d}\"));\n"), 1);
+        assert_eq!(cuenta("let c = Command::new(\"powershell\").arg(\"-ExecutionPolicy\").arg(\"Bypass\");\n"), 1);
+        assert_eq!(cuenta("let c = Command::new(\"git\").arg(\"status\");\n"), 0);
+        assert_eq!(cuenta("let c = Command::new(\"sh\").arg(\"-c\").arg(\"ls -la\");\n"), 0);
+        assert_eq!(cuenta("let c = Command::new(\"sh\").arg(\"-c\").arg(format!(\"ls {}\", sh_quote(d)));\n"), 0);
     }
 }
