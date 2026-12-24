@@ -339,7 +339,7 @@ mod pruebas {
 
     #[test]
     fn registrar_linea_concurrente_no_pierde_ni_mezcla() {
-        let dir = crate::ruta::dentro(&std::env::temp_dir(), &format!("sentinela-overflow-{}", std::process::id()));
+        let dir = crate::ruta::dentro(&std::env::temp_dir(), format!("sentinela-overflow-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir); // limpieza previa del resto de una corrida anterior del mismo pid
         assert!(std::fs::create_dir_all(&dir).is_ok());
         let ruta = dir.join("overflow.log");
