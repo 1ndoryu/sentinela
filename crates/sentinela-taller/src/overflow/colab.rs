@@ -170,7 +170,7 @@ fn correr_run_en_colab_int(
     eprintln!("[sentinela -> {} (colab) | run --colab | 0 bytes SSD]", colab_w.id);
     let mut linea_max_salida = 0usize;
     let (codigo, cola) = match salida {
-        Some(ruta) => match super::transmitir_a_fichero(cmd, ruta) { Ok((c, s, cola)) => { linea_max_salida = s.linea_max; super::resumen_salida(ruta, &s); (c, cola) } Err(_) => return 2 },
+        Some(ruta) => match super::transmitir_a_fichero(cmd, ruta, true) { Ok((c, s, cola)) => { linea_max_salida = s.linea_max; super::resumen_salida(ruta, &s); (c, cola) } Err(_) => return 2 },
         None => match super::transmitir(cmd) { Ok(v) => v, Err(_) => return 2 },
     };
     super::creditos::guardar_colab_si_presente(&cola);

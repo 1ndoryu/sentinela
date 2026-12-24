@@ -315,7 +315,7 @@ fn correr_run_66_con_salida(ctx: &Contexto, orden: &str, ruta_out: &str, id: &st
     let mut cmd = std::process::Command::new(sentinela_taller::transporte::cliente());
     cmd.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", &ctx.ajustes.host, orden]);
     let inicio = std::time::Instant::now();
-    let (codigo, stats) = match sentinela_taller::overflow::transmitir_a_fichero(cmd, ruta) {
+    let (codigo, stats) = match sentinela_taller::overflow::transmitir_a_fichero(cmd, ruta, false) {
         Ok((c, stats, _cola)) => (c, stats),
         Err(e) => { eprintln!("sentinela: {e}"); return 2; }
     };

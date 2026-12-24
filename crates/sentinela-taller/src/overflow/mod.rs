@@ -391,25 +391,6 @@ mod pruebas {
         assert_eq!(stats.bytes, 26);
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn sg115_transmitir_a_fichero_linea_gigante() {
-        let dir = std::env::temp_dir().join(format!("sentinela-sg115-{}", std::process::id()));
-        assert!(std::fs::create_dir_all(&dir).is_ok());
-        let destino = dir.join("salida.txt");
-        let mut cmd = Command::new("sh");
-        cmd.args(["-c", "printf 'ok\\n'; head -c 1960000 /dev/zero | tr '\\0' 'x'; printf '\\nfin\\n'"] );
-        let res = transmitir_a_fichero(cmd, &destino);
-        assert!(res.is_ok());
-        if let Ok((codigo, stats, _cola)) = &res {
-            assert_eq!(*codigo, 0);
-            assert_eq!(stats.linea_max, 1_960_000);
-            assert!(stats.bytes > 1_960_000);
-        }
-        let contenido = std::fs::read(&destino).unwrap_or_default();
-        assert_eq!(contenido.len(), 1_960_000 + 8);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
     use super::*;
 
     #[test]

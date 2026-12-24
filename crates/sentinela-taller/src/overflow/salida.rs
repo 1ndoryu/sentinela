@@ -45,13 +45,27 @@ pub(crate) fn transmitir(mut cmd: Command) -> anyhow::Result<(i32, String)> {
     Ok((codigo, cola.into_iter().collect::<Vec<_>>().join("\n")))
 }
 
-/// SG-115: como transmitir pero escribiendo la salida completa a un fichero (streaming) y
-/// sin imprimirla; devuelve codigo, estadisticas y la cola corta para clasificar.
-pub fn transmitir_a_fichero(mut cmd: Command, ruta: &std::path::Path) -> anyhow::Result<(i32, StatsSalida, String)> {
+/// SG-115 + SG-135: como transmitir pero escribiendo la salida completa a un fichero
+/// (streaming) y sin imprimirla; devuelve codigo, estadisticas y la cola corta para clasificar.
+/// SG-135: el stderr tambien va al fichero (antes se perdia en la 66) y, con `limpiar`, las
+/// lineas de infraestructura de Colab (marcadores, `[colab]`, saldo) no ensucian ni cuentan.
+pub fn transmitir_a_fichero(mut cmd: Command, ruta: &std::path::Path, limpiar: bool) -> anyhow::Result<(i32, StatsSalida, String)> {
     use std::io::Write as _;
-    cmd.stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null());
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
     let mut hijo = cmd.spawn().map_err(|e| anyhow::anyhow!("no se pudo lanzar el ejecutor: {e}"))?;
     let stdout = hijo.stdout.take().ok_or_else(|| anyhow::anyhow!("sin stdout del ejecutor"))?;
+    // SG-135: el stderr se drena en un hilo (si nadie lo lee, el hijo se bloquea al llenar la tuberia).
+    let stderr = hijo.stderr.take();
+    let hilo_err = stderr.map(|e| std::thread::spawn(move || {
+        let mut lector = BufReader::new(e);
+        let mut lineas: Vec<String> = Vec::new();
+        let mut buf: Vec<u8> = Vec::new();
+        loop {
+            buf.clear();
+            match lector.read_until(b'\n', &mut buf) { Ok(0) | Err(_) => break, Ok(_) => lineas.push(String::from_utf8_lossy(&buf).into_owned()) }
+        }
+        lineas
+    }));
     if let Some(padre) = ruta.parent() { if !padre.as_os_str().is_empty() { std::fs::create_dir_all(padre)?; } }
     let mut salida = std::io::BufWriter::new(std::fs::File::create(ruta)?);
     let mut cola: std::collections::VecDeque<String> = std::collections::VecDeque::new();
@@ -63,12 +77,27 @@ pub fn transmitir_a_fichero(mut cmd: Command, ruta: &std::path::Path) -> anyhow:
         match lector.read_until(b'\n', &mut buf) {
             Ok(0) | Err(_) => break,
             Ok(_) => {
+                let l = String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']).to_owned();
+                if limpiar && super::preparacion::es_ruido_celda(&l) { continue; }
                 acumula_stats(&buf, &mut stats);
                 salida.write_all(&buf)?;
-                let l = String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']).to_owned();
                 cola.push_back(l);
                 if cola.len() > 200 { cola.pop_front(); }
             }
+        }
+    }
+    // SG-135: stderr completo al fichero tras el stdout (la intercalacion se pierde;
+    // el contenido y la causa ya no se pierden, que era el bug de la 66).
+    if let Some(hilo) = hilo_err {
+        let lineas_err = hilo.join().unwrap_or_default();
+        for linea in &lineas_err {
+            let l = linea.trim_end_matches(['\n', '\r']);
+            if limpiar && super::preparacion::es_ruido_celda(l) { continue; }
+            acumula_stats(linea.as_bytes(), &mut stats);
+            salida.write_all(linea.as_bytes())?;
+            if !linea.ends_with('\n') { salida.write_all(b"\n")?; }
+            cola.push_back(l.to_owned());
+            if cola.len() > 200 { cola.pop_front(); }
         }
     }
     salida.flush()?;
@@ -82,5 +111,55 @@ pub fn resumen_salida(ruta: &std::path::Path, stats: &StatsSalida) {
     println!("salida: bytes={} lineas={} linea_max={} sha256={} ruta={}", stats.bytes, stats.lineas, stats.linea_max, sha, ruta.display());
     if stats.linea_max > 1_000_000 {
         eprintln!("aviso: linea maxima de {} bytes; leela con 'sentinela leer {} --tail 40' (no uses Get-Content -Tail)", stats.linea_max, ruta.display());
+    }
+}
+
+
+#[cfg(test)]
+mod pruebas {
+    use std::process::Command;
+
+    use super::transmitir_a_fichero;
+
+/// SG-135: con limpiar, el fichero guarda stdout+stderr reales y ninguna linea de ruido;
+/// sin limpiar, el stderr tambien se conserva (antes se perdia en Stdio::null).
+#[test]
+fn sg135_out_conserva_stderr_y_limpia_marcadores() {
+        let dir = std::env::temp_dir().join(format!("sentinela-sg135-{}", std::process::id()));
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let script = "printf 'salida-real\\n'; printf 'error-real\\n' >&2; printf '__SENTINELA_COLAB_RC__=0\\n'; printf '[colab] Session READY.\\n'; printf 'Current balance: 560 CU\\n'";
+        for (limpiar, debe, nombre) in [(true, true, "limpio.txt"), (false, false, "sucio.txt")] {
+            let destino = dir.join(nombre);
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", script]);
+            let res = transmitir_a_fichero(cmd, &destino, limpiar);
+            assert!(res.is_ok(), "{res:?}");
+            let contenido = std::fs::read_to_string(&destino).unwrap_or_default();
+            assert!(contenido.contains("salida-real"), "{contenido}");
+            assert!(contenido.contains("error-real"), "stderr perdido: {contenido}");
+            assert_eq!(contenido.contains("__SENTINELA_COLAB_RC__"), !debe, "limpiar={limpiar}: {contenido}");
+            assert_eq!(contenido.contains("Current balance"), !debe, "limpiar={limpiar}: {contenido}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    
+    
+#[test]
+fn sg115_transmitir_a_fichero_linea_gigante() {
+        let dir = std::env::temp_dir().join(format!("sentinela-sg115-{}", std::process::id()));
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let destino = dir.join("salida.txt");
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "printf 'ok\\n'; head -c 1960000 /dev/zero | tr '\\0' 'x'; printf '\\nfin\\n'"] );
+        let res = transmitir_a_fichero(cmd, &destino, false);
+        assert!(res.is_ok());
+        if let Ok((codigo, stats, _cola)) = &res {
+            assert_eq!(*codigo, 0);
+            assert_eq!(stats.linea_max, 1_960_000);
+            assert!(stats.bytes > 1_960_000);
+        }
+        let contenido = std::fs::read(&destino).unwrap_or_default();
+        assert_eq!(contenido.len(), 1_960_000 + 8);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

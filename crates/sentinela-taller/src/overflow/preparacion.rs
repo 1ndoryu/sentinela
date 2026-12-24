@@ -3,7 +3,7 @@
 
 /// SG-139: linea de infraestructura que no es causa: marcadores de la celda, avisos `[colab]`
 /// y el bloque de saldo de `colab usage`. El stall si es causa y se conserva.
-fn es_ruido_celda(l: &str) -> bool {
+pub(super) fn es_ruido_celda(l: &str) -> bool {
     let t = l.trim();
     if t.contains("__SENTINELA_COLAB_STALL__") { return false; }
     t.contains("__SENTINELA_COLAB_")
