@@ -211,7 +211,7 @@ fn hook_claude_nivel(comando: &str, estado: &Estado, prof: u8, cwd: Option<&std:
     0
 }
 
-fn recolectar_bloqueos(texto: &str, prof: u8, salida: &mut Vec<Bloqueo>, cwd: Option<&std::path::Path>) {
+pub(super) fn recolectar_bloqueos(texto: &str, prof: u8, salida: &mut Vec<Bloqueo>, cwd: Option<&std::path::Path>) {
     for segmento in segmentos(texto) {
         let tokens = tokenizar(&segmento);
         recolectar_en_tokens(&tokens, prof, salida, cwd);
@@ -242,21 +242,34 @@ fn recolectar_en_tokens(tokens: &[String], prof: u8, salida: &mut Vec<Bloqueo>, 
             salida.push(b);
             return;
         }
-        // SG-83: con `--colab` el payload no corre en la 66: `npm ci`/`npx` están permitidos.
-        if es_colab { return; }
+        // SG-133: con `--colab` el payload se inspecciona igual (git destructivo, rm de
+        // glory-target, ssh, SENTINELA_PASAR inline); solo se eximen las reglas de carga
+        // local (SG-83: `npm ci`/`npx`/`cargo` ya no corren en el portatil ni en la 66).
         let mut del_run = Vec::new();
         recolectar_bloqueos(&sub, prof + 1, &mut del_run, cwd);
         let primero = tokenizar(&sub).first().map(|t| base(t)).unwrap_or_default();
         for mut b in del_run {
+            if es_colab && es_carga_local(&primero, &b) { continue; }
             if RED.contains(&primero.as_str()) {
                 b.motivo = format!("{primero} dentro de sentinela run está bloqueado");
                 b.sugerencia = "sentinela run -- <comando directo en la 66>".to_owned();
             } else {
-                b.motivo = b.motivo.replacen(" en el portátil", " dentro de sentinela run", 1);
+                b.motivo = b.motivo.replacen(" en el portátil", if es_colab { " dentro de sentinela run --colab" } else { " dentro de sentinela run" }, 1);
             }
             salida.push(b);
         }
     }
+}
+
+
+/// SG-133: bloqueo que solo protege la carga local (no la seguridad): en `run --colab` el
+/// trabajo ya corre remoto, asi que estos se eximen; el resto (git, ssh, rm, prod) no.
+fn es_carga_local(primero: &str, b: &Bloqueo) -> bool {
+    if super::PESADOS.contains(&primero) || matches!(primero, "npm" | "npx" | "pnpm" | "yarn") { return true; }
+    // cmake/ninja/msbuild/tauri/pytest/bun/deno son trabajo, no via paralela: su bloqueo
+    // de flujo (`directo no debe usarse fuera del flujo`) no aplica dentro de Colab.
+    matches!(primero, "cmake" | "ninja" | "msbuild" | "tauri" | "pytest" | "bun" | "deno")
+        && b.motivo.contains("fuera del flujo del taller")
 }
 
 /// SG-96: typecheck ligero permitido DENTRO de sentinela run: tsc con --noEmit (con o sin

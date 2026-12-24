@@ -176,6 +176,36 @@ fn sentinela_run_no_esconde_cargo_ni_ssh() {
     assert!(bloqueo_en_run(&vec_tokens(&["tail", "-5", "log"])).is_none());
 }
 
+/// SG-133: dentro de `run --colab` mandan las reglas de seguridad; solo pasa la carga local.
+#[test]
+fn sg133_colab_no_es_salvoconducto_y_comprobar_mira_el_payload() {
+    let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };
+    for cmd in [
+        "sentinela run --colab -- git push --force",
+        "sentinela run --colab -- git reset --hard",
+        "sentinela run --colab -- rm -rf /var/tmp/glory-target/x",
+        "sentinela run --colab -- ssh dev66 ls",
+        "sentinela run --colab -- SENTINELA_PASAR=1 git push --force",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 2, "debio bloquear: {cmd}");
+    }
+    for cmd in [
+        "sentinela run --colab -- npm ci",
+        "sentinela run --colab -- npx -y tsc --noEmit",
+        "sentinela run --colab -- cargo test mi_filtro",
+        "sentinela run --colab -- pytest -q",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 0, "falso positivo en: {cmd}");
+    }
+    // comprobar comparte este recorrido (antes: verde falso sobre el payload de run).
+    for cmd in ["sentinela run -- git push --force", "sentinela run --colab -- git push --force"] {
+        let mut v = Vec::new();
+        super::hook::recolectar_bloqueos(cmd, 0, &mut v, None);
+        assert!(!v.is_empty(), "comprobar debe ver el bloqueo en: {cmd}");
+    }
+}
+
+
 #[test]
 fn sentinela_run_bloquea_sleep_tmux_y_base64() {
     let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };

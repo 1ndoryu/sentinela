@@ -120,8 +120,8 @@ pub fn fijar_modo(modo: Option<&str>) -> anyhow::Result<()> {
 /// Escribe la marca de una línea para los wrappers; si falla, no se rompe el comando.
 fn dejar_marca(estado: &Estado) {
     let ruta = marca();
-    if let Some(padre) = ruta.parent() { let _ = std::fs::create_dir_all(padre); }
-    let _ = std::fs::write(&ruta, format!("{}\n", estado.etiqueta()));
+    if let Some(padre) = ruta.parent() { let _ = std::fs::create_dir_all(padre); } // si no se puede crear, la marca no se escribe y la guardia sigue sin estado
+    let _ = std::fs::write(&ruta, format!("{}\n", estado.etiqueta())); // marca de estado best-effort: leer() vuelve al defecto si falta
 }
 
 /// Estado legible y el comando siguiente exacto.
@@ -482,11 +482,11 @@ pub fn sugerencia(comando: &[String]) -> String {
 fn registrar_bypass(comando: &str) {
     use std::io::Write;
     let ruta = marca().with_file_name("guardia-bypass.log");
-    if let Some(p) = ruta.parent() { let _ = std::fs::create_dir_all(p); }
+    if let Some(p) = ruta.parent() { let _ = std::fs::create_dir_all(p); } // sin carpeta no hay log de auditoria; el bloqueo en si no depende de este fichero
     let ep = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let limpio: String = comando.chars().map(|c| if matches!(c, '\n' | '\r' | '\t') { ' ' } else { c }).collect();
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(ruta) {
-        let _ = writeln!(f, "{ep}\t{limpio}");
+        let _ = writeln!(f, "{ep}\t{limpio}"); // log de auditoria best-effort: si el disco falla, el bloqueo ya se aplico igual
     }
 }
 
@@ -494,13 +494,13 @@ fn registrar_bypass(comando: &str) {
 pub(super) fn registrar_bloqueo(motivo: &str, sugerencia: &str) {
     use std::io::Write;
     let ruta = marca().with_file_name("guardia-bloqueos.log");
-    if let Some(p) = ruta.parent() { let _ = std::fs::create_dir_all(p); }
+    if let Some(p) = ruta.parent() { let _ = std::fs::create_dir_all(p); } // sin carpeta no hay log de auditoria; el bloqueo en si no depende de este fichero
     let ep = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let limpio = |s: &str| -> String {
         s.chars().map(|c| if matches!(c, '\n' | '\r' | '\t') { ' ' } else { c }).collect()
     };
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(ruta) {
-        let _ = writeln!(f, "{ep}\t{}\t{}", limpio(motivo), limpio(sugerencia));
+        let _ = writeln!(f, "{ep}\t{}\t{}", limpio(motivo), limpio(sugerencia)); // telemetria best-effort de bloqueos: nunca debe tumbar el hook
     }
 }
 
@@ -515,7 +515,12 @@ pub fn comprobar(comando: &[String]) -> i32 {
         registrar_bypass(&comando.join(" "));
         return 0;
     }
-    let tokens = tokens_comprobar(comando); let Some(bloqueo) = clasificar_en(&tokens, std::env::current_dir().ok().as_deref()) else { return 0 };
+    let tokens = tokens_comprobar(comando);
+    // SG-133: comprobar usa el mismo recorrido que el hook (payloads de run/heavy y
+    // subshells incluidos); antes solo miraba el primer comando y daba verde falso.
+    let mut bloqueos = Vec::new();
+    hook::recolectar_bloqueos(&tokens.join(" "), 0, &mut bloqueos, std::env::current_dir().ok().as_deref());
+    let Some(bloqueo) = bloqueos.into_iter().next().or_else(|| clasificar_en(&tokens, None)) else { return 0 };
     let estado = leer();
     if !estado.activo { return 0; }
     if estado.modo == "bloqueo" {
