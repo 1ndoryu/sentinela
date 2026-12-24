@@ -443,6 +443,9 @@ pub enum Comando {
         /// Segundos sin salida antes de cortar por stall en Colab (`--stall-s`, SG-76).
         #[arg(long = "stall-s")]
         stall_s: Option<u64>,
+        /// Escribe la salida completa a este archivo y deja en stdout solo un resumen (SG-115).
+        #[arg(long)]
+        out: Option<String>,
         /// Proyecto del taller; por defecto, el del directorio actual.
         #[arg(long)]
         proyecto: Option<String>,

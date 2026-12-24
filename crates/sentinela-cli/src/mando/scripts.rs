@@ -9,6 +9,8 @@ const TRABAJO_PESADO: &[&str] = &["render", "auditar", "npm", "npm-cli", "npx", 
 const MSG_CARGO: &str = "sentinela run: no ejecutes scripts con `cargo`/`rustc` directo en la 66; usa `sentinela cargo …` (pool colab-1..2) o `sentinela run --colab -- …`";
 const MSG_PESADO: &str = "sentinela run: el script ejecuta trabajo CPU pesado en la 66; usa `sentinela run --colab -- bash <script>` o `sentinela cargo …`";
 /// SG-82: fail-closed: sin el script en local no se puede verificar qué ejecuta en la 66.
+/// SG-116: un script que vuelca base64/binario a stdout sin redirigir crea la linea gigante del caso 2026-12-23.
+const MSG_SALIDA: &str = "sentinela run: el script vuelca base64 o un binario a stdout sin redirigir (linea gigante que cuelga al agente); escribe a archivo (`base64 <fichero> > <fichero>.b64`) o usa `sentinela run --out <archivo>`";
 const MSG_NO_LOCAL: &str = "sentinela run: el script no existe en local (junto al proyecto); no se puede verificar si invoca cargo o trabajo pesado: usa `sentinela run --colab -- …`";
 
 /// ¿El token iniicial parece una ruta a un script ejecutable (p. ej. `./build.sh`)?
@@ -93,6 +95,22 @@ fn texto_trabajo_pesado(texto: &str) -> bool {
     texto_invoca(texto, TRABAJO_PESADO)
 }
 
+const BINARIOS_VOLCADOS: &[&str] = &[".wav", ".mp3", ".flac", ".ogg", ".mp4", ".png", ".jpg", ".jpeg", ".gif", ".zip", ".tar", ".gz", ".bin", ".exe", ".dll", ".so", ".o", ".a"];
+
+/// SG-116: alguna linea vuelca base64 de fichero (sin -d ni redireccion) o cat de binario a stdout.
+/// Es el patron del raw de 2 MB del 2026-12-23 (script con base64 -w0 de un wav).
+fn texto_vuelca_binario(texto: &str) -> bool {
+    lineas_utiles(texto).any(|linea| {
+        let tokens: Vec<&str> = linea.split_whitespace().collect();
+        if tokens.is_empty() || linea.contains('>') { return false; }
+        let decodifica = tokens.iter().any(|t| *t == "-d" || *t == "--decode" || (t.starts_with('-') && !t.starts_with("--") && t[1..].chars().any(|c| c == 'd')));
+        let es_base64 = tokens.iter().any(|t| binario_base(t) == "base64");
+        let cat_binario = tokens.first().is_some_and(|p| binario_base(p) == "cat")
+            && tokens[1..].iter().any(|t| BINARIOS_VOLCADOS.iter().any(|e| t.trim_matches('"').to_ascii_lowercase().ends_with(e)));
+        (es_base64 && !decodifica) || cat_binario
+    })
+}
+
 /// SG-40/SG-44/SG-46: un script con `cargo`/`rustc` directo o trabajo pesado no puede correr bajo
 /// `sentinela run` en la 66: debe pasar por `sentinela cargo` (pool) o `--colab`.
 #[cfg(test)]
@@ -115,18 +133,49 @@ fn bloqueo_script_en_bases(bases: &[std::path::PathBuf], comando: &[String]) -> 
         let Ok(texto) = std::fs::read_to_string(candidato) else { return Some(MSG_NO_LOCAL) };
         if texto_invoca_cargo(&texto) { return Some(MSG_CARGO); }
         if texto_trabajo_pesado(&texto) { return Some(MSG_PESADO); }
+        if texto_vuelca_binario(&texto) { return Some(MSG_SALIDA); }
     }
     None
 }
 
-pub(super) fn bloqueo_script(comando: &[String], proyecto: &Option<String>, area: &Option<String>) -> Option<&'static str> {
+fn bases_script(proyecto: &Option<String>, area: &Option<String>) -> Vec<std::path::PathBuf> {
     let cwd = std::env::current_dir().unwrap_or_default();
     let mut bases = vec![cwd.clone()];
     if let Some(id) = proyecto {
         let base = area.as_ref().map(std::path::PathBuf::from).unwrap_or_else(|| cwd.clone());
         if let Ok(canon_base) = base.canonicalize() { if let Ok(canon_proy) = canon_base.join(id).canonicalize() { if canon_proy.starts_with(&canon_base) { bases.push(canon_proy); } } }
     }
-    bloqueo_script_en_bases(&bases, comando)
+    bases
+}
+
+pub(super) fn bloqueo_script(comando: &[String], proyecto: &Option<String>, area: &Option<String>) -> Option<&'static str> {
+    bloqueo_script_en_bases(&bases_script(proyecto, area), comando)
+}
+
+/// SG-116: en --colab no aplican cargo/pesado, pero el volcado a stdout tampoco debe correr
+/// (salvo que el llamante pida --out, que manda la salida a fichero sin imprimirla).
+pub(super) fn bloqueo_salida_script(comando: &[String], proyecto: &Option<String>, area: &Option<String>) -> Option<&'static str> {
+    bloqueo_salida_en_bases(&bases_script(proyecto, area), comando)
+}
+
+#[cfg(test)]
+fn bloqueo_salida_en(cwd: &std::path::Path, comando: &[String]) -> Option<&'static str> {
+    bloqueo_salida_en_bases(&[cwd.to_path_buf()], comando)
+}
+
+fn bloqueo_salida_en_bases(bases: &[std::path::PathBuf], comando: &[String]) -> Option<&'static str> {
+    for ruta in scripts_del_comando(comando, 0) {
+        let p = std::path::Path::new(&ruta);
+        let candidato = if p.is_absolute() {
+            p.canonicalize().ok()
+        } else {
+            bases.iter().filter_map(|base| base.join(p).canonicalize().ok()).next()
+        };
+        let Some(candidato) = candidato else { return Some(MSG_NO_LOCAL) };
+        let Ok(texto) = std::fs::read_to_string(candidato) else { return Some(MSG_NO_LOCAL) };
+        if texto_vuelca_binario(&texto) { return Some(MSG_SALIDA); }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -192,6 +241,33 @@ mod pruebas {
         assert!(std::fs::create_dir_all(&proy).is_ok());
         assert!(std::fs::write(proy.join("build.sh"), "#!/bin/sh\ncargo build\n").is_ok());
         assert!(bloqueo_script_en_bases(&[dir.clone(), proy.clone()], &vecs(&["bash", "build.sh"])).is_some(), "resuelve contra la carpeta del proyecto");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sg116_script_que_vuelca_base64_o_binario_bloquea() {
+        let dir = std::env::temp_dir().join(format!("sentinela-run-sg116-{}", std::process::id()));
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let malo = dir.join("malo.sh");
+        assert!(std::fs::write(&malo, "#!/usr/bin/env bash\nbase64 -w0 \"$OUT/09.wav\"\n").is_ok());
+        let bueno = dir.join("bueno.sh");
+        assert!(std::fs::write(&bueno, "#!/usr/bin/env bash\nbase64 -w0 in.wav > out.b64\n").is_ok());
+        let dec = dir.join("dec.sh");
+        assert!(std::fs::write(&dec, "#!/usr/bin/env bash\nbase64 -d in.b64\n").is_ok());
+        let cat = dir.join("cat.sh");
+        assert!(std::fs::write(&cat, "#!/usr/bin/env bash\ncat audio.wav\n").is_ok());
+        let catok = dir.join("catok.sh");
+        assert!(std::fs::write(&catok, "#!/usr/bin/env bash\ncat audio.wav > copia.wav\n").is_ok());
+        assert!(bloqueo_salida_en(&dir, &vecs(&["bash", "malo.sh"])).is_some_and(|m| m.contains("--out")));
+        assert!(bloqueo_script_en(&dir, &vecs(&["bash", "malo.sh"])).is_some());
+        assert!(bloqueo_salida_en(&dir, &vecs(&["bash", "bueno.sh"])).is_none());
+        assert!(bloqueo_salida_en(&dir, &vecs(&["bash", "dec.sh"])).is_none());
+        assert!(bloqueo_salida_en(&dir, &vecs(&["bash", "cat.sh"])).is_some());
+        assert!(bloqueo_salida_en(&dir, &vecs(&["bash", "catok.sh"])).is_none());
+        assert!(bloqueo_salida_en(&dir, &vecs(&["bash", "-c", "echo hola"])).is_none());
+        assert!(texto_vuelca_binario("base64 -w0 \"x.wav\""));
+        assert!(!texto_vuelca_binario("base64 -w0 x.wav > x.b64"));
+        assert!(!texto_vuelca_binario("base64 --decode x.b64"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,9 +1,8 @@
 //! Overflow a trabajadores efímeros (SG-23): cuando la 66 está ocupada o el build es pesado
 //! (`--release`, `--profile release*`, `--ignored`, `xwin`, target frío), desborda al pool y vuelve.
 
-use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::Instant;
 
 use crate::contexto::Contexto;
@@ -384,23 +383,42 @@ fn ruta_tar_temporal(ctx: &Contexto, nombre: &str) -> PathBuf {
     crate::ruta::dentro(&std::env::temp_dir(), &limpio)
 }
 
-pub(super) fn transmitir(mut cmd: Command) -> anyhow::Result<(i32, String)> {
-    cmd.stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null());
-    let mut hijo = cmd.spawn().map_err(|e| anyhow::anyhow!("no se pudo lanzar el ejecutor: {e}"))?;
-    let stdout = hijo.stdout.take().ok_or_else(|| anyhow::anyhow!("sin stdout del ejecutor"))?;
-    let mut cola: std::collections::VecDeque<String> = std::collections::VecDeque::new();
-    for linea in BufReader::new(stdout).lines() {
-        let Ok(l) = linea else { break };
-        println!("{l}");
-        cola.push_back(l);
-        if cola.len() > 200 { cola.pop_front(); }
-    }
-    let codigo = hijo.wait().map(|s| s.code().unwrap_or(1)).unwrap_or(1);
-    Ok((codigo, cola.into_iter().collect::<Vec<_>>().join("\n")))
-}
+pub(super) mod salida;
+pub(super) use salida::transmitir;
+pub use salida::{resumen_salida, transmitir_a_fichero, StatsSalida};
 
 #[cfg(test)]
 mod pruebas {
+
+    #[test]
+    fn sg115_acumula_stats() {
+        let mut stats = StatsSalida::default();
+        salida::acumula_stats(b"corta\n", &mut stats);
+        salida::acumula_stats(b"una linea mas larga\n", &mut stats);
+        assert_eq!(stats.lineas, 2);
+        assert_eq!(stats.linea_max, 19);
+        assert_eq!(stats.bytes, 26);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sg115_transmitir_a_fichero_linea_gigante() {
+        let dir = std::env::temp_dir().join(format!("sentinela-sg115-{}", std::process::id()));
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let destino = dir.join("salida.txt");
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "printf 'ok\\n'; head -c 1960000 /dev/zero | tr '\\0' 'x'; printf '\\nfin\\n'"] );
+        let res = transmitir_a_fichero(cmd, &destino);
+        assert!(res.is_ok());
+        if let Ok((codigo, stats, _cola)) = &res {
+            assert_eq!(*codigo, 0);
+            assert_eq!(stats.linea_max, 1_960_000);
+            assert!(stats.bytes > 1_960_000);
+        }
+        let contenido = std::fs::read(&destino).unwrap_or_default();
+        assert_eq!(contenido.len(), 1_960_000 + 8);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     use super::*;
 
     #[test]

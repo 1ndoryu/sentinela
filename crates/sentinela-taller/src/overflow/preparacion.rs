@@ -26,6 +26,22 @@ pub(super) fn targets_de_plan(args: &[String]) -> Vec<String> {
 }
 
 
+/// Adapta rutas del target de la 66 a /content/target/<id> dentro de Colab (movida desde colab.rs, SG-115).
+pub(super) fn reescribir_rutas_target(linea: &str, seguro: &str) -> String {
+    let mut out = String::with_capacity(linea.len());
+    let mut resto = linea;
+    while let Some(pos) = resto.find("/var/tmp/glory-target/") {
+        out.push_str(&resto[..pos]);
+        let tras = &resto[pos + "/var/tmp/glory-target/".len()..];
+        let fin = tras.find('/').unwrap_or(tras.len());
+        out.push_str("/content/target/");
+        out.push_str(seguro);
+        resto = &tras[fin..];
+    }
+    out.push_str(resto);
+    out
+}
+
 #[cfg(test)]
 mod pruebas {
     #[test]

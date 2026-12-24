@@ -298,7 +298,7 @@ fn ejecutar_precompilar(
             eprintln!("[up {}] precompilar frío en Colab ({}…): no retiene cm-heavy", ficha.id, argv.join(" "));
             let linea = format!("export SQLX_OFFLINE=true CARGO_INCREMENTAL=0; {}", crate::cita::unir(argv));
             let comando_colab = vec!["bash".to_owned(), "-lc".to_owned(), linea];
-            let rc = crate::overflow::colab::correr_run_en_colab(ctx, &ficha.id, raiz, &comando_colab);
+            let rc = crate::overflow::colab::correr_run_en_colab(ctx, &ficha.id, raiz, &comando_colab, None);
             if rc == 0 && descargar_binario_colab(ctx, ficha, &bin) {
                 registrar_paso(&ficha.id, "precompilar-colab", t.elapsed().as_secs(), true);
                 return Ok((vec![bin], true));

@@ -13,7 +13,7 @@ mod scripts;
 pub mod bloqueo;
 pub mod instalar;
 pub mod preparar;
-use scripts::bloqueo_script;
+use scripts::{bloqueo_script, bloqueo_salida_script};
 
 use sentinela_taller::ciclo::{self, arranque, Informe};
 use sentinela_taller::contexto::Contexto;
@@ -221,7 +221,7 @@ fn proyecto_actual() -> String {
 /// comando pesado lanzado a mano no tiene ni la cola ni el techo de disco, y ese es el fallo que
 /// este verbo existe para evitar.
 /// Binarios de lectura pura que no deben esperar el candado Rust (`cm-heavy`).
-pub fn run(comando: &[String], colab: bool, stall_s: Option<u64>, proyecto: &Option<String>, area: &Option<String>) -> i32 {
+pub fn run(comando: &[String], colab: bool, stall_s: Option<u64>, salida: Option<String>, proyecto: &Option<String>, area: &Option<String>) -> i32 {
     // SG-76: `--stall-s` del llamante manda sobre `[overflow] stall_s` sin tocar perfiles.
     if let Some(n) = stall_s.filter(|n| *n > 0) { std::env::set_var("SENTINELA_COLAB_STALL_S", n.to_string()); }
     if comando.is_empty() {
@@ -243,6 +243,13 @@ pub fn run(comando: &[String], colab: bool, stall_s: Option<u64>, proyecto: &Opt
         }
     }
     if colab {
+        // SG-116: en --colab un script local que vuelca base64/binario a stdout se bloquea (salvo --out).
+        if salida.is_none() {
+            if let Some(msg) = bloqueo_salida_script(comando, proyecto, area) {
+                eprintln!("{msg}");
+                return 75;
+            }
+        }
         if let Some(canon) = sentinela_taller::guardia::bloqueo_node_envuelto(comando) {
             eprintln!("sentinela run --colab: no envuelvas npm/vite con `node …`; usa `sentinela run --colab -- {canon}`");
             return 75;
@@ -256,11 +263,11 @@ pub fn run(comando: &[String], colab: bool, stall_s: Option<u64>, proyecto: &Opt
         }
     }
     let ligero = es_ligero(comando);
-    if cfg!(target_os = "linux") && ligero {
+    if cfg!(target_os = "linux") && ligero && salida.is_none() {
         let st = std::process::Command::new(&comando[0]).args(&comando[1..]).status();
         return st.map(|s| s.code().unwrap_or(1)).unwrap_or(2);
     }
-    if cfg!(target_os = "linux") {
+    if cfg!(target_os = "linux") && salida.is_none() {
         return sentinela_infra::heavy::ejecutar(comando, &sentinela_infra::heavy::Config::default());
     }
     let ctx = match contexto(area) { Ok(c) => c, Err(c) => return c };
@@ -268,7 +275,7 @@ pub fn run(comando: &[String], colab: bool, stall_s: Option<u64>, proyecto: &Opt
     if colab {
         let raiz = ctx.ficha(&id).map(|f| ctx.raiz(f))
             .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
-        return sentinela_taller::overflow::colab::correr_run_en_colab(&ctx, &id, &raiz, comando);
+        return sentinela_taller::overflow::colab::correr_run_en_colab(&ctx, &id, &raiz, comando, salida.as_deref().map(std::path::Path::new));
     }
     // La réplica al día antes de compilar: un `cargo` sobre un árbol viejo da errores que no existen.
     // SG-26: una lectura pura sobre `/var/tmp` no depende del árbol sincronizado.
@@ -284,6 +291,9 @@ pub fn run(comando: &[String], colab: bool, stall_s: Option<u64>, proyecto: &Opt
     let linea = sentinela_taller::cita::unir(comando);
     let timeout_env = std::env::var("CM_HEAVY_TIMEOUT_S").ok().and_then(|v| v.parse::<u64>().ok()).filter(|v| *v > 0);
     let orden = orden_run(&cita_dir, &linea, ligero, timeout_env);
+    if let Some(ruta_out) = &salida {
+        return correr_run_66_con_salida(&ctx, &orden, ruta_out, &id, comando, ligero);
+    }
     let inicio = std::time::Instant::now();
     match sentinela_taller::transporte::correr_heredando(&ctx.ajustes, &orden) {
         Ok(c) => {
@@ -295,6 +305,25 @@ pub fn run(comando: &[String], colab: bool, stall_s: Option<u64>, proyecto: &Opt
         }
         Err(e) => { eprintln!("sentinela: {e}"); 2 }
     }
+}
+
+/// SG-115 (66): salida remota a fichero en streaming con resumen y registro en motores.
+fn correr_run_66_con_salida(ctx: &Contexto, orden: &str, ruta_out: &str, id: &str, comando: &[String], ligero: bool) -> i32 {
+    let ruta = std::path::Path::new(ruta_out);
+    let mut cmd = std::process::Command::new(sentinela_taller::transporte::cliente());
+    cmd.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", &ctx.ajustes.host, orden]);
+    let inicio = std::time::Instant::now();
+    let (codigo, stats) = match sentinela_taller::overflow::transmitir_a_fichero(cmd, ruta) {
+        Ok((c, stats, _cola)) => (c, stats),
+        Err(e) => { eprintln!("sentinela: {e}"); return 2; }
+    };
+    sentinela_taller::overflow::resumen_salida(ruta, &stats);
+    if !ligero {
+        let res = if codigo == 0 { "ok".to_owned() } else { format!("error:{codigo}") };
+        let res = if stats.linea_max > 1_000_000 { format!("{res}:aviso-salida-grande:linea_max={}", stats.linea_max) } else { res };
+        sentinela_taller::uso::registrar_motor("66", id, &format!("run {}", comando.join(" ")), &res, inicio.elapsed().as_secs(), 0, 0, 0.0);
+    }
+    codigo
 }
 
 /// `sentinela guardia on | off | estado | comprobar -- <cmd...> | modo <aviso|bloqueo> | hook-claude`.

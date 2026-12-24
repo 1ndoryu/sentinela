@@ -104,6 +104,7 @@ pub fn correr_run_en_colab(
     id: &str,
     raiz: &std::path::Path,
     comando: &[String],
+    salida: Option<&std::path::Path>,
 ) -> i32 {
     if !transporte::host_permitido(&ctx.ajustes.host, &ctx.ajustes.host) {
         eprintln!("sentinela run --colab: host '{}' no permitido", ctx.ajustes.host);
@@ -140,7 +141,7 @@ pub fn correr_run_en_colab(
     // SG-68 REV-10: se respeta el `timeout_s` configurado tal cual (sin suelo de 3600).
     let timeout_s = colab_w.timeout_s.unwrap_or(ctx.taller.overflow.timeout_s);
     let seguro = super::estado::sanitiza_segmento(id);
-    let linea = reescribir_rutas_target(&crate::cita::unir(comando), &seguro);
+    let linea = super::preparacion::reescribir_rutas_target(&crate::cita::unir(comando), &seguro);
     let remoto = script_colab_shell(id, &dir_local, colab_w.jobs, "", "", &linea);
     // SG-58: la capa `ref` (varios MB) solo se sube si el comando la menciona.
     let menciona_ref = comando.iter().any(|a| a == "ref" || a.contains("ref/"));
@@ -150,7 +151,11 @@ pub fn correr_run_en_colab(
     cmd.arg(format!("bash -lc {} 2>&1", cita(&script)));
     let inicio = Instant::now();
     eprintln!("[sentinela -> {} (colab) | run --colab | 0 bytes SSD]", colab_w.id);
-    let Ok((codigo, cola)) = super::transmitir(cmd) else { return 2 };
+    let mut linea_max_salida = 0usize;
+    let (codigo, cola) = match salida {
+        Some(ruta) => match super::transmitir_a_fichero(cmd, ruta) { Ok((c, s, cola)) => { linea_max_salida = s.linea_max; super::resumen_salida(ruta, &s); (c, cola) } Err(_) => return 2 },
+        None => match super::transmitir(cmd) { Ok(v) => v, Err(_) => return 2 },
+    };
     super::creditos::guardar_colab_si_presente(&cola);
     let dur = inicio.elapsed().as_secs();
     let boot_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BOOT__=").unwrap_or(0);
@@ -160,7 +165,8 @@ pub fn correr_run_en_colab(
     registrar_glibc_vm(&colab_w.id, id, &cola);
     let clase = clasificar_salida_colab(codigo, &cola);
     // SG-95: el resultado de run --colab lleva la causa (npm infra sin texto era indiagnosticable).
-    let resultado_run = match &clase { Clase::Codigo(0) => "ejecutado".to_owned(), Clase::Codigo(n) => format!("error:{n}:{}", super::preparacion::causa_en_cola(&cola)), Clase::Infra => format!("infra:{}", super::preparacion::causa_en_cola(&cola)), Clase::CuotaAgotada => "cuota-agotada".to_owned() };
+    let base_run = match &clase { Clase::Codigo(0) => "ejecutado".to_owned(), Clase::Codigo(n) => format!("error:{n}:{}", super::preparacion::causa_en_cola(&cola)), Clase::Infra => format!("infra:{}", super::preparacion::causa_en_cola(&cola)), Clase::CuotaAgotada => "cuota-agotada".to_owned() };
+    let resultado_run = if linea_max_salida > 1_000_000 { format!("{base_run}:aviso-salida-grande:linea_max={linea_max_salida}") } else { base_run };
     super::estado::registrar_run(&colab_w, id, comando, &resultado_run, super::estado::TelemetriaColab { total_s: dur, boot_s, bytes, upload_s, cache_s });
     let res = match clase {
         Clase::Codigo(0) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), "ok", dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 0 }
@@ -171,21 +177,6 @@ pub fn correr_run_en_colab(
     res
 }
 
-/// Adapta rutas `/var/tmp/glory-target/<proy_rama>/...` al `/content/target/<id>/...` dentro de Colab.
-fn reescribir_rutas_target(linea: &str, seguro: &str) -> String {
-    let mut out = String::with_capacity(linea.len());
-    let mut resto = linea;
-    while let Some(pos) = resto.find("/var/tmp/glory-target/") {
-        out.push_str(&resto[..pos]);
-        let tras = &resto[pos + "/var/tmp/glory-target/".len()..];
-        let fin = tras.find('/').unwrap_or(tras.len());
-        out.push_str("/content/target/");
-        out.push_str(seguro);
-        resto = &tras[fin..];
-    }
-    out.push_str(resto);
-    out
-}
 
 // Destino, trabajador y plan ya vienen agrupados; partir la firma escondería el contrato de la plantilla (SG-76).
 #[allow(clippy::too_many_arguments)]
@@ -433,7 +424,7 @@ mod pruebas {
         assert!(sx.contains("cargo-xwin"));
         assert!(sx.contains("NO_COLOR=1"));
         assert_eq!(
-            reescribir_rutas_target("/var/tmp/glory-target/replica-sonido_main/release-rapido/replica-sonido copiar", "replica-sonido"),
+            crate::overflow::preparacion::reescribir_rutas_target("/var/tmp/glory-target/replica-sonido_main/release-rapido/replica-sonido copiar", "replica-sonido"),
             "/content/target/replica-sonido/release-rapido/replica-sonido copiar"
         );
     }
