@@ -47,6 +47,11 @@ pub fn ejecutar(ctx: &Contexto, proyecto: Option<&str>, todos: bool, instalar_cr
     if fallos == 0 { Informe::ok(resumen) } else { Informe::mal(resumen) }
 }
 
+/// SG-102: causa corta de un error para motores.log (una linea, max 160 caracteres).
+fn causa_corta(texto: &str) -> String {
+    texto.lines().next().unwrap_or("sin detalle").chars().filter(|c| *c != '\t' && *c != '\r').take(160).collect()
+}
+
 fn precalentar_uno(ctx: &Contexto, ficha: &Ficha) -> anyhow::Result<u64> {
     validar(ctx, ficha)?;
     let inicio = Instant::now();
@@ -59,7 +64,12 @@ fn precalentar_uno(ctx: &Contexto, ficha: &Ficha) -> anyhow::Result<u64> {
     let modo = ficha.modo_efectivo(None);
     let res = preparar::preparar(ctx, ficha, &rutas, &rama, modo, &OpcionesPrep { sin_compilar: false, forzar_build: false });
     let dur = inicio.elapsed().as_secs();
-    uso::registrar_motor("precalentar", &ficha.id, "precalentar", if res.is_ok() { "ok" } else { "error" }, dur, 0, 0, 0.0);
+    // SG-102: la fila de error lleva la causa (primera linea, sin tabuladores) para diagnosticar sin re-correr.
+    let resultado = match &res {
+        Ok(_) => "ok".to_owned(),
+        Err(e) => format!("error:{}", causa_corta(&e.to_string())),
+    };
+    uso::registrar_motor("precalentar", &ficha.id, "precalentar", &resultado, dur, 0, 0, 0.0);
     res.map(|_| dur)
 }
 
