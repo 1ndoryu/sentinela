@@ -34,12 +34,12 @@ const SONDA_CORTA: Duration = Duration::from_secs(3);
 
 /// Estado real del proyecto en su modo efectivo.
 pub fn situacion(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas) -> Situacion {
-    situacion_con(ctx, ficha, modo, rutas, None)
+    situacion_con(ctx, ficha, modo, rutas, None, None)
 }
 
 /// Como [`situacion`], pero reutiliza una consulta de dueños ya hecha (SG-74: `up` la necesita
 /// antes para vetar puertos ajenos y la repetía aquí; un ssh menos en el camino ya-arriba).
-pub fn situacion_con(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, consulta_previa: Option<anyhow::Result<Vec<duenos::Dueno>>>) -> Situacion {
+pub fn situacion_con(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, consulta_previa: Option<anyhow::Result<Vec<duenos::Dueno>>>, tuneles_previos: Option<&[procesos::Proceso]>) -> Situacion {
     let remotos = ficha.puertos_remotos(modo);
     let locales = ficha.puertos_locales(modo);
     // Sin puertos, «arriba» es que la réplica exista: `[].every` daría verde con la réplica ausente.
@@ -56,7 +56,11 @@ pub fn situacion_con(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, c
         Ok(s) => return Situacion::Deriva(format!("`tmux` falló en {}: {}", ctx.ajustes.host, s.stderr.trim())),
         Err(e) => return Situacion::Deriva(format!("sin ssh a {}: {e}", ctx.ajustes.host)),
     };
-    let tunel = tunel_vivo(ctx, ficha, modo);
+    // SG-140: el censo de procesos ssh se comparte entre proyectos en un status global (una sola llamada, no una por ficha).
+    let tunel = match tuneles_previos {
+        Some(vivos) => tunel_vivo_con(ctx, ficha, modo, vivos),
+        None => tunel_vivo(ctx, ficha, modo),
+    };
     let consulta = consulta_previa.unwrap_or_else(|| duenos::duenos(&ctx.ajustes, &ficha.id, &remotos, &rutas.dir_remoto));
     if consulta.as_ref().is_ok_and(|d| !duenos::ajenos(d).is_empty()) {
         return Situacion::Deriva(consulta.as_ref().ok().map_or_else(String::new, |d| duenos::resumen_ajenos(&duenos::ajenos(d))));
@@ -95,10 +99,14 @@ pub fn situacion_con(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, c
 /// [por que se comprueba la forma] Un PID guardado puede haberse reutilizado por otro proceso. Solo
 /// cuenta si la línea de órdenes sigue siendo exactamente la de estos reenvíos.
 pub fn tunel_vivo(ctx: &Contexto, ficha: &Ficha, modo: Modo) -> Option<u32> {
+    tunel_vivo_con(ctx, ficha, modo, &procesos::ssh_vivos())
+}
+
+/// SG-140: como tunel_vivo pero sobre un censo ya levantado (el status global lo comparte entre fichas).
+pub fn tunel_vivo_con(ctx: &Contexto, ficha: &Ficha, modo: Modo, vivos: &[procesos::Proceso]) -> Option<u32> {
     let pares = ficha.pares_tunel(modo);
     if pares.is_empty() { return None; }
     let guardado = estado::leer(&ficha.id).and_then(|e| e.tunel_pid);
-    let vivos = procesos::ssh_vivos();
     let coincide = |pid: u32| vivos.iter().any(|p| p.pid == pid && procesos::es_tunel(p, &ctx.ajustes.host, &pares));
     if guardado.is_some_and(coincide) { return guardado; }
     // Sin registro (o con él viejo), vale cualquier ssh nuestro con la forma exacta: adoptarlo evita

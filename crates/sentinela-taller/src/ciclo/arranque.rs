@@ -81,7 +81,7 @@ fn mutagen_y_duenos(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, ra
 fn previo_y_front(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, consulta: Option<anyhow::Result<Vec<duenos::Dueno>>>, forzar_build: bool) -> (Situacion, anyhow::Result<()>) {
     std::thread::scope(|s| {
         let h_front = (modo == Modo::Build).then(|| s.spawn(|| preparar::construir_front_publico(ctx, ficha, rutas, forzar_build)));
-        let previo = estado_arranque::situacion_con(ctx, ficha, modo, rutas, consulta);
+        let previo = estado_arranque::situacion_con(ctx, ficha, modo, rutas, consulta, None);
         let res_front = match h_front {
             Some(h) => h.join().unwrap_or_else(|_| Err(anyhow::anyhow!("el hilo del front entró en pánico"))),
             None => Ok(()),

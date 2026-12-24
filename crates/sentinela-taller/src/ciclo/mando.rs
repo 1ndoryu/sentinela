@@ -154,11 +154,12 @@ fn intentar_status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool, repara
         let rutas = ctx.rutas(ficha, &ctx.rama(ficha));
         objetivos.push((ficha, modo, rutas));
     }
-    // SG-69 REV-20: 3 sondas a la vez como mucho (cada una abre ssh a la 66); el orden se conserva.
+    // SG-140: 6 sondas a la vez (eran 3: el status global tardaba 26-40 s); el orden se conserva.
     let mut situaciones: Vec<Situacion> = Vec::with_capacity(objetivos.len());
-    for grupo in objetivos.chunks(3) {
+    let censo = crate::procesos::ssh_vivos(); // SG-140: un solo censo de tuneles para todo el listado
+    for grupo in objetivos.chunks(6) {
         let medidos: Vec<Situacion> = std::thread::scope(|s| {
-            let handles: Vec<_> = grupo.iter().map(|(ficha, modo, rutas)| s.spawn(|| estado_arranque::situacion(ctx, ficha, *modo, rutas))).collect();
+            let handles: Vec<_> = grupo.iter().map(|(ficha, modo, rutas)| s.spawn(|| estado_arranque::situacion_con(ctx, ficha, *modo, rutas, None, Some(&censo)))).collect();
             handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Situacion::Deriva("hilo de status en pánico".to_owned()))).collect()
         });
         situaciones.extend(medidos);
