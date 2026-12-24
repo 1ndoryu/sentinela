@@ -216,8 +216,15 @@ fn recolectar_en_tokens(tokens: &[String], prof: u8, salida: &mut Vec<Bloqueo>) 
         recolectar_bloqueos(&sub, prof + 1, salida);
         return;
     }
+    if let Some(sub) = payload_heavy(tokens) {
+        // SG-96: heavy -- npx/npm se inspecciona como cualquier comando directo.
+        recolectar_bloqueos(&sub, prof + 1, salida);
+        return;
+    }
     if let Some((sub, es_colab)) = payload_run_colab(tokens) {
-        if let Some(b) = bloqueo_en_payload(&sub, 0) {
+        // SG-96: el typecheck ligero dentro de run esta permitido (corre en la 66 sin cm-heavy).
+        if !es_colab && es_typecheck_ligero(&tokenizar(&sub)) { return; }
+        if let Some(b) = bloqueo_en_payload_con(&sub, 0, es_colab) {
             salida.push(b);
             return;
         }
@@ -238,7 +245,30 @@ fn recolectar_en_tokens(tokens: &[String], prof: u8, salida: &mut Vec<Bloqueo>) 
     }
 }
 
-/// Payload real de `sentinela run [flags] -- <comando...>` (o sin `--`, saltando flags).
+/// SG-96: typecheck ligero permitido DENTRO de sentinela run: tsc con --noEmit (con o sin
+/// envoltorio npx) o npm/pnpm/yarn run typecheck. Fuera de run sigue bloqueado con su sugerencia.
+fn es_typecheck_ligero(tokens: &[String]) -> bool {
+    let bases: Vec<String> = tokens.iter().map(|t| base(t)).collect();
+    if bases.iter().any(|b| b == "tsc") && tokens.iter().any(|t| t == "--noEmit") { return true; }
+    matches!(bases.first().map(String::as_str), Some("npm" | "pnpm" | "yarn"))
+        && tokens.windows(2).any(|w| base(&w[0]) == "run" && matches!(base(&w[1]).as_str(), "typecheck" | "type-check"))
+}
+
+/// SG-96: payload de sentinela heavy (tras -- o saltando flags): tambien se inspecciona.
+fn payload_heavy(tokens: &[String]) -> Option<String> {
+    if tokens.first().map(|t| base(t)).as_deref() != Some("sentinela") { return None; }
+    if tokens.get(1).map(|t| base(t)).as_deref() != Some("heavy") { return None; }
+    let resto: &[String] = if let Some(pos) = tokens.iter().position(|t| t == "--") {
+        &tokens[pos + 1..]
+    } else {
+        let mut i = 2usize;
+        while i < tokens.len() && tokens[i].starts_with('-') { i += 1; }
+        &tokens[i..]
+    };
+    (!resto.is_empty()).then(|| resto.join(" "))
+}
+
+/// Payload real de sentinela run (o sin --, saltando flags).
 /// SG-83: además del payload, si el `run` lleva `--colab` (su carga ya no corre en la 66).
 pub(super) fn payload_run_colab(tokens: &[String]) -> Option<(String, bool)> {
     if tokens.first().map(|t| base(t)).as_deref() != Some("sentinela") { return None; }
@@ -257,6 +287,11 @@ pub(super) fn payload_run_colab(tokens: &[String]) -> Option<(String, bool)> {
 /// SG-32: dentro de `sentinela run` no se duerme (`sleep`), no se desacopla trabajo con
 /// `tmux new-session`/`new` y no se oculta el comando en `base64 -d`. Mira subshells `bash -c`.
 pub(super) fn bloqueo_en_payload(texto: &str, prof: u8) -> Option<Bloqueo> {
+    bloqueo_en_payload_con(texto, prof, false)
+}
+
+/// SG-96: permitir_find = el run va a Colab; el find acotado tambien pasa siempre.
+fn bloqueo_en_payload_con(texto: &str, prof: u8, permitir_find: bool) -> Option<Bloqueo> {
     // SG-85: la tubería se comprueba entera (`curl … | sh`): los segmentos la cortan en dos.
     let partes: Vec<&str> = texto.split('|').collect();
     if partes.len() > 1 && (partes[0].contains("curl") || partes[0].contains("wget")) {
@@ -280,7 +315,7 @@ pub(super) fn bloqueo_en_payload(texto: &str, prof: u8) -> Option<Bloqueo> {
             b == "--decode" || (b.starts_with("-d") && !b.starts_with("--"))
         });
         // SG-85: `find` sin acotar recorre la réplica entera bajo cm-heavy; se acota con rutas concretas.
-        if primero == "find" {
+        if primero == "find" && !permitir_find && !find_acotado(resto) {
             return bloq("`find` sin acotar dentro de sentinela run", "acota la búsqueda (ruta concreta) o usa `rg --files <ruta>`");
         }
         // SG-85: `curl | sh` ejecuta red sin revisión; pasa por `--colab` o descarga y revisa antes.
@@ -299,7 +334,7 @@ pub(super) fn bloqueo_en_payload(texto: &str, prof: u8) -> Option<Bloqueo> {
         }
         if prof < 2 {
             if let Some(sub) = payload_subshell(resto) {
-                if let Some(b) = bloqueo_en_payload(&sub, prof + 1) { return Some(b); }
+                if let Some(b) = bloqueo_en_payload_con(&sub, prof + 1, permitir_find) { return Some(b); }
             }
         }
     }
@@ -312,7 +347,15 @@ fn ruta_sensible(token: &str) -> bool {
     [".local/bin", ".config"].iter().any(|p| token.contains(p)) && (token.contains('~') || token.contains("$HOME") || token.contains("$home"))
 }
 
+/// SG-96: find con ruta concreta (no . ni / ni ~) no recorre la replica entera.
+fn find_acotado(resto: &[String]) -> bool {
+    resto.iter().skip(1).find(|t| !t.starts_with('-'))
+        .is_some_and(|p| !matches!(p.as_str(), "." | "/" | "~" | "$HOME" | "${HOME}" | "*" | ".."))
+}
+
 pub fn bloqueo_en_run(comando: &[String]) -> Option<String> {
+    // SG-96: el typecheck ligero dentro de run no se bloquea a si mismo.
+    if es_typecheck_ligero(comando) { return None; }
     if let Some(b) = bloqueo_en_payload(&comando.join(" "), 0) {
         return Some(format!("sentinela run: {}. Usa: {}", b.motivo, b.sugerencia));
     }

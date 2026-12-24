@@ -95,7 +95,8 @@ fn la_sugerencia_es_el_comando_exacto() {
     assert_eq!(sugerencia(&vec_tokens(&["cargo", "test", "foo"])), "sentinela cargo test foo");
     assert_eq!(sugerencia(&vec_tokens(&["cargo", "test"])), "sentinela cargo test <filtro>");
     assert_eq!(sugerencia(&vec_tokens(&["cargo", "check"])), "sentinela cargo check");
-    assert_eq!(sugerencia(&vec_tokens(&["npm", "run", "build"])), "sentinela run -- npm run build");
+    // SG-96: run build va a Colab (como vite build), no a la 66. 
+    assert_eq!(sugerencia(&vec_tokens(&["npm", "run", "build"])), "sentinela run --colab -- npm run build");
     assert_eq!(sugerencia(&vec_tokens(&["npm", "test"])), "sentinela test");
 }
 
@@ -318,4 +319,32 @@ fn sg85_run_bloquea_find_curl_sh_y_rutas_sensibles() {
     assert!(b("echo x > ~/.config/y").is_some());
     assert!(b("rm -rf frontend/.mini-dist").is_none(), "rm -rf del propio proyecto no se bloquea");
     assert!(b("rg --files src").is_none());
+}
+
+#[test]
+fn sg96_sugerencias_sin_circulos_y_consultas() {
+    let clas = |v: &[&str]| clasificar(&vec_tokens(v));
+    // ssh sin cargo: sugiere el comando pelado, nunca run -- ssh de nuevo.
+    assert_eq!(clas(&["ssh", "dev66", "ls"]).map(|b| b.sugerencia), Some("sentinela run -- ls".to_owned()));
+    assert_eq!(clas(&["ssh", "-p", "2222", "dev66", "ls", "-la"]).map(|b| b.sugerencia), Some("sentinela run -- ls -la".to_owned()));
+    // npm con --prefix: ci y run build van a Colab.
+    assert_eq!(sugerencia(&vec_tokens(&["npm", "--prefix", "frontend", "ci"])), "sentinela run --colab -- npm --prefix frontend ci");
+    assert_eq!(sugerencia(&vec_tokens(&["npm", "--prefix", "frontend", "run", "build"])), "sentinela run --colab -- npm --prefix frontend run build");
+    assert_eq!(sugerencia(&vec_tokens(&["npx", "vitest", "run"])), "sentinela run --colab -- npx vitest run");
+    assert_eq!(sugerencia(&vec_tokens(&["npm", "--prefix", "frontend", "test"])), "sentinela test");
+    // cargo <sub> --version es consulta: pasa.
+    assert!(clas(&["cargo", "clippy", "--version"]).is_none());
+    assert!(clas(&["cargo", "test", "--version"]).is_none());
+    assert!(clas(&["cargo", "build", "--release"]).is_some());
+    // Dentro de run: el typecheck ligero pasa; el find acotado pasa; heavy se inspecciona.
+    assert!(super::hook::bloqueo_en_run(&vec_tokens(&["npx", "tsc", "--noEmit"])).is_none());
+    assert!(super::hook::bloqueo_en_run(&vec_tokens(&["npm", "--prefix", "interfaz", "run", "typecheck"])).is_none());
+    assert!(super::hook::bloqueo_en_payload("find interfaz/src -name '*.ts'", 0).is_none());
+    assert!(super::hook::bloqueo_en_payload("find . -name '*.log'", 0).is_some());
+    let bloqueo = Estado { activo: true, modo: "bloqueo".into() };
+    assert_eq!(hook_claude_con("sentinela heavy -- npx vitest run", &bloqueo), 2);
+    assert_eq!(hook_claude_con("sentinela heavy -- npm ci", &bloqueo), 2);
+    assert_eq!(hook_claude_con("sentinela heavy -- ls", &bloqueo), 0);
+    assert_eq!(hook_claude_con("sentinela run -- npx tsc --noEmit", &bloqueo), 0);
+    assert_eq!(hook_claude_con("sentinela run --colab -- find . -name '*.log'", &bloqueo), 0);
 }

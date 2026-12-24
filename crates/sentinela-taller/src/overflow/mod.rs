@@ -74,7 +74,7 @@ pub(crate) fn despachar_con_resumen(ctx: &Contexto, plan: &Plan, orden_sin_esper
         let inicio_probe = Instant::now();
         let mut probe = 255;
         for intento in 0..2 {
-            probe = match transporte::correr_heredando(&ctx.ajustes, orden_sin_espera) { Ok(c) => c, Err(_) => 255 };
+            probe = transporte::correr_heredando(&ctx.ajustes, orden_sin_espera).unwrap_or(255);
             if probe != 255 { break; }
             if intento == 0 { eprintln!("sentinela cargo: sonda a la 66 sin respuesta (255); reintento en 2 s"); std::thread::sleep(std::time::Duration::from_secs(2)); }
         }

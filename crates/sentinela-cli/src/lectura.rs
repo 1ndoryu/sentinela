@@ -48,6 +48,10 @@ pub(crate) fn es_ligero(comando: &[String]) -> bool {
     if bin == "sentinela" && matches!(comando.get(1).map(String::as_str), Some("--version" | "-V" | "version" | "reglas")) {
         return sin_escritura(&comando.join(" "));
     }
+    // SG-96: npx tsc es el envoltorio del typecheck ligero (la sugerencia de la guardia).
+    if bin == "npx" {
+        return comando.iter().any(|a| binario_base(a) == "tsc");
+    }
     if matches!(bin.as_str(), "npm" | "pnpm" | "yarn") {
         return es_typecheck(comando);
     }

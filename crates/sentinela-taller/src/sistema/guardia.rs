@@ -298,7 +298,9 @@ pub fn clasificar(comando: &[String]) -> Option<Bloqueo> {
             if let Some(pos) = tokens.iter().position(|t| base(t) == "cargo") {
                 format!("sentinela cargo {}", tokens[pos + 1..].join(" "))
             } else {
-                format!("sentinela run -- {}", tokens.join(" "))
+                // SG-96: sin ssh ni host: el comando pelado corre en la 66 por run (sugerir run -- ssh era circular).
+                let resto = comando_remoto_ssh(&tokens).join(" ");
+                if resto.is_empty() { "sentinela run -- <comando en la 66>".to_owned() } else { format!("sentinela run -- {resto}") }
             }
         } else {
             format!("sentinela run -- {}", tokens.join(" "))
@@ -358,6 +360,30 @@ fn apunta_a_produccion(tokens: &[String]) -> bool {
     ip.as_deref().is_some_and(|h| !h.is_empty() && tokens.iter().any(|t| t.contains(h)))
 }
 
+/// SG-96: comando remoto de un ssh con flags y host (sin host ni flags de conexion).
+fn comando_remoto_ssh(tokens: &[String]) -> Vec<String> {
+    let mut i = 1usize;
+    while i < tokens.len() {
+        let t = tokens[i].as_str();
+        if matches!(t, "-p" | "-l" | "-i" | "-o" | "-F" | "-J" | "-b" | "-c" | "-m") { i += 2; continue; }
+        if t.starts_with('-') { i += 1; continue; }
+        return tokens[i + 1..].to_vec();
+    }
+    Vec::new()
+}
+
+/// SG-96: primer argumento efectivo tras el binario, saltando flags y sus valores.
+fn primer_argumento(tokens: &[String]) -> String {
+    let mut i = 1usize;
+    while i < tokens.len() {
+        let t = tokens[i].as_str();
+        if matches!(t, "-p" | "--package" | "--prefix" | "--cwd" | "-C") { i += 2; continue; }
+        if t.starts_with('-') { i += 1; continue; }
+        return base(t);
+    }
+    String::new()
+}
+
 fn sugerencia_prohibido(primero: &str, tokens: &[String]) -> String {
     match primero {
         "colab" => match tokens.get(1).map(String::as_str) { Some("up") => "sentinela colab up".to_owned(), Some("stop") => "sentinela colab stop".to_owned(), Some("limpiar") => "sentinela colab limpiar".to_owned(), _ => "sentinela colab status".to_owned() },
@@ -388,8 +414,10 @@ fn es_consulta(tokens: &[String]) -> bool {
     if !matches!(primero.as_str(), "cargo" | "rustc") { return false; }
     // SG-83: `cargo xwin --version` y `rustc --version 2>&1` son consultas, no compilación.
     let resto: Vec<&String> = tokens[1..].iter().filter(|t| !es_redireccion(t)).collect();
-    let resto: &[&String] = if primero == "cargo" && resto.first().is_some_and(|t| matches!(t.as_str(), "fmt" | "xwin")) { &resto[1..] } else { &resto };
-    !resto.is_empty() && resto.iter().all(|t| matches!(t.as_str(), "--version" | "-V" | "--list"))
+    // SG-96: cualquier subcomando seguido solo de flags de consulta tampoco compila.
+    let es_flag = |t: &&String| matches!(t.as_str(), "--version" | "-V" | "--list");
+    let flags: &[&String] = if resto.len() > 1 && resto[1..].iter().all(es_flag) { &resto[1..] } else { &resto };
+    !flags.is_empty() && flags.iter().all(es_flag)
 }
 
 /// Redirecciones de shell que la sugerencia no debe arrastrar (`2>`, `2>&1`, `>`, `&1`).
@@ -402,9 +430,11 @@ fn es_redireccion(token: &str) -> bool {
 /// SG-83: pesado que sí merece Colab (`npm ci`/`pnpm ci`, `vite build`); `tsc --noEmit` no.
 fn es_pesado_colab(tokens: &[String]) -> bool {
     let bases: Vec<String> = tokens.iter().map(|t| base(t)).collect();
-    let es_vite_build = bases.iter().any(|b| b == "vite") && bases.iter().any(|b| b == "build");
-    let es_ci = tokens.first().is_some_and(|t| matches!(base(t).as_str(), "npm" | "pnpm")) && tokens.get(1).map(String::as_str) == Some("ci");
-    es_vite_build || es_ci
+    if bases.iter().any(|b| b == "vite") && bases.iter().any(|b| b == "build") { return true; }
+    if !matches!(bases.first().map(String::as_str), Some("npm" | "npx" | "pnpm" | "yarn")) { return false; }
+    // SG-96: ci/vitest/run build aunque vengan tras --prefix <dir> o flags de npx.
+    bases.iter().any(|b| matches!(b.as_str(), "ci" | "vitest"))
+        || tokens.windows(2).any(|w| base(&w[0]) == "run" && base(&w[1]) == "build")
 }
 
 pub fn sugerencia(comando: &[String]) -> String {
@@ -429,9 +459,13 @@ pub fn sugerencia(comando: &[String]) -> String {
     if es_pesado_colab(&tokens) { return format!("sentinela run --colab -- {linea}"); }
     if primero == "tsc" { return sugerencia_tsc(&tokens[1..]); }
     if matches!(primero.as_str(), "npm" | "npx" | "pnpm" | "yarn") {
-        let segundo = tokens.get(1).map(|s| base(s)).unwrap_or_default();
-        if segundo == "test" { return "sentinela test".to_owned(); }
-        if segundo == "tsc" { return sugerencia_tsc(&tokens[2..]); }
+        // SG-96: subcomando efectivo tras --prefix o -y, no el token 1 a ciegas.
+        let efectivo = primer_argumento(&tokens);
+        if efectivo == "test" { return "sentinela test".to_owned(); }
+        if efectivo == "tsc" {
+            let pos = tokens.iter().position(|t| base(t) == "tsc").unwrap_or(1);
+            return sugerencia_tsc(&tokens[pos + 1..]);
+        }
     }
     format!("sentinela run -- {linea}")
 }

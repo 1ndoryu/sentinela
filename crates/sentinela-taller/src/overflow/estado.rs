@@ -202,10 +202,6 @@ pub(super) fn anota_cuota_agotada(id: &str, fallos_max: u64, cooldown_s: u64) {
 
 pub(super) struct Slot { _archivo: std::fs::File, dueno_ruta: PathBuf }
 impl Slot {
-    pub(super) fn tomar(id: &str) -> Option<Slot> {
-        Self::tomar_con_dueno(id, "desconocido", "")
-    }
-
     /// SG-110: al tomar el slot se deja sidecar con el dueno (pid/proyecto/cmd/inicio)
     /// para que `overflow.log`, `ruta` y el aviso de salto lo muestren. El flock del
     /// sistema ya libera el slot si el proceso muere; el sidecar se borra en el Drop.
