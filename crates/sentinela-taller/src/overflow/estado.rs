@@ -339,8 +339,8 @@ mod pruebas {
 
     #[test]
     fn registrar_linea_concurrente_no_pierde_ni_mezcla() {
-        let dir = std::env::temp_dir().join(format!("sentinela-overflow-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = std::env::temp_dir().join("sentinela-overflow").join(std::process::id().to_string());
+        let _ = std::fs::remove_dir_all(&dir); // limpieza previa del resto de una corrida anterior del mismo pid
         assert!(std::fs::create_dir_all(&dir).is_ok());
         let ruta = dir.join("overflow.log");
         let mut hilos = Vec::new();
@@ -358,7 +358,7 @@ mod pruebas {
         let lineas: Vec<&str> = texto.lines().collect();
         assert_eq!(lineas.len(), 320);
         assert!(lineas.iter().all(|l| l.split('\t').count() == 11 && l.contains("\te")));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir); // limpieza del temporal de la prueba (la asercion ya paso arriba)
     }
 
     #[test]
