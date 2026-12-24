@@ -132,7 +132,7 @@ pub(crate) fn comprobar_tuneles() -> Comprobacion {
         };
         if let Some((pid, puertos)) = estado {
             revisados += 1;
-            if let Some(motivo) = tunel_caido_motivo(pid, &puertos, crate::sistema::tunel::vivo(pid), |p| crate::sistema::tunel::puerto_escucha(p)) {
+            if let Some(motivo) = tunel_caido_motivo(pid, &puertos, crate::sistema::tunel::vivo(pid), crate::sistema::tunel::puerto_escucha) {
                 caidos.push(format!("{}: {motivo}", f.id));
             }
         }

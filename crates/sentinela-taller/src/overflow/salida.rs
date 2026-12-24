@@ -49,7 +49,6 @@ pub(crate) fn transmitir(mut cmd: Command) -> anyhow::Result<(i32, String)> {
 /// (streaming) y sin imprimirla; devuelve codigo, estadisticas y la cola corta para clasificar.
 /// SG-135: el stderr tambien va al fichero (antes se perdia en la 66) y, con `limpiar`, las
 /// lineas de infraestructura de Colab (marcadores, `[colab]`, saldo) no ensucian ni cuentan.
-
 /// SG-145: el ruido no va al fichero, pero si a la cola: ahi viven los marcadores
 /// __SENTINELA_COLAB_RC__/BOOT/BYTES y el saldo que usa la clasificacion.
 fn escribir_linea(
