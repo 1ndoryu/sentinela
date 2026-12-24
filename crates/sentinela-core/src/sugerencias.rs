@@ -29,7 +29,7 @@ pub fn de(regla: &str) -> &'static str {
         "shell-remoto-interpolado" => "Escapa cada dato con sh_quote o usa una lista blanca; nunca interpole texto remoto.",
         "html-sin-sanitizar" => "Escapa el valor o sanitízalo con la librería del proyecto.",
         "mime-type-cliente" => "No confíes en el `Content-Type` del cliente: detecta el tipo en el servidor.",
-        "cors-abierto-rs" => "Configura los orígenes permitidos por entorno; si la lista está vacía, falla cerrado.",
+        "cors-abierto" => "Configura los orígenes permitidos por entorno; si la lista está vacía, falla cerrado.",
         "permisos-inseguros-shell" => "Usa permisos mínimos (755/750 dirs, 644/600 archivos) con dueño explícito.",
         "tauri-seguridad" => "Declara una CSP estricta, quita withGlobalTauri y limita las capabilities por webview.",
         "eval-en-codigo" => "No ejecutes texto como código: usa una tabla de operaciones permitidas o `JSON.parse`.",
