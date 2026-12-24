@@ -117,6 +117,27 @@ pub fn umbrales_disco() -> UmbralesDisco {
     }
 }
 
+/// Claves de primer nivel que `sentinela` entiende en `config.toml`.
+pub const CLAVES_RAIZ: &[&str] = &[
+    "analisis", "taller", "disco", "guardia", "proyectos", "proyectos_ignorados",
+    // Lo que añade `config migrar --aplicar` con la config privada completa.
+    "sync", "bd", "dev_publico", "registro", "taller_proyectos", "overflow", "local_ram",
+];
+
+/// Valida que el TOML sea una tabla y que todas sus claves raíz sean conocidas.
+pub fn validar_claves_raiz(texto: &str) -> anyhow::Result<()> {
+    let valor: toml::Value = toml::from_str(texto)?;
+    let raiz = valor
+        .as_table()
+        .ok_or_else(|| anyhow::anyhow!("el archivo no es una tabla TOML"))?;
+    for clave in raiz.keys() {
+        if !CLAVES_RAIZ.contains(&clave.as_str()) {
+            anyhow::bail!("clave desconocida en la raíz: '{clave}' (válidas: {CLAVES_RAIZ:?})");
+        }
+    }
+    Ok(())
+}
+
 /// `sentinela config doctor`: existe, claves conocidas, permisos 0600 fuera de Windows.
 pub fn doctor() -> anyhow::Result<()> {
     let ruta = ruta_config();
@@ -127,20 +148,7 @@ pub fn doctor() -> anyhow::Result<()> {
             ruta.display()
         )
     })?;
-    let valor: toml::Value = toml::from_str(&texto)?;
-    let raiz = valor
-        .as_table()
-        .ok_or_else(|| anyhow::anyhow!("el archivo no es una tabla TOML"))?;
-    let conocidas = [
-        "analisis", "taller", "disco", "guardia", "proyectos", "proyectos_ignorados",
-        // Lo que añade `config migrar --aplicar` con la config privada completa.
-        "sync", "bd", "dev_publico", "registro", "taller_proyectos", "overflow",
-    ];
-    for clave in raiz.keys() {
-        if !conocidas.contains(&clave.as_str()) {
-            anyhow::bail!("clave desconocida en la raíz: '{clave}' (válidas: {conocidas:?})");
-        }
-    }
+    validar_claves_raiz(&texto)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -174,4 +182,16 @@ pub fn migrar(area: Option<&str>, aplicar: bool) -> anyhow::Result<()> {
         print!("{texto}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn sg152_config_doctor_acepta_local_ram_y_rechaza_desconocida() {
+        assert!(validar_claves_raiz("[local_ram]\nactivo = false\n").is_ok());
+        let err = validar_claves_raiz("[inventada]\nx = 1\n").unwrap_err().to_string();
+        assert!(err.contains("inventada"), "{err}");
+    }
 }

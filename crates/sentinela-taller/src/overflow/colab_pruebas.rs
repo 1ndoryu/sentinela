@@ -214,6 +214,12 @@ __SENTINELA_COLAB_RC__=124
     }
 
     #[test]
+    fn sg153_sesion_se_crea_antes_de_correr_celda() {
+        let plantilla = std::fs::read_to_string(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/colab-dev66.sh")).unwrap_or_default();
+        assert!(plantilla.contains("base64 -d > \"$SCR\"; crear;"), "la sesión debe asegurarse antes de correr la celda");
+    }
+
+    #[test]
     fn sg145_out_clasifica_ejecutado() {
         let dir = std::env::temp_dir().join(format!("sentinela-sg145-colab-{}", std::process::id()));
         assert!(std::fs::create_dir_all(&dir).is_ok());

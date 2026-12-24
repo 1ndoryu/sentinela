@@ -39,7 +39,8 @@ Auditoría 2026-12-24: pool Colab con 2 sesiones activas y 4 configuradas sin se
 
 ## Pendientes
 
-- (ninguno)
+- [ ] `SG-152` — **`config doctor`/`doctor`: aceptar `[local_ram]` y validar claves raíz con una sola función.** `config doctor` falla con `clave desconocida en la raíz: 'local_ram'`; `config.rs:132-140` omite `local_ram` y `diagnostico.rs:76-92` solo comprueba existencia/permisos. Hecho cuando `sentinela config doctor` y `sentinela doctor` den OK y exista la prueba `sg152_config_doctor_acepta_local_ram_y_rechaza_desconocida`. · prioridad: alta · urgencia: normal
+- [ ] `SG-153` — **`run --colab`: asegurar la sesión antes de `correr_celda` tras un reintento por infra.** `recrear_sesion_colab` para la sesión y el reintento con caché (`SUBE=0`) no llama a `crear`; `colab-1` quedó fuera del pool (`doctor` 1/2, `overflow.log:1798125988`). Hecho cuando `colab status`/`doctor` den 2/2, `run --colab` en `colab-1` termine `ejecutado` y exista la prueba `sg153_sesion_se_crea_antes_de_correr_celda`. · prioridad: alta · urgencia: normal
 
 ## Bloqueos
 
@@ -50,6 +51,8 @@ Auditoría 2026-12-24: pool Colab con 2 sesiones activas y 4 configuradas sin se
 - `SG-130` (residual P3, justificado al archivar el plan era-IA): `coolify-manager-rs` (`e384ef0`, pusheado) y `KAMPLES` (`f0718f2`, pusheado) ya acotan `tokio` y pasan `sentinela cargo check`; el cambio del submódulo `glory-rs` (`5b96f44`) queda en la rama local `sg130-tokio` porque su hook de sello no tiene ficha/réplica del submódulo; quedan WANDORI-OS y PROYECTO TASKS (WIP de sus sesiones duenas), MN-Inmobiliaria/RESTAURANTE/WANDORIUS (templates glory, al usarlos), perfiles P3-2 y duplicados P3-4. Desbloqueo: cada sesion duena al trabajar su proyecto, con `cargo tree`/check antes-despues.
 
 ## Planes activos
+
+- [plan-auditoria-taller-2026-12-24-c.md](Agente/planes/plan-auditoria-taller-2026-12-24-c.md) — `SG-152` y `SG-153` (auditoría tercera pasada).
 
 
 

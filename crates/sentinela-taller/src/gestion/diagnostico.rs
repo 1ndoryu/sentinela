@@ -80,6 +80,18 @@ fn comprobar_config() -> Comprobacion {
     let mut detalle = ruta.display().to_string();
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut ok = ruta.is_file();
+    if ok {
+        match std::fs::read_to_string(&ruta)
+            .map_err(|e| e.to_string())
+            .and_then(|texto| crate::config::validar_claves_raiz(&texto).map_err(|e| e.to_string()))
+        {
+            Ok(()) => {}
+            Err(e) => {
+                ok = false;
+                detalle = format!("{detalle}: {e}");
+            }
+        }
+    }
     #[cfg(unix)]
     if ok {
         use std::os::unix::fs::PermissionsExt;

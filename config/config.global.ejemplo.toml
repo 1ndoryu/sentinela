@@ -24,6 +24,14 @@ techo_gb = 16
 suelo_gb = 15
 tenedor_min_mb = 4096
 
+[local_ram]
+# `R:` local en RAM (SG-22/L1): inactivo por defecto; activar solo con RAM libre >= min_libre_gb.
+activo = false
+min_libre_gb = 5
+tamano_gb = 3
+letra = "R:"
+min_disco_gb = 1
+
 
 # Trabajadores efímeros de overflow (SG-23): cuando la 66 esta ocupada, sentinela cargo
 # desborda check/clippy/test con filtro a una caja Clase A. Sin secretos aqui (la config se
