@@ -115,7 +115,7 @@ fn puertos_de_l(args: &[String]) -> Vec<u16> {
     salida
 }
 
-fn puerto_escucha(puerto: u16) -> bool {
+pub(crate) fn puerto_escucha(puerto: u16) -> bool {
     // SG-70 REV-28: la dirección es numérica; nada de resolverla por nombre en cada sondeo.
     let destino = std::net::SocketAddr::from(([127, 0, 0, 1], puerto));
     std::net::TcpStream::connect_timeout(&destino, Duration::from_millis(300)).is_ok()

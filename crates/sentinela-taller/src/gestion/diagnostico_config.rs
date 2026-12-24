@@ -109,3 +109,59 @@ fn tamano_dir(ruta: &Path, prof: u32) -> u64 {
     }
     total
 }
+
+/// SG-147: un tunel registrado con PID muerto o sin su puerto local es una deriva que
+/// `status` ve pero `doctor` no debe callar. Solo mira estados presentes: un proyecto
+/// parado sin estado no es un fallo.
+pub(crate) fn comprobar_tuneles() -> Comprobacion {
+    let Ok(registro) = crate::ficha::Registro::leer() else {
+        return Comprobacion { nombre: "tuneles".into(), ok: true, detalle: "sin registro legible".into() };
+    };
+    let mut revisados = 0usize;
+    let mut caidos: Vec<String> = Vec::new();
+    for f in registro.proyectos.iter().filter(|f| f.estado.as_deref().is_none_or(|e| e == "activo")) {
+        let pares = f.pares_tunel(f.modo_efectivo(None));
+        if pares.is_empty() { continue; }
+        let mut estados: Vec<(u32, Vec<u16>)> = Vec::new();
+        if let Some(e) = crate::sistema::estado::leer(&f.id) {
+            if let Some(pid) = e.tunel_pid {
+                let puertos = if e.puertos.is_empty() { pares.iter().map(|(l, _)| *l).collect() } else { e.puertos.clone() };
+                estados.push((pid, puertos));
+            }
+        }
+        if let Some(t) = crate::sistema::estado::leer_tunel(&f.id) {
+            estados.push((t.pid, t.pares.iter().map(|(l, _)| *l).collect()));
+        }
+        for (pid, puertos) in estados {
+            revisados += 1;
+            if let Some(motivo) = tunel_caido_motivo(pid, &puertos, crate::sistema::tunel::vivo(pid), |p| crate::sistema::tunel::puerto_escucha(p)) {
+                caidos.push(format!("{}: {motivo}", f.id));
+            }
+        }
+    }
+    let (ok, detalle) = if caidos.is_empty() {
+        (true, if revisados == 0 { "sin túneles registrados".to_owned() } else { format!("{revisados} túneles registrados vivos") })
+    } else {
+        (false, format!("túnel caído: {} (repara: sentinela status <id> --reparar o sentinela up <id> --solo-tunel)", caidos.join("; ")))
+    };
+    Comprobacion { nombre: "tuneles".into(), ok, detalle }
+}
+
+/// Motivo por el que un túnel registrado no está sano; `None` si PID y puertos responden.
+fn tunel_caido_motivo(pid: u32, puertos: &[u16], vivo: bool, escucha: impl Fn(u16) -> bool) -> Option<String> {
+    if !vivo { return Some(format!("pid {pid} muerto")); }
+    if let Some(p) = puertos.iter().find(|p| !escucha(**p)) {
+        return Some(format!("pid {pid} sin escuchar en {p}"));
+    }
+    None
+}
+
+#[cfg(test)]
+mod pruebas {
+    #[test]
+    fn sg147_tunel_caido_por_pid_o_puerto() {
+        assert_eq!(super::tunel_caido_motivo(10, &[3184], false, |_| true), Some("pid 10 muerto".to_owned()));
+        assert_eq!(super::tunel_caido_motivo(10, &[3184], true, |p| p == 3184), None);
+        assert_eq!(super::tunel_caido_motivo(10, &[3184], true, |_| false), Some("pid 10 sin escuchar en 3184".to_owned()));
+    }
+}

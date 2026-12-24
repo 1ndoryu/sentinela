@@ -49,6 +49,27 @@ pub(crate) fn transmitir(mut cmd: Command) -> anyhow::Result<(i32, String)> {
 /// (streaming) y sin imprimirla; devuelve codigo, estadisticas y la cola corta para clasificar.
 /// SG-135: el stderr tambien va al fichero (antes se perdia en la 66) y, con `limpiar`, las
 /// lineas de infraestructura de Colab (marcadores, `[colab]`, saldo) no ensucian ni cuentan.
+
+/// SG-145: el ruido no va al fichero, pero si a la cola: ahi viven los marcadores
+/// __SENTINELA_COLAB_RC__/BOOT/BYTES y el saldo que usa la clasificacion.
+fn escribir_linea(
+    buf: &[u8],
+    l: String,
+    limpiar: bool,
+    salida: &mut impl std::io::Write,
+    stats: &mut StatsSalida,
+    cola: &mut std::collections::VecDeque<String>,
+) -> anyhow::Result<()> {
+    let ruido = limpiar && super::preparacion::es_ruido_celda(&l);
+    if !ruido {
+        acumula_stats(buf, stats);
+        salida.write_all(buf)?;
+    }
+    cola.push_back(l);
+    if cola.len() > 200 { cola.pop_front(); }
+    Ok(())
+}
+
 pub fn transmitir_a_fichero(mut cmd: Command, ruta: &std::path::Path, limpiar: bool) -> anyhow::Result<(i32, StatsSalida, String)> {
     use std::io::Write as _;
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
@@ -78,11 +99,7 @@ pub fn transmitir_a_fichero(mut cmd: Command, ruta: &std::path::Path, limpiar: b
             Ok(0) | Err(_) => break,
             Ok(_) => {
                 let l = String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']).to_owned();
-                if limpiar && super::preparacion::es_ruido_celda(&l) { continue; }
-                acumula_stats(&buf, &mut stats);
-                salida.write_all(&buf)?;
-                cola.push_back(l);
-                if cola.len() > 200 { cola.pop_front(); }
+                escribir_linea(&buf, l, limpiar, &mut salida, &mut stats, &mut cola)?;
             }
         }
     }
@@ -92,10 +109,12 @@ pub fn transmitir_a_fichero(mut cmd: Command, ruta: &std::path::Path, limpiar: b
         let lineas_err = hilo.join().unwrap_or_default();
         for linea in &lineas_err {
             let l = linea.trim_end_matches(['\n', '\r']);
-            if limpiar && super::preparacion::es_ruido_celda(l) { continue; }
-            acumula_stats(linea.as_bytes(), &mut stats);
-            salida.write_all(linea.as_bytes())?;
-            if !linea.ends_with('\n') { salida.write_all(b"\n")?; }
+            let ruido = limpiar && super::preparacion::es_ruido_celda(l);
+            if !ruido {
+                acumula_stats(linea.as_bytes(), &mut stats);
+                salida.write_all(linea.as_bytes())?;
+                if !linea.ends_with('\n') { salida.write_all(b"\n")?; }
+            }
             cola.push_back(l.to_owned());
             if cola.len() > 200 { cola.pop_front(); }
         }
@@ -140,6 +159,26 @@ fn sg135_out_conserva_stderr_y_limpia_marcadores() {
             assert_eq!(contenido.contains("__SENTINELA_COLAB_RC__"), !debe, "limpiar={limpiar}: {contenido}");
             assert_eq!(contenido.contains("Current balance"), !debe, "limpiar={limpiar}: {contenido}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+#[test]
+fn sg145_out_conserva_rc_en_cola_sin_ensuciar_fichero() {
+        let dir = std::env::temp_dir().join(format!("sentinela-sg145-{}", std::process::id()));
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let destino = dir.join("limpio.txt");
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "printf 'salida-real\\n'; printf '__SENTINELA_COLAB_RC__=0\\n'; printf 'Current balance: 560 CU\\n'"]);
+        let res = transmitir_a_fichero(cmd, &destino, true);
+        assert!(res.is_ok(), "{res:?}");
+        if let Ok((_, _, cola)) = &res {
+            assert!(cola.contains("__SENTINELA_COLAB_RC__=0"), "la cola debe conservar el RC: {cola}");
+            assert!(cola.contains("Current balance: 560 CU"), "la cola debe conservar el saldo: {cola}");
+        }
+        let contenido = std::fs::read_to_string(&destino).unwrap_or_default();
+        assert!(contenido.contains("salida-real"), "{contenido}");
+        assert!(!contenido.contains("__SENTINELA_COLAB_RC__"), "el fichero debe quedar limpio: {contenido}");
+        assert!(!contenido.contains("Current balance"), "el fichero debe quedar limpio: {contenido}");
         let _ = std::fs::remove_dir_all(&dir);
     }
     

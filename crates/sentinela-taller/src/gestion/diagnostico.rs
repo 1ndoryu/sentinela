@@ -10,7 +10,7 @@ taller con un fallo: `1` es «hay algo mal», `2` es «no pude mirar». */
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Result};
-use super::diagnostico_config::{comprobar_fichas, comprobar_ram_local, ficha_de, hallazgos_config, ignores_de};
+use super::diagnostico_config::{comprobar_fichas, comprobar_ram_local, comprobar_tuneles, ficha_de, hallazgos_config, ignores_de};
 use super::diagnostico_planes::{revisar_planes, revisar_roadmap};
 pub(crate) use super::diagnostico_planes::{dias_hoy, parsear_fecha};
 
@@ -35,6 +35,7 @@ pub fn doctor(json: bool) -> i32 {
     lista.extend(super::pool::comprobar_aceleracion());
     lista.push(comprobar_fichas());
     lista.push(comprobar_ram_local());
+    lista.push(comprobar_tuneles());
     match informe_remoto(&ajustes.host, &crate::config::umbrales_disco()) {
         Ok(remotas) => lista.extend(remotas),
         Err(e) => {
@@ -106,7 +107,7 @@ fn informe_remoto(host: &str, u: &crate::config::UmbralesDisco) -> Result<Vec<Co
                  echo bucles=$(pgrep -u dev -f '[-]c ([u]ntil|[w]hile).*sleep' 2>/dev/null | wc -l); \
                  echo cron_precalentar=$(crontab -l 2>/dev/null | grep -c 'sentinela precalentar'); \
                  echo precalentar_ultima=$(stat -c %y ~/.local/share/sentinela/precalentar.log 2>/dev/null | cut -d' ' -f1 || echo sin-corrida); \
-                 echo lentos=$(test -f ~/.local/share/cm-heavy/esperas.log && tail -n 200 ~/.local/share/cm-heavy/esperas.log | awk '/estado=fin/ { for(i=1;i<=NF;i++) if ($i ~ /^espera=[0-9]+s$/) { s=$i; gsub(/[^0-9]/,\"\",s); if (s+0 >= 300) c++ } } END { print c+0 }' || echo 0)";
+                 echo lentos=$(test -f ~/.local/share/cm-heavy/esperas.log && tail -n __VENTANA__ ~/.local/share/cm-heavy/esperas.log | awk '/estado=fin/ { for(i=1;i<=NF;i++) if ($i ~ /^espera=[0-9]+s$/) { s=$i; gsub(/[^0-9]/,\"\",s); if (s+0 >= __MIN_S__) c++ } } END { print c+0 }' || echo 0)";
     let orden = orden.replace("__VENTANA__", &u.lentos_ventana.to_string()).replace("__MIN_S__", &u.lentos_min_s.to_string());
     let salida = std::process::Command::new(crate::transporte::cliente())
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, &orden])
@@ -154,7 +155,7 @@ fn interpretar(u: &crate::config::UmbralesDisco, texto: &str) -> Vec<Comprobacio
             },
             "lentos" => match valor.parse::<u64>().unwrap_or(0) {
                 0 => format!("0 jobs >= {} min en los últimos {} de esperas.log", u.lentos_min_s / 60, u.lentos_ventana),
-                n => format!("{n} jobs >= {} min en esperas.log (enrutar con `sentinela cargo`)", u.lentos_min_s / 60),
+                n => format!("{n} jobs >= {} min en los últimos {} de esperas.log (revisar causa; enrutar con `sentinela cargo`)", u.lentos_min_s / 60, u.lentos_ventana),
             },
             _ => valor.to_owned(),
         };

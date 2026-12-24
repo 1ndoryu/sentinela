@@ -38,6 +38,11 @@ pub fn ejecutar(ctx: &Contexto, proyecto: Option<&str>, todos: bool, instalar_cr
             lineas.push(format!("{}: saltado (cm-heavy ocupado)", ficha.id));
             continue;
         }
+        if nada_que_calentar(ficha) {
+            uso::registrar_motor("precalentar", &ficha.id, "precalentar", "ok", 0, 0, 0, 0.0);
+            lineas.push(format!("{}: nada que calentar", ficha.id));
+            continue;
+        }
         match precalentar_uno(ctx, ficha) {
             Ok(dur) => lineas.push(format!("{}: caliente en {dur}s", ficha.id)),
             Err(e) => { fallos += 1; lineas.push(format!("{}: fallo ({e})", ficha.id)); }
@@ -57,6 +62,12 @@ fn resultado_precalentar<T>(res: &anyhow::Result<T>) -> String {
         Ok(_) => "ok".to_owned(),
         Err(e) => format!("error:{}", causa_corta(&e.to_string())),
     }
+}
+
+/// SG-146: sin `precompilar`, `build` ni `dependencias` no hay nada que calentar; `preparar`
+/// intentaba publicar botones de un binario que nunca se compila (p. ej. `glory-harness`).
+fn nada_que_calentar(ficha: &Ficha) -> bool {
+    ficha.precompilar.is_empty() && ficha.build.is_none() && ficha.dependencias.is_empty()
 }
 
 fn precalentar_uno(ctx: &Contexto, ficha: &Ficha) -> anyhow::Result<u64> {
@@ -189,6 +200,19 @@ mod pruebas {
     }
 
     use super::*;
+
+    #[test]
+    fn sg146_salta_fichas_sin_precompilar_build_ni_dependencias() -> anyhow::Result<()> {
+        let vacia: Ficha = serde_json::from_str(r#"{"id":"glory-harness"}"#)?;
+        assert!(nada_que_calentar(&vacia));
+        let con_build: Ficha = serde_json::from_str(r#"{"id":"x","build":{"boton":[["cargo","run"]]}}"#)?;
+        assert!(!nada_que_calentar(&con_build));
+        let con_pre: Ficha = serde_json::from_str(r#"{"id":"x","precompilar":[["cargo","build"]]}"#)?;
+        assert!(!nada_que_calentar(&con_pre));
+        let con_deps: Ficha = serde_json::from_str(r#"{"id":"x","dependencias":["npm ci"]}"#)?;
+        assert!(!nada_que_calentar(&con_deps));
+        Ok(())
+    }
 
     #[test]
     fn sg65_cierra_solo_dev_ociosas_no_permanentes() {

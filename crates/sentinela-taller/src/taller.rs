@@ -266,7 +266,7 @@ fn overflow_cfg_desde(c: CrudoOverflow) -> OverflowCfg {
         umbral_cola_s: c.umbral_cola_s.unwrap_or(5), // SG-91: defecto 5 s (antes 15)
         timeout_s: c.timeout_s.unwrap_or(900),
         cooldown_fallos: c.cooldown_fallos.unwrap_or(3),
-        cooldown_s: c.cooldown_s.unwrap_or(7200),
+        cooldown_s: c.cooldown_s.unwrap_or(1800),
         stall_s: c.stall_s.unwrap_or(240),
         reintento_pool_s: c.reintento_pool_s.unwrap_or(300),
         trabajadores: c.trabajadores.unwrap_or_default().into_iter().map(|t| TrabajadorOverflow {
@@ -382,6 +382,15 @@ mod pruebas {
         assert_eq!(w.min_libre_gb, 3);
         assert_eq!(w.jobs, 2);
     }
+    #[test]
+    fn sg148_cooldown_por_defecto_30_min() {
+        let Ok(t) = desde_texto("[overflow]
+activo = true
+", &ajustes()) else { return };
+        assert_eq!(t.overflow.cooldown_fallos, 3);
+        assert_eq!(t.overflow.cooldown_s, 1800);
+    }
+
     #[test]
     fn local_ram_nace_inactiva_con_sus_defectos() {
         let Ok(t) = desde_texto("[taller]\nhost = \"dev66\"\n", &ajustes()) else { return };
