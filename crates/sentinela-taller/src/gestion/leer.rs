@@ -5,8 +5,10 @@
 //! PowerShell, que sobre una linea de ~2 MB se cuelga CPU (caso 2026-12-23).
 
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader};
+use std::io::Read;
 use std::path::Path;
+
+const TROZO: usize = 8 * 1024;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct OpcionesLeer {
@@ -25,35 +27,74 @@ pub struct ResultadoLeer {
     pub ultimas: Vec<String>,
 }
 
-/// Trunca una linea a max bytes por frontera de caracter, con marcador de lo omitido.
-fn truncar(linea: &str, max: usize, completo: bool) -> String {
-    if completo || linea.len() <= max { return linea.to_owned(); }
-    let mut corte = max.min(linea.len());
-    while corte > 0 && !linea.is_char_boundary(corte) { corte -= 1; }
-    format!("{}{}[truncada: {} bytes]", &linea[..corte], "", linea.len() - corte)
+#[derive(Default)]
+struct Linea {
+    total: usize,
+    conservado: Vec<u8>,
+    ultimo: Option<u8>,
+}
+
+impl Linea {
+    fn agregar(&mut self, byte: u8, max_linea: usize, completo: bool) {
+        self.total += 1;
+        self.ultimo = Some(byte);
+        if completo || self.conservado.len() < max_linea { self.conservado.push(byte); }
+    }
+
+    fn cerrar(&mut self, fin_con_salto: bool, max_linea: usize, completo: bool) -> (String, usize) {
+        let mut total = self.total;
+        if fin_con_salto && self.ultimo == Some(b'\r') {
+            total -= 1;
+            if self.conservado.len() > total { self.conservado.truncate(total); }
+        }
+        let texto = construir_linea(&self.conservado, total, max_linea, completo);
+        self.total = 0;
+        self.ultimo = None;
+        self.conservado.clear();
+        (texto, total)
+    }
+}
+
+/// Construye la linea ya truncada; `total` es la longitud real sin `\n` ni `\r` final.
+fn construir_linea(conservado: &[u8], total: usize, max_linea: usize, completo: bool) -> String {
+    if completo || total <= max_linea { return String::from_utf8_lossy(conservado).into_owned(); }
+    let texto = String::from_utf8_lossy(conservado);
+    let mut corte = max_linea.min(texto.len());
+    while corte > 0 && !texto.is_char_boundary(corte) { corte -= 1; }
+    format!("{}[truncada: {} bytes]", &texto[..corte], total.saturating_sub(corte))
+}
+
+fn guardar(res: &mut ResultadoLeer, anillo: &mut VecDeque<String>, texto: String, largo: usize, primeras_n: usize, ultimas_n: usize) {
+    res.lineas += 1;
+    res.linea_max = res.linea_max.max(largo);
+    if res.primeras.len() < primeras_n { res.primeras.push(texto.clone()); }
+    anillo.push_back(texto);
+    while anillo.len() > ultimas_n.max(1) { anillo.pop_front(); }
 }
 
 /// Analiza el archivo en streaming: estadisticas y primeras/ultimas N lineas ya truncadas.
 pub fn analizar(ruta: &Path, ultimas_n: usize, primeras_n: usize, max_linea: usize, completo: bool) -> std::io::Result<ResultadoLeer> {
-    let archivo = std::fs::File::open(ruta)?;
+    let mut archivo = std::fs::File::open(ruta)?;
     let bytes = archivo.metadata()?.len();
-    let mut lector = BufReader::with_capacity(64 * 1024, archivo);
     let mut res = ResultadoLeer { bytes, lineas: 0, linea_max: 0, primeras: Vec::new(), ultimas: Vec::new() };
     let mut anillo: VecDeque<String> = VecDeque::new();
-    let mut buf: Vec<u8> = Vec::new();
+    let mut linea = Linea::default();
+    let mut trozo = [0u8; TROZO];
     loop {
-        buf.clear();
-        let leidos = lector.read_until(b'\n', &mut buf)?;
+        let leidos = archivo.read(&mut trozo)?;
         if leidos == 0 { break; }
-        let mut linea_bytes = &buf[..];
-        if linea_bytes.last() == Some(&b'\n') { linea_bytes = &linea_bytes[..linea_bytes.len() - 1]; if linea_bytes.last() == Some(&b'\r') { linea_bytes = &linea_bytes[..linea_bytes.len() - 1]; } }
-        res.lineas += 1;
-        res.linea_max = res.linea_max.max(linea_bytes.len());
-        let texto = String::from_utf8_lossy(linea_bytes).into_owned();
-        let corta = truncar(&texto, max_linea, completo);
-        if res.primeras.len() < primeras_n { res.primeras.push(corta.clone()); }
-        anillo.push_back(corta);
-        while anillo.len() > ultimas_n.max(1) { anillo.pop_front(); }
+        for &byte in &trozo[..leidos] {
+            if byte == b'\n' {
+                let (texto, largo) = linea.cerrar(true, max_linea, completo);
+                guardar(&mut res, &mut anillo, texto, largo, primeras_n, ultimas_n);
+            } else {
+                linea.agregar(byte, max_linea, completo);
+            }
+        }
+    }
+    if linea.total > 0 {
+        let (texto, largo) = linea.cerrar(false, max_linea, completo);
+        guardar(&mut res, &mut anillo, texto, largo, primeras_n, ultimas_n);
     }
     res.ultimas = anillo.into_iter().collect();
     if ultimas_n == 0 { res.ultimas.clear(); }
@@ -111,6 +152,26 @@ mod pruebas {
         assert!(completo.is_ok());
         if let Ok(c) = &completo { assert!(c.ultimas.iter().any(|l| l.len() == 1_960_000)); }
         assert!(analizar(&dir.join("no-existe.txt"), 40, 5, 4096, false).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sg136_linea_de_20mb_streaming_crlf_y_ultima_sin_salto() {
+        let dir = std::env::temp_dir().join(format!("sentinela-sg136-{}", std::process::id()));
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let ruta = dir.join("salida.txt");
+        let gigante = "x".repeat(20_000_000);
+        assert!(std::fs::write(&ruta, format!("primera\r\n{gigante}\r\nultima")).is_ok());
+        let r = analizar(&ruta, 40, 5, 4096, false);
+        assert!(r.is_ok());
+        if let Ok(r) = &r {
+            assert_eq!(r.lineas, 3);
+            assert_eq!(r.linea_max, 20_000_000);
+            assert_eq!(r.primeras.first().map(String::as_str), Some("primera"));
+            assert!(r.primeras.iter().any(|l| l.len() < 4200 && l.contains("[truncada: 19995904 bytes]")), "{r:?}");
+            assert_eq!(r.ultimas.last().map(String::as_str), Some("ultima"));
+            assert!(r.ultimas.iter().any(|l| l.contains("[truncada: 19995904 bytes]")), "{r:?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
