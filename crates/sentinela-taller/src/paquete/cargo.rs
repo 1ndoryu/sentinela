@@ -244,7 +244,22 @@ fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i3
     let sqlx_offline = es_sqlx_offline(&plan.raiz);
     // Overflow SG-23: solo si aplica; si la 66 está libre, la sonda la ejecuta igual (atómico).
     let orden_sin_espera = orden_remota(&plan, &ctx.ajustes, &ctx.taller.bd, sqlx_offline, Some(ctx.taller.overflow.umbral_cola_s));
-    if let Some(resultado) = crate::overflow::despachar(ctx, &plan, &orden_sin_espera) { return resultado; }
+    // SG-108/SG-109: si el pool se agota, se reintenta con presupuesto en vez de encolar
+    // a ciegas en cm-heavy (el waiter sobrevivia al exito del pool y re-ejecutaba). Sin
+    // saltados (inapto, p. ej. con BD) se va directo a la 66 como siempre.
+    let bound_pool = ctx.taller.overflow.reintento_pool_s;
+    let inicio_pool = std::time::Instant::now();
+    loop {
+        let (resultado, saltados) = crate::overflow::despachar_con_resumen(ctx, &plan, &orden_sin_espera);
+        if let Some(resultado) = resultado { return resultado; }
+        if saltados.is_empty() { break; }
+        let resumen = crate::overflow::resumen_saltados(&saltados);
+        if !crate::overflow::debe_reintentar_pool(inicio_pool.elapsed().as_secs(), bound_pool) {
+            anyhow::bail!("pool agotado tras {bound_pool} s y la 66 ocupada: {resumen} (reintenta cuando haya un motor libre o revisa `sentinela cola`)");
+        }
+        eprintln!("[sentinela -> pool] sin motor libre ({resumen}); reintento en 15 s (presupuesto {bound_pool} s, llevan {} s)", inicio_pool.elapsed().as_secs());
+        std::thread::sleep(std::time::Duration::from_secs(15));
+    }
     let motivo_66 = if plan.nombre_bd.is_some() { "con-BD" } else { "taller-66" };
     eprintln!("[sentinela -> 66 | {motivo_66} | 0 bytes SSD]");
     let orden = orden_remota(&plan, &ctx.ajustes, &ctx.taller.bd, sqlx_offline, None);

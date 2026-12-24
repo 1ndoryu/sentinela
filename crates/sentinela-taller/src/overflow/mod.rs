@@ -39,8 +39,25 @@ pub(crate) enum Clase {
     CuotaAgotada,
 }
 
+/// SG-108: presupuesto del reintento del pool en cargo (0 = un solo intento).
+pub(crate) fn debe_reintentar_pool(transcurrido_s: u64, bound_s: u64) -> bool {
+    bound_s > 0 && transcurrido_s < bound_s
+}
+
+/// SG-108/SG-109: una linea con los motivos de salto del ultimo despacho, para el aviso final.
+pub(crate) fn resumen_saltados(saltados: &[String]) -> String {
+    if saltados.is_empty() { "sin detalle".to_owned() } else { saltados.join("; ") }
+}
+
 pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> Option<anyhow::Result<i32>> {
-    if !apto(ctx, plan) { return None; }
+    despachar_con_resumen(ctx, plan, orden_sin_espera).0
+}
+
+/// SG-108: como despachar, pero devuelve los motivos de salto (ocupado/cooldown/infra)
+/// del ultimo intento para que cargo nombre la causa en vez de encolar a ciegas (SG-109).
+pub(crate) fn despachar_con_resumen(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> (Option<anyhow::Result<i32>>, Vec<String>) {
+    let mut saltados: Vec<String> = Vec::new();
+    if !apto(ctx, plan) { return (None, saltados); }
     let cfg = &ctx.taller.overflow;
     let es_release = es_perfil_release(&plan.args);
     let es_ignored = plan.args.iter().any(|a| a == "--ignored" || a == "--include-ignored");
@@ -48,19 +65,25 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
     let motivo = if es_release { "--release" } else if es_ignored { "--ignored" } else if es_xwin { "xwin" } else { "cola-66" };
     if !es_release && !es_ignored && !es_xwin {
         let inicio_probe = Instant::now();
-        let probe = match transporte::correr_heredando(&ctx.ajustes, orden_sin_espera) {
-            Ok(c) => c,
-            Err(_) => return None,
-        };
+        let mut probe = 255;
+        for intento in 0..2 {
+            probe = match transporte::correr_heredando(&ctx.ajustes, orden_sin_espera) { Ok(c) => c, Err(_) => 255 };
+            if probe != 255 { break; }
+            if intento == 0 { eprintln!("sentinela cargo: sonda a la 66 sin respuesta (255); reintento en 2 s"); std::thread::sleep(std::time::Duration::from_secs(2)); }
+        }
+        if probe == 255 {
+            saltados.push("sonda-66:no-responde".to_owned());
+            registrar_suelto(plan, "sonda-fallo-66", inicio_probe.elapsed().as_secs());
+            return (None, saltados);
+        }
         if probe != CODIGO_DESBORDABLE {
-            if probe == 255 { return None; }
             // SG-57: la sonda ejecuta en la 66; sin esta fila el trabajo más caro de una ventana
             // queda fuera de `motores.log`/`uso --motores` y solo se ve en `esperas.log`.
             let dur = inicio_probe.elapsed().as_secs();
             let res = if probe == 0 { "ok".to_owned() } else { format!("error:{probe}") };
             registrar_probe_66(plan, &res, dur);
             crate::uso::registrar_motor("66", &plan.id, &plan.args.join(" "), &res, dur, 0, 0, 0.0);
-            return Some(Ok(probe));
+            return (Some(Ok(probe)), saltados);
         }
     }
     eprintln!("sentinela cargo: taller ocupado o carga pesada ({motivo}); enrutando al pool...");
@@ -75,9 +98,10 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
     let cmd_txt = plan.args.join(" ");
     for w in roster {
         if !apto_trabajador(w, plan) { continue; }
-        if en_cooldown(&w.id) { registrar(w, plan, "saltado-cooldown", TelemetriaColab::de(0)); continue; }
+        if en_cooldown(&w.id) { registrar(w, plan, "saltado-cooldown", TelemetriaColab::de(0)); saltados.push(format!("{}:cooldown", w.id)); continue; }
         let Some(_slot) = Slot::tomar(&w.id) else {
             registrar(w, plan, "saltado-ocupado", TelemetriaColab::de(0));
+            saltados.push(format!("{}:ocupado", w.id));
             continue;
         };
         eprintln!("[sentinela -> {} ({}) | {motivo} | 0 bytes SSD]", w.id, w.tipo);
@@ -88,7 +112,7 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
                 registrar(w, plan, "codigo", TelemetriaColab::de(dur));
                 let res = if n == 0 { "ok".to_owned() } else { format!("error:{n}") };
                 crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, &res, dur, 0, 0, cu_estimado(w, dur));
-                return Some(Ok(n));
+                return (Some(Ok(n)), saltados);
             }
             Ok(Clase::Infra) => {
                 // SG-81: Infra no suma al cooldown (la sesión ya se recreó y reintentó una vez);
@@ -96,12 +120,14 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
                 let dur = inicio.elapsed().as_secs();
                 registrar(w, plan, "infra", TelemetriaColab::de(dur));
                 crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "infra", dur, 0, 0, cu_estimado(w, dur));
+                saltados.push(format!("{}:infra", w.id));
             }
             Ok(Clase::CuotaAgotada) => {
                 anota_cuota_agotada(&w.id, cfg.cooldown_fallos, cfg.cooldown_s);
                 let dur = inicio.elapsed().as_secs();
                 registrar(w, plan, "cuota-agotada", TelemetriaColab::de(dur));
                 crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "cuota-agotada", dur, 0, 0, cu_estimado(w, dur));
+                saltados.push(format!("{}:cuota", w.id));
                 eprintln!("sentinela cargo: {} sin cuota; pausa configurada y salta al siguiente motor", w.id);
             }
             Err(e) => {
@@ -110,6 +136,7 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
                 let dur = inicio.elapsed().as_secs();
                 registrar(w, plan, &format!("infra:{e}"), TelemetriaColab::de(dur));
                 crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "infra", dur, 0, 0, cu_estimado(w, dur));
+                saltados.push(format!("{}:infra({})", w.id, e.to_string().chars().take(120).collect::<String>()));
                 eprintln!("sentinela cargo: trabajador {} no disponible ({e}); siguiente", w.id);
             }
         }
@@ -117,7 +144,7 @@ pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> 
     let dur = inicio.elapsed().as_secs();
     registrar_suelto(plan, "reencolado-66", dur);
     crate::uso::registrar_motor("pool", &plan.id, &cmd_txt, "reencolado", dur, 0, 0, 0.0);
-    None
+    (None, saltados)
 }
 
 /// SG-90: decisión pura de ruta para una etapa del gate (`check`/`test` en el taller):
@@ -407,6 +434,17 @@ fn sg90_decision_de_ruta_etapas() {
         assert!(crate::overflow::creditos::resumen_suspended("free | suspended | max 480m"));
         assert!(crate::overflow::creditos::resumen_suspended("SUSPENDED"));
         assert!(!crate::overflow::creditos::resumen_suspended("running"));
+    }
+
+    #[test]
+    fn sg108_presupuesto_y_resumen_de_saltados() {
+        assert!(super::debe_reintentar_pool(0, 300));
+        assert!(super::debe_reintentar_pool(299, 300));
+        assert!(!super::debe_reintentar_pool(300, 300));
+        assert!(!super::debe_reintentar_pool(301, 300));
+        assert!(!super::debe_reintentar_pool(0, 0));
+        assert_eq!(super::resumen_saltados(&[]), "sin detalle");
+        assert_eq!(super::resumen_saltados(&["colab-1:ocupado".into(), "freestyle-1:infra".into()]), "colab-1:ocupado; freestyle-1:infra");
     }
 
     #[test]
