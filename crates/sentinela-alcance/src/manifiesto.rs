@@ -62,7 +62,6 @@ mod pruebas {
     #[test]
     fn sg129_manifiesto_viejo_sin_rangos_deserializa() {
         let json = "{\"huella\":\"h\",\"commit\":\"c\",\"rama\":\"main\",\"proyecto\":\"p\",\"nivel\":\"completo\",\"version\":\"0.1.0\",\"rutas\":[\"src/lib.rs\"]}";
-        let m: Manifiesto = serde_json::from_str(json).expect("manifiesto viejo valido");
-        assert!(m.lineas_nuevas.is_empty());
+        assert!(serde_json::from_str::<Manifiesto>(json).is_ok_and(|m| m.lineas_nuevas.is_empty()));
     }
 }
