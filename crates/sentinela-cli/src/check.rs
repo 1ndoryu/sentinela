@@ -391,10 +391,25 @@ fn filtrar_solo_nuevo(resultado: &mut Resultado, rangos: &std::collections::BTre
     antes - resultado.hallazgos.len()
 }
 
+/// SG-128: lineas de arreglo, una por regla distinta en orden de aparicion.
+fn lineas_de_sugerencia(hallazgos: &[Hallazgo]) -> Vec<String> {
+    let mut vistas: Vec<&str> = Vec::new();
+    let mut salida = Vec::new();
+    for h in hallazgos {
+        if !vistas.contains(&h.regla) {
+            vistas.push(h.regla);
+            salida.push(format!("  -> [{}] {}", h.regla, h.sugerencia));
+        }
+    }
+    salida
+}
+
 fn imprimir_compacto(resultado: &Resultado) {
     for h in resultado.hallazgos.iter().take(MAXIMO_LINEAS) {
         println!("{}:{}: [{}] {}", h.ruta, h.linea, h.regla, h.mensaje);
     }
+    // SG-128: el arreglo recomendado, una linea por regla distinta (no por hallazgo).
+    for linea in lineas_de_sugerencia(&resultado.hallazgos) { println!("{linea}"); }
     if resultado.hallazgos.len() > MAXIMO_LINEAS {
         println!("… {} hallazgos más; usa --json para verlos todos", resultado.hallazgos.len() - MAXIMO_LINEAS);
     }
@@ -429,6 +444,17 @@ mod pruebas {
 
     /// SG-129: el filtro conserva lo del diff y cuenta lo heredado que retira.
     #[test]
+    /// SG-128: una linea de arreglo por regla distinta, en orden de aparicion.
+    #[test]
+    fn sg128_sugerencias_compactas_por_regla() {
+        let h = |regla: &'static str, s: &'static str| sentinela_core::hallazgo::Hallazgo {
+            regla, ruta: "a.rs".into(), linea: 1, mensaje: "m".into(), sugerencia: s,
+        };
+        let hallazgos = vec![h("regla-b", "haz B"), h("regla-a", "haz A"), h("regla-b", "haz B")];
+        let lineas = super::lineas_de_sugerencia(&hallazgos);
+        assert_eq!(lineas, vec!["  -> [regla-b] haz B".to_owned(), "  -> [regla-a] haz A".to_owned()]);
+    }
+
     fn sg129_filtrar_solo_nuevo_conserva_lo_del_diff() {
         let mut resultado = Resultado::default();
         let h = |ruta: &str, linea: usize| sentinela_core::hallazgo::Hallazgo::nuevo("x", ruta, linea, "m");

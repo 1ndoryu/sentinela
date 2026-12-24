@@ -110,6 +110,9 @@ pub enum Comando {
     Reglas {
         #[arg(long)]
         json: bool,
+        /// Hoja compacta para agentes (≤3k tokens): nombre, que detecta y como se arregla (SG-128).
+        #[arg(long = "para-agentes")]
+        para_agentes: bool,
     },
     /// Explica una regla: qué detecta y cómo se arregla.
     Explicar {
@@ -392,6 +395,9 @@ pub enum Comando {
         /// Ignora la caché y vuelve a preguntar (la base de RUSTSEC cambia sin tocar el lockfile).
         #[arg(long)]
         fresco: bool,
+        /// Telemetria de reglas: disparos por regla y supresiones contadas (SG-128).
+        #[arg(long)]
+        reglas: bool,
         #[arg(long)]
         area: Option<String>,
     },

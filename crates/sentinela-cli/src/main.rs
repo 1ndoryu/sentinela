@@ -57,7 +57,7 @@ fn comando(cli: Cli) -> i32 {
         }
         Comando::Close { id, tarea, raiz: r } => sentinela_taller::cierre::ejecutar(
             &sentinela_taller::cierre::Opciones { id: id.as_deref(), tarea: &tarea, raiz: ruta(r) }),
-        Comando::Reglas { json } => resultado(sentinela_taller::reglas(json)),
+        Comando::Reglas { json, para_agentes } => resultado(sentinela_taller::reglas(json, para_agentes)),
         Comando::Explicar { regla, json } => resultado(sentinela_taller::explicar(&regla, json)),
         Comando::SelfInstall { host, dir, rollback } => mando::instalar::instalar(host, dir, rollback),
         Comando::DocsSync { host } => mando::instalar::docs_sync(host),
@@ -125,7 +125,7 @@ fn comando(cli: Cli) -> i32 {
         Comando::Artefactos { json, area } => mando::artefactos(json, &area),
         Comando::Puertos { json, area } => mando::puertos(json, &area),
         Comando::Cargo { args, env, prepath, proyecto, area } => comando_cargo(&args, &env, &prepath, &proyecto, &area),
-        Comando::Audit { proyecto, json, fresco, area } => mando::audit(&proyecto, json, fresco, &area),
+        Comando::Audit { proyecto, json, fresco, area, reglas } => mando::audit(&proyecto, json, fresco, &area, reglas),
         Comando::Privacidad { staged, todo, historial, raiz: r, config } => {
             mando::privacidad(staged, todo, historial, &r, &config)
         }

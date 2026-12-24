@@ -63,6 +63,10 @@ pub fn de(regla: &str) -> &'static str {
         "mixed-barrel-logic" => "Deja el barrel solo con `export`; mueve la lógica a su módulo.",
         "api-obsoleta" => "Usa `const`/`let` y `.slice`/`.substring`.",
         "css-var-indefinida" => "Define el token antes de usarlo o corrige el nombre.",
+        "css-inline-prohibido" => "Mueve el estilo a una clase en el CSS del proyecto, no en el atributo style.",
+        "css-valor-hardcoded" => "Usa un token (var(--...)) en vez del valor literal en el CSS.",
+        "css-clase-huerfana" => "Borra la clase sin uso o enlazala desde el componente que la necesita.",
+        "css-token-duplicado" => "Deja un solo valor por token: corrige la duplicidad en el CSS base.",
         "css-inline-prohibido" => "Pasa el estilo a una clase; para tokens usa `.style.setProperty('--x', ...)`.",
         "css-valor-hardcoded" => "Usa el token del proyecto en vez del valor literal.",
         "css-clase-huerfana" => "Quita la clase o úsala en algún componente.",
@@ -75,7 +79,7 @@ pub fn de(regla: &str) -> &'static str {
         "import-circular" => "Rompe el ciclo: mueve la pieza compartida a un tercer módulo.",
         "fan-out-excesivo" => "Divide el archivo por responsabilidad y deja el orquestador con pocas dependencias.",
         "cast-doble-inseguro" => "Valida el valor (`zod`, `serde`) en vez de `as unknown as`.",
-        "higiene-cargo" => "Quita del `Cargo.toml` el `path` absoluto o la dependencia sin usar.",
+        "higiene-cargo" => "Fija versiones acotadas, revisa dependencias git y `path`, y deja los perfiles de compilacion en el workspace.",
         _ => "Corrige lo que señala la regla; si es un falso positivo, añade `sentinela-ok(<regla>): <motivo>`.",
     }
 }
@@ -85,7 +89,10 @@ mod pruebas {
     #[test]
     fn toda_regla_conocida_tiene_sugerencia_propia() {
         // Las reglas reales no deben caer en la genérica: se comprueba sobre la tabla de reglas.
-        for regla in crate::reglas::TODAS.iter().map(|r| r.nombre()) {
+        // SG-128: tambien las de arbol (DE_ARBOL), que bloquean igual que las demas.
+        let conocidas = crate::reglas::TODAS.iter().map(|r| r.nombre())
+            .chain(crate::reglas::DE_ARBOL.iter().copied());
+        for regla in conocidas {
             let texto = super::de(regla);
             assert!(!texto.starts_with("Corrige lo que señala"), "falta sugerencia para {regla}");
         }

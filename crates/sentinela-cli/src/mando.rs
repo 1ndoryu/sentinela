@@ -174,8 +174,10 @@ pub fn cargo(args: &[String], env: &[String], prepath: &[String], proyecto: &Opt
 }
 
 /// `audit [--proyecto <id>] [--json] [--fresco]`: vulnerabilidades de las dependencias.
-pub fn audit(proyecto: &Option<String>, json: bool, fresco: bool, area: &Option<String>) -> i32 {
+pub fn audit(proyecto: &Option<String>, json: bool, fresco: bool, area: &Option<String>, reglas: bool) -> i32 {
     let ctx = match contexto(area) { Ok(c) => c, Err(c) => return c };
+    // SG-128: telemetria de reglas en local (sin taller): disparos y supresiones contadas.
+    if reglas { return sentinela_taller::audit::telemetria_reglas(&ctx, proyecto.as_deref(), json); }
     sentinela_taller::audit::ejecutar(&ctx, &sentinela_taller::audit::Opciones {
         proyecto: proyecto.clone(), json, fresco,
     })

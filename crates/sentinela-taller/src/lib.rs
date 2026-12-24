@@ -29,7 +29,11 @@ pub mod uso;
 pub use gestion::{bloqueo, diagnostico, hook, proyectos};
 
 /// `sentinela reglas`: la lista de reglas con su familia, para elegir qué explicar.
-pub fn reglas(json: bool) -> anyhow::Result<()> {
+pub fn reglas(json: bool, para_agentes: bool) -> anyhow::Result<()> {
+    if para_agentes {
+        println!("{}", hoja_para_agentes());
+        return Ok(());
+    }
     let mut filas: Vec<(&str, String, &str)> = sentinela_core::reglas::TODAS
         .iter()
         .map(|r| (r.nombre(), format!("{:?}", r.familia()), r.descripcion()))
@@ -59,6 +63,58 @@ pub fn reglas(json: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+
+/// SG-128: hoja compacta de reglas para agentes (≤3k tokens), generada de las reglas reales.
+/// Una linea por regla: nombre (familia): que detecta -> como se arregla.
+pub fn hoja_para_agentes() -> String {
+    let mut filas: Vec<(String, String, String, String)> = sentinela_core::reglas::TODAS.iter()
+        .map(|r| (r.nombre().to_owned(), format!("{:?}", r.familia()), r.descripcion().to_owned(),
+            sentinela_core::sugerencias::de(r.nombre()).to_owned()))
+        .collect();
+    filas.extend(sentinela_core::reglas::DE_ARBOL.iter().map(|n| (
+        (*n).to_owned(), "Arbol".to_owned(),
+        sentinela_core::reglas::descripcion_de_arbol(n).to_owned(),
+        sentinela_core::sugerencias::de(n).to_owned())));
+    filas.sort();
+    let mut salida = String::from("# sentinela: reglas del gate (nombre (familia): detecta -> arreglo)\n");
+    for (nombre, familia, descripcion, sugerencia) in &filas {
+        salida.push_str(&format!("{nombre} ({familia}): {descripcion} -> {sugerencia}\n"));
+    }
+    salida
+}
+
+#[cfg(test)]
+mod pruebas_hoja {
+    /// SG-128: la hoja cabe en ~3k tokens (estimacion chars/4) y nombra todas las reglas.
+    #[test]
+    fn sg128_la_hoja_cabe_en_3k_tokens() {
+        let hoja = super::hoja_para_agentes();
+        assert!(hoja.len() / 4 <= 3000, "tokens aprox: {}", hoja.len() / 4);
+        for regla in sentinela_core::reglas::TODAS.iter().map(|r| r.nombre())
+            .chain(sentinela_core::reglas::DE_ARBOL.iter().copied())
+        {
+            assert!(hoja.contains(regla), "falta {regla} en la hoja");
+        }
+    }
+}
+
+/// SG-128: snippets malo/bueno minimos (de los fixtures) para `explicar`; vacios se omiten.
+fn lineas_snippet(nombre: &str) -> Vec<String> {
+    let Some((malo, bueno)) = sentinela_core::snippets::de(nombre) else { return Vec::new() };
+    let mut salida = Vec::new();
+    if !malo.is_empty() { salida.push(format!("Mal:      {malo}")); }
+    if !bueno.is_empty() { salida.push(format!("Bien:     {bueno}")); }
+    salida
+}
+
+/// SG-128: los mismos snippets como campos extra del JSON de `explicar`.
+fn snippet_json(nombre: &str) -> serde_json::Value {
+    match sentinela_core::snippets::de(nombre) {
+        Some((malo, bueno)) => serde_json::json!({ "malo": malo, "bueno": bueno }),
+        None => serde_json::json!({}),
+    }
+}
+
 /// `sentinela explicar <regla>`: qué detecta la regla y cómo se arregla.
 pub fn explicar(regla: &str, json: bool) -> anyhow::Result<()> {
     let buscar = |nombre: &str| sentinela_core::reglas::TODAS.iter().find(|r| r.nombre() == nombre);
@@ -66,15 +122,18 @@ pub fn explicar(regla: &str, json: bool) -> anyhow::Result<()> {
     if encontrada.is_none() && sentinela_core::reglas::DE_ARBOL.contains(&regla) {
         let sugerencia = sentinela_core::sugerencias::de(regla);
         if json {
-            println!("{}", serde_json::json!({
+            let mut salida = serde_json::json!({
                 "regla": regla,
                 "familia": "Arbol",
                 "descripcion": sentinela_core::reglas::descripcion_de_arbol(regla),
                 "sugerencia": sugerencia,
-            }));
+            });
+            if let Some(obj) = salida.as_object_mut() { obj.extend(snippet_json(regla).as_object().cloned().unwrap_or_default()); }
+            println!("{}", salida);
         } else {
             println!("{}\nDetecta:  {}\nArreglo:  {}", regla,
                 sentinela_core::reglas::descripcion_de_arbol(regla), sugerencia);
+            for linea in lineas_snippet(regla) { println!("{linea}"); }
         }
         return Ok(());
     }
@@ -83,14 +142,17 @@ pub fn explicar(regla: &str, json: bool) -> anyhow::Result<()> {
     };
     let sugerencia = sentinela_core::sugerencias::de(regla.nombre());
     if json {
-        println!("{}", serde_json::json!({
+        let mut salida = serde_json::json!({
             "regla": regla.nombre(),
             "familia": format!("{:?}", regla.familia()),
             "descripcion": regla.descripcion(),
             "sugerencia": sugerencia,
-        }));
+        });
+        if let Some(obj) = salida.as_object_mut() { obj.extend(snippet_json(regla.nombre()).as_object().cloned().unwrap_or_default()); }
+        println!("{}", salida);
     } else {
         println!("{}\nDetecta:  {}\nArreglo:  {}", regla.nombre(), regla.descripcion(), sugerencia);
+        for linea in lineas_snippet(regla.nombre()) { println!("{linea}"); }
     }
     Ok(())
 }

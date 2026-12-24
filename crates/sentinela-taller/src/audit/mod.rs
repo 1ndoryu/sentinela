@@ -212,6 +212,38 @@ pub fn ejecutar(ctx: &Contexto, op: &Opciones) -> i32 {
     codigo
 }
 
+/// SG-128: telemetria de reglas sobre los proyectos objetivos (analisis local completo).
+/// Cuenta disparos por regla y hallazgos callados por `sentinela.toml`; no firma sello.
+pub fn telemetria_reglas(ctx: &Contexto, proyecto: Option<&str>, json: bool) -> i32 {
+    let objetivos = match objetivos_auditables(ctx, proyecto) {
+        Ok(o) => o,
+        Err(fallo) => { eprintln!("sentinela: {} ({})", fallo.motivo, fallo.proyecto); return 2; }
+    };
+    let mut conteo: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let mut callados = 0usize;
+    for ficha in objetivos {
+        let raiz = ctx.raiz(ficha);
+        let archivos = sentinela_core::descubrir::descubrir(&raiz);
+        let resultado = sentinela_core::motor::correr(&raiz, archivos, true);
+        callados += resultado.callados;
+        for hallazgo in &resultado.hallazgos {
+            *conteo.entry(hallazgo.regla.to_owned()).or_default() += 1;
+        }
+    }
+    let mut filas: Vec<(usize, &String)> = conteo.iter().map(|(r, n)| (*n, r)).collect();
+    filas.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+    if json {
+        let lista: Vec<serde_json::Value> = filas.iter()
+            .map(|(n, r)| serde_json::json!({ "regla": r, "disparos": n })).collect();
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+            "disparos_por_regla": lista, "supresiones": callados })).unwrap_or_default());
+    } else {
+        for (n, regla) in &filas { println!("{n:>6}  {regla}"); }
+        println!("supresiones (calladas por sentinela.toml): {callados}");
+    }
+    0
+}
+
 /// Audita los proyectos pedidos (o todos los activos con lockfile).
 pub fn revisar(ctx: &Contexto, op: &Opciones) -> Informe {
     let mut informe = Informe::default();
@@ -292,8 +324,8 @@ fn auditar(
     let auditado = interpretar(gestor, relativo, &crudo)?;
     // Un fallo al escribir la caché no invalida el resultado: solo cuesta la próxima vez.
     if let Some(padre) = cache.parent() {
-        let _ = std::fs::create_dir_all(padre);
-        let _ = std::fs::write(&cache, &crudo);
+        let _ = std::fs::create_dir_all(padre); // si no se puede crear la carpeta, no se cachea y listo
+        let _ = std::fs::write(&cache, &crudo); // cache best-effort: si falla, el proximo audit vuelve a preguntar
     }
     Ok(auditado)
 }
