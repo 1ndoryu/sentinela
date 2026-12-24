@@ -460,7 +460,6 @@ fn sg90_decision_de_ruta_etapas() {
         assert_eq!(super::resumen_saltados(&["colab-1:ocupado".into(), "freestyle-1:infra".into()]), "colab-1:ocupado; freestyle-1:infra");
     }
 
-    #[test]
     /// SG-141: los backups del proyecto nunca viajan en el tar del overflow (789 MB medidos).
     #[test]
     fn sg141_backups_fuera_del_tar() {
@@ -468,6 +467,7 @@ fn sg90_decision_de_ruta_etapas() {
     }
 
 
+    #[test]
     fn sg111_infra_de_caja_si_cuenta_para_cooldown() {
         assert!(super::infra_cuenta_para_cooldown("freestyle"));
         assert!(super::infra_cuenta_para_cooldown("instabox"));

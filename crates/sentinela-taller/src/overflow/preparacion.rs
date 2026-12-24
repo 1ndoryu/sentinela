@@ -27,7 +27,7 @@ pub(super) fn causa_en_cola(cola: &str) -> String {
         if intereses.iter().any(|i| baja.contains(i)) { return limpia(linea.trim()); }
     }
     if let Some(l) = cola.lines().rev().find(|l| util(l)) { return limpia(l.trim()); }
-    if cola.lines().any(|l| es_ruido_celda(l)) { return "celda sin causa legible (solo marcadores de arranque)".to_owned(); }
+    if cola.lines().any(es_ruido_celda) { return "celda sin causa legible (solo marcadores de arranque)".to_owned(); }
     "sin-salida".to_owned()
 }
 

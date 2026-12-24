@@ -190,7 +190,7 @@ fn transferir(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, tar: &std:
             let destino = format!("{}:{}/src.tar.gz", w.maquina, w.workspace_dir.trim_end_matches('/'));
             let nombre = tar.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             if let Some(padre) = tar.parent() { cmd.current_dir(padre); }
-            let mut cmd = cmd.args(["vm", "scp", &nombre, &destino]).stdout(Stdio::null()).stderr(Stdio::null());
+            let cmd = cmd.args(["vm", "scp", &nombre, &destino]).stdout(Stdio::null()).stderr(Stdio::null());
             let hijo = cmd.spawn().map_err(|e| anyhow::anyhow!("scp de freestyle: {e}"))?;
             let st = esperar_con_timeout(hijo, timeout_s, "scp de freestyle")?;
             if st.success() { Ok(()) } else { anyhow::bail!("scp de freestyle salió {st}") }
