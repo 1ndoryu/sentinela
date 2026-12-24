@@ -50,19 +50,27 @@ fn despertar(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::
             if freestyle_en_marcha(w, env) { return Ok(()); }
             anyhow::bail!("freestyle {} no llegó a running", w.maquina)
         }
-        "instabox" => {
+        "instabox" => despertar_instabox(w, env),
+        otro => anyhow::bail!("tipo de trabajador desconocido: {otro}"),
+    }
+}
+
+/// SG-106: resume por API y sondeo SSH; la causa del resume queda visible si no responde.
+fn despertar_instabox(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::Result<()> {
             instabox_destino(env)?;
-            if env.contains_key("INSTABOX_API_KEY") { let _ = instabox_api(w, env, "resume"); }
+            // SG-106: la causa del resume queda visible si el SSH nunca responde.
+            let resumio = env.contains_key("INSTABOX_API_KEY") && instabox_api(w, env, "resume");
             for _ in 0..30 {
                 let codigo = ssh_cmd(env).arg("true").stdout(Stdio::null()).stderr(Stdio::null()).status()
                     .map(|s| s.code().unwrap_or(1)).unwrap_or(1);
-                if codigo == 0 { return Ok(()); }
+                if codigo == 0 {
+                    super::creditos::guardar_entrada(&w.id, "running (resume SG-106)");
+                    return Ok(());
+                }
                 std::thread::sleep(Duration::from_secs(2));
             }
-            anyhow::bail!("instabox no responde por SSH tras resume (clave ausente o maquina dormida)")
-        }
-        otro => anyhow::bail!("tipo de trabajador desconocido: {otro}"),
-    }
+            let causa_resume = if resumio { "resume API ok" } else { "resume API fallo o sin clave" };
+            anyhow::bail!("instabox no responde por SSH tras resume ({causa_resume}; maquina dormida o SSH caido)")
 }
 
 fn freestyle_en_marcha(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> bool {
@@ -93,6 +101,8 @@ fn pausar_despues(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) {
             let win = format!("curl.exe -s -o NUL -X POST -H \"X-API-Key: %INSTABOX_API_KEY%\" -H \"Idempotency-Key: {idem}\" {url}");
             let unix = format!("curl -s -o /dev/null -X POST -H \"X-API-Key: $INSTABOX_API_KEY\" -H \"Idempotency-Key: {idem}\" {url}");
             lanzar_pausa_diferida(&win, &unix, "INSTABOX_API_KEY", clave);
+            // SG-106: la caché refleja la pausa para que `ruta` no mienta con un running caducado.
+            super::creditos::guardar_entrada(&w.id, "suspended (pausa tras corrida)");
         }
         return;
     }

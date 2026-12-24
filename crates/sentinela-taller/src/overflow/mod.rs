@@ -237,9 +237,17 @@ fn soporta_subcomando(trabajadores: &[TrabajadorOverflow], plan: &Plan) -> bool 
     !(sub == "test" && !crate::cargo::tiene_filtro(&plan.args[1..]))
 }
 
+/// SG-106: estar `suspended` en caché solo bloquea a quien no sabe despertar:
+/// en Instabox la suspensión es el reposo por inactividad y `despertar` hace
+/// `resume` por API antes de sondear SSH; en el resto se mantiene SG-81.
+fn suspended_bloquea(tipo: &str, suspended: bool) -> bool {
+    suspended && tipo != "instabox"
+}
+
 pub(crate) fn apto_trabajador(w: &TrabajadorOverflow, plan: &Plan) -> bool {
     // SG-81: un trabajador suspendido (caché de créditos) no se reintenta a ciegas.
-    if creditos::trabajador_suspended(&w.id) { return false; }
+    // SG-106: excepción Instabox (suspended = reposo inactivo, se resume en `despertar`).
+    if suspended_bloquea(&w.tipo, creditos::trabajador_suspended(&w.id)) { return false; }
     let es_xwin = plan.args.iter().any(|a| a == "xwin" || a.contains("x86_64-pc-windows"));
     if es_xwin { return w.tipo == "colab"; }
     true
@@ -383,6 +391,22 @@ fn sg90_decision_de_ruta_etapas() {
         assert!(!apto_trabajador(&free, &px));
         assert!(soporta_subcomando(std::slice::from_ref(&colab), &px));
         assert!(!soporta_subcomando(&[free], &px));
+    }
+
+    #[test]
+    fn sg106_suspended_solo_bloquea_a_quien_no_sabe_despertar() {
+        // Instabox: suspended es reposo por inactividad; `despertar` hace resume.
+        assert!(!super::suspended_bloquea("instabox", true));
+        assert!(!super::suspended_bloquea("instabox", false));
+        // SG-81 intacto en el resto de proveedores.
+        assert!(super::suspended_bloquea("colab", true));
+        assert!(super::suspended_bloquea("freestyle", true));
+        assert!(!super::suspended_bloquea("colab", false));
+        assert!(!super::suspended_bloquea("freestyle", false));
+        // La caché de créditos marca suspended por el resumen, case-insensitive.
+        assert!(crate::overflow::creditos::resumen_suspended("free | suspended | max 480m"));
+        assert!(crate::overflow::creditos::resumen_suspended("SUSPENDED"));
+        assert!(!crate::overflow::creditos::resumen_suspended("running"));
     }
 
     #[test]
