@@ -268,7 +268,6 @@ pub(super) fn sanitiza_segmento(s: &str) -> String {
     limpia.replace("..", "-")
 }
 
-#[cfg(test)]
 pub(crate) fn debe_reintentar_pool(transcurrido_s: u64, bound_s: u64) -> bool {
     bound_s > 0 && transcurrido_s < bound_s
 }
@@ -290,6 +289,7 @@ pub(super) fn titular_de(texto: &str) -> Option<String> {
     texto.lines().find_map(|l| l.trim().strip_prefix("titular:").map(|t| t.trim().to_owned()))
 }
 
+#[cfg(test)]
 mod pruebas {
     use super::{registrar_linea_en, transicion, ultimo_en_lineas};
 
