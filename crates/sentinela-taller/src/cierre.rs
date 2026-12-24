@@ -133,6 +133,8 @@ fn cerrar(op: &Opciones) -> Result<String> {
         &rutas,
         &git(&raiz, &["diff", &rango, "--", ":(glob)**/.sentinelaignore"]).unwrap_or_default(),
     );
+    // SG-129b: supresiones en codigo nuevas del diff (sentinela-ok / #[allow]): se ensenan en el resumen.
+    let cod_sup = supresiones_codigo_nuevas(&raiz, &rango, &rutas);
 
     let stack = Stack::detectar(&raiz);
     let nivel = resolver_nivel_cierre(&raiz, &proyecto, &rutas, &rango, &stack, version);
@@ -167,14 +169,23 @@ fn cerrar(op: &Opciones) -> Result<String> {
         )
     };
 
-    let mut resumen = resumen_base;
+    Ok(anadir_auditoria(resumen_base, &supresiones, &exclusiones, &cod_sup))
+}
+
+/// SG-129b: anade al resumen del close la auditoria de supresiones/exclusiones nuevas.
+fn anadir_auditoria(resumen: String, supresiones: &[String], exclusiones: &[String], cod_sup: &[String]) -> String {
+    let mut salida = resumen;
     if !supresiones.is_empty() {
-        resumen = format!("{resumen}; supresiones nuevas: {}", supresiones.join(", "));
+        salida = format!("{salida}; supresiones nuevas: {}", supresiones.join(", "));
     }
     if !exclusiones.is_empty() {
-        resumen = format!("{resumen}; exclusiones nuevas: {}", exclusiones.join(", "));
+        salida = format!("{salida}; exclusiones nuevas: {}", exclusiones.join(", "));
     }
-    Ok(resumen)
+    if !cod_sup.is_empty() {
+        salida = format!("{salida}; supresiones en codigo nuevas ({}): {}", cod_sup.len(),
+            cod_sup.iter().take(5).cloned().collect::<Vec<_>>().join(" | "));
+    }
+    salida
 }
 
 /// Determina el nivel requerido al cerrar, evitando exigir `Completo` si el commit de docs ya
@@ -227,11 +238,13 @@ fn exclusiones_nuevas(rutas: &[String], diff: &str) -> Vec<String> {
 /// Líneas añadidas al `sentinela.toml` en el diff: la lista auditable de lo que se silenció.
 /// SG-122: lineas nuevas con marcas legacy (disable de la era glory-sentinel/varsense) en comentarios.
 /// Exenta la maquinaria de supresiones, donde esas cadenas son el mecanismo y sus pruebas.
+/// SG-129b: la maquinaria de supresiones nombra las marcas sin usarlas; exenta de la auditoria.
+const EXENTOS_SUPRESION: &[&str] = &["apoyo.rs", "excepciones.rs", "cierre.rs", "hook.rs", "supresion_sin_justificacion.rs"];
+
 fn marcas_legacy_nuevas(raiz: &Path, rango: &str, rutas: &[String]) -> Vec<String> {
-    const EXENTOS: &[&str] = &["apoyo.rs", "excepciones.rs", "cierre.rs", "hook.rs", "supresion_sin_justificacion.rs"];
     let mut salida = Vec::new();
     for ruta in rutas {
-        if EXENTOS.iter().any(|e| ruta.ends_with(e)) { continue; }
+        if EXENTOS_SUPRESION.iter().any(|e| ruta.ends_with(e)) { continue; }
         let diff = git(raiz, &["diff", rango, "--", ruta]).unwrap_or_default();
         for linea in diff.lines().filter(|l| l.starts_with('+') && !l.starts_with("+++")) {
             let texto = linea.trim_start_matches('+').trim_start();
@@ -242,6 +255,28 @@ fn marcas_legacy_nuevas(raiz: &Path, rango: &str, rutas: &[String]) -> Vec<Strin
         }
     }
     salida
+}
+
+/// SG-129b: lineas anadidas con supresion en codigo (sentinela-ok nuevo o #[allow(...)]).
+/// Se reportan en el resumen del close: callar una regla debe verse, no pasar callado.
+fn supresiones_codigo_nuevas(raiz: &Path, rango: &str, rutas: &[String]) -> Vec<String> {
+    let mut salida = Vec::new();
+    for ruta in rutas {
+        if EXENTOS_SUPRESION.iter().any(|e| ruta.ends_with(e)) { continue; }
+        let diff = git(raiz, &["diff", rango, "--", ruta]).unwrap_or_default();
+        for linea in diff.lines().filter(|l| l.starts_with('+') && !l.starts_with("+++")) {
+            let texto = linea.trim_start_matches('+').trim_start();
+            if es_supresion_codigo(texto) {
+                salida.push(format!("{ruta}: {}", texto.chars().take(100).collect::<String>()));
+            }
+        }
+    }
+    salida
+}
+
+/// ¿La linea anadida lleva una supresion en codigo que el close debe ensenar?
+fn es_supresion_codigo(texto: &str) -> bool {
+    texto.contains("sentinela-ok(") || texto.contains("#[allow(") || texto.contains("#![allow(")
 }
 
 fn supresiones_nuevas(diff: &str) -> Vec<String> {
@@ -382,6 +417,16 @@ mod pruebas {
         let diff = "+++ b/.archivado/.sentinelaignore\n+*.rs\n+# viejo\n";
         assert_eq!(exclusiones_nuevas(&rutas, diff), vec!["*.rs".to_owned()]);
         assert!(exclusiones_nuevas(&["src/a.rs".to_owned()], diff).is_empty());
+    }
+
+    /// SG-129b: sentinela-ok y #[allow(...)] nuevos se reconocen; el codigo normal no.
+    #[test]
+    fn sg129b_supresion_en_codigo_se_reconoce() {
+        assert!(es_supresion_codigo("x(); // sentinela-ok(sql-interpolado): motivo largo suficiente"));
+        assert!(es_supresion_codigo("#[allow(dead_code)]"));
+        assert!(es_supresion_codigo("#![allow(clippy::all)]"));
+        assert!(!es_supresion_codigo("let x = permitir();"));
+        assert!(!es_supresion_codigo("// el allow de arriba es viejo"));
     }
 
     #[test]

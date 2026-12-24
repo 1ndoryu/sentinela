@@ -83,7 +83,7 @@ fn escribir_hooks_globales(dir: &Path) -> Result<()> {
                   [ \"$dentro\" = \"1\" ] || exit 0\n";
     let pre_commit = format!(
         "#!/bin/sh\n\
-         # Instalado por `sentinela hook install --global`. Bloquea secretos evidentes y datos personales.\n\
+         # Instalado por `sentinela hook install --global`. Bloquea secretos evidentes, datos personales y marcas legacy nuevas.\n\
          # Emergencia humana: SENTINELA_PASAR=1 git commit\n\
          [ -n \"$SENTINELA_PASAR\" ] && exit 0\n\
          {filtro}\
@@ -98,6 +98,12 @@ fn escribir_hooks_globales(dir: &Path) -> Result<()> {
              printf '%s\\n' \"$malos\" >&2\n\
              exit 1\n\
            fi\n\
+         fi\n\
+         legacy=$(git -C \"$raiz\" diff --cached -U0 --no-color -- . ':(exclude,glob)**/apoyo.rs' ':(exclude,glob)**/excepciones.rs' ':(exclude,glob)**/cierre.rs' ':(exclude,glob)**/hook.rs' ':(exclude,glob)**/supresion_sin_justificacion.rs' 2>/dev/null | grep -E '^\\+[[:space:]]*(//|/\\*|\\*|#).*((sentinel-disable)|(varsense-disable))' || true)\n\
+         if [ -n \"$legacy\" ]; then\n\
+           echo 'sentinela hook: marca legacy nueva en el staged (usa sentinela-ok con motivo de 15+ caracteres):' >&2\n\
+           printf '%s\\n' \"$legacy\" >&2\n\
+           exit 1\n\
          fi\n\
          exec {cita} privacidad --staged --raiz \"$raiz\"\n",
     );
