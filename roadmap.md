@@ -55,7 +55,6 @@ Al cierre del 2026-12-23: `SG-63`..`SG-75` completadas y archivadas (evidencia e
 
 ## Planes activos
 
-- `Agente/planes/plan-overflow-urgente-2026-12-23.md` — `SG-105`..`SG-112` — overflow urgente (tarde 2026-12-23): 6 Colabs, Instabox resumible, Freestyle diagnosticado, waiter de 66 cancelado, cola sin esperas mudas y docs.
 - `Agente/planes/plan-correcciones-revision-tarde-2026-12-23.md` — `SG-94`..`SG-104` — correcciones de la revisión de sentinela y flujo (tarde 2026-12-23): self-install, Colab, guardia, sqlx, hardcodes, doctor/fichas, docs/planes, flujo, precalentar, túnel y política de sellos.
 
 
