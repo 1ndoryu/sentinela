@@ -54,6 +54,34 @@ fn en_patron(linea: &str, patron: &Regex) -> bool {
     apoyo::en_literal_de_patron(linea, patron.find(linea).map_or(0, |m| m.start()))
 }
 
+
+/// SG-120: ¿hay un placeholder de `format!` que mete un dato ({var}, {}, {0}, {var:?})?
+/// {{ y }} son escapes; un nombre en MAYUSCULAS es una constante de columnas, no un dato.
+fn placeholder_peligroso(texto: &str) -> bool {
+    let mut resto = texto;
+    while let Some(ini) = resto.find('{') {
+        let tras = &resto[ini + 1..];
+        if tras.starts_with('{') { resto = &tras[1..]; continue; }
+        let Some(fin) = tras.find('}') else { break };
+        let dentro = tras[..fin].trim();
+        let nombre = dentro.split([':', '.']).next().unwrap_or("");
+        let es_constante = nombre.chars().any(|c| c.is_ascii_uppercase())
+            && nombre.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+        if !es_constante { return true; }
+        resto = &tras[fin + 1..];
+    }
+    false
+}
+
+/// SG-120: ventana de lineas alrededor de la sentencia con un `format!` y placeholder peligroso.
+/// Cubre el `format!` multilinea (la sentencia en una linea, los argumentos en las siguientes).
+fn formato_rust_peligroso(lineas: &[&str], i: usize) -> bool {
+    let desde = i.saturating_sub(2);
+    let hasta = (i + 5).min(lineas.len());
+    let ventana = lineas[desde..hasta].join("\n");
+    ventana.contains("format!(") && placeholder_peligroso(&ventana)
+}
+
 pub struct SqlInterpolado;
 
 impl Regla for SqlInterpolado {
@@ -64,20 +92,18 @@ impl Regla for SqlInterpolado {
     fn analizar(&self, ruta: &str, vista: &Vista) -> Vec<Hallazgo> {
         let (Some(sql), Some(formato)) = (SQL.as_ref(), FORMATO.as_ref()) else { return Vec::new() };
         let e = vista.estructura(ruta);
-        vista.con_cadenas.split('\n').enumerate()
-            .filter(|(i, l)| {
-                let ln = i + 1;
-                if apoyo::es_definicion_de_patron(l) { return false; }
-                !e.en_test(ln)
-                    && sql.is_match(l)
-                    && !en_patron(l, sql)
-                    && formato.is_match(l)
-                    && dato_crudo(l)
-                    && !apoyo::suprimida(ruta, vista, self.nombre(), ln)
-            })
-            .map(|(i, _)| Hallazgo::nuevo(self.nombre(), ruta, i + 1,
-                "consulta armada con datos; usa parámetros (`?` / `$1`)"))
-            .collect()
+        let lineas: Vec<&str> = vista.con_cadenas.split('\n').collect();
+        let mut salida = Vec::new();
+        for (i, l) in lineas.iter().enumerate() {
+            let ln = i + 1;
+            if apoyo::es_definicion_de_patron(l) || e.en_test(ln) || !sql.is_match(l) || en_patron(l, sql) { continue; }
+            // SG-120: ademas de la concatenacion TS, el format! de Rust con {var}/{}/multilinea.
+            let peligrosa = (formato.is_match(l) && dato_crudo(l)) || formato_rust_peligroso(&lineas, i);
+            if peligrosa && !apoyo::suprimida(ruta, vista, self.nombre(), ln) {
+                salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln, "consulta armada con datos; usa parámetros (`?` / `$1`)"));
+            }
+        }
+        salida
     }
 }
 
@@ -100,5 +126,22 @@ mod pruebas {
         // Un método llamado `update` no es una sentencia.
         assert_eq!(cuenta("hash.update(`lock:${valor}`);\n"), 0);
         assert_eq!(cuenta("const q = `UPDATE b SET a = '${v}'`;\n"), 1);
+    }
+
+    fn cuenta_rs(texto: &str) -> usize {
+        SqlInterpolado.analizar("a.rs", &Vista::nueva(crate::lenguaje::Lenguaje::Rust, texto.to_owned())).len()
+    }
+
+    /// SG-120: format! con {var}, {} o multilinea dispara; la constante de columnas no.
+    #[test]
+    fn sg120_format_rust_con_placeholder_dispara_y_la_constante_no() {
+        assert_eq!(cuenta_rs("let q = format!(\"SELECT a FROM b WHERE x = {filter}\");\n"), 1);
+        assert_eq!(cuenta_rs("let q = format!(\"SELECT a FROM b WHERE x = {}\", id);\n"), 1);
+        assert_eq!(cuenta_rs("let q = format!(\"SELECT a FROM b WHERE x = {0}\", id);\n"), 1);
+        assert_eq!(cuenta_rs("let q = format!(\n    \"SELECT a FROM b WHERE x = {filter}\",\n);\n"), 1);
+        assert_eq!(cuenta_rs("let q = format!(\"SELECT a FROM b WHERE x = {var:?}\");\n"), 1);
+        assert_eq!(cuenta_rs("let q = format!(\"SELECT {COLUMNAS} FROM b\");\n"), 0);
+        assert_eq!(cuenta_rs("let q = sqlx::query(\"SELECT a FROM b WHERE x = ?\");\n"), 0);
+        assert_eq!(cuenta_rs("let q = format!(\"SELECT a FROM b WHERE x = {{literal}}\");\n"), 0);
     }
 }
