@@ -200,6 +200,8 @@ fn correr_run_en_colab_int(
             eprintln!("sentinela run --colab: {} fallo por infraestructura; reintento en el siguiente worker", colab_w.id);
             let mut probados = probados;
             probados.push(colab_w.id.clone());
+            // SG-149: soltar el slot antes de reintentar; si no, el reintento retenia los dos.
+            drop(_slot);
             return correr_run_en_colab_int(ctx, id, raiz, comando, salida, vivas, probados);
         }
     }
