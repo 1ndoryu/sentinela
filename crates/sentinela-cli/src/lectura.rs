@@ -10,9 +10,24 @@ pub(crate) fn binario_base(token: &str) -> String {
 /// SG-92: `sed` sin `-i`/`--in-place` (incluidos clusters como `-ni`) solo escribe a stdout;
 /// con redirección la caza `sin_escritura`. Con `-i` modifica el fichero: no es lectura.
 fn sed_sin_inplace<'a>(args: impl IntoIterator<Item = &'a str>) -> bool {
+    // SG-98: -f/--file (script externo no inspeccionado) y el comando w (escribe a un fichero)
+    // tampoco son lectura, igual que -i.
     !args.into_iter().any(|a| {
-        a.starts_with("--in-place")
+        a.starts_with("--in-place") || a.starts_with("--file") || a == "-f"
+            || a.starts_with("-f") && !a.starts_with("--")
             || (a.starts_with('-') && !a.starts_with("--") && a.len() > 1 && a[1..].chars().any(|c| c == 'i'))
+            || sed_escribe(a)
+    })
+}
+
+/// SG-98: patrones del comando w de sed (escribe a un fichero): segmentos que empiezan por
+/// direccion o van directos a w, p. ej. "1w /tmp/x", "w salida", "s/a/b/;w x".
+fn sed_escribe(arg: &str) -> bool {
+    arg.split(';').any(|seg| {
+        let s = seg.trim();
+        let s = s.strip_prefix(|c: char| c.is_ascii_digit() || c == '$' || c == ',' || c.is_whitespace()).unwrap_or(s);
+        let s = s.trim_start();
+        s == "w" || s.starts_with("w ") || s.starts_with("w\t")
     })
 }
 

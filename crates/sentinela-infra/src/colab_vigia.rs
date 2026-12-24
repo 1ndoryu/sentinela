@@ -10,6 +10,11 @@ use std::process::Command;
 
 /// Inactividad máxima sin trabajos activos antes de apagar Colab Pro (45 min).
 pub const INACTIVIDAD_MAX_S: u64 = 2700;
+/// SG-98: umbrales del vigia desde [colab_vigia] (config.toml via entorno), defectos historicos.
+fn env_u64(nombre: &str, defecto: u64) -> u64 { std::env::var(nombre).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(defecto) }
+pub fn inactividad_max_s() -> u64 { env_u64("SENTINELA_VIGIA_INACTIVIDAD_S", INACTIVIDAD_MAX_S) }
+pub fn inactividad_secundaria_s() -> u64 { env_u64("SENTINELA_VIGIA_SECUNDARIA_S", 1200) }
+pub fn auditoria_cada_s() -> u64 { env_u64("SENTINELA_VIGIA_AUDITORIA_S", AUDITORIA_CADA_S) }
 /// Cada cuánto auditar directamente `colab sessions`/`usage` por si hubo sesiones huérfanas (10 min).
 pub const AUDITORIA_CADA_S: u64 = 600;
 const SESION: &str = "taller-cpu";
@@ -31,10 +36,10 @@ pub fn evaluar_inactividad(
     if hay_trabajos {
         return Accion::Esperar;
     }
-    if actividad_ts.is_some_and(|ts| ahora_s.saturating_sub(ts) >= INACTIVIDAD_MAX_S) {
+    if actividad_ts.is_some_and(|ts| ahora_s.saturating_sub(ts) >= inactividad_max_s()) {
         return Accion::ApagarPorInactividad;
     }
-    if ultima_auditoria_ts.is_none_or(|u| ahora_s.saturating_sub(u) >= AUDITORIA_CADA_S) {
+    if ultima_auditoria_ts.is_none_or(|u| ahora_s.saturating_sub(u) >= auditoria_cada_s()) {
         return Accion::AuditarSesiones;
     }
     Accion::Esperar
@@ -62,7 +67,7 @@ pub fn vigilar(casa: &Path, log: &mut dyn FnMut(&str)) {
         Accion::ApagarPorInactividad => {
             if apagar_sesiones_taller(&colab) {
                 let _ = std::fs::remove_file(&act_path);
-                log(&format!("colab: sesiones del pool apagadas tras {INACTIVIDAD_MAX_S}s sin uso"));
+                log(&format!("colab: sesiones del pool apagadas tras {}s sin uso", inactividad_max_s()));
             }
         }
         Accion::AuditarSesiones => {
@@ -105,7 +110,7 @@ fn auditar_huerfanas(
         let _ = std::fs::remove_file(act_path);
         return;
     }
-    let sin_uso_reciente = act_ts.is_none_or(|ts| ahora_s.saturating_sub(ts) >= INACTIVIDAD_MAX_S);
+    let sin_uso_reciente = act_ts.is_none_or(|ts| ahora_s.saturating_sub(ts) >= inactividad_max_s());
     let Some(lista) = correr_colab(colab, &["sessions"]) else { return };
     let nombres = extraer_nombres_sesiones(&lista);
     for nombre in extraer_nombres_invalidos(&lista) {
@@ -163,7 +168,10 @@ fn sesiones_a_cerrar<'a>(nombres: &'a [String], inactiva: &dyn Fn(&str) -> bool)
 }
 
 /// SG-52 (plan Fase 1): umbral de inactividad por sesion: 45 min la principal, 20 min las demas.
-fn umbral_inactividad_sesion(nombre: &str) -> u64 { if nombre == SESION { INACTIVIDAD_MAX_S } else { 1200 } }
+fn umbral_inactividad_sesion(nombre: &str) -> u64 { umbral_inactividad_sesion_con(nombre, inactividad_max_s(), inactividad_secundaria_s()) }
+
+/// SG-98: version pura con los umbrales dados (45 min principal, 20 min el resto por defecto).
+fn umbral_inactividad_sesion_con(nombre: &str, principal_s: u64, secundaria_s: u64) -> u64 { if nombre == SESION { principal_s } else { secundaria_s } }
 
 fn sesion_inactiva(dir: &Path, nombre: &str, ahora: u64) -> bool {
     let base = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
@@ -264,6 +272,9 @@ mod pruebas {
         assert_eq!(evaluar_inactividad(Some(1000), false, Some(1500), 1800), Accion::Esperar);
         assert_eq!(evaluar_inactividad(Some(1000), false, Some(1000), 1700), Accion::AuditarSesiones);
         assert_eq!(evaluar_inactividad(Some(1000), false, Some(3600), 1000 + INACTIVIDAD_MAX_S), Accion::ApagarPorInactividad);
+        // SG-98: umbrales por sesion con valores de config.
+        assert_eq!(umbral_inactividad_sesion_con("taller-cpu", 3000, 900), 3000);
+        assert_eq!(umbral_inactividad_sesion_con("taller-cpu-2", 3000, 900), 900);
     }
 
     #[test]

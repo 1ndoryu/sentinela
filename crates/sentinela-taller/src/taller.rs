@@ -56,7 +56,19 @@ pub struct Taller {
     pub overflow: OverflowCfg,
     /// Sesion RAM local del portatil (SG-22/L1): inactiva salvo opt-in expreso.
     pub local_ram: LocalRamCfg,
+    /// SG-98: umbrales de cm-heavy ([cm_heavy]); None = defecto del motor (55/1536/2048).
+    pub cm_heavy: CmHeavyCfg,
+    /// SG-98: umbrales del vigia de Colab ([colab_vigia]); None = defecto (2700/1200/600).
+    pub colab_vigia: ColabVigiaCfg,
 }
+
+/// SG-98: [cm_heavy] de la config, tal cual (sin rellenar: el motor aplica su defecto).
+#[derive(Debug, Clone, Default)]
+pub struct CmHeavyCfg { pub techo_pct: Option<u64>, pub libre_mb: Option<u64>, pub suelo_mb: Option<u64> }
+
+/// SG-98: [colab_vigia] de la config, tal cual (sin rellenar: el motor aplica su defecto).
+#[derive(Debug, Clone, Default)]
+pub struct ColabVigiaCfg { pub inactividad_s: Option<u64>, pub secundaria_s: Option<u64>, pub auditoria_s: Option<u64> }
 
 /// `[overflow]` de la config: interruptor global y roster de Clase A. Sin secretos aquí
 /// (este archivo se sincroniza a la 66); las keys viven en ficheros locales por proveedor.
@@ -122,7 +134,17 @@ struct Crudo {
     overflow: CrudoOverflow,
     #[serde(default)]
     local_ram: CrudoLocalRam,
+    #[serde(default, rename = "cm_heavy")]
+    cm_heavy: CrudoCmHeavy,
+    #[serde(default, rename = "colab_vigia")]
+    colab_vigia: CrudoColabVigia,
 }
+
+#[derive(Deserialize, Default)]
+struct CrudoCmHeavy { techo_pct: Option<u64>, libre_mb: Option<u64>, suelo_mb: Option<u64> }
+
+#[derive(Deserialize, Default)]
+struct CrudoColabVigia { inactividad_s: Option<u64>, secundaria_s: Option<u64>, auditoria_s: Option<u64> }
 
 #[derive(Deserialize, Default)]
 struct CrudoLocalRam {
@@ -212,7 +234,21 @@ struct CrudoBdRama {
 /// Lee `config.toml` (la ruta de `SENTINELA_CONFIG` o la del usuario) y completa lo que falte
 /// con los ajustes globales ya resueltos.
 pub fn leer(ajustes: &Ajustes) -> anyhow::Result<Taller> {
-    leer_de(&crate::config::ruta_config(), ajustes)
+    let taller = leer_de(&crate::config::ruta_config(), ajustes)?;
+    aplicar_umbrales(&taller);
+    Ok(taller)
+}
+
+/// SG-98: vuelca [cm_heavy]/[colab_vigia] al entorno que leen los motores (sentinela-infra).
+/// Solo cuando la config los declara: un entorno explicito del llamante manda sobre el defecto.
+fn aplicar_umbrales(taller: &Taller) {
+    let pon = |valor: Option<u64>, var: &str| { if let Some(v) = valor { std::env::set_var(var, v.to_string()); } };
+    pon(taller.cm_heavy.techo_pct, "CM_HEAVY_TECHO_PCT");
+    pon(taller.cm_heavy.libre_mb, "CM_HEAVY_LIBRE_MB");
+    pon(taller.cm_heavy.suelo_mb, "CM_HEAVY_SUELO_MB");
+    pon(taller.colab_vigia.inactividad_s, "SENTINELA_VIGIA_INACTIVIDAD_S");
+    pon(taller.colab_vigia.secundaria_s, "SENTINELA_VIGIA_SECUNDARIA_S");
+    pon(taller.colab_vigia.auditoria_s, "SENTINELA_VIGIA_AUDITORIA_S");
 }
 
 /// Igual que [`leer`], desde una ruta explícita (pruebas sin tocar la config real).
@@ -280,6 +316,8 @@ pub fn desde_texto(texto: &str, ajustes: &Ajustes) -> anyhow::Result<Taller> {
         })).collect(),
         overflow: overflow_cfg_desde(crudo.overflow),
         local_ram: local_ram_desde(crudo.local_ram),
+        cm_heavy: CmHeavyCfg { techo_pct: crudo.cm_heavy.techo_pct, libre_mb: crudo.cm_heavy.libre_mb, suelo_mb: crudo.cm_heavy.suelo_mb },
+        colab_vigia: ColabVigiaCfg { inactividad_s: crudo.colab_vigia.inactividad_s, secundaria_s: crudo.colab_vigia.secundaria_s, auditoria_s: crudo.colab_vigia.auditoria_s },
     })
 }
 

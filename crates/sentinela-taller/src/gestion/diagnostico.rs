@@ -363,7 +363,8 @@ mod pruebas {
     fn sg77_hallazgos_config_separa_falla_de_aviso() {
         let dir = std::env::temp_dir().join(format!("sentinela-sg77-{}", std::process::id()));
         let _ = std::fs::create_dir_all(dir.join("grande"));
-        let _ = std::fs::write(dir.join("Cargo.toml"), "[package]\nname=\"x\"\n[dependencies]\nsqlx=\"0\"\n");
+        // SG-97: el AVISO de .sqlx/ solo salta con postgres; el fixture lo declara.
+        let _ = std::fs::write(dir.join("Cargo.toml"), "[package]\nname=\"x\"\n[dependencies]\nsqlx = { version = \"0\", features = [\"postgres\"] }\n");
         let f = std::fs::File::create(dir.join("grande/blob.bin"));
         if let Ok(fh) = &f { let _ = fh.set_len(21 * 1024 * 1024); }
         let ficha = crate::ficha::Ficha { id: "x".into(), ruta: String::new(), estado: None, host: None, boton: vec![], boton_remoto: None, puertos: vec![8080], puertos_remotos: None, puertos_locales: None, healths: vec![], modo: Some(crate::ficha::Modo::Dev), build: Some(crate::ficha::BloqueBuild { puertos: vec![], puertos_locales: None, boton: None, healths: None, construir_front: vec![], dist_front: None, front: None, autologin_dev: false }), tunel_ssh: None, tuneles_extra: vec![], tunel_portatil: vec![], tunel_inverso: vec![], env: Default::default(), env_remoto: None, precompilar: vec![], dependencias: vec![], arranque_ms: None, permanente: true, supervisar: false, sin_servicio: false, bd_desde_local: None, bd_sqlite: None, consume_artefacto: None, app_escritorio: None, app_cli: None, app_gui: None, sin_escanear: false, comandos: Default::default() };

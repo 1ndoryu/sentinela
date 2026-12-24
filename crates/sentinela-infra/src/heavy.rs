@@ -56,6 +56,11 @@ pub struct Config {
     pub cargo_jobs: String,
     /// E4: timeout duro del comando (0 = sin tope); CM_HEAVY_TIMEOUT_S, defecto 1200 s.
     pub timeout_duro: Duration,
+    /// SG-98: techo de RAM del scope ([cm_heavy] en config.toml via entorno): pct del total,
+    /// MB libres para produccion y suelo en MB. Defectos historicos: 55 / 1536 / 2048.
+    pub techo_pct: u64,
+    pub libre_mb: u64,
+    pub suelo_mb: u64,
     /// `false` (o `CM_HEAVY_SIN_AISLAMIENTO`) quita `oom_score_adj` e `ionice` del envoltorio:
     /// la caja de pruebas no necesita tocar el kernel; producción lo deja puesto.
     pub aislar: bool,
@@ -86,6 +91,9 @@ impl Default for Config {
             oom_score_adj: entero("CM_HEAVY_OOM_SCORE_ADJ", 500),
             cargo_jobs: std::env::var("CM_HEAVY_CARGO_JOBS").unwrap_or_else(|_| "3".to_owned()),
             timeout_duro: Duration::from_secs(numero("CM_HEAVY_TIMEOUT_S", 1200)),
+            techo_pct: numero("CM_HEAVY_TECHO_PCT", 55),
+            libre_mb: numero("CM_HEAVY_LIBRE_MB", 1536),
+            suelo_mb: numero("CM_HEAVY_SUELO_MB", 2048),
             aislar: std::env::var("CM_HEAVY_SIN_AISLAMIENTO").is_err(),
         }
     }
@@ -286,15 +294,16 @@ fn preflight(config: &Config) -> Option<String> {
 /// para produccion; suelo de 2048 MB (sin el, un arranque con poca RAM libre capearia el build
 /// a menos que el preflight deja pasar). Sin riesgo de OOM global: el scope muere antes que
 /// produccion, y el techo nunca supera lo disponible menos la reserva.
-fn techo_memoria_mb(total_mb: u64, disponible_mb: u64) -> u64 {
-    let por_total = total_mb * 55 / 100;
-    let cabe = disponible_mb.saturating_sub(1536);
-    por_total.min(cabe).max(2048)
+/// SG-98: mismo calculo con los umbrales de config (defectos = valores historicos).
+fn techo_memoria_con(total_mb: u64, disponible_mb: u64, pct: u64, libre_mb: u64, suelo_mb: u64) -> u64 {
+    let por_total = total_mb * pct / 100;
+    let cabe = disponible_mb.saturating_sub(libre_mb);
+    por_total.min(cabe).max(suelo_mb)
 }
 
-fn memoria_max_defecto() -> String {
+fn memoria_max_defecto(config: &Config) -> String {
     match meminfo_mb() {
-        Some((total, disponible)) => format!("{}M", techo_memoria_mb(total, disponible)),
+        Some((total, disponible)) => format!("{}M", techo_memoria_con(total, disponible, config.techo_pct, config.libre_mb, config.suelo_mb)),
         _ => "3G".to_owned(),
     }
 }
@@ -370,7 +379,7 @@ fn orden_de_lanzamiento(comando: &[String], config: &Config, scope: bool) -> (St
         format!("--slice={}", config.slice),
         format!("--nice={}", config.nice),
         "-p".to_owned(),
-        format!("MemoryMax={}", if config.mem_max.is_empty() { memoria_max_defecto() } else { config.mem_max.clone() }),
+        format!("MemoryMax={}", if config.mem_max.is_empty() { memoria_max_defecto(config) } else { config.mem_max.clone() }),
         "-p".to_owned(),
         format!("MemorySwapMax={}", config.mem_swap_max),
         "-p".to_owned(),
@@ -457,15 +466,18 @@ mod pruebas {
     #[test]
     fn el_techo_de_memoria_es_relativo_y_con_reserva() {
         // 7,8 GiB totales y 5,4 GiB disponibles: manda lo disponible menos la reserva.
-        assert_eq!(techo_memoria_mb(8000, 5600), 4064);
+        assert_eq!(techo_memoria_con(8000, 5600, 55, 1536, 2048), 4064);
         // Con todo libre manda el 55 % del total.
-        assert_eq!(techo_memoria_mb(8000, 7000), 4400);
+        assert_eq!(techo_memoria_con(8000, 7000, 55, 1536, 2048), 4400);
         // En el minimo del preflight (4096) queda por encima del suelo.
-        assert_eq!(techo_memoria_mb(8000, 4096), 2560);
+        assert_eq!(techo_memoria_con(8000, 4096, 55, 1536, 2048), 2560);
         // Maquina grande: escala con el total, no con un fijo.
-        assert_eq!(techo_memoria_mb(16000, 14000), 8800);
+        assert_eq!(techo_memoria_con(16000, 14000, 55, 1536, 2048), 8800);
         // Sin espacio, el suelo (el preflight ya bloqueo el arranque).
-        assert_eq!(techo_memoria_mb(8000, 3000), 2048);
+        assert_eq!(techo_memoria_con(8000, 3000, 55, 1536, 2048), 2048);
+        // SG-98: con umbrales de config (30 % / 500 libres / suelo 1000).
+        assert_eq!(techo_memoria_con(8000, 7000, 30, 500, 1000), 2400);
+        assert_eq!(techo_memoria_con(8000, 1200, 30, 500, 1000), 1000);
     }
 
     #[test]

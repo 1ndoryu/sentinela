@@ -413,6 +413,9 @@ mod pruebas {
     #[test]
     fn sg92_sed_sin_inplace_y_cut_son_lectura() {
         assert!(es_ligero(&vecs(&["sed", "-n", "35,75p", "archivo.log"])));
+        // SG-98: sed con w (escribe fichero) o -f (script externo) ya no es lectura.
+        assert!(!es_ligero(&vecs(&["sed", "-n", "1w /tmp/x", "archivo.log"])));
+        assert!(!es_ligero(&vecs(&["sed", "-f", "script.sed", "archivo.log"])));
         assert!(es_ligero(&vecs(&["bash", "-c", "ps aux | grep x | cut -c1-40 | head -8"])));
         assert!(es_lectura_pura(&vecs(&["cut", "-d:", "-f2", "/etc/passwd"])));
         assert!(!es_ligero(&vecs(&["sed", "-i", "s/a/b/", "archivo"])));
