@@ -269,6 +269,27 @@ pub(super) fn sanitiza_segmento(s: &str) -> String {
 }
 
 #[cfg(test)]
+pub(crate) fn debe_reintentar_pool(transcurrido_s: u64, bound_s: u64) -> bool {
+    bound_s > 0 && transcurrido_s < bound_s
+}
+
+/// SG-108/SG-109: una linea con los motivos de salto del ultimo despacho, para el aviso final.
+pub(crate) fn resumen_saltados(saltados: &[String]) -> String {
+    if saltados.is_empty() { "sin detalle".to_owned() } else { saltados.join("; ") }
+}
+
+/// SG-109: titular de cm-heavy en la 66 (PID/proyecto/cmd/tiempo) para nombrarlo al agotar el pool.
+pub(crate) fn titular_cm_heavy(ctx: &Contexto) -> String {
+    match crate::transporte::correr(&ctx.ajustes.host, "~/.local/bin/sentinela cola 2>/dev/null", &[], &ctx.ajustes) {
+        Ok(s) => titular_de(&s.stdout).unwrap_or_else(|| "sin titular legible".to_owned()),
+        Err(_) => "cola no consultable".to_owned(),
+    }
+}
+
+pub(super) fn titular_de(texto: &str) -> Option<String> {
+    texto.lines().find_map(|l| l.trim().strip_prefix("titular:").map(|t| t.trim().to_owned()))
+}
+
 mod pruebas {
     use super::{registrar_linea_en, transicion, ultimo_en_lineas};
 
@@ -372,23 +393,3 @@ mod pruebas {
 
 
 /// SG-108: presupuesto del reintento del pool en cargo (0 = un solo intento).
-pub(crate) fn debe_reintentar_pool(transcurrido_s: u64, bound_s: u64) -> bool {
-    bound_s > 0 && transcurrido_s < bound_s
-}
-
-/// SG-108/SG-109: una linea con los motivos de salto del ultimo despacho, para el aviso final.
-pub(crate) fn resumen_saltados(saltados: &[String]) -> String {
-    if saltados.is_empty() { "sin detalle".to_owned() } else { saltados.join("; ") }
-}
-
-/// SG-109: titular de cm-heavy en la 66 (PID/proyecto/cmd/tiempo) para nombrarlo al agotar el pool.
-pub(crate) fn titular_cm_heavy(ctx: &Contexto) -> String {
-    match crate::transporte::correr(&ctx.ajustes.host, "~/.local/bin/sentinela cola 2>/dev/null", &[], &ctx.ajustes) {
-        Ok(s) => titular_de(&s.stdout).unwrap_or_else(|| "sin titular legible".to_owned()),
-        Err(_) => "cola no consultable".to_owned(),
-    }
-}
-
-pub(super) fn titular_de(texto: &str) -> Option<String> {
-    texto.lines().find_map(|l| l.trim().strip_prefix("titular:").map(|t| t.trim().to_owned()))
-}

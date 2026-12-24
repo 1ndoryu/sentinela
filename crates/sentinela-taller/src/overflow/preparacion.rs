@@ -61,6 +61,29 @@ pub(super) fn reescribir_rutas_target(linea: &str, seguro: &str) -> String {
 }
 
 #[cfg(test)]
+pub(super) fn extraer_marcador_i32(texto: &str, prefijo: &str) -> Option<i32> {
+    texto.lines().rev().find_map(|l| l.trim().strip_prefix(prefijo)?.trim().parse::<i32>().ok())
+}
+
+pub(super) fn extraer_marcador_u64(texto: &str, prefijo: &str) -> Option<u64> {
+    texto.lines().rev().find_map(|l| l.trim().strip_prefix(prefijo)?.trim().parse::<u64>().ok())
+}
+
+pub(super) fn base64_ascii(datos: &[u8]) -> String {
+    const TAB: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(datos.len().div_ceil(3) * 4);
+    for c in datos.chunks(3) {
+        let b0 = c[0] as usize;
+        let b1 = *c.get(1).unwrap_or(&0) as usize;
+        let b2 = *c.get(2).unwrap_or(&0) as usize;
+        s.push(TAB[b0 >> 2] as char);
+        s.push(TAB[((b0 & 3) << 4) | (b1 >> 4)] as char);
+        s.push(if c.len() > 1 { TAB[((b1 & 15) << 2) | (b2 >> 6)] as char } else { '=' });
+        s.push(if c.len() > 2 { TAB[b2 & 63] as char } else { '=' });
+    }
+    s
+}
+
 mod pruebas {
     /// SG-139: los marcadores y el saldo no pueden ser la causa; el error real manda.
     #[test]
@@ -91,27 +114,4 @@ mod pruebas {
         assert_eq!(causa_en_cola(""), "sin-salida");
         assert!(!causa_en_cola("error\tcon tabulador").contains('\t'));
     }
-}
-
-pub(super) fn extraer_marcador_i32(texto: &str, prefijo: &str) -> Option<i32> {
-    texto.lines().rev().find_map(|l| l.trim().strip_prefix(prefijo)?.trim().parse::<i32>().ok())
-}
-
-pub(super) fn extraer_marcador_u64(texto: &str, prefijo: &str) -> Option<u64> {
-    texto.lines().rev().find_map(|l| l.trim().strip_prefix(prefijo)?.trim().parse::<u64>().ok())
-}
-
-pub(super) fn base64_ascii(datos: &[u8]) -> String {
-    const TAB: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut s = String::with_capacity(datos.len().div_ceil(3) * 4);
-    for c in datos.chunks(3) {
-        let b0 = c[0] as usize;
-        let b1 = *c.get(1).unwrap_or(&0) as usize;
-        let b2 = *c.get(2).unwrap_or(&0) as usize;
-        s.push(TAB[b0 >> 2] as char);
-        s.push(TAB[((b0 & 3) << 4) | (b1 >> 4)] as char);
-        s.push(if c.len() > 1 { TAB[((b1 & 15) << 2) | (b2 >> 6)] as char } else { '=' });
-        s.push(if c.len() > 2 { TAB[b2 & 63] as char } else { '=' });
-    }
-    s
 }

@@ -159,9 +159,7 @@ mod pruebas {
     /// SG-131: sesion no listada se salta; sin lista fiable no se bloquea a nadie.
     #[test]
     fn sg131_sesion_no_viva_se_salta_y_sin_lista_pasa() {
-        let mut w = TrabajadorOverflow::default();
-        w.tipo = "colab".into();
-        w.maquina = "taller-cpu-3".into();
+        let mut w = TrabajadorOverflow { tipo: "colab".into(), maquina: "taller-cpu-3".into(), ..Default::default() };
         let vivas = Some(vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned()]);
         assert!(!sesion_viva_ok(&w, &vivas));
         assert!(sesion_viva_ok(&w, &None));
