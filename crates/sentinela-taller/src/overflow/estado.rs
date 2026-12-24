@@ -390,6 +390,3 @@ mod pruebas {
 
 }
 
-
-
-/// SG-108: presupuesto del reintento del pool en cargo (0 = un solo intento).

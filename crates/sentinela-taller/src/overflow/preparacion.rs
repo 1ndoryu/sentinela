@@ -60,7 +60,6 @@ pub(super) fn reescribir_rutas_target(linea: &str, seguro: &str) -> String {
     out
 }
 
-#[cfg(test)]
 pub(super) fn extraer_marcador_i32(texto: &str, prefijo: &str) -> Option<i32> {
     texto.lines().rev().find_map(|l| l.trim().strip_prefix(prefijo)?.trim().parse::<i32>().ok())
 }
@@ -84,6 +83,7 @@ pub(super) fn base64_ascii(datos: &[u8]) -> String {
     s
 }
 
+#[cfg(test)]
 mod pruebas {
     /// SG-139: los marcadores y el saldo no pueden ser la causa; el error real manda.
     #[test]
