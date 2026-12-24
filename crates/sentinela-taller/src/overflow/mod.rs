@@ -56,6 +56,18 @@ pub(crate) fn resumen_saltados(saltados: &[String]) -> String {
     if saltados.is_empty() { "sin detalle".to_owned() } else { saltados.join("; ") }
 }
 
+/// SG-109: titular de cm-heavy en la 66 (PID/proyecto/cmd/tiempo) para nombrarlo al agotar el pool.
+pub(crate) fn titular_cm_heavy(ctx: &Contexto) -> String {
+    match transporte::correr(&ctx.ajustes.host, "~/.local/bin/sentinela cola 2>/dev/null", &[], &ctx.ajustes) {
+        Ok(s) => titular_de(&s.stdout).unwrap_or_else(|| "sin titular legible".to_owned()),
+        Err(_) => "cola no consultable".to_owned(),
+    }
+}
+
+fn titular_de(texto: &str) -> Option<String> {
+    texto.lines().find_map(|l| l.trim().strip_prefix("titular:").map(|t| t.trim().to_owned()))
+}
+
 pub(crate) fn despachar(ctx: &Contexto, plan: &Plan, orden_sin_espera: &str) -> Option<anyhow::Result<i32>> {
     despachar_con_resumen(ctx, plan, orden_sin_espera).0
 }
@@ -463,6 +475,15 @@ fn sg90_decision_de_ruta_etapas() {
         assert!(super::infra_cuenta_para_cooldown("freestyle"));
         assert!(super::infra_cuenta_para_cooldown("instabox"));
         assert!(!super::infra_cuenta_para_cooldown("colab"));
+    }
+
+    #[test]
+    fn sg109_titular_de_la_foto_de_cola() {
+        assert_eq!(super::titular_de("titular: PID 4242 (proyecto: sentinela, cmd: cargo test) desde hace 3m
+esperas: 0"), Some("PID 4242 (proyecto: sentinela, cmd: cargo test) desde hace 3m".to_owned()));
+        assert_eq!(super::titular_de("titular: nadie (candado libre)"), Some("nadie (candado libre)".to_owned()));
+        assert_eq!(super::titular_de("sin cola"), None);
+        assert_eq!(super::titular_de(""), None);
     }
 
     #[test]

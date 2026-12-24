@@ -255,7 +255,8 @@ fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i3
         if saltados.is_empty() { break; }
         let resumen = crate::overflow::resumen_saltados(&saltados);
         if !crate::overflow::debe_reintentar_pool(inicio_pool.elapsed().as_secs(), bound_pool) {
-            anyhow::bail!("pool agotado tras {bound_pool} s y la 66 ocupada: {resumen} (reintenta cuando haya un motor libre o revisa `sentinela cola`)");
+            let titular = crate::overflow::titular_cm_heavy(ctx);
+            anyhow::bail!("pool agotado tras {bound_pool} s y la 66 ocupada (titular cm-heavy: {titular}): {resumen} (reintenta cuando haya un motor libre o revisa `sentinela cola`)");
         }
         eprintln!("[sentinela -> pool] sin motor libre ({resumen}); reintento en 15 s (presupuesto {bound_pool} s, llevan {} s)", inicio_pool.elapsed().as_secs());
         std::thread::sleep(std::time::Duration::from_secs(15));
