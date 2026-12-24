@@ -234,7 +234,8 @@ pub fn abrir(ajustes: &Ajustes, args: &[String], log: &Path, espera: Duration) -
             #[cfg(windows)]
             let por_wmi = lanzar_wmi(args, log);
             #[cfg(windows)]
-            if let Ok(p) = por_wmi { p } else { match lanzar(false) { Ok(h) => { let p = h.id(); drop(h); p }, Err(_) => return Err(anyhow::anyhow!("no se pudo abrir el túnel: {e1}")) } }
+            // SG-103: si todo falla, el error nombra las tres vias (breakaway, WMI y plano).
+            match por_wmi { Ok(p) => p, Err(ew) => match lanzar(false) { Ok(h) => { let p = h.id(); drop(h); p }, Err(e2) => return Err(anyhow::anyhow!("no se pudo abrir el túnel: breakaway: {e1}; wmi: {ew}; plano: {e2}")) } }
             #[cfg(not(windows))]
             match lanzar(false) { Ok(h) => { let p = h.id(); drop(h); p }, Err(_) => return Err(anyhow::anyhow!("no se pudo abrir el túnel: {e1}")) }
         }
@@ -349,7 +350,8 @@ mod pruebas {
     #[cfg(windows)]
     #[test]
     fn sg66_flags_de_desacople() {
-        assert_eq!(FLAGS_DESACOPLE, 0x0800_0208);
+        // SG-103: incluye CREATE_BREAKAWAY_FROM_JOB (SG-80) ademas del desacople SG-66.
+        assert_eq!(FLAGS_DESACOPLE, 0x0900_0208);
     }
 
     #[test]
