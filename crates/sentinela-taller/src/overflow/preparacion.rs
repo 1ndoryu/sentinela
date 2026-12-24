@@ -1,16 +1,34 @@
 //! SG-95: preparacion y causa de la celda Colab. Vive fuera de colab.rs para que
 //! ese archivo no pase de 450 lineas efectivas (regla archivo-enorme).
 
-/// SG-95: extracto de causa de la cola de la celda (primera linea de error/stall/refused
-/// desde el final; si no hay ninguna, la ultima linea no vacia). Una linea, sin tabuladores.
+/// SG-139: linea de infraestructura que no es causa: marcadores de la celda, avisos `[colab]`
+/// y el bloque de saldo de `colab usage`. El stall si es causa y se conserva.
+fn es_ruido_celda(l: &str) -> bool {
+    let t = l.trim();
+    if t.contains("__SENTINELA_COLAB_STALL__") { return false; }
+    t.contains("__SENTINELA_COLAB_")
+        || t.starts_with("[colab]")
+        || t.starts_with("[colab-prep]")
+        || t.starts_with("[sentinela ->")
+        || t.starts_with("Current balance:")
+        || t.starts_with("Usage rate:")
+        || t.starts_with("Active assignments:")
+}
+
+/// SG-95 + SG-139: causa real de la cola (primera linea de error/stall/refused desde el final,
+/// saltando el ruido de infraestructura; si no hay ninguna, la ultima linea util). Sin tabuladores.
 pub(super) fn causa_en_cola(cola: &str) -> String {
     let limpia = |l: &str| l.chars().filter(|c| *c != '\t').take(160).collect::<String>();
     let intereses = ["error", "stall", "refused", "not found", "ALLOCATE", "failed"];
+    let util = |l: &str| !l.trim().is_empty() && !es_ruido_celda(l);
     for linea in cola.lines().rev() {
+        if !util(linea) { continue; }
         let baja = linea.to_ascii_lowercase();
         if intereses.iter().any(|i| baja.contains(i)) { return limpia(linea.trim()); }
     }
-    cola.lines().rev().find(|l| !l.trim().is_empty()).map(|l| limpia(l.trim())).unwrap_or_else(|| "sin-salida".to_owned())
+    if let Some(l) = cola.lines().rev().find(|l| util(l)) { return limpia(l.trim()); }
+    if cola.lines().any(|l| es_ruido_celda(l)) { return "celda sin causa legible (solo marcadores de arranque)".to_owned(); }
+    "sin-salida".to_owned()
 }
 
 /// SG-95: targets a preparar en la VM: wasm32 siempre (replica-wasm) + los `--target` del plan.
@@ -44,6 +62,21 @@ pub(super) fn reescribir_rutas_target(linea: &str, seguro: &str) -> String {
 
 #[cfg(test)]
 mod pruebas {
+    /// SG-139: los marcadores y el saldo no pueden ser la causa; el error real manda.
+    #[test]
+    fn sg139_causa_sin_marcadores_ni_ready() {
+        use super::causa_en_cola;
+        let solo_ruido = "__SENTINELA_COLAB_BOOT__=0\n[colab] Session READY.\nCurrent balance: 560 CU\nUsage rate: 0.52/hr\nActive assignments: 2\n";
+        let causa = causa_en_cola(solo_ruido);
+        assert!(!causa.contains("BOOT"), "{causa}");
+        assert!(!causa.contains("READY"), "{causa}");
+        assert!(!causa.contains("balance"), "{causa}");
+        let con_error = "error[E0308]: mismatched types\n__SENTINELA_COLAB_RC__=101\n[colab] celda en curso";
+        assert_eq!(causa_en_cola(con_error), "error[E0308]: mismatched types");
+        assert!(causa_en_cola("__SENTINELA_COLAB_STALL__=1 sin salida en 240s").contains("STALL"));
+    }
+
+
     #[test]
     fn sg95_targets_y_causa_en_cola() {
         use super::{causa_en_cola, targets_de_plan};
