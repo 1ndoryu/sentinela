@@ -379,6 +379,39 @@ fn sg96_sugerencias_sin_circulos_y_consultas() {
     assert_eq!(hook_claude_con("sentinela run --colab -- find . -name '*.log'", &bloqueo), 0);
 }
 
+/// SG-134: decode a archivo pasa en run; encode (con o sin espacio tras >) y cat/Get-Content
+/// sin cota o de archivo grande bloquean igual dentro y fuera de run.
+#[test]
+fn sg134_base64_getcontent_cat_afinados() {
+    let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };
+    for cmd in [
+        "sentinela run -- bash -c \"base64 -d big.b64 > out.bin\"",
+        "sentinela run -- bash -c \"base64 -d big.b64 >out.bin\"",
+        "sentinela run --colab -- base64 -d big.b64 > out.bin",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 0, "falso positivo en: {cmd}");
+    }
+    for cmd in [
+        "sentinela run -- bash -c \"base64 big.txt > big.b64\"",
+        "sentinela run -- bash -c \"base64 big.txt >big.b64\"",
+        "sentinela run -- bash -c \"base64 -d big.b64\"",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 2, "debio bloquear: {cmd}");
+    }
+    let dir = std::env::temp_dir().join(format!("sentinela-sg134-{}", std::process::id()));
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    assert!(std::fs::write(dir.join("big.txt"), format!("a\n{}\nb\n", "x".repeat(1_960_000))).is_ok());
+    assert!(std::fs::write(dir.join("small.txt"), "hola\n").is_ok());
+    let cwd = Some(dir.as_path());
+    assert!(clasificar_en(&vec_tokens(&["Get-Content", "small.txt", "-TotalCount", "5"]), cwd).is_none());
+    assert!(clasificar_en(&vec_tokens(&["Get-Content", "big.txt", "-TotalCount", "5"]), cwd).is_some());
+    assert!(clasificar_en(&vec_tokens(&["Get-Content", "small.txt"]), cwd).is_some(), "sin cota bloquea aunque sea pequeno");
+    assert!(clasificar_en(&vec_tokens(&["cat", "big.txt"]), cwd).is_some());
+    assert!(clasificar_en(&vec_tokens(&["cat", "small.txt"]), cwd).is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+
 #[test]
 fn sg113_get_content_y_base64_grandes_bloquean() {
     let dir = std::env::temp_dir().join(format!("sentinela-sg113-{}", std::process::id()));
@@ -391,7 +424,7 @@ fn sg113_get_content_y_base64_grandes_bloquean() {
     assert!(b.as_ref().is_some_and(|x| x.sugerencia == "sentinela leer big.txt --tail 40"), "{b:?}");
     assert!(clasificar_en(&vec_tokens(&["gc", "big.txt", "-Tail", "5"]), cwd).is_some());
     assert!(clasificar_en(&vec_tokens(&["Get-Content", "small.txt", "-Tail", "40"]), cwd).is_none());
-    assert!(clasificar_en(&vec_tokens(&["Get-Content", "big.txt"]), cwd).is_none());
+    assert!(clasificar_en(&vec_tokens(&["Get-Content", "big.txt"]), cwd).is_some(), "SG-134: sin -Tail bloquea");
     assert!(clasificar_en(&vec_tokens(&["Get-Content", "nuevo.txt", "-Tail", "40", ">", "nuevo.txt"]), cwd).is_some());
     let bb = clasificar_en(&vec_tokens(&["base64", "big.txt"]), cwd);
     assert!(bb.as_ref().is_some_and(|x| x.sugerencia.contains("> big.txt.b64")), "{bb:?}");

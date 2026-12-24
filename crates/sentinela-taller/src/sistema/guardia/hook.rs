@@ -356,8 +356,14 @@ fn bloqueo_en_payload_con(texto: &str, prof: u8, permitir_find: bool) -> Option<
         if escribe_sensible {
             return bloq("escritura en ruta sensible (~/.local/bin, ~/.config) dentro de sentinela run", "instala con el flujo previsto (sentinela app/self-install o coolify-manager)");
         }
-        if primero == "base64" && decodifica {
-            return bloq("comando codificado en base64 dentro de sentinela run", "pasa el comando directo por `sentinela cargo` o `sentinela run --colab -- ...`");
+        // SG-134: decodificar con salida a archivo es trabajo legitimo (no vuelca a la salida);
+        // decodificar a pantalla o codificar dentro de run sigue bloqueado (con o sin espacios
+        // tras `>`: `>out.bin` y `> out.bin` cuentan igual).
+        if primero == "base64" {
+            let redirige = resto.iter().any(|t| t == ">" || t == ">>" || (t.starts_with('>') && t.chars().nth(1).is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '/' | '\\' | '-' | '_' | '$' | '~'))));
+            if !(decodifica && redirige) {
+                return bloq("base64 dentro de sentinela run sin salida a archivo", "decodifica con `> archivo`, o usa `sentinela run --out` / `sentinela leer`");
+            }
         }
         if prof < 2 {
             if let Some(sub) = payload_subshell(resto) {
@@ -407,6 +413,14 @@ pub(super) fn bloqueo_salida_grande(tokens: &[String], cwd: Option<&std::path::P
     let primero = tokens.first().map(|t| base(t)).unwrap_or_default();
     if matches!(primero.as_str(), "get-content" | "gc") { return bloqueo_get_content(tokens, cwd); }
     if primero == "base64" { return bloqueo_base64(tokens, cwd); }
+    // SG-134: `cat` de archivo grande (o de linea gigante) inline vuelca MB a la salida.
+    if primero == "cat" {
+        let fichero = primer_fichero(tokens)?;
+        let ruta = resolver_ruta(&fichero, cwd);
+        if std::fs::metadata(&ruta).is_ok_and(|m| m.len() > 1_000_000 || linea_supera(&ruta, 65_536)) {
+            return Some(Bloqueo { motivo: "cat de archivo grande vuelca MB a la salida".to_owned(), sugerencia: format!("sentinela leer {fichero} --tail 40") });
+        }
+    }
     None
 }
 
@@ -466,13 +480,20 @@ fn trozo_supera_linea(trozo: &[u8], actual: &mut usize, limite: usize) -> bool {
 }
 
 fn bloqueo_get_content(tokens: &[String], cwd: Option<&std::path::Path>) -> Option<Bloqueo> {
+    // SG-134: sin cota (-Tail/-TotalCount/-First/-Last) Get-Content vuelca el archivo entero;
+    // con cota grande (>1000 lineas) tampoco: en ambos casos, `sentinela leer`.
     let mut n_tail = 40usize;
-    let mut tiene_tail = false;
+    let mut cota: Option<usize> = None;
     for (i, t) in tokens.iter().enumerate() {
-        if t.eq_ignore_ascii_case("-tail") { tiene_tail = true; if let Some(v) = tokens.get(i + 1).and_then(|s| s.parse::<usize>().ok()) { n_tail = v; } }
+        if ["-tail", "-totalcount", "-first", "-last"].iter().any(|f| t.eq_ignore_ascii_case(f)) {
+            cota = tokens.get(i + 1).and_then(|s| s.parse::<usize>().ok()).or(Some(usize::MAX));
+            if t.eq_ignore_ascii_case("-tail") { if let Some(v) = tokens.get(i + 1).and_then(|s| s.parse::<usize>().ok()) { n_tail = v; } }
+        }
     }
-    if !tiene_tail { return None; }
     let fichero = primer_fichero(tokens)?;
+    if cota.is_none_or(|n| n > 1000) {
+        return Some(Bloqueo { motivo: "Get-Content sin cota de lineas vuelca el archivo entero".to_owned(), sugerencia: format!("sentinela leer {fichero} --tail 40") });
+    }
     let ruta = resolver_ruta(&fichero, cwd);
     let grande = std::fs::metadata(&ruta).is_ok_and(|m| m.len() > 1_000_000 || linea_supera(&ruta, 65_536));
     let destino = !ruta.exists() && tokens.windows(2).any(|w| (w[0] == ">" || w[0] == ">>") && w[1] == fichero);
