@@ -166,8 +166,11 @@ pub fn ruta(proyecto: Option<&str>, vivo: bool) -> i32 {
 
     println!("proyecto: {id}{}", if con_bd { " (con BD)" } else { "" });
     println!("motores (orden recomendado, saldo/capacidad y uso):");
-    println!("  1. {} local  : {} | libre={libre_txt} (guarda {guarda:.1} GB) | para check/clippy/test rapido",
-        lr.letra, if lr.activo && sesion { "montado" } else { "inactivo" });
+    // SG-132: montado (sesion viva) no es lo mismo que `local_ram.activo` (lo usara el pool):
+    // la guarda con sesion (4 GB) mantiene la sesion; montar de nuevo exige `min_libre_gb` (5 GB).
+    let estado_ram = if sesion && lr.activo { "montado" } else if sesion { "montado (local_ram inactivo: no se usara)" } else { "no montado" };
+    println!("  1. {} local  : {} | libre={libre_txt} (guarda con sesion {guarda:.1} GB; montar exige {} GB) | para check/clippy/test rapido",
+        lr.letra, estado_ram, lr.min_libre_gb);
     println!("  2. taller 66 : {} ({}) | sin limite de cuota | para sello (firmado aqui), BD y fallback; etapas sin BD pueden venir del pool",
         ajustes.host, ajustes.modo);
     for (idx, w) in workers.iter().enumerate() {

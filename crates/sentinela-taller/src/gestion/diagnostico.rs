@@ -42,8 +42,34 @@ pub fn doctor(json: bool) -> i32 {
             return 2;
         }
     }
+    lista.push(comprobar_colab_sesiones(&ajustes));
     imprimir(&lista, json);
     if lista.iter().all(|c| c.ok) { 0 } else { 1 }
+}
+
+/// SG-132: sesiones Colab configuradas que no existen vivas (la cuenta admite 2 simultaneas;
+/// el pool declara 6 y SG-131 las salta sin sesion). Aviso en el detalle; fallo solo si no hay
+/// ninguna viva o no se pudo listar.
+fn comprobar_colab_sesiones(ajustes: &crate::config::Ajustes) -> Comprobacion {
+    let configuradas = crate::taller::leer(ajustes)
+        .map(|t| crate::overflow::colab_cli::sesiones_desde(&t.overflow.trabajadores))
+        .unwrap_or_default();
+    let vivas = crate::overflow::colab_cli::nombres_sesiones_vivas(ajustes);
+    let (ok, detalle) = match &vivas {
+        None => (false, "no se pudo listar `colab sessions` en dev66".to_owned()),
+        Some(lista) => {
+            let faltan = sesiones_faltantes(&configuradas, lista);
+            let n_vivas = configuradas.iter().filter(|c| lista.contains(c)).count();
+            let detalle = format!("{n_vivas}/{} sesiones vivas; faltan en config: {}", configuradas.len(), if faltan.is_empty() { "ninguna".to_owned() } else { faltan.join(", ") });
+            (n_vivas > 0, detalle)
+        }
+    };
+    Comprobacion { nombre: "colab_sesiones".into(), ok, detalle }
+}
+
+/// SG-132: configuradas sin sesion viva (puro, para su prueba).
+fn sesiones_faltantes(configuradas: &[String], vivas: &[String]) -> Vec<String> {
+    configuradas.iter().filter(|c| !vivas.contains(c)).cloned().collect()
 }
 
 fn comprobar_config() -> Comprobacion {
@@ -330,6 +356,16 @@ mod pruebas {
     }
 
     /// SG-127: duplicados pesados se nombran; el lock limpio calla.
+    /// SG-132: faltan las configuradas que no estan vivas; ninguna si estan todas.
+    #[test]
+    fn sg132_sesiones_faltantes() {
+        let cfg = vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned(), "taller-cpu-3".to_owned()];
+        let vivas = vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned()];
+        assert_eq!(super::sesiones_faltantes(&cfg, &vivas), vec!["taller-cpu-3".to_owned()]);
+        assert!(super::sesiones_faltantes(&cfg, &cfg).is_empty());
+    }
+
+
     #[test]
     fn sg127_duplicados_pesados_del_lock() {
         let lock = "[[package]]\nname = \"syn\"\nversion = \"1.0.0\"\n[[package]]\nname = \"syn\"\nversion = \"2.0.0\"\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\n[[package]]\nname = \"serde\"\nversion = \"1.0.1\"\n";

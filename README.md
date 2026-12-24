@@ -95,7 +95,8 @@ flowchart LR
 | Calentar | `sentinela precalentar [proyecto\|--todos] [--instalar-cron]` | deja `_bin`, target y `dist` al día sin arrancar servicios |
 | Parar | `sentinela stop <id>` / `sentinela stop --ociosos` | `--ociosos` baja `--dev` no permanentes sin actividad >6 h |
 | Estado | `sentinela status [id]` / `sentinela doctor` / `sentinela cola` | RAM por proyecto, disco, titular de la cola |
-| Ejecutar | `sentinela run [--colab] -- <cmd>` | lecturas puras sin `cm-heavy`; pesados CPU a Colab |
+| Ejecutar | `sentinela run [--colab] [--out <archivo>] -- <cmd>` | lecturas puras sin `cm-heavy`; con `--out` la salida completa va al archivo y stdout solo lleva el resumen; pesados CPU a Colab |
+| Leer | `sentinela leer <archivo> [--tail N]` | últimas líneas sin volcar archivos grandes al contexto (trunca líneas gigantes) |
 | App de escritorio | `sentinela app <id>` | `.exe` xwin; si la 66 está ocupada, desborda a Colab |
 | Pool | `sentinela colab up\|status\|stop\|limpiar`, `sentinela ruta`, `sentinela uso --motores` | sesiones y telemetría del pool |
 | Config | `sentinela config doctor\|migrar`, `sentinela docs-sync` | valida config; sincroniza `AGENTS*.md` y skills a la 66 con sha256 |

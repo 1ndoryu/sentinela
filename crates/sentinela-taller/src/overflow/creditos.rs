@@ -80,10 +80,10 @@ pub(crate) fn guardar_entrada(id: &str, resumen: &str) {
         mapa.insert(id.to_owned(), (ahora_ep(), limpio));
         let lineas: Vec<String> = mapa.iter().map(|(k, (ep, v))| format!("{k}\t{ep}\t{v}")).collect();
         let ruta = ruta_cache();
-        if let Some(p) = ruta.parent() { let _ = std::fs::create_dir_all(p); }
+        if let Some(p) = ruta.parent() { let _ = std::fs::create_dir_all(p); } // si no se puede crear, el guardado de abajo falla y listo
         let tmp = ruta.with_extension("tsv.tmp");
         if std::fs::write(&tmp, lineas.join("\n")).is_ok() {
-            let _ = std::fs::rename(&tmp, &ruta);
+            let _ = std::fs::rename(&tmp, &ruta); // cache best-effort: si el renombrado falla, el proximo refresco reescribe
         }
     });
 }
@@ -146,7 +146,7 @@ fn consultar_instabox(w: &TrabajadorOverflow) -> Option<String> {
         .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null())
         .spawn().ok()?;
     if let Some(mut stdin) = hijo.stdin.take() {
-        let _ = writeln!(stdin, "header = \"X-API-Key: {clave}\"");
+        let _ = writeln!(stdin, "header = \"X-API-Key: {clave}\""); // si la tuberia se cerro, la llamada de abajo devuelve su error real
     }
     let out = hijo.wait_with_output().ok()?;
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
@@ -158,9 +158,12 @@ fn consultar_instabox(w: &TrabajadorOverflow) -> Option<String> {
 
 pub fn resumen_trabajador(w: &TrabajadorOverflow, cache: &BTreeMap<String, (u64, String)>, seg_30d: &BTreeMap<String, u64>) -> String {
     let base = match w.tipo.as_str() {
-        "colab" => cache.get(&w.id).or_else(|| cache.get("colab-1"))
+        // SG-132: el resumen de cuenta (CU/sesiones) es de la cuenta, no de cada worker: solo
+        // colab-1 lo muestra; el resto nombra su sesion y remite a `colab status`.
+        "colab" if w.id == "colab-1" => cache.get(&w.id).or_else(|| cache.get("colab-1"))
             .map(|(ep, s)| format!("{s}{}", sufijo_edad(*ep)))
             .unwrap_or_else(|| "sin cache (`sentinela ruta --vivo`)".to_owned()),
+        "colab" => format!("sesion {} (saldo de cuenta en colab-1)", w.maquina),
         "freestyle" => {
             let mins = seg_30d.get(&w.id).copied().unwrap_or(0) / 60;
             let snap = dias_snapshot().map(|d| format!(", snap {d}d")).unwrap_or_default();
@@ -229,7 +232,7 @@ pub fn linea_pool_con_ram(taller: &Taller, libre: Option<f64>) -> String {
     for w in lista {
         let corta = match w.tipo.as_str() {
             "colab" => cache.get(&w.id).or_else(|| cache.get("colab-1"))
-                .map(|(_, s)| { let cu = s.split(" (~").next().unwrap_or("? CU"); match sesiones_activas_resumen(s) { Some(n) => format!("{cu}, {n} ses activas (de {} configuradas)", taller.overflow.trabajadores.iter().filter(|x| x.tipo == "colab").count()), None => cu.to_owned() } })
+                .map(|(_, s)| { let cu = s.split(" (~").next().unwrap_or("? CU"); match sesiones_activas_resumen(s) { Some(n) => format!("{cu}, cuenta {n} activas"), None => cu.to_owned() } })
                 .unwrap_or_else(|| "? CU".to_owned()),
             "freestyle" => {
                 let m = seg.get(&w.id).copied().unwrap_or(0) / 60;

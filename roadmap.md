@@ -7,9 +7,10 @@ el gate oficial desde el 2026-12-14; Sentinel, VarSense y `workspace-manager` so
 ## Contexto
 
 Flujo vigente (2026-12-22): `sentinela cargo` enruta solo el trabajo: `R:` local en RAM (`0,7 s`)
-→ 66 caliente (`2–11 s`) → Colab Pro pool `colab-1..6` en config (6 sesiones
-`taller-cpu`..`taller-cpu-6`, SG-47/SG-105; `8 vCPU` / `50 GiB` c/u, prioridades `0-5`, por delante de
-`freestyle-1` e `instabox-1`; auditoría 2026-12-24: solo 2 activas y 4 con `Allocation refused`, SG-132) → cola 66 con `exit 76`; `--release`, `--ignored` (con
+→ 66 caliente (`2–11 s`) → Colab Pro pool `colab-1..6` en config (2 sesiones vivas hoy,
+`taller-cpu` y `taller-cpu-2`: la cuenta admite 2 asignaciones High-RAM simultáneas y las demás
+dice `Allocation refused`; SG-131 salta las sin sesión viva y SG-132 las reconcile en docs/`doctor`/`ruta`;
+`8 vCPU` / `50 GiB` c/u, prioridades `0-5`, por delante de `freestyle-1` e `instabox-1`) → cola 66 con `exit 76`; `--release`, `--ignored` (con
 `--profile release-rapido`), targets fríos y `xwin` local van al pool. `sentinela run --colab`,
 `sentinela colab up|status|stop|limpiar`, `sentinela ruta [--vivo]`, `sentinela cola` y
 `sentinela uso --motores` dan mando y telemetría. El sello se firma en la 66 (`check`, `test`,
