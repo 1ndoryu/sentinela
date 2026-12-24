@@ -17,14 +17,14 @@ set -e; set -o pipefail; %%ENV_COLAB%%; \
          if [ $(($(date +%s) - ACT)) -ge 300 ]; then crear; rm -f "$BASE/colab-src-%%ses_lock%%.sha" "$BASE/colab-ref-%%ses_lock%%.sha"; fi; \
          echo "__SENTINELA_COLAB_BOOT__=$(($(date +%s)-B0))"; \
          SUBE=1; if [ -f "$BASE/colab-src-%%ses_lock%%.sha" ] && [ "$(cat "$BASE/colab-src-%%ses_lock%%.sha")" = "$SHA" ]; then SUBE=0; fi; if [ "$BYTES" -lt 5242880 ]; then SUBE=1; fi; U0=$(date +%s); if [ "$SUBE" = 1 ] && [ "$BYTES" -ge 5242880 ]; then printf "!bash -lc 'test -f /content/src.tar.gz && test -f /content/.sentinela-src-%s.ok && echo SENTINELA_SRC_OK'
-" "$SHA" | timeout 120 colab exec -s %%ses%% --timeout 0 2>/dev/null | grep -q SENTINELA_SRC_OK && SUBE=0; fi; \
+" "$SHA" | timeout -k 5 120 colab exec -s %%ses%% --timeout 0 2>/dev/null | grep -q SENTINELA_SRC_OK && SUBE=0; fi; \
          if [ "$SUBE" = 1 ]; then if ! colab upload -s %%ses%% "$TAR" /content/src.tar.gz >/dev/null 2>&1; then \
            crear && colab upload -s %%ses%% "$TAR" /content/src.tar.gz >/dev/null 2>&1; \
          fi; fi; echo "__SENTINELA_COLAB_UPLOAD_S__=$(( $(date +%s) - U0 ))"; echo "$SHA" > "$BASE/colab-src-%%ses_lock%%.sha"; \
          %%capa_ref%%\
          rm -f "$TAR"; \
          printf '%s' %%b64%% | base64 -d > "$SCR"; \
-         correr_celda() { cat "$SCR" | PYTHONUNBUFFERED=1 stdbuf -oL -eL timeout %%timeout_s%% colab exec -s %%ses%% --timeout 0; }; \
+         correr_celda() { cat "$SCR" | PYTHONUNBUFFERED=1 stdbuf -oL -eL timeout -k 10 %%timeout_s%% colab exec -s %%ses%% --timeout 0; }; \
          STALL_S=${SENTINELA_COLAB_STALL_S:-240}; : > "$LOG"; correr_celda > "$LOG" 2>&1 & PID_CELDA=$!; ULT=$(date +%s); TAM=0; INI=$ULT; EMIT=0; \
          while kill -0 $PID_CELDA 2>/dev/null; do sleep 15; TAM_N=$(wc -c < "$LOG" 2>/dev/null || echo 0); if [ "$TAM_N" != "$TAM" ]; then TAM=$TAM_N; ULT=$(date +%s); fi; if [ "$TAM_N" -gt "$EMIT" ]; then tail -c +$((EMIT+1)) "$LOG" 2>/dev/null; EMIT=$TAM_N; fi; SIN=$(( $(date +%s) - ULT )); if [ $SIN -ge $STALL_S ]; then echo "__SENTINELA_COLAB_STALL__=1 sin salida en ${SIN}s" >> "$LOG"; kill $PID_CELDA 2>/dev/null; sleep 2; kill -9 $PID_CELDA 2>/dev/null; break; fi; if [ $((SIN % 60)) -lt 15 ]; then echo "[colab] celda en curso en %%ses%%: ${SIN}s sin salida nueva" >&2; fi; done; \
          RC_CELDA=0; wait $PID_CELDA 2>/dev/null || RC_CELDA=$?; FINT=$(wc -c < "$LOG" 2>/dev/null || echo 0); if [ "$FINT" -gt "$EMIT" ]; then tail -c +$((EMIT+1)) "$LOG" 2>/dev/null; fi; \

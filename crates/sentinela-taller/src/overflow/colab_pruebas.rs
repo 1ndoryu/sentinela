@@ -204,6 +204,7 @@
         assert!(plantilla.contains("RC_CELDA=0; wait $PID_CELDA"), "hay que capturar el RC de la celda");
         assert!(plantilla.contains("[ \"$RC_CELDA\" = 124 ]"), "timeout no debe reintentar");
         assert!(plantilla.contains("__SENTINELA_COLAB_RC__=124"), "timeout deja RC explicito");
+        assert!(plantilla.contains("timeout -k 10 %%timeout_s%% colab exec"), "timeout con KILL de respaldo");
         assert!(plantilla.contains("sin RC tras reconexión de websocket"), "si el reintento tampoco cierra, la causa es visible");
         let timeout = "colab: tiempo agotado tras 1200s (sin reintento)
 __SENTINELA_COLAB_TIMEOUT__=1
