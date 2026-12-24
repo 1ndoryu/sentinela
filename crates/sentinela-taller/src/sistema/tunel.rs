@@ -72,6 +72,12 @@ pub fn args_inverso(ajustes: &Ajustes, pares: &[(u16, u16)]) -> Vec<String> {
     args
 }
 
+/// SG-138: backoff entre reparos del tunel (60 s): un tunel que no levanta no se reintenta en
+/// cada `status --reparar`; pasado el minuto se vuelve a intentar. Puro y probado.
+pub fn puede_reparar(ultimo_epoch: u64, ahora: u64) -> bool {
+    ahora >= ultimo_epoch.saturating_add(60)
+}
+
 /// Cuenta los `-L <fragmento>` de una línea de órdenes.
 ///
 /// [por que el número exacto] Un túnel de una versión anterior con reenvíos de más contiene todos
@@ -184,8 +190,10 @@ fn lanzar_wmi(args: &[String], log: &std::path::Path) -> std::io::Result<u32> {
     use std::os::windows::process::CommandExt as _;
     let linea = comando_wmi(&crate::transporte::cliente(), args, log);
     // SW_HIDE ([uint16]0): sin esto, Windows Terminal abre una ventana por cada ssh en el escritorio.
-    let script = format!("$e = '{}'; $s = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{{ ShowWindow = [uint16]0 }}; $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = $e; ProcessStartupInformation = $s }}; if ($r.ReturnValue -ne 0) {{ exit 1 }}; Write-Output $r.ProcessId", linea.replace('\'', "''"));
+    // SG-138: la linea viaja por entorno, no interpolada en el script (sin format! con datos).
+    let script = "$e = $env:SENTINELA_TUNEL_CMD; $s = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $e; ProcessStartupInformation = $s }; if ($r.ReturnValue -ne 0) { exit 1 }; Write-Output $r.ProcessId";
     let mut orden_wmi = Command::new("powershell.exe");
+    orden_wmi.env("SENTINELA_TUNEL_CMD", &linea);
     orden_wmi.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: el ayudante no debe asomar en el escritorio
     let salida = orden_wmi.args(["-NoProfile", "-NonInteractive", "-Command", &script]).output()?;
     if !salida.status.success() { return Err(std::io::Error::new(std::io::ErrorKind::Other, "WMI rechazó el proceso")); }
@@ -306,6 +314,16 @@ pub fn matar(pid: u32) -> bool {
 
 #[cfg(test)]
 mod pruebas {
+    /// SG-138: el backoff de 60 s entre reparos (nunca = siempre se puede).
+    #[test]
+    fn sg138_backoff_entre_reparos() {
+        assert!(super::puede_reparar(0, 1_700_000_000), "nunca reparado: epoch real siempre pasa");
+        assert!(!super::puede_reparar(1000, 1059));
+        assert!(super::puede_reparar(1000, 1060));
+        assert!(super::puede_reparar(1000, 5000));
+    }
+
+
     use super::*;
 
     fn ajustes() -> Ajustes {

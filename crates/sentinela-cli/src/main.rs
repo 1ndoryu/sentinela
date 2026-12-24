@@ -115,7 +115,7 @@ fn comando(cli: Cli) -> i32 {
         }
         Comando::Stop { id, area, ociosos } => stop_despacho(id, area, ociosos),
         Comando::Precalentar { proyecto, todos, instalar_cron } => mando::precalentar(proyecto.as_deref(), todos, instalar_cron, &None),
-        Comando::Status { id, con_ignorados, area } => mando::status(id.as_deref(), con_ignorados, &area),
+        Comando::Status { id, con_ignorados, area, reparar } => mando::status(id.as_deref(), con_ignorados, &area, reparar),
         Comando::Logs { id, lineas, area } => mando::logs(&id, lineas, &area),
         Comando::Open { id, area } => mando::open(&id, &area),
         Comando::Permanente { id, si, no, area } => {

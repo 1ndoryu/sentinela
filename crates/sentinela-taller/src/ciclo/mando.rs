@@ -34,7 +34,7 @@ pub fn solo_tunel(ctx: &Contexto, ficha: &Ficha, _modo: Modo) -> anyhow::Result<
         // Un túnel con la misma forma ya abierto se adopta: abrir otro duplicaba el ssh y en
         // Windows los dos `-L` convivían en el mismo puerto local.
         if let Some(pid) = pid_de_tunel(&procesos::ssh_vivos(), &ctx.ajustes.host, &pares) {
-            estado::escribir_tunel(&ficha.id, &EstadoTunel { pid, pares: pares.clone(), en: crate::bd::marca_tiempo() })?;
+            estado::escribir_tunel(&ficha.id, &EstadoTunel { pid, pares: pares.clone(), en: crate::bd::marca_tiempo(), reparo_epoch: 0, reparos: 0 })?;
             return Ok(Informe::ok(format!("up {} --solo-tunel: túnel ya abierto (pid {pid})", ficha.id)));
         }
         // Con `ExitOnForwardFailure` un puerto local tomado hace fallar el túnel nuevo.
@@ -45,7 +45,7 @@ pub fn solo_tunel(ctx: &Contexto, ficha: &Ficha, _modo: Modo) -> anyhow::Result<
             return Ok(Informe::mal(format!("up {} --solo-tunel: el túnel no levantó (log {})", ficha.id, log.display())));
         };
         estado::escribir_tunel(&ficha.id, &EstadoTunel {
-            pid: t.pid, pares: pares.clone(), en: crate::bd::marca_tiempo(),
+            pid: t.pid, pares: pares.clone(), en: crate::bd::marca_tiempo(), reparo_epoch: 0, reparos: 0,
         })?;
         hechos.push(format!("túnel {} (pid {})", pares.iter().map(|(l, r)| format!("{l}->{r}")).collect::<Vec<_>>().join(", "), t.pid));
     }
@@ -123,21 +123,21 @@ fn intentar_stop(ctx: &Contexto, id: &str) -> anyhow::Result<Informe> {
     if tras == Situacion::Parado {
         estado::borrar(id);
         let ruta = estado::ruta_tunel(id);
-        if ruta.is_file() { let _ = std::fs::remove_file(&ruta); }
+        if ruta.is_file() { let _ = std::fs::remove_file(&ruta); } // estado ya consumido por el stop: si no se borro, el siguiente up lo sobrescribe
         return Ok(Informe::ok(format!("stop {id}: detenido ({nota}) + sin sesiones ni túnel")));
     }
     Ok(Informe::mal(format!("stop {id}: NO verde ({nota}; {})", describir(&tras))))
 }
 
 /// `status`: texto legible o JSON; el código 2 distingue «no se pudo saber» de «está parado».
-pub fn status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool) -> Informe {
-    match intentar_status(ctx, id, con_ignorados) {
+pub fn status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool, reparar: bool) -> Informe {
+    match intentar_status(ctx, id, con_ignorados, reparar) {
         Ok(r) => r,
         Err(e) => Informe::mal(format!("status: {e}")),
     }
 }
 
-fn intentar_status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool) -> anyhow::Result<Informe> {
+fn intentar_status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool, reparar: bool) -> anyhow::Result<Informe> {
     let fichas: Vec<&Ficha> = match id {
         Some(id) => vec![ctx.ficha(id)?],
         None => ctx.registro.proyectos.iter().collect(),
@@ -167,7 +167,10 @@ fn intentar_status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool) -> any
     let mut deriva = false;
     for ((ficha, _, _), s) in objetivos.iter().zip(situaciones.iter()) {
         if matches!(s, Situacion::Deriva(_)) { deriva = true; }
-        lineas.push(format!("{:<28} {}", ficha.id, con_reparacion_tunel(describir(s), &ficha.id)));
+        // SG-138: con --reparar, un tunel caido con servicio arriba se rearma aqui mismo
+        // (backoff de 60 s entre intentos, causa al log del tunel, sin duplicar: solo_tunel adopta).
+        let reparo_txt = if reparar && tunel_caido(s) { format!(" {}", reparar_tunel(ctx, ficha)) } else { String::new() };
+        lineas.push(format!("{:<28} {}{reparo_txt}", ficha.id, con_reparacion_tunel(describir(s), &ficha.id)));
     }
     if lineas.is_empty() {
         return Ok(Informe::ok("status: no hay proyectos con servicio en el registro"));
@@ -175,10 +178,46 @@ fn intentar_status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool) -> any
     Ok(Informe { codigo: if deriva { 2 } else { 0 }, resumen: lineas.join("\n") })
 }
 
+/// SG-138: hay servicio arriba pero el tunel no (o la deriva lo dice): candidato a reparo.
+fn tunel_caido(s: &Situacion) -> bool {
+    match s {
+        Situacion::Arriba { sesiones, tunel } => *sesiones > 0 && tunel.is_none(),
+        Situacion::Deriva(m) => m.to_ascii_lowercase().contains("tunel"),
+        Situacion::Parado => false,
+    }
+}
+
+/// SG-138: rearma el tunel de la ficha si el backoff lo permite; deja la causa en su log.
+fn reparar_tunel(ctx: &Contexto, ficha: &Ficha) -> String {
+    let ahora = crate::overflow::estado::epoch();
+    let previo = estado::leer_tunel(&ficha.id);
+    let ultimo = previo.as_ref().map_or(0, |e| e.reparo_epoch);
+    if !crate::sistema::tunel::puede_reparar(ultimo, ahora) {
+        return format!("(reparo en espera: backoff, ultimo hace {}s)", ahora - ultimo);
+    }
+    let log = crate::rutas::log_local(&ficha.id, "tunel");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log) {
+        use std::io::Write as _;
+        let _ = writeln!(f, "{} sentinela status --reparar: tunel caido con servicio arriba; intento de reparo", crate::bd::marca_tiempo()); // el log del tunel es telemetria: si no se puede escribir, el reparo sigue igual
+    }
+    let modo = ficha.modo_efectivo(None);
+    let informe = solo_tunel(ctx, ficha, modo);
+    // El intento cuenta aunque falle: el backoff tambien protege de reintentos en bucle.
+    if let Some(mut e) = estado::leer_tunel(&ficha.id) {
+        e.reparo_epoch = ahora;
+        e.reparos = previo.map_or(1, |p| p.reparos + 1);
+        let _ = estado::escribir_tunel(&ficha.id, &e); // si no se puede persistir, el proximo status reintenta sin backoff (degradado, no roto)
+    }
+    match informe {
+        Ok(inf) => format!("(reparo: {})", inf.resumen),
+        Err(err) => format!("(reparo fallido: {err})"),
+    }
+}
+
 /// Texto de una situación, con lo que la sostiene.
 /// SG-80: una deriva por túnel caído dice cómo repararla sin reiniciar el servicio.
 fn con_reparacion_tunel(desc: String, id: &str) -> String {
-    if desc.contains("tunel caído") { format!("{desc} (repara: sentinela up {id} --solo-tunel)") } else { desc }
+    if desc.contains("tunel caído") || desc.contains("túnel caído") { format!("{desc} (repara: sentinela status {id} --reparar o sentinela up {id} --solo-tunel)") } else { desc }
 }
 
 fn describir(s: &Situacion) -> String {
@@ -334,6 +373,17 @@ mod pruebas {
         let nuestro = procesos::Proceso { pid: 2, imagen: "ssh.exe".into(), orden: "ssh -L 3100:127.0.0.1:3100 dev66".into() };
         assert!(procesos::ocupa_puertos(&nuestro, "dev66", &locales));
     }
+
+    /// SG-138: candidato a reparo = servicio arriba sin tunel (o deriva que lo nombra).
+    #[test]
+    fn sg138_tunel_caido_detecta_servicio_arriba_sin_tunel() {
+        assert!(super::tunel_caido(&Situacion::Arriba { sesiones: 2, tunel: None }));
+        assert!(!super::tunel_caido(&Situacion::Arriba { sesiones: 2, tunel: Some(7) }));
+        assert!(!super::tunel_caido(&Situacion::Arriba { sesiones: 0, tunel: None }));
+        assert!(super::tunel_caido(&Situacion::Deriva("tunel caido: banner exchange".into())));
+        assert!(!super::tunel_caido(&Situacion::Parado));
+    }
+
 
     #[test]
     fn sg80_status_sugiere_solo_tunel_si_el_tunel_cayo() {

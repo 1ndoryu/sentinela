@@ -30,6 +30,11 @@ pub struct EstadoTunel {
     pub pid: u32,
     pub pares: Vec<(u16, u16)>,
     pub en: String,
+    /// SG-138: ultimo intento de reparo del watchdog (epoch s) y total; 0 = nunca (backoff).
+    #[serde(default)]
+    pub reparo_epoch: u64,
+    #[serde(default)]
+    pub reparos: u32,
 }
 
 /// Carpeta de estado. `SENTINELA_ESTADO` la mueve (pruebas de integración con caja aislada).
@@ -87,7 +92,7 @@ pub fn leer_de<T: for<'a> Deserialize<'a>>(ruta: &std::path::Path) -> Option<T> 
 
 /// Borra el estado de un proyecto tras un `stop` que lo dejó parado.
 pub fn borrar(proyecto: &str) {
-    let _ = std::fs::remove_file(ruta(proyecto));
+    let _ = std::fs::remove_file(ruta(proyecto)); // borrar el estado es higiene: si el fichero no estaba, no pasa nada
 }
 
 #[cfg(test)]

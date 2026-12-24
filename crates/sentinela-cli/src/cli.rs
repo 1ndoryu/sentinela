@@ -314,6 +314,9 @@ pub enum Comando {
         /// Incluye los proyectos sin servicio.
         #[arg(long = "con-ignorados")]
         con_ignorados: bool,
+        /// Rearma los túneles caídos con servicio arriba (backoff 60 s, causa al log del túnel).
+        #[arg(long)]
+        reparar: bool,
         #[arg(long)]
         area: Option<String>,
     },

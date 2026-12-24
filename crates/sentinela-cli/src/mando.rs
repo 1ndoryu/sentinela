@@ -86,9 +86,9 @@ pub fn stop_ociosos(area: &Option<String>) -> i32 {
     }
 }
 
-pub fn status(id: Option<&str>, con_ignorados: bool, area: &Option<String>) -> i32 {
+pub fn status(id: Option<&str>, con_ignorados: bool, area: &Option<String>, reparar: bool) -> i32 {
     match contexto(area) {
-        Ok(ctx) => imprimir(ciclo::mando::status(&ctx, id, con_ignorados)),
+        Ok(ctx) => imprimir(ciclo::mando::status(&ctx, id, con_ignorados, reparar)),
         Err(c) => c,
     }
 }

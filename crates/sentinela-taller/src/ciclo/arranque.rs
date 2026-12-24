@@ -189,7 +189,7 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
 /// que `stop` lo cierre aunque la sesión que lo abrió ya no recuerde haberlo hecho.
 fn anotar_tunel_adoptado(ctx: &Contexto, ficha: &Ficha, modo: Modo, pid: u32) {
     let _ = estado::escribir(&ficha.id, &Estado { host: ctx.ajustes.host.clone(), tunel_pid: Some(pid), puertos: ficha.puertos_remotos(modo), creado_en: crate::bd::marca_tiempo() });
-    let _ = estado::escribir_tunel(&ficha.id, &estado::EstadoTunel { pid, pares: ficha.pares_tunel(modo), en: crate::bd::marca_tiempo() });
+    let _ = estado::escribir_tunel(&ficha.id, &estado::EstadoTunel { pid, pares: ficha.pares_tunel(modo), en: crate::bd::marca_tiempo(), reparo_epoch: 0, reparos: 0 }); // estado best-effort del tunel adoptado: sin el, el stop cierra por puertos igualmente
 }
 
 /// [por que adoptar] El túnel permanente (`--solo-tunel`) puede estar ya cubriendo estos reenvíos;
