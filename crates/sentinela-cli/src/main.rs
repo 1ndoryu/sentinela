@@ -70,6 +70,7 @@ fn comando(cli: Cli) -> i32 {
         Comando::Uso { horas, motores } => sentinela_taller::uso::ejecutar(horas, motores),
         Comando::Ruta { proyecto, vivo } => sentinela_taller::gestion::pool::ruta(proyecto.as_deref(), vivo),
         Comando::Cola => cola(),
+        Comando::Leer { archivo, tail, lineas, resumen, completo, max_linea } => sentinela_taller::gestion::leer::ejecutar(&archivo, &sentinela_taller::gestion::leer::OpcionesLeer { tail: tail.or(lineas), resumen, completo, max_linea }),
         Comando::Ram(accion) => {
             let accion = match accion { RamComando::Up => "up", RamComando::Down => "down", RamComando::Status => "status", RamComando::Limpiar => "limpiar" };
             uno(sentinela_taller::ram::ejecutar(accion))

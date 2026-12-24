@@ -175,6 +175,26 @@ pub enum Comando {
     },
     /// Foto rapida de la cola pesada: titular, esperas y expiraciones (SG-15).
     Cola,
+    /// Lector seguro de archivos grandes: ultimas N lineas truncadas (SG-114; nunca Get-Content -Tail).
+    Leer {
+        /// Archivo a leer (local; en la 66, viaja en la reprica o con sentinela run).
+        archivo: String,
+        /// Ultimas N lineas a mostrar (defecto 40; en --resumen, primeras/ultimas N).
+        #[arg(long)]
+        tail: Option<usize>,
+        /// Alias de --tail.
+        #[arg(long = "lineas")]
+        lineas: Option<usize>,
+        /// Tamano, lineas, linea maxima, sha256 y extremos truncados.
+        #[arg(long)]
+        resumen: bool,
+        /// Sin truncar (vuelca lineas gigantes enteras).
+        #[arg(long)]
+        completo: bool,
+        /// Bytes maximos por linea antes de truncar (defecto 4096).
+        #[arg(long = "max-linea")]
+        max_linea: Option<usize>,
+    },
     /// Deja proyectos listos sin arrancar sus servicios (SG-65: _bin, target y dist al dia).
     Precalentar {
         /// Proyecto concreto; sin el y sin --todos no hace nada.
