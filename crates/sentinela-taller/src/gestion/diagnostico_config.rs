@@ -122,17 +122,15 @@ pub(crate) fn comprobar_tuneles() -> Comprobacion {
     for f in registro.proyectos.iter().filter(|f| f.estado.as_deref().is_none_or(|e| e == "activo")) {
         let pares = f.pares_tunel(f.modo_efectivo(None));
         if pares.is_empty() { continue; }
-        let mut estados: Vec<(u32, Vec<u16>)> = Vec::new();
-        if let Some(e) = crate::sistema::estado::leer(&f.id) {
-            if let Some(pid) = e.tunel_pid {
-                let puertos = if e.puertos.is_empty() { pares.iter().map(|(l, _)| *l).collect() } else { e.puertos.clone() };
-                estados.push((pid, puertos));
-            }
-        }
-        if let Some(t) = crate::sistema::estado::leer_tunel(&f.id) {
-            estados.push((t.pid, t.pares.iter().map(|(l, _)| *l).collect()));
-        }
-        for (pid, puertos) in estados {
+        let locales: Vec<u16> = pares.iter().map(|(l, _)| *l).collect();
+        // El túnel permanente (`--solo-tunel`) manda si existe; el estado del `up` puede
+        // quedar con el PID viejo cuando el reparo rearma solo el túnel.
+        let estado = if let Some(t) = crate::sistema::estado::leer_tunel(&f.id) {
+            Some((t.pid, t.pares.iter().map(|(l, _)| *l).collect::<Vec<u16>>()))
+        } else {
+            crate::sistema::estado::leer(&f.id).and_then(|e| e.tunel_pid.map(|pid| (pid, locales)))
+        };
+        if let Some((pid, puertos)) = estado {
             revisados += 1;
             if let Some(motivo) = tunel_caido_motivo(pid, &puertos, crate::sistema::tunel::vivo(pid), |p| crate::sistema::tunel::puerto_escucha(p)) {
                 caidos.push(format!("{}: {motivo}", f.id));
