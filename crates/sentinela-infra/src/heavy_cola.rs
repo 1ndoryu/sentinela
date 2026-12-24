@@ -46,6 +46,8 @@ pub fn foto_cola(config: &crate::heavy::Config) -> String {
         }
     }
     salida.push(format!("expiradas recientes (ultimas 300 lineas del registro): {}", expiradas_recientes(&config.log_esperas)));
+    // SG-101: la foto sugiere el siguiente paso en vez de invitar a sondear en bucle.
+    salida.push("siguiente paso: sigue con trabajo no pesado y vuelve a mirar con 'sentinela cola' al terminarlo (sin bucle Start-Sleep + cola)".to_owned());
     salida.join("\n")
 }
 
