@@ -442,8 +442,6 @@ mod pruebas {
     use super::dentro_de;
     use sentinela_core::motor::Resultado;
 
-    /// SG-129: el filtro conserva lo del diff y cuenta lo heredado que retira.
-    #[test]
     /// SG-128: una linea de arreglo por regla distinta, en orden de aparicion.
     #[test]
     fn sg128_sugerencias_compactas_por_regla() {
@@ -455,6 +453,7 @@ mod pruebas {
         assert_eq!(lineas, vec!["  -> [regla-b] haz B".to_owned(), "  -> [regla-a] haz A".to_owned()]);
     }
 
+    #[test]
     fn sg129_filtrar_solo_nuevo_conserva_lo_del_diff() {
         let mut resultado = Resultado::default();
         let h = |ruta: &str, linea: usize| sentinela_core::hallazgo::Hallazgo::nuevo("x", ruta, linea, "m");

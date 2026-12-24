@@ -83,20 +83,6 @@ pub fn hoja_para_agentes() -> String {
     salida
 }
 
-#[cfg(test)]
-mod pruebas_hoja {
-    /// SG-128: la hoja cabe en ~3k tokens (estimacion chars/4) y nombra todas las reglas.
-    #[test]
-    fn sg128_la_hoja_cabe_en_3k_tokens() {
-        let hoja = super::hoja_para_agentes();
-        assert!(hoja.len() / 4 <= 3000, "tokens aprox: {}", hoja.len() / 4);
-        for regla in sentinela_core::reglas::TODAS.iter().map(|r| r.nombre())
-            .chain(sentinela_core::reglas::DE_ARBOL.iter().copied())
-        {
-            assert!(hoja.contains(regla), "falta {regla} en la hoja");
-        }
-    }
-}
 
 /// SG-128: snippets malo/bueno minimos (de los fixtures) para `explicar`; vacios se omiten.
 fn lineas_snippet(nombre: &str) -> Vec<String> {
@@ -160,3 +146,18 @@ pub fn explicar(regla: &str, json: bool) -> anyhow::Result<()> {
 pub use mapa::{artefactos, duenos, puertos, sondas};
 pub use paquete::{base, bd, binario, cargo, cli_exe, comandos};
 pub use sistema::{config_migrar, entorno, estado, estado_linea, guardia, host, mutagen, procesos, rutas, transporte, tunel};
+
+#[cfg(test)]
+mod pruebas_hoja {
+    /// SG-128: la hoja cabe en ~3k tokens (estimacion chars/4) y nombra todas las reglas.
+    #[test]
+    fn sg128_la_hoja_cabe_en_3k_tokens() {
+        let hoja = super::hoja_para_agentes();
+        assert!(hoja.len() / 4 <= 3000, "tokens aprox: {}", hoja.len() / 4);
+        for regla in sentinela_core::reglas::TODAS.iter().map(|r| r.nombre())
+            .chain(sentinela_core::reglas::DE_ARBOL.iter().copied())
+        {
+            assert!(hoja.contains(regla), "falta {regla} en la hoja");
+        }
+    }
+}
