@@ -56,6 +56,8 @@ pub const TODAS: &[&dyn Regla] = &[
     &rust::ruta_post_sin_rate_limit::RutaPostSinRateLimit,
     &rust::sqlx_sin_macro::SqlxSinMacro,
     &rust::unsafe_sin_justificacion::UnsafeSinJustificacion,
+    &rust::panico_en_produccion::PanicoEnProduccion,
+    &rust::resultado_ignorado::ResultadoIgnorado,
     // TypeScript / React
     &ts::estilo::any_explicito::AnyExplicito,
     &ts::estilo::non_null_assertion::NonNullAssertion,

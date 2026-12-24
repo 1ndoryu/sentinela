@@ -43,6 +43,8 @@ pub fn de(regla: &str) -> &'static str {
         "ruta-post-sin-rate-limit" => "Añade límite de frecuencia a la ruta que escribe.",
         "sqlx-query-sin-macro" => "Usa `query!`/`query_as!` para validar el SQL al compilar.",
         "unsafe-sin-justificacion" => "Elimina el `unsafe` o escribe el comentario `// SAFETY:` con el motivo.",
+        "panico-en-produccion" => "Devuelve el error con `?`/`unwrap_or`; el panic solo con invariante infalible documentado.",
+        "resultado-ignorado" => "Maneja el error o escribe el motivo de ignorarlo (comentario de 15+ caracteres).", 
         "any-explicito" => "Tipa el valor; si es desconocido, usa `unknown` y valida.",
         "non-null-assertion-excesivo" => "Comprueba el nulo con un `if` o `?.` en vez de `!`.",
         "console-en-produccion" => "Usa el logger del proyecto; `console.log` solo en scripts.",
