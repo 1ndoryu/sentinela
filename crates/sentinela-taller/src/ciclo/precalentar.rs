@@ -52,6 +52,13 @@ fn causa_corta(texto: &str) -> String {
     texto.lines().next().unwrap_or("sin detalle").chars().filter(|c| *c != '\t' && *c != '\r').take(160).collect()
 }
 
+fn resultado_precalentar<T>(res: &anyhow::Result<T>) -> String {
+    match res {
+        Ok(_) => "ok".to_owned(),
+        Err(e) => format!("error:{}", causa_corta(&e.to_string())),
+    }
+}
+
 fn precalentar_uno(ctx: &Contexto, ficha: &Ficha) -> anyhow::Result<u64> {
     validar(ctx, ficha)?;
     let inicio = Instant::now();
@@ -65,10 +72,7 @@ fn precalentar_uno(ctx: &Contexto, ficha: &Ficha) -> anyhow::Result<u64> {
     let res = preparar::preparar(ctx, ficha, &rutas, &rama, modo, &OpcionesPrep { sin_compilar: false, forzar_build: false });
     let dur = inicio.elapsed().as_secs();
     // SG-102: la fila de error lleva la causa (primera linea, sin tabuladores) para diagnosticar sin re-correr.
-    let resultado = match &res {
-        Ok(_) => "ok".to_owned(),
-        Err(e) => format!("error:{}", causa_corta(&e.to_string())),
-    };
+    let resultado = resultado_precalentar(&res);
     uso::registrar_motor("precalentar", &ficha.id, "precalentar", &resultado, dur, 0, 0, 0.0);
     res.map(|_| dur)
 }
@@ -170,6 +174,18 @@ mod pruebas {
         assert!(linea.contains("cd $HOME/taller"), "{linea}");
         assert!(linea.contains("precalentar --todos --area $HOME/taller"), "{linea}");
         assert!(linea.contains("17 3 * * *"), "{linea}");
+    }
+
+    /// SG-102: la fila de error de precalentar lleva la causa en una linea y acotada.
+    #[test]
+    fn sg102_resultado_con_causa_corta() {
+        let largo = format!("error:101\t{}\nsegunda linea", "x".repeat(300));
+        let res: anyhow::Result<u64> = Err(anyhow::anyhow!(largo));
+        let fila = resultado_precalentar(&res);
+        assert!(fila.starts_with("error:error:101"), "{fila}");
+        assert!(!fila.contains('\n') && !fila.contains('\t'), "{fila}");
+        assert!(fila.chars().count() <= 166, "{fila}");
+        assert_eq!(resultado_precalentar(&Ok(7u64)), "ok");
     }
 
     use super::*;
