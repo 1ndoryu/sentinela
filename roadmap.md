@@ -40,7 +40,6 @@ Auditoría 2026-12-24: pool Colab con 2 sesiones activas y 4 configuradas sin se
 ## Pendientes
 
 
-- [ ] `SG-143` — **`run --colab`: re-extraer la capa `ref` tras invalidar la caché de `src` y arreglar `colab stop` FAIL.** La extracción de `src` borra `/content/ws/<id>` (incluido `ref/`) pero deja `/content/.sentinela-ref-*.ok`, así que `ref` no se re-extrae y falla `include_bytes!("../../../ref/modelos/nmp.onnx")` en `replica-sonido`; `sentinela colab stop` devuelve `FAIL` y deja sesiones activas. Detalle y criterio de hecho en `Agente/documentacion/operacion/fallo-run-colab-ref-2026-12-24.md`. · prioridad: alta · urgencia: normal
 - [ ] `SG-144` — **Auditoría de taller (segunda pasada) con informe y tareas de corrección.** Hecho cuando exista `Agente/documentacion/auditorias/auditoria-taller-2026-12-24-b.md` con evidencia fresca de flota, cola/overflow, Colab/`ref`, `precalentar`, túneles, guardia, `self-install`, telemetría y docs; hallazgos priorizados convertidos en tareas `SG-145+` con criterio de hecho; sin cambios de código/configuración durante la auditoría. Plan: `Agente/planes/plan-auditoria-taller-2026-12-24-b.md`. · prioridad: media · urgencia: normal
 
 
