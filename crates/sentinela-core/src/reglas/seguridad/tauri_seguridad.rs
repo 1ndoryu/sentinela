@@ -182,16 +182,25 @@ fn capabilities(ruta: &str, texto: &str) -> Vec<Hallazgo> {
     let lineas: Vec<&str> = texto.lines().collect();
     let mut salida = claves_duplicadas(ruta, &lineas);
     let Some(malo) = PERMISO_MALO.as_ref() else { return salida };
+    // remote.urls solo es peligroso si la capability da permisos de riesgo (shell/fs/http/core):
+    // una webview remota acotada a comandos propios (p. ej. login social) es el uso legitimo.
+    let mut urls_remotas: Option<usize> = None;
+    let mut permiso_riesgoso = false;
     let mut remoto = false;
     for (i, linea) in lineas.iter().enumerate() {
         let ln = i + 1;
         if linea.contains("\"remote\"") { remoto = true; }
-        if remoto && linea.contains("\"urls\"") {
-            salida.push(aviso(ruta, ln, "capability remota (remote.urls): una web externa con permisos locales"));
-            remoto = false;
+        if remoto && linea.contains("\"urls\"") { urls_remotas = Some(ln); remoto = false; }
+        if ["\"shell:", "\"fs:", "\"http:", "\"core:"].iter().any(|p| linea.contains(p)) {
+            permiso_riesgoso = true;
         }
         if malo.is_match(linea) {
             salida.push(aviso(ruta, ln, "permiso peligroso en capabilities: shell:allow-execute o fs:allow-* abren ejecución/archivos"));
+        }
+    }
+    if permiso_riesgoso {
+        if let Some(ln) = urls_remotas {
+            salida.push(aviso(ruta, ln, "capability remota (remote.urls) con permisos de riesgo: una web externa con permisos locales"));
         }
     }
     salida
