@@ -60,7 +60,7 @@ impl Regla for TestDesactivadoOVacio {
                 salida.push(Hallazgo::nuevo(self.nombre(), ruta, i + 1,
                     "prueba sin aserción: ejecuta el código pero no comprueba nada (assert, matches!, expect o verificar_*)"));
             }
-            if matches!(vista.lenguaje, crate::lenguaje::Lenguaje::Ts | crate::lenguaje::Lenguaje::Js) && es_it(linea) && !tiene_expect_ts(&lineas, i) {
+            if matches!(vista.lenguaje, crate::lenguaje::Lenguaje::Ts | crate::lenguaje::Lenguaje::Js) && es_it(linea) && !cuerpo_ts_vacio(&lineas, i) && !tiene_expect_ts(&lineas, i) {
                 salida.push(Hallazgo::nuevo(self.nombre(), ruta, i + 1,
                     "prueba sin aserción: ejecuta el código pero no comprueba nada (expect)"));
             }
@@ -108,6 +108,16 @@ fn es_it(linea: &str) -> bool {
 /// SG-127 (TS): `expect(` en la ventana del cuerpo (hasta 15 lineas o el cierre).
 fn tiene_expect_ts(lineas: &[&str], desde: usize) -> bool {
     lineas.iter().skip(desde).take(15).any(|l| l.contains("expect(") || l.contains("assert"))
+}
+
+
+/// SG-127 (TS): `() => {}` (en una o varias lineas) es cuerpo vacio, no «sin asercion».
+fn cuerpo_ts_vacio(lineas: &[&str], desde: usize) -> bool {
+    let ventana: String = lineas[desde..(desde + 15).min(lineas.len())].join(" ");
+    let Some(resto) = ventana.split("=>").nth(1) else { return false };
+    let resto = resto.trim_start();
+    if !resto.starts_with('{') { return false; }
+    resto[1..].trim_start().starts_with('}')
 }
 
 /// ¿La prueba que empieza en `desde` cierra su cuerpo en la misma línea o en las dos siguientes?
