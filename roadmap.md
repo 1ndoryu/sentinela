@@ -7,7 +7,7 @@ el gate oficial desde el 2026-12-14; Sentinel, VarSense y `workspace-manager` so
 ## Contexto
 
 Flujo vigente (2026-12-22): `sentinela cargo` enruta solo el trabajo: `R:` local en RAM (`0,7 s`)
-→ 66 caliente (`2–11 s`) → Colab Pro pool `colab-1..6` en config (2 sesiones vivas hoy,
+→ 66 caliente (`2–11 s`) → Colab Pro pool `colab-1..2` en config (2 sesiones vivas,
 `taller-cpu` y `taller-cpu-2`: la cuenta admite 2 asignaciones High-RAM simultáneas y las demás
 dice `Allocation refused`; SG-131 salta las sin sesión viva y SG-132 las reconcile en docs/`doctor`/`ruta`;
 `8 vCPU` / `50 GiB` c/u, prioridades `0-5`, por delante de `freestyle-1` e `instabox-1`) → cola 66 con `exit 76`; `--release`, `--ignored` (con
