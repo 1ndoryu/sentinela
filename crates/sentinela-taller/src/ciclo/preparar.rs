@@ -156,7 +156,9 @@ pub fn preparar(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas, rama: &str, modo: 
     let raiz = ctx.raiz(ficha);
     let toml = entorno::cargo_toml(&raiz);
     // SG-93: un proyecto SQLite embebido declara su propia DATABASE_URL: sin base del taller.
-    let bd = (!ctx.taller.bd.usuario.is_empty() && !ficha.bd_sqlite.unwrap_or(false))
+    // SG-97: bdSqlite (ficha) y bd=false/bdSqlite (registro) son un solo interruptor.
+    let sin_bd_taller = ficha.bd_sqlite.unwrap_or(false) || ctx.taller.proyectos.get(&ficha.id).is_some_and(|p| p.bd == Some(false) || p.bd_sqlite == Some(true));
+    let bd = (!ctx.taller.bd.usuario.is_empty() && !sin_bd_taller)
         .then_some((ctx.taller.bd.usuario.as_str(), ctx.taller.bd.socket.as_str()));
     let (env, nombre_bd) = entorno::entorno(toml.as_deref(), rama, None, &ficha.env, bd)?;
     let url_bd = nombre_bd.as_deref().map(|n| entorno::url_base(&ctx.taller.bd.usuario, &ctx.taller.bd.socket, n));

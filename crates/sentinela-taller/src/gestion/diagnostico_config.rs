@@ -71,7 +71,8 @@ pub(crate) fn hallazgos_config(ficha: Option<&crate::ficha::Ficha>, raiz: &Path,
         if !fuera.is_empty() { empuja(&mut salida, false, format!("puertos fuera del rango del taller (31xx): {} (heredado: migrar a 31xx al usar el proyecto, SG-93)", fuera.iter().map(u16::to_string).collect::<Vec<_>>().join(", "))); }
     }
     if let Ok(cargo) = std::fs::read_to_string(raiz.join("Cargo.toml")) {
-        if cargo.contains("sqlx") && !raiz.join(".sqlx").is_dir() { empuja(&mut salida, false, "usa sqlx sin .sqlx/ (excluido del overflow); corre `cargo sqlx prepare`".into()); }
+        // SG-97: el AVISO de .sqlx/ solo aplica a sqlx con postgres; un sqlx solo sqlite (cap-rust) compila en el pool sin el.
+        if crate::cargo::sqlx_usa_postgres(&cargo) && !raiz.join(".sqlx").is_dir() { empuja(&mut salida, false, "usa sqlx postgres sin .sqlx/ (excluido del overflow); corre `cargo sqlx prepare`".into()); }
         if !cargo.contains("[profile.dev]") { empuja(&mut salida, false, "sin [profile.dev]: añade debug=\"line-tables-only\" y opt-level=1 para el paquete (flota caliente)".into()); }
     }
     for (nombre, mb) in carpetas_grandes(raiz, ignores) { empuja(&mut salida, false, format!("{nombre} ocupa {mb} MB sin excluir (sync.ignorar o .gitignore; engorda el overflow)")); }

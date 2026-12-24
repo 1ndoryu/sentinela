@@ -195,4 +195,11 @@ fn usa_bd_mira_ficha_y_sqlx_no_el_nombre_del_paquete() {
     let con_sqlx_sqlite = "[package]\nname = \"app\"\n[dependencies]\nsqlx = { version = \"0.8\", features = [\"runtime-tokio\", \"sqlite\"] }\n";
     assert!(!usa_bd(&ProyectoTaller::default(), con_sqlx_sqlite));
     assert!(usa_bd(&ProyectoTaller { bd: Some(true), ..Default::default() }, con_sqlx_sqlite));
+    // SG-97: forma tabla [dependencies.sqlx] con features en lineas siguientes.
+    let tabla = "[package]\nname = \"app\"\n[dependencies.sqlx]\nversion = \"0.8\"\nfeatures = [\"runtime-tokio\", \"postgres\"]\n";
+    assert!(usa_bd(&ProyectoTaller::default(), tabla));
+    let tabla_sqlite = "[dependencies.sqlx]\nfeatures = [\"sqlite\"]\n[profile.dev]\n";
+    assert!(!usa_bd(&ProyectoTaller::default(), tabla_sqlite));
+    // SG-97: bdSqlite niega la BD del taller igual que bd=false, aun con postgres en el manifiesto.
+    assert!(!usa_bd(&ProyectoTaller { bd_sqlite: Some(true), ..Default::default() }, con_sqlx_postgres));
 }

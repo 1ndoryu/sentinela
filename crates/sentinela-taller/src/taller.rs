@@ -33,6 +33,8 @@ pub struct ProyectoTaller {
     pub basedatos: Option<String>,
     /// SG-38: `bd = false` en la ficha niega el uso de base de datos; `true` lo confirma.
     pub bd: Option<bool>,
+    /// SG-97: bdSqlite = true niega la BD del taller igual que bd = false (un solo interruptor).
+    pub bd_sqlite: Option<bool>,
     /// Semilla que se aplica a la base de rama recién clonada.
     pub semilla: Option<String>,
 }
@@ -195,6 +197,8 @@ struct CrudoProyecto {
     basedatos: Option<String>,
     #[serde(default)]
     bd: Option<bool>,
+    #[serde(default, rename = "bdSqlite")]
+    bd_sqlite: Option<bool>,
     #[serde(default, rename = "bdRama")]
     bd_rama: Option<CrudoBdRama>,
 }
@@ -271,6 +275,7 @@ pub fn desde_texto(texto: &str, ajustes: &Ajustes) -> anyhow::Result<Taller> {
         proyectos: crudo.taller_proyectos.proyectos.into_iter().map(|(id, p)| (id, ProyectoTaller {
             basedatos: p.basedatos,
             bd: p.bd,
+            bd_sqlite: p.bd_sqlite,
             semilla: p.bd_rama.and_then(|b| b.semilla),
         })).collect(),
         overflow: overflow_cfg_desde(crudo.overflow),
