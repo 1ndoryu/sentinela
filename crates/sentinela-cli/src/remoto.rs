@@ -276,6 +276,49 @@ fn ultimo_run_verde() -> Option<(String, String)> {
 }
 
 /// Dispara `build-exe.yml` en `main` (Sengi Basic 8) para este HEAD ya pusheado (SG-84).
+/// SG-94: estado del run mas reciente de un HEAD en build-exe.yml.
+#[derive(Debug, Clone, PartialEq)]
+enum EstadoRun { Verde(String), Fallido(String, String), EnCurso, SinRuns }
+
+fn ultimo_run_de_head(sha: &str) -> EstadoRun {
+    let salida = std::process::Command::new("gh")
+        .args(["run", "list", "-R", sentinela_taller::config::repo_gh().as_str(), "--workflow", "build-exe.yml", "--branch", "main", "--limit", "5", "--json", "databaseId,headSha,status,conclusion"])
+        .output();
+    let texto = salida.ok().filter(|s| s.status.success()).map(|s| String::from_utf8_lossy(&s.stdout).into_owned());
+    texto.as_deref().map(|t| parsear_estado_run(t, sha)).unwrap_or(EstadoRun::SinRuns)
+}
+
+fn parsear_estado_run(texto: &str, sha: &str) -> EstadoRun {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(texto) else { return EstadoRun::SinRuns };
+    let Some(arr) = v.as_array() else { return EstadoRun::SinRuns };
+    for run in arr {
+        if run.get("headSha").and_then(|x| x.as_str()) != Some(sha) { continue; }
+        let id = run.get("databaseId").and_then(|x| x.as_i64()).map(|n| n.to_string()).unwrap_or_default();
+        let status = run.get("status").and_then(|x| x.as_str()).unwrap_or("");
+        let conclusion = run.get("conclusion").and_then(|x| x.as_str()).unwrap_or("");
+        if status != "completed" { return EstadoRun::EnCurso; }
+        if conclusion == "success" { return EstadoRun::Verde(id); }
+        return EstadoRun::Fallido(id, conclusion.to_owned());
+    }
+    EstadoRun::SinRuns
+}
+
+/// SG-94: sondea el verde del workflow; sale pronto si el run de este HEAD terminó en fallo.
+fn sondear_hasta_verde(head_local: &str, es_vigente: &impl Fn(&str) -> bool) -> Option<(String, String)> {
+    let mut par: Option<(String, String)> = None;
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        if let EstadoRun::Fallido(run_id, conclusion) = ultimo_run_de_head(head_local) {
+            eprintln!("sentinela: el run {run_id} de este HEAD terminó '{conclusion}'; dejo de sondear y compilo en el taller");
+            return par;
+        }
+        let Some(p) = ultimo_run_verde() else { continue };
+        par = Some(p);
+        if let Some((id, head)) = &par { if !id.is_empty() && es_vigente(head) { break; } }
+    }
+    par
+}
+
 fn disparar_workflow() -> bool {
     let salida = std::process::Command::new("gh")
         .args(["workflow", "run", "build-exe.yml", "-R", sentinela_taller::config::repo_gh().as_str(), "--ref", "main"])
@@ -295,13 +338,17 @@ fn artefacto_linux_reciente() -> Option<(Vec<u8>, String, String)> {
     // SG-84: sin run verde de este árbol (y árbol limpio), se dispara `build-exe.yml` en Sengi
     // (~64 s) y se espera su verde, en vez de compilar 5-22 min en la 66 bajo cm-heavy.
     if (id.is_empty() || !es_vigente(&head_run)) && limpio {
-        eprintln!("sentinela: sin workflow verde de este árbol; disparo build-exe.yml en Sengi en vez de compilar en la 66");
-        disparar_workflow();
-        for _ in 0..30 {
-            std::thread::sleep(std::time::Duration::from_secs(20));
-            let Some(p) = ultimo_run_verde() else { break };
-            par = p; id.clone_from(&par.0); head_run.clone_from(&par.1);
-            if !id.is_empty() && es_vigente(&head_run) { break; }
+        // SG-94: no disparar si este arbol no es el del remoto: el workflow correria el codigo
+        // viejo y el verde buscado nunca llegaria (600 s de sondeo + build en la 66).
+        let head_remoto = git_salida(&["rev-parse", "origin/main"]);
+        let despachable = head_remoto.as_deref().is_some_and(|h| h == head_local || mismo_codigo(commit_de_codigo(&head_local).as_deref(), commit_de_codigo(h).as_deref()));
+        if !despachable {
+            eprintln!("sentinela: HEAD {} no coincide con origin/main ({}); no disparo el workflow, compilo en el taller", head_local.get(..7).unwrap_or(&head_local), head_remoto.as_deref().and_then(|h| h.get(..7)).unwrap_or("sin-origin"));
+        } else if !disparar_workflow() {
+            eprintln!("sentinela: sin workflow verde de este árbol; gh no pudo dispararlo, compilo en el taller sin sondear");
+        } else {
+            eprintln!("sentinela: sin workflow verde de este árbol; disparo build-exe.yml en Sengi en vez de compilar en la 66");
+            if let Some(p) = sondear_hasta_verde(&head_local, &es_vigente) { par = p; id.clone_from(&par.0); head_run.clone_from(&par.1); }
         }
     }
     let vigente = es_vigente(&head_run);
@@ -475,6 +522,20 @@ mod pruebas {
         assert_eq!(super::sha_de_fichero_sha256("abc123  sentinela.exe\n").as_deref(), Some("abc123"));
         assert_eq!(super::sha_de_fichero_sha256("  \n"), None);
     }
+
+    #[test]
+    fn sg94_parsea_estado_del_run_por_head() {
+        use super::{parsear_estado_run, EstadoRun};
+        let sha = "abc123abc123abc123abc123abc123abc123abcd";
+        let mk = |id: i64, head: &str, status: &str, conc: Option<&str>| serde_json::json!([{ "databaseId": id, "headSha": head, "status": status, "conclusion": conc }]).to_string();
+        assert_eq!(parsear_estado_run(&mk(51400000001, sha, "completed", Some("success")), sha), EstadoRun::Verde("51400000001".into()));
+        assert_eq!(parsear_estado_run(&mk(51400000002, sha, "completed", Some("failure")), sha), EstadoRun::Fallido("51400000002".into(), "failure".into()));
+        assert_eq!(parsear_estado_run(&mk(3, sha, "in_progress", None), sha), EstadoRun::EnCurso);
+        assert_eq!(parsear_estado_run(&mk(4, "otrosha", "completed", Some("success")), sha), EstadoRun::SinRuns);
+        assert_eq!(parsear_estado_run("basura", sha), EstadoRun::SinRuns);
+        assert_eq!(parsear_estado_run("[]", sha), EstadoRun::SinRuns);
+    }
+
 
     #[test]
     fn sg69_docs_sync_lote_en_un_solo_ssh() {
