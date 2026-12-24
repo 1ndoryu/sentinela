@@ -66,7 +66,7 @@ fn se_mide_por_carpeta(regla: &str) -> bool {
         && matches!(regla,
             "css-var-indefinida" | "css-inline-prohibido" | "css-valor-hardcoded"
             | "css-clase-huerfana" | "css-token-duplicado" | "import-circular"
-            | "ui-primitiva-cruda" | "ui-primitiva-duplicada")
+            | "ui-primitiva-cruda" | "ui-primitiva-duplicada" | "tauri-seguridad")
 }
 
 /// Los testigos de una carpeta (`malo`/`bueno`), como rutas relativas a `fixtures/`.

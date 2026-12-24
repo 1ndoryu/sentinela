@@ -44,6 +44,8 @@ pub const TODAS: &[&dyn Regla] = &[
     &seguridad::shell_remoto_interpolado::ShellRemotoInterpolado,
     &seguridad::html_sin_sanitizar::HtmlSinSanitizar,
     &seguridad::mime_type_cliente::MimeTypeCliente,
+    &seguridad::cors_abierto::CorsAbierto,
+    &seguridad::permisos_inseguros_shell::PermisosInsegurosShell,
     // Rust
     &rust::lock_a_traves_de_await::LockATravesDeAwait,
     &rust::block_en_async::BlockEnAsync,
@@ -84,6 +86,7 @@ pub fn agregadas(raiz: &std::path::Path, rutas: &[String], completa: bool) -> Ve
     salida.extend(universal::estructura::import_circular::ImportCircular::hallazgos(raiz, rutas));
     // Lee el `Cargo.toml` para saber qué sintaxis entiende el `axum` del proyecto.
     salida.extend(rust::axum_ruta_sintaxis::hallazgos(raiz, rutas));
+    salida.extend(seguridad::tauri_seguridad::hallazgos(raiz, rutas, completa));
     salida
 }
 
@@ -98,6 +101,7 @@ pub const DE_ARBOL: &[&str] = &[
     "api-endpoint-faltante",
     "import-circular",
     "axum-ruta-sintaxis-rs",
+    "tauri-seguridad",
     "css-var-indefinida",
     "css-inline-prohibido",
     "css-valor-hardcoded",
@@ -119,6 +123,7 @@ pub fn descripcion_de_arbol(nombre: &str) -> &'static str {
         "api-endpoint-faltante" => "Endpoints consumidos sin declarar en openapi.json",
         "import-circular" => "Ciclos de importación entre módulos",
         "axum-ruta-sintaxis-rs" => "Sintaxis de rutas ajena a la versión de axum del proyecto",
+        "tauri-seguridad" => "CSP nula/ausente, withGlobalTauri, IPC remoto y capabilities peligrosas en Tauri",
         "css-var-indefinida" => "var(--x) sin token declarado en el árbol ni en su base",
         "css-inline-prohibido" => "Estilos en línea desde TS/JS fuera de setProperty de tokens",
         "css-valor-hardcoded" => "Color o tamaño literal donde el proyecto ya tiene tokens",
