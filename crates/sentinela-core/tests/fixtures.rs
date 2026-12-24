@@ -171,6 +171,9 @@ fn ningun_testigo_queda_sin_nombre_valido() -> Result<(), Box<dyn Error>> {
 fn los_testigos_son_lenguaje_fuente() -> Result<(), Box<dyn Error>> {
     let mut mal: Vec<String> = Vec::new();
     for dir in std::fs::read_dir(fixtures())?.flatten() {
+        // SG-124: tauri-seguridad juzga JSON de configuracion por arbol (DE_ARBOL), no por motor
+        // de lenguaje fuente; sus testigos viven en .json a proposito y se miden por carpeta.
+        if dir.file_name().to_string_lossy() == "tauri-seguridad" { continue; }
         for ruta in testigos(&dir.file_name().to_string_lossy()) {
             let lenguaje = Lenguaje::de(&ruta);
             if !lenguaje.es_fuente() {
