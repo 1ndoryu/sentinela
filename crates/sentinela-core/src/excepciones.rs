@@ -24,7 +24,20 @@ pub const ARCHIVO: &str = "sentinela.toml";
 /// Motivo mínimo de una excepción. «ok» o «temporal» no son un motivo.
 pub const MOTIVO_MINIMO: usize = 15;
 
-/// Reglas que nunca se callan, ni con motivo ni con dueño.
+/// SG-122 (P0-6): absolutas de linea: ni `sentinela-ok` ni las marcas legacy las callan
+/// (`apoyo::suprimida`). Distinta de `SEGURIDAD` (excepciones de `.toml`, mas estricta:
+/// tambien `sql-interpolado` y `shell-interpolado`, que en linea si admiten motivo auditado).
+pub const ABSOLUTAS: &[&str] = &[
+    "secreto-hardcodeado", "secreto-en-log", "eval-en-codigo",
+    "html-sin-sanitizar", "mime-type-cliente", "permisos-inseguros-shell", "tauri-seguridad",
+];
+
+/// ¿La regla es absoluta en linea (SG-122)? Acepta el sufijo `-rs`.
+pub fn es_absoluta(regla: &str) -> bool {
+    ABSOLUTAS.contains(&regla.strip_suffix("-rs").unwrap_or(regla))
+}
+
+/// Reglas que nunca se callan por `.toml`, ni con motivo ni con dueño.
 const SEGURIDAD: &[&str] = &[
     "secreto-hardcodeado", "secreto-en-log", "sql-interpolado", "shell-interpolado",
     "html-sin-sanitizar", "mime-type-cliente",

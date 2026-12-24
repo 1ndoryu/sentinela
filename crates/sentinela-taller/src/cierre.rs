@@ -90,6 +90,7 @@ fn cerrar(op: &Opciones) -> Result<String> {
         bail!("privacidad: {} hallazgo(s) en el diff:\n{}", detalle.len(), detalle.join("\n"));
     }
 
+
     // Un proceso propio vivo (build, servidor) sobre el mismo proyecto: cerrar mientras compila
     // deja el árbol a medias para el siguiente agente.
     match crate::bloqueo::tomar(&proyecto, Duration::ZERO) {
@@ -108,6 +109,12 @@ fn cerrar(op: &Opciones) -> Result<String> {
 
     let diff = git(&raiz, &["diff", "--name-only", &rango]).ok_or(NoSePudo)?;
     let rutas: Vec<String> = diff.lines().filter(|l| !l.trim().is_empty()).map(str::to_owned).collect();
+    // SG-122: las marcas legacy nuevas no entran; la via es sentinela-ok con motivo auditado.
+    let legacy = marcas_legacy_nuevas(&raiz, &rango, &rutas);
+    if !legacy.is_empty() {
+        bail!("marcas legacy nuevas en el diff ({}): usa sentinela-ok con motivo de 15+ caracteres:\n{}",
+            legacy.len(), legacy.iter().take(5).cloned().collect::<Vec<_>>().join("\n"));
+    }
     // Protocolo bloqueante solo sobre lo tocado (SG-13/SG-14): lo heredado sin tocar se lista
     // en problemas pero no para este cierre. Git sucio y ramas ya salieron arriba.
     let bloquean = asuntos_que_bloquean(&crate::diagnostico::revisar(&raiz), &rutas);
@@ -218,6 +225,25 @@ fn exclusiones_nuevas(rutas: &[String], diff: &str) -> Vec<String> {
 }
 
 /// Líneas añadidas al `sentinela.toml` en el diff: la lista auditable de lo que se silenció.
+/// SG-122: lineas nuevas con marcas legacy (disable de la era glory-sentinel/varsense) en comentarios.
+/// Exenta la maquinaria de supresiones, donde esas cadenas son el mecanismo y sus pruebas.
+fn marcas_legacy_nuevas(raiz: &Path, rango: &str, rutas: &[String]) -> Vec<String> {
+    const EXENTOS: &[&str] = &["apoyo.rs", "excepciones.rs", "cierre.rs", "hook.rs", "supresion_sin_justificacion.rs"];
+    let mut salida = Vec::new();
+    for ruta in rutas {
+        if EXENTOS.iter().any(|e| ruta.ends_with(e)) { continue; }
+        let diff = git(raiz, &["diff", rango, "--", ruta]).unwrap_or_default();
+        for linea in diff.lines().filter(|l| l.starts_with('+') && !l.starts_with("+++")) {
+            let texto = linea.trim_start_matches('+').trim_start();
+            let es_comentario = texto.starts_with("//") || texto.starts_with('*') || texto.starts_with("/*") || texto.starts_with('#');
+            if es_comentario && (texto.contains("sentinel-disable") || texto.contains("varsense-disable")) {
+                salida.push(format!("{ruta}: {}", texto.chars().take(100).collect::<String>()));
+            }
+        }
+    }
+    salida
+}
+
 fn supresiones_nuevas(diff: &str) -> Vec<String> {
     diff.lines()
         .filter(|l| l.starts_with('+') && !l.starts_with("+++"))

@@ -46,6 +46,10 @@ impl Regla for SupresionSinJustificacion {
 /// ¿Hay una marca de supresión real (en código o en comentario) sin motivo suficiente?
 fn sin_motivo(linea: &str, lineas: &[&str], i: usize, vista: &Vista) -> bool {
     let base = vista.inicio_lineas.get(i).copied().unwrap_or(0);
+    // SG-122: el atributo interno `#![allow(` tambien es una supresion y necesita motivo.
+    if let Some(pos) = linea.find("#![allow(") {
+        if apoyo::zona(vista, base + pos) == Zona::Codigo { return !justificada(linea, lineas, i); }
+    }
     if let Some(pos) = linea.find("#[allow(") {
         if apoyo::zona(vista, base + pos) == Zona::Codigo { return !justificada(linea, lineas, i); }
     }
@@ -126,6 +130,13 @@ mod pruebas {
         // Sin motivo, sigue disparando.
         assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Rust,
             "#[allow(clippy::ptr_arg)]\nfn validar(fotos: &Vec<String>) {}\n"), 1);
+    }
+
+    #[test]
+    fn sg122_allow_interno_sin_motivo_dispara() {
+        assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Rust, "#![allow(dead_code)]\nfn a() {}\n"), 1);
+        assert_eq!(hallazgos(crate::lenguaje::Lenguaje::Rust,
+            "// en este crate de fixtures el codigo muerto es el ejemplo\n#![allow(dead_code)]\nfn a() {}\n"), 0);
     }
 
     #[test]

@@ -81,8 +81,18 @@ fn alias_de(regla: &str) -> &'static [&'static str] {
     }
 }
 
+/// SG-122: el resto tras `sentinela-ok(<regla>)` (con o sin `:`) debe tener 15+ caracteres utiles.
+fn motivo_largo(texto: &str, etiqueta: &str) -> bool {
+    match texto.find(etiqueta) {
+        Some(p) => texto[p + etiqueta.len()..].trim_start_matches(':').trim().chars().count() >= 15,
+        None => false,
+    }
+}
+
 pub fn suprimida(ruta: &str, vista: &Vista, regla: &str, linea: usize) -> bool {
     let _ = ruta;
+    // SG-122: las absolutas ignoran toda marca (sentinela-ok, legacy y disable-file).
+    if crate::excepciones::es_absoluta(regla) { return false; }
     if desactivada_en_archivo(vista, regla) { return true; }
     if alias_de(regla).iter().any(|a| suprimida_por_nombre(vista, a, linea)) { return true; }
     // SG-70 REV-18: sin ninguna marca en las dos líneas candidatas no se aloca etiqueta alguna.
@@ -102,10 +112,7 @@ pub fn suprimida(ruta: &str, vista: &Vista, regla: &str, linea: usize) -> bool {
         let texto = vista.texto_linea(*l);
         if *l == linea.saturating_sub(1) && texto.contains(&vieja_anterior) { return true; }
         if texto.contains(&vieja_propia) || texto.contains(&vieja_anterior) { return true; }
-        match texto.find(&etiqueta) {
-            Some(p) => texto.get(p + etiqueta.len()..).is_some_and(|resto| resto.contains(':')),
-            None => false,
-        }
+        motivo_largo(texto, &etiqueta)
     })
 }
 
@@ -131,12 +138,13 @@ fn suprimida_por_nombre(vista: &Vista, nombre: &str, linea: usize) -> bool {
         *l > 0 && { let t = vista.texto_linea(*l); t.contains("sentinela-ok(") || t.contains("sentinel-disable") || t.contains("varsense-disable") }
     });
     if !hay_marcas { return false; }
-    let propias = [format!("sentinela-ok({nombre})"), format!("sentinel-disable {nombre}"),
+    let ok = format!("sentinela-ok({nombre})");
+    let viejas = [format!("sentinel-disable {nombre}"),
         format!("sentinel-disable-next-line {nombre}"), format!("varsense-disable {nombre}")];
     [linea, linea.saturating_sub(1)].iter().any(|l| {
         if *l == 0 { return false; }
         let texto = vista.texto_linea(*l);
-        propias.iter().any(|p| texto.contains(p.as_str()))
+        motivo_largo(texto, &ok) || viejas.iter().any(|p| texto.contains(p.as_str()))
     })
 }
 
@@ -266,9 +274,28 @@ mod pruebas {
     #[test]
     fn la_supresion_exige_motivo() {
         let v = Vista::nueva(crate::lenguaje::Lenguaje::Rust, "x // sentinela-ok(a) : porque\ny\n".into());
-        assert!(suprimida("r.rs", &v, "a", 1));
+        assert!(!suprimida("r.rs", &v, "a", 1), "SG-122: motivo de 6 caracteres no alcanza");
+        let largo = Vista::nueva(crate::lenguaje::Lenguaje::Rust, "x // sentinela-ok(a): porque el motivo es suficientemente largo\ny\n".into());
+        assert!(suprimida("r.rs", &largo, "a", 1));
         let v2 = Vista::nueva(crate::lenguaje::Lenguaje::Rust, "x // sentinela-ok(a)\ny\n".into());
         assert!(!suprimida("r.rs", &v2, "a", 1));
+    }
+
+    /// SG-122: una absoluta ignora sentinela-ok (aun con motivo largo), legacy y disable-file.
+    #[test]
+    fn sg122_absoluta_ignora_toda_marca() {
+        let v = Vista::nueva(crate::lenguaje::Lenguaje::Rust,
+            "x // sentinela-ok(secreto-hardcodeado): porque el motivo es suficientemente largo\ny\n".into());
+        assert!(!suprimida("r.rs", &v, "secreto-hardcodeado", 1));
+        let legado = Vista::nueva(crate::lenguaje::Lenguaje::Rust,
+            "x // sentinel-disable secreto-hardcodeado\ny\n".into());
+        assert!(!suprimida("r.rs", &legado, "secreto-hardcodeado", 1));
+        let archivo = Vista::nueva(crate::lenguaje::Lenguaje::Rust,
+            "/* sentinel-disable-file secreto-hardcodeado */\nx\n".into());
+        assert!(!suprimida("r.rs", &archivo, "secreto-hardcodeado", 2));
+        assert!(crate::excepciones::es_absoluta("eval-en-codigo"));
+        assert!(crate::excepciones::es_absoluta("permisos-inseguros-shell"));
+        assert!(!crate::excepciones::es_absoluta("sql-interpolado"), "en linea si admite motivo auditado");
     }
 
     /// La sintaxis vieja de glory-sentinel y el alias del nombre silencian igual que la propia.
