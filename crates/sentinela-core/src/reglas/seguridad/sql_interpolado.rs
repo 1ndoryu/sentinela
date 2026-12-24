@@ -61,7 +61,7 @@ fn placeholder_peligroso(texto: &str) -> bool {
     let mut resto = texto;
     while let Some(ini) = resto.find('{') {
         let tras = &resto[ini + 1..];
-        if tras.starts_with('{') { resto = &tras[1..]; continue; }
+        if let Some(mas) = tras.strip_prefix('{') { resto = mas; continue; }
         let Some(fin) = tras.find('}') else { break };
         let dentro = tras[..fin].trim();
         let nombre = dentro.split([':', '.']).next().unwrap_or("");
