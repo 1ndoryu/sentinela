@@ -98,8 +98,9 @@ fn cm_heavy_ocupado(ctx: &Contexto) -> bool {
 /// Cron nocturno ocioso en dev66 (03:17): `precalentar --todos`, que ya se salta a sí mismo
 /// si hay trabajo interactivo (cm-heavy ocupado o load alta). Idempotente: no duplica la línea.
 fn instalar_cron_nocturno(ctx: &Contexto) -> Informe {
-    let linea = "17 3 * * * $HOME/.local/bin/sentinela precalentar --todos >> $HOME/.local/share/sentinela/precalentar.log 2>&1";
-    let interior = format!("crontab -l 2>/dev/null | grep -q 'sentinela precalentar --todos' || {{ crontab -l 2>/dev/null; echo '{linea}'; }} | crontab -; crontab -l 2>/dev/null | grep 'sentinela precalentar' || true");
+    // SG-102: el cron corre con cwd=$HOME y Contexto no encuentra el area; cd al taller (AGENTS.md vive ahi en la 66).
+    let linea = "17 3 * * * cd $HOME/taller && $HOME/.local/bin/sentinela precalentar --todos >> $HOME/.local/share/sentinela/precalentar.log 2>&1";
+    let interior = format!("crontab -l 2>/dev/null | grep -q 'cd $HOME/taller && $HOME/.local/bin/sentinela precalentar' || {{ crontab -l 2>/dev/null; echo '{linea}'; }} | crontab -; crontab -l 2>/dev/null | grep 'sentinela precalentar' || true");
     let orden = format!("bash -lc {}", cita(&interior));
     match transporte::correr(&ctx.ajustes.host, &orden, &[], &ctx.ajustes) {
         Ok(s) if s.codigo == 0 && s.stdout.contains("sentinela precalentar") => Informe::ok(format!("cron nocturno instalado: {}", s.stdout.trim())),
