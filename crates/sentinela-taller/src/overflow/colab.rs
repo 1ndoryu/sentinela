@@ -116,6 +116,7 @@ pub fn correr_run_en_colab(
 }
 
 /// SG-131: un intento de `run --colab` en un worker; ante infra y con otro viable, reintenta ahi.
+#[allow(clippy::too_many_arguments)]
 fn correr_run_en_colab_int(
     ctx: &Contexto,
     id: &str,
