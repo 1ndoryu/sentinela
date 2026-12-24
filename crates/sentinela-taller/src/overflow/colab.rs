@@ -325,7 +325,7 @@ fn celda_bootstrap() -> String {
 fn celda_cierre(dir: &str, cmd_linea: &str) -> String {
     format!(
              "echo \"[colab-prep] src\"; SHA_R=$(sha256sum /content/src.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$SHA_R\" ] && [ -f \"/content/.sentinela-src-$SHA_R.ok\" ] && [ -d \"/content/ws/{dir}\" ]; then echo \"__SENTINELA_COLAB_SRC_CACHE__=1\"; else rm -rf /content/ws/{dir}; tar -xzf /content/src.tar.gz -C /content/ws && touch \"/content/.sentinela-src-$SHA_R.ok\"; fi; \
-             echo \"[colab-prep] ref\"; if [ -f /content/ref.tar.gz ]; then RSHA_R=$(sha256sum /content/ref.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$RSHA_R\" ] && [ ! -f \"/content/.sentinela-ref-$RSHA_R.ok\" ]; then rm -rf /content/ws/{dir}/ref; tar -xzf /content/ref.tar.gz -C /content/ws && touch \"/content/.sentinela-ref-$RSHA_R.ok\" && echo \"__SENTINELA_COLAB_REF_EXTRACT__=1\"; fi; fi; \
+             echo \"[colab-prep] ref\"; if [ -f /content/ref.tar.gz ]; then RSHA_R=$(sha256sum /content/ref.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$RSHA_R\" ] && {{ [ ! -f \"/content/.sentinela-ref-$RSHA_R.ok\" ] || [ ! -d \"/content/ws/{dir}/ref\" ]; }}; then rm -rf /content/ws/{dir}/ref; tar -xzf /content/ref.tar.gz -C /content/ws && touch \"/content/.sentinela-ref-$RSHA_R.ok\" && echo \"__SENTINELA_COLAB_REF_EXTRACT__=1\"; fi; fi; \
              echo \"__SENTINELA_COLAB_GLIBC__=$(ldd --version 2>/dev/null | head -1)\"; \
              echo \"[colab-prep] cmd\"; cd /content/ws/{dir} && {{ {cmd_linea} & CMD_PID=$!; ( while kill -0 $CMD_PID 2>/dev/null; do sleep 30; echo \"[colab] vivo: el comando sigue ($SECONDSs)\"; done ) & LATIDO=$!; wait $CMD_PID; RC=$?; kill $LATIDO 2>/dev/null; echo \"__SENTINELA_COLAB_RC__=$RC\"; }}"
     )
@@ -488,6 +488,7 @@ mod pruebas {
         assert!(sref.contains("/content/ref.tar.gz") && sref.contains(".sentinela-ref-") && sref.contains("colab-ref-"), "falta la capa ref");
         assert!(!s.contains("ref.tar.gz"), "sin servir_ref no debe subir ref");
         assert!(remoto.contains("__SENTINELA_COLAB_REF_EXTRACT__=1"));
+        assert!(remoto.contains("[ ! -d \"/content/ws/replica-sonido/ref\" ]"), "SG-143: ref debe re-extraerse si falta el directorio aunque el .ok siga");
     }
 
     #[test]

@@ -123,7 +123,7 @@ fn sesiones_stop(ajustes: &crate::config::Ajustes) -> Vec<String> {
 /// SG-47: `colab stop` apaga todas las sesiones del pool (`taller-cpu`..`taller-cpu-6`).
 pub(super) fn script_detener_taller(sesiones: &[String]) -> String {
     format!(
-        "{ENV_COLAB}; for s in {}; do colab stop -s \"$s\" 2>/dev/null || true; done; \"
+        "{ENV_COLAB}; for s in {}; do colab stop -s \"$s\" 2>/dev/null || true; done; \
          rm -f \"$HOME/.local/share/sentinela/colab-actividad.ts\"; \
          colab usage", sesiones.iter().map(|s| cita(s)).collect::<Vec<_>>().join(" ")
     )
@@ -178,5 +178,15 @@ mod pruebas {
         let vivas = Some(vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned()]);
         assert!(hay_otro_worker_viable(&ws, &[], "colab-1", &vivas));
         assert!(!hay_otro_worker_viable(&ws, &["colab-2".to_owned()], "colab-1", &vivas), "colab-3 no vive: no es viable");
+    }
+
+    /// SG-143: el script de `colab stop` debe ser shell válido (una comilla suelta tras `done`
+    /// hacía fallar el stop y dejaba las sesiones activas).
+    #[test]
+    fn sg143_script_detener_taller_pasa_bash_n() {
+        let s = script_detener_taller(&["taller-cpu".to_owned(), "taller-cpu-2".to_owned()]);
+        let out = std::process::Command::new("bash").args(["-n", "-c", &s]).output().expect("bash");
+        assert!(out.status.success(), "bash -n: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(!s.contains("done; \""), "no debe quedar una comilla suelta tras done");
     }
 }
