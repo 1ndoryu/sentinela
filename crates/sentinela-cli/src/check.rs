@@ -33,10 +33,17 @@ pub struct Opciones {
     pub alcance: Option<PathBuf>,
     /// Ya estamos en el taller con la réplica delante: analizar aquí y no delegar.
     pub en_taller: bool,
+    /// SG-129: solo bloquean hallazgos en lineas anadidas/modificadas del diff.
+    pub solo_nuevo: bool,
 }
 
 /// Ejecuta la pasada; devuelve el código de salida (`0` limpio, `1` con hallazgos, `2` error).
 pub fn ejecutar(opciones: &Opciones) -> i32 {
+    // SG-129: --solo-nuevo es una pasada parcial por diff; con --all/--todos seria contradictorio.
+    if opciones.solo_nuevo && (opciones.todo || opciones.todos) {
+        eprintln!("sentinela: --solo-nuevo no se combina con --all ni --todos");
+        return 2;
+    }
     // El barrido global no se combina con una sola raíz ni con rutas sueltas.
     if opciones.todos {
         if !opciones.rutas.is_empty() || opciones.tocados_stdin || opciones.alcance.is_some() {
@@ -89,8 +96,22 @@ fn analisis_local(opciones: &Opciones) -> i32 {
         eprintln!("sentinela: no hay archivos que analizar en {}", opciones.raiz.display());
         return 2;
     }
+    // SG-129 en local (sin manifiesto): los rangos salen de git aqui mismo.
+    let rangos_local = if opciones.solo_nuevo {
+        let rutas: Vec<String> = archivos.iter().map(|a| a.ruta.clone()).collect();
+        let rangos = sentinela_alcance::git::lineas_anadidas(&opciones.raiz, &rutas);
+        if rangos.is_empty() {
+            eprintln!("sentinela: --solo-nuevo sin rangos de lineas nuevas (sin repo git o sin diff): no hay verde honesto");
+            return 2;
+        }
+        Some(rangos)
+    } else { None };
 
-    let resultado = motor::correr(&opciones.raiz, archivos, completa);
+    let mut resultado = motor::correr(&opciones.raiz, archivos, completa);
+    if let Some(rangos) = &rangos_local {
+        let fuera = filtrar_solo_nuevo(&mut resultado, rangos);
+        if fuera > 0 { eprintln!("sentinela: --solo-nuevo: {fuera} hallazgos heredados fuera del diff no bloquean"); }
+    }
     for aviso in &resultado.avisos {
         eprintln!("sentinela: {aviso}");
     }
@@ -141,12 +162,15 @@ pub(crate) fn auto_alcance(opciones: &Opciones) -> i32 {
         nivel: plan.nivel,
         version: version.to_owned(),
         rutas: plan.huella.rutas.clone(),
+        lineas_nuevas: Default::default(),
     };
     // `--all` es el árbol entero, no el cambio: sin rutas, el taller descubre todo con `descubrir`.
     // Antes se colaba la lista de `git diff` y `check --all` desde el portátil solo miraba lo
     // tocado: un verde que no era el de la autovigilancia.
     let mut manifiesto = manifiesto;
     if opciones.todo { manifiesto.rutas.clear(); }
+    // SG-129: los rangos viajan en el manifiesto; el taller nunca consulta git.
+    if opciones.solo_nuevo { manifiesto.rellenar_lineas_nuevas(&raiz); }
     let ruta = manifiesto_local(&proyecto);
     if let Err(e) = manifiesto.escribir(&ruta) {
         eprintln!("sentinela: {e}");
@@ -210,10 +234,16 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
             return 2;
         }
     };
+    // SG-129: --solo-nuevo sin rangos en el manifiesto seria un verde falso: error claro.
+    if opciones.solo_nuevo && manifiesto.lineas_nuevas.is_empty() {
+        eprintln!("sentinela: --solo-nuevo: el manifiesto no trae rangos de lineas nuevas; recalca el alcance en el portatil");
+        return 2;
+    }
     let version = env!("CARGO_PKG_VERSION");
     let plan = sentinela_alcance::plan::desde_manifiesto(&manifiesto, &opciones.raiz, version);
     // `check` solo posee la etapa de análisis; las de prueba son de `test`.
-    if plan.sin_etapas() || plan.analisis_cubierto() {
+    // SG-129: con --solo-nuevo el sello completo no vale: hay que analizar y filtrar.
+    if plan.sin_etapas() || (plan.analisis_cubierto() && !opciones.solo_nuevo) {
         println!("{}", plan.resumen_analisis());
         return 0;
     }
@@ -241,7 +271,9 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         );
         return 2;
     }
-    let resultado = motor::correr(&opciones.raiz, archivos, completa);
+    let mut resultado = motor::correr(&opciones.raiz, archivos, completa);
+    // SG-129: en modo solo-nuevo el resultado se filtra a lo anadido/modificado del diff.
+    let heredados = if opciones.solo_nuevo { filtrar_solo_nuevo(&mut resultado, &manifiesto.lineas_nuevas) } else { 0 };
     for aviso in &resultado.avisos {
         eprintln!("sentinela: {aviso}");
     }
@@ -251,11 +283,14 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         eprintln!("sentinela: no se leyó ningún archivo del alcance en {}", opciones.raiz.display());
         return 2;
     }
+    if heredados > 0 { eprintln!("sentinela: --solo-nuevo: {heredados} hallazgos heredados fuera del diff no bloquean"); }
     println!("{}", resultado.escaneados);
     if opciones.json { imprimir_json(&resultado); } else { imprimir_compacto(&resultado); }
 
     // Solo un verde se firma: cachear un rojo lo convertiría en un rojo fantasma.
+    // Y solo una pasada completa firma el sello: --solo-nuevo no cubre la huella entera (SG-129).
     if !resultado.hallazgos.is_empty() { return 1; }
+    if opciones.solo_nuevo { return 0; }
     if let Err(e) = cache::anotar(
         &manifiesto.proyecto, &plan.huella.valor, &plan.huella.commit, &plan.huella.rama,
         plan.nivel, &[Etapa::Analisis], version,
@@ -283,7 +318,7 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     // huella se responde aquí y no abre conexión. Es lo que hace el cache hit de verdad instantáneo.
     let version = env!("CARGO_PKG_VERSION");
     let plan = sentinela_alcance::plan::desde_manifiesto(&manifiesto, &opciones.raiz, version);
-    if plan.sin_etapas() || plan.analisis_cubierto() {
+    if plan.sin_etapas() || (plan.analisis_cubierto() && !opciones.solo_nuevo) {
         println!("{}", plan.resumen_analisis());
         return 0;
     }
@@ -298,9 +333,10 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     let destino = crate::remoto::ruta_remota(&manifiesto.proyecto);
     // La réplica se cita: `PROYECTO TASKS` tiene espacio y `--raiz` es un solo argumento.
     let sub = format!(
-        "check --en-taller --alcance {destino} --raiz {}{json}",
+        "check --en-taller --alcance {destino} --raiz {}{json}{solo}",
         sentinela_taller::cita::cita(&replicas),
         json = if opciones.json { " --json" } else { "" },
+        solo = if opciones.solo_nuevo { " --solo-nuevo" } else { "" },
     );
     let orden = crate::remoto::orden_con_manifiesto(&destino, &sub);
     // La config del portátil viaja antes de la orden (`S0-auto-sync`): si cambió, el taller la recibe
@@ -343,6 +379,18 @@ fn responder_sin_fuentes(
     0
 }
 
+/// SG-129: conserva solo hallazgos cuya linea cae en un rango anadido/modificado del diff.
+/// Devuelve cuantos heredados se han retirado (no bloquean, pero se anuncian).
+fn filtrar_solo_nuevo(resultado: &mut Resultado, rangos: &std::collections::BTreeMap<String, Vec<(usize, usize)>>) -> usize {
+    let normaliza = |r: &str| r.replace('\\', "/");
+    let mapa: std::collections::BTreeMap<String, &Vec<(usize, usize)>> = rangos.iter().map(|(k, v)| (normaliza(k), v)).collect();
+    let antes = resultado.hallazgos.len();
+    resultado.hallazgos.retain(|h| {
+        mapa.get(&normaliza(&h.ruta)).is_some_and(|rs| rs.iter().any(|(a, b)| (*a..=*b).contains(&h.linea)))
+    });
+    antes - resultado.hallazgos.len()
+}
+
 fn imprimir_compacto(resultado: &Resultado) {
     for h in resultado.hallazgos.iter().take(MAXIMO_LINEAS) {
         println!("{}:{}: [{}] {}", h.ruta, h.linea, h.regla, h.mensaje);
@@ -377,7 +425,21 @@ fn imprimir_json(resultado: &Resultado) {
 #[cfg(test)]
 mod pruebas {
     use super::dentro_de;
+    use sentinela_core::motor::Resultado;
 
+    /// SG-129: el filtro conserva lo del diff y cuenta lo heredado que retira.
+    #[test]
+    fn sg129_filtrar_solo_nuevo_conserva_lo_del_diff() {
+        let mut resultado = Resultado::default();
+        let h = |ruta: &str, linea: usize| sentinela_core::hallazgo::Hallazgo::nuevo("x", ruta, linea, "m");
+        resultado.hallazgos = vec![h("src/a.rs", 1), h("src/a.rs", 2), h("src/a.rs", 5), h("src/b.rs", 2)];
+        let mut rangos: std::collections::BTreeMap<String, Vec<(usize, usize)>> = std::collections::BTreeMap::new();
+        rangos.insert("src/a.rs".to_owned(), vec![(2, 3)]);
+        let fuera = super::filtrar_solo_nuevo(&mut resultado, &rangos);
+        assert_eq!(fuera, 3);
+        assert_eq!(resultado.hallazgos.len(), 1);
+        assert_eq!(resultado.hallazgos[0].linea, 2);
+    }
     /// La réplica del taller analiza en local; una carpeta vecina no.
     #[test]
     fn replica_reconocida_por_ruta() {

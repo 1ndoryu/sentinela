@@ -65,7 +65,10 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
         nivel: plan.nivel,
         version: version.to_owned(),
         rutas: plan.huella.rutas.clone(),
+        lineas_nuevas: Default::default(),
     };
+    let mut manifiesto = manifiesto;
+    if opciones.salida.is_some() { manifiesto.rellenar_lineas_nuevas(&opciones.raiz); }
     if let Some(ruta) = &opciones.salida {
         if let Err(e) = manifiesto.escribir(ruta) {
             eprintln!("sentinela: {e}");

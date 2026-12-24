@@ -97,6 +97,7 @@ fn auto_alcance(opciones: &Opciones, raiz: &Path) -> i32 {
         nivel: plan.nivel,
         version: version.to_owned(),
         rutas: plan.huella.rutas.clone(),
+        lineas_nuevas: Default::default(),
     };
     let ruta = crate::check::manifiesto_local(&proyecto);
     if let Err(e) = manifiesto.escribir(&ruta) {

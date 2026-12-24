@@ -36,6 +36,9 @@ pub enum Comando {
         /// Salida JSON completa para el tablero.
         #[arg(long)]
         json: bool,
+        /// Solo bloquean hallazgos en lineas anadidas/modificadas del diff (SG-129).
+        #[arg(long = "solo-nuevo")]
+        solo_nuevo: bool,
         /// Rutas concretas (relativas a la raíz).
         rutas: Vec<String>,
         /// Manifiesto de alcance escrito en el portátil: aporta huella, proyecto y rutas.
