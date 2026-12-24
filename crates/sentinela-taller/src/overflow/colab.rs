@@ -48,7 +48,13 @@ pub(crate) fn ejecutar_en_colab(
     let upload_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_UPLOAD_S__=").unwrap_or(0);
     let cache_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_CACHE_S__=").unwrap_or(0);
     registrar_glibc_vm(&w.id, &plan.id, &cola);
-    Ok((clasificar_salida_colab(codigo, &cola), total_s, boot_s, bytes, upload_s, cache_s))
+    let clase = clasificar_salida_colab(codigo, &cola);
+    // SG-95: la fila de causa deja en overflow.log el por que (error:101/infra sin texto no sirve).
+    if clase != Clase::Codigo(0) {
+        let etiqueta = match &clase { Clase::Codigo(n) => format!("error:{n}"), Clase::Infra => "infra".to_owned(), Clase::CuotaAgotada => "cuota-agotada".to_owned() };
+        super::estado::registrar(w, plan, &format!("{etiqueta}:{}", super::preparacion::causa_en_cola(&cola)), super::estado::TelemetriaColab::de(total_s));
+    }
+    Ok((clase, total_s, boot_s, bytes, upload_s, cache_s))
 }
 
 /// SG-76: techo de stall efectivo (env del llamante > `--stall-s` del plan > `[overflow] stall_s` > 240).
@@ -150,8 +156,11 @@ pub fn correr_run_en_colab(
     let upload_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_UPLOAD_S__=").unwrap_or(0);
     let cache_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_CACHE_S__=").unwrap_or(0);
     registrar_glibc_vm(&colab_w.id, id, &cola);
-    super::estado::registrar_run(&colab_w, id, comando, "ejecutado", super::estado::TelemetriaColab { total_s: dur, boot_s, bytes, upload_s, cache_s });
-    let res = match clasificar_salida_colab(codigo, &cola) {
+    let clase = clasificar_salida_colab(codigo, &cola);
+    // SG-95: el resultado de run --colab lleva la causa (npm infra sin texto era indiagnosticable).
+    let resultado_run = match &clase { Clase::Codigo(0) => "ejecutado".to_owned(), Clase::Codigo(n) => format!("error:{n}:{}", super::preparacion::causa_en_cola(&cola)), Clase::Infra => format!("infra:{}", super::preparacion::causa_en_cola(&cola)), Clase::CuotaAgotada => "cuota-agotada".to_owned() };
+    super::estado::registrar_run(&colab_w, id, comando, &resultado_run, super::estado::TelemetriaColab { total_s: dur, boot_s, bytes, upload_s, cache_s });
+    let res = match clase {
         Clase::Codigo(0) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), "ok", dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 0 }
         Clase::Codigo(n) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), &format!("error:{n}"), dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); n }
         Clase::CuotaAgotada => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), "cuota-agotada", dur, 0, 0, 0.0); 75 }
@@ -255,7 +264,9 @@ pub(crate) fn script_colab_remoto(id: &str, dir_local: &str, jobs: u64, plan: &P
     let clippy_setup = if plan.args.iter().take(2).any(|a| a == "clippy") {
         "rustup component add clippy >/dev/null 2>&1 || /content/cargo/bin/rustup component add clippy >/dev/null 2>&1 || true; "
     } else { "" };
-    script_colab_shell(id, dir_local, jobs, &format!("{xwin_setup}{clippy_setup}"), sqlx, &format!("cargo {args}"))
+    // SG-95: targets del plan (wasm32 siempre) instalados una vez por VM, sin red si ya estan.
+    let targets_setup = super::preparacion::targets_de_plan(&plan.args).iter().map(|t| format!("rustup target list --installed 2>/dev/null | grep -qx {t} || rustup target add {t} >/dev/null 2>&1 || true; ")).collect::<String>();
+    script_colab_shell(id, dir_local, jobs, &format!("{xwin_setup}{clippy_setup}{targets_setup}"), sqlx, &format!("cargo {args}"))
 }
 
 fn script_colab_shell(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sqlx: &str, cmd_linea: &str) -> String {
@@ -349,6 +360,7 @@ mod pruebas {
             assert!(salida.status.success(), "bash -n {}: {}", ruta.display(), String::from_utf8_lossy(&salida.stderr));
         }
     }
+
 
     #[test]
     fn sg71_sesiones_desde_config() {
