@@ -48,7 +48,7 @@ Auditoría 2026-12-24: pool Colab con 2 sesiones activas y 4 configuradas sin se
 - La VPS 89 está fuera de servicio desde el 2026-12-14; el taller vive en la principal (66).
   No se reabre sin decisión de la usuaria.
 - El respaldo de datos de la 89 no se puede hacer (fuera de servicio).
-- `SG-130` (residual P3, justificado al archivar el plan era-IA): `coolify-manager-rs` (`e384ef0`) y `KAMPLES` + submódulo `glory-rs` (`65fb9c1`, `5b96f44`) ya acotan `tokio` y pasan `sentinela cargo check`; quedan WANDORI-OS y PROYECTO TASKS (WIP de sus sesiones duenas), MN-Inmobiliaria/RESTAURANTE/WANDORIUS (templates glory, al usarlos), perfiles P3-2 y duplicados P3-4. Desbloqueo: cada sesion duena al trabajar su proyecto, con `cargo tree`/check antes-despues.
+- `SG-130` (residual P3, justificado al archivar el plan era-IA): `coolify-manager-rs` (`e384ef0`, pusheado) y `KAMPLES` (`f0718f2`, pusheado) ya acotan `tokio` y pasan `sentinela cargo check`; el cambio del submódulo `glory-rs` (`5b96f44`) queda en la rama local `sg130-tokio` porque su hook de sello no tiene ficha/réplica del submódulo; quedan WANDORI-OS y PROYECTO TASKS (WIP de sus sesiones duenas), MN-Inmobiliaria/RESTAURANTE/WANDORIUS (templates glory, al usarlos), perfiles P3-2 y duplicados P3-4. Desbloqueo: cada sesion duena al trabajar su proyecto, con `cargo tree`/check antes-despues.
 
 ## Planes activos
 
