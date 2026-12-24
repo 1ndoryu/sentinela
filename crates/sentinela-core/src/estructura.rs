@@ -55,7 +55,7 @@ pub fn analizar(ruta: &str, vista: &Vista) -> Estructura {
         profundidad_maxima: 0,
         linea_profundidad: 1,
         lineas_efectivas: 0,
-        es_test: ruta_es_test(ruta),
+        es_test: ruta_es_test(ruta) || vista.es_test_forzado(),
         rangos_test: Vec::new(),
     };
     let mut profundidad = 0u32;
@@ -137,7 +137,8 @@ pub fn ruta_es_test(ruta: &str) -> bool {
     // (Rust) y si no se reconoce, sus `sqlx::query` de limpieza salen como deuda de producción.
     let modulo_de_pruebas = archivo == "pruebas.rs" || archivo == "tests.rs"
         || archivo.starts_with("test_") || archivo.starts_with("pruebas_")
-        || archivo.ends_with("_test.rs") || archivo.ends_with("_pruebas.rs");
+        || archivo.starts_with("tests_") || archivo == "e2e.rs" || archivo.starts_with("e2e_")
+        || archivo.ends_with("_test.rs") || archivo.ends_with("_pruebas.rs") || archivo.ends_with("_e2e.rs");
     modulo_de_pruebas
         || archivo.contains(".test.") || archivo.contains(".spec.") || archivo.contains(".e2e.")
         || norm.contains("/tests/") || norm.starts_with("tests/")
@@ -227,6 +228,10 @@ mod pruebas {
         assert!(ruta_es_test("src/services/marketplace/pruebas.rs"));
         assert!(ruta_es_test("crates/x/tests/loquesea.rs"));
         assert!(ruta_es_test("src/test/suite/index.ts"));
+        assert!(ruta_es_test("crates/x/tests_lectura.rs"), "SG-118: tests_*.rs");
+        assert!(ruta_es_test("e2e.rs"), "SG-118: e2e.rs");
+        assert!(ruta_es_test("src/e2e_tests.rs"), "SG-118: e2e_*");
+        assert!(!ruta_es_test("src/seguridad.rs"), "SG-118: seguridad.rs es produccion");
         assert!(!ruta_es_test("src/handlers/pagos.rs"));
         assert!(!ruta_es_test("src/testing/pagos.ts"), "`testing/` no es `test/`");
     }

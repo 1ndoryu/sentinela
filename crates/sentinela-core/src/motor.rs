@@ -55,9 +55,11 @@ pub fn correr(raiz: &Path, archivos: Vec<Descubierto>, completa: bool) -> Result
     let avisos = std::sync::Mutex::new(Vec::new());
     let bytes = AtomicU64::new(0);
 
+    // SG-118: modulos declarados `#[cfg(test)] mod X;` por su padre son prueba aunque el nombre no lo diga.
+    let modulos_test = modulos_test_declarados(&archivos);
     let mut resultado: Resultado = archivos
         .par_iter()
-        .map(|archivo| analizar_uno(raiz, archivo, &avisos, &bytes))
+        .map(|archivo| analizar_uno(raiz, archivo, &avisos, &bytes, &modulos_test))
         .reduce(Resultado::default, fusionar);
 
     // [por que completar el índice CSS] Los tokens viven en un archivo que el cambio no toca:
@@ -188,7 +190,7 @@ fn completar_arbol(raiz: &Path, rutas: &[String], completa: bool, resultado: &mu
     }
 }
 
-fn analizar_uno(raiz: &Path, archivo: &Descubierto, avisos: &std::sync::Mutex<Vec<String>>, bytes: &AtomicU64) -> Resultado {
+fn analizar_uno(raiz: &Path, archivo: &Descubierto, avisos: &std::sync::Mutex<Vec<String>>, bytes: &AtomicU64, modulos_test: &std::collections::HashSet<String>) -> Resultado {
     let _ = raiz;
     let mut r = Resultado::default();
     if archivo.bytes > TAMANO_MAXIMO {
@@ -215,7 +217,8 @@ fn analizar_uno(raiz: &Path, archivo: &Descubierto, avisos: &std::sync::Mutex<Ve
         return r;
     }
     bytes.fetch_add(texto.len() as u64, Ordering::Relaxed);
-    let vista = Vista::nueva(Lenguaje::de(&archivo.absoluta), texto);
+    let mut vista = Vista::nueva(Lenguaje::de(&archivo.absoluta), texto);
+    if modulos_test.contains(&archivo.ruta) { vista.marcar_test(); }
     let estructura = vista.estructura(&archivo.ruta);
     r.indice.sumar(&archivo.ruta, &vista);
     if reglas::ui::es_tsx(&archivo.ruta) {
@@ -286,8 +289,69 @@ pub fn analizar_arbol(raiz: &Path) -> Resultado {
     correr(raiz, descubrir::descubrir(raiz), true)
 }
 
+/// SG-118: rutas (relativas, con `/`) de módulos que un padre declara con `#[cfg(test)] mod X;`.
+/// Solo declaraciones con `;` (fichero aparte); el bloque inline ya lo cubre `rangos_test`.
+/// Nombre de un modulo declarado con punto y coma en una linea recortada; None si no lo es.
+fn nombre_mod_declarado(linea: &str) -> Option<String> {
+    let resto = linea.trim().trim_start_matches("pub ").trim().strip_prefix("mod ")?;
+    let nombre: String = resto.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+    if nombre.is_empty() || !resto.trim_start().ends_with(';') { return None; }
+    Some(nombre)
+}
+
+/// SG-118: nombres de modulo que un texto declara tras `#[cfg(test)]`, ya como rutas con carpeta.
+fn escanea_modulos_test(texto: &str, carpeta: &str, salida: &mut std::collections::HashSet<String>) {
+    let lineas: Vec<&str> = texto.lines().collect();
+    for (i, l) in lineas.iter().enumerate() {
+        if !l.trim().starts_with("#[cfg(test)]") { continue; }
+        for sig in lineas.iter().skip(i + 1).take(3) {
+            let t = sig.trim();
+            if t.is_empty() || t.starts_with("#[") { continue; }
+            if let Some(nombre) = nombre_mod_declarado(t) {
+                salida.insert(if carpeta.is_empty() { format!("{nombre}.rs") } else { format!("{carpeta}/{nombre}.rs") });
+            }
+            break;
+        }
+    }
+}
+
+fn modulos_test_declarados(archivos: &[Descubierto]) -> std::collections::HashSet<String> {
+    let mut salida = std::collections::HashSet::new();
+    for a in archivos {
+        if !a.ruta.ends_with(".rs") || a.bytes > TAMANO_MAXIMO { continue; }
+        let Ok(texto) = std::fs::read_to_string(&a.absoluta) else { continue };
+        let dir = a.ruta.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+        let padre = a.ruta.rsplit('/').next().unwrap_or("");
+        let carpeta = if matches!(padre, "mod.rs" | "main.rs" | "lib.rs") { dir.to_owned() } else {
+            let stem = padre.trim_end_matches(".rs");
+            if dir.is_empty() { stem.to_owned() } else { format!("{dir}/{stem}") }
+        };
+        escanea_modulos_test(&texto, &carpeta, &mut salida);
+    }
+    salida
+}
+
 #[cfg(test)]
 mod pruebas {
+
+    #[test]
+    fn sg118_padre_declara_modulo_test() {
+        let dir = std::env::temp_dir().join(format!("sentinela-sg118-{}", std::process::id()));
+        assert!(std::fs::create_dir_all(dir.join("src/sub")).is_ok());
+        let padre = dir.join("src/sub/mod.rs");
+        let hijo = dir.join("src/sub/chequeos.rs");
+        let bloque = dir.join("src/sub/inline.rs");
+        assert!(std::fs::write(&padre, "pub mod normal;\n#[cfg(test)]\nmod chequeos;\n#[cfg(test)]\nmod inline { fn t() {} }\n").is_ok());
+        assert!(std::fs::write(&hijo, "fn t() {}\n").is_ok());
+        assert!(std::fs::write(&bloque, "fn t() {}\n").is_ok());
+        let mk = |ruta: &str, abs: &std::path::Path| Descubierto { ruta: ruta.to_owned(), absoluta: abs.to_path_buf(), bytes: 10 };
+        let archivos = vec![mk("src/sub/mod.rs", &padre), mk("src/sub/chequeos.rs", &hijo), mk("src/sub/inline.rs", &bloque)];
+        let mods = modulos_test_declarados(&archivos);
+        assert!(mods.contains("src/sub/chequeos.rs"), "{mods:?}");
+        assert!(!mods.contains("src/sub/inline.rs"), "el bloque inline no es fichero: {mods:?}");
+        assert!(!mods.contains("src/sub/normal.rs"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     use super::*;
 
     /// Un CSS con literal y ningún var() hereda igual los tokens de su base hermana: antes,

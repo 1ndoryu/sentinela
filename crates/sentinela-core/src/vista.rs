@@ -25,14 +25,21 @@ pub struct Vista {
     pub inicio_lineas: Vec<usize>,
     /// Estructura calculada una vez: varias reglas la necesitan y sería un recorrido por regla.
     estructura: OnceLock<Estructura>,
+    /// SG-118: el motor marca el archivo si su padre lo declara `#[cfg(test)] mod X;`.
+    test_forzado: bool,
 }
 
 impl Vista {
     pub fn nueva(lenguaje: Lenguaje, original: String) -> Self {
         let (con_cadenas, codigo) = enmascarar(lenguaje, &original);
         let inicio_lineas = inicio_lineas(&original);
-        Self { lenguaje, original, con_cadenas, codigo, inicio_lineas, estructura: OnceLock::new() }
+        Self { lenguaje, original, con_cadenas, codigo, inicio_lineas, estructura: OnceLock::new(), test_forzado: false }
     }
+
+    /// SG-118: marca este archivo como prueba (declarado por su padre); llamar antes de `estructura()`.
+    pub fn marcar_test(&mut self) { self.test_forzado = true; }
+
+    pub fn es_test_forzado(&self) -> bool { self.test_forzado }
 
     /// Funciones, profundidad y tramos de prueba del archivo, calculados la primera vez.
     pub fn estructura(&self, ruta: &str) -> &Estructura {
