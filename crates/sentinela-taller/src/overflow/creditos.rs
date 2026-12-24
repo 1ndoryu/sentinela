@@ -122,7 +122,7 @@ fn resumir_segundos_30d(texto: &str, desde: i64) -> BTreeMap<String, u64> {
 
 /// Refresca en vivo Colab (`colab usage` en `dev66`) e Instabox (`GET /v1/machines/<id>`).
 pub fn refrescar_vivo(ajustes: &Ajustes, trabajadores: &[TrabajadorOverflow]) {
-    if trabajadores.iter().any(|w| w.tipo == "colab") && transporte::host_permitido(&ajustes.host, &ajustes.host) {
+    if trabajadores.iter().any(|w| w.tipo == "colab" || w.tipo == "colab-gpu") && transporte::host_permitido(&ajustes.host, &ajustes.host) {
         let orden = "PATH=\"$HOME/.local/bin:$PATH\" PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring colab usage 2>/dev/null";
         if let Ok(out) = Command::new(transporte::cliente())
             .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", &ajustes.host, orden]).output()

@@ -72,6 +72,21 @@ min_libre_gb = 5
 jobs = 8
 timeout_s = 1200
 
+[[overflow.trabajadores]]
+id = "colab-gpu"
+tipo = "colab-gpu"
+prioridad = 0
+maquina = "taller-gpu"
+gpu = "T4"
+workspace_dir = "/content/ws"
+target_dir = "/content/target"
+cargo_home = "/content/cargo"
+tmp_dir = "/tmp"
+techo_disco_gb = 40
+min_libre_gb = 5
+jobs = 4
+timeout_s = 1200
+
 
 
 

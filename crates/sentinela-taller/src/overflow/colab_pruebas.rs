@@ -18,6 +18,20 @@
         assert!(super::sesiones_desde(&[w]).is_empty(), "sin maquina no hay sesion");
         let otro = TrabajadorOverflow { tipo: "freestyle".into(), maquina: "fs-1".into(), ..Default::default() };
         assert!(super::sesiones_desde(&[otro]).is_empty(), "solo colab");
+        let gpu = TrabajadorOverflow { tipo: "colab-gpu".into(), maquina: "taller-gpu".into(), gpu: Some("T4".into()), ..Default::default() };
+        assert_eq!(super::sesiones_desde(&[gpu]), vec!["taller-gpu".to_owned()]);
+    }
+
+    #[test]
+    fn colab_gpu_crea_sesion_con_gpu_y_no_high_mem() {
+        let w = TrabajadorOverflow { id: "colab-gpu".into(), tipo: "colab-gpu".into(), maquina: "taller-gpu".into(), gpu: Some("T4".into()), jobs: 4, ..Default::default() };
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };
+        let s = script_dev66_con(&dest, &w, "echo ok", 60, 240);
+        assert!(s.contains("colab new -s 'taller-gpu' --gpu 'T4'"), "la sesion GPU debe crearse con --gpu T4: {s}");
+        assert!(!s.contains("colab new -s 'taller-gpu' --high-mem"), "la sesion GPU no debe pedir --high-mem");
+        let cpu = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), maquina: "taller-cpu".into(), jobs: 8, ..Default::default() };
+        let sc = script_dev66_con(&dest, &cpu, "echo ok", 60, 240);
+        assert!(sc.contains("colab new -s 'taller-cpu' --high-mem"));
     }
 
     #[test]

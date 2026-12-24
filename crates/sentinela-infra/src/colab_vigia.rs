@@ -66,12 +66,15 @@ pub fn vigilar(casa: &Path, log: &mut dyn FnMut(&str)) {
         Accion::Esperar => {}
         Accion::ApagarPorInactividad => {
             if apagar_sesiones_taller(&colab) {
+                // limpieza best-effort: si la marca ya no existe, no hay nada que borrar
                 let _ = std::fs::remove_file(&act_path);
                 log(&format!("colab: sesiones del pool apagadas tras {}s sin uso", inactividad_max_s()));
             }
         }
         Accion::AuditarSesiones => {
+            // el directorio de estado es best-effort: si falla, el vigía sigue sin auditar
             let _ = std::fs::create_dir_all(&dir);
+            // sello de auditoría best-effort: no bloquea el cierre de sesiones
             let _ = std::fs::write(&audit_path, ahora_s.to_string());
             auditar_huerfanas(&colab, &act_path, act_ts, ahora_s, log);
         }
@@ -86,6 +89,7 @@ fn hay_marcas_activas(dir: &Path) -> bool {
         // Marca de PID viva (si murió sin `trap`, la marca vieja de >2h caduca).
         let fresca = e.metadata().and_then(|m| m.modified()).ok()
             .and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() < 7200);
+        // marca caducada: se borra sin bloquear el barrido
         if !fresca { let _ = std::fs::remove_file(&p); }
         fresca
     })
@@ -107,6 +111,7 @@ fn auditar_huerfanas(
     let Some(salida) = correr_colab(colab, &["usage"]) else { return };
     let asignadas = extraer_asignaciones(&salida).unwrap_or(0);
     if asignadas == 0 {
+        // sin asignaciones no queda actividad que conservar
         let _ = std::fs::remove_file(act_path);
         return;
     }
@@ -131,6 +136,7 @@ fn auditar_huerfanas(
             log(&format!("colab vigía: cerrada sesión '{nombre}' (asignadas={asignadas}, sin uso reciente)"));
         }
     }
+    // limpieza best-effort de la marca de actividad tras cerrar
     if sin_uso_reciente { let _ = std::fs::remove_file(act_path); }
 }
 
@@ -142,6 +148,7 @@ fn sesiones_taller() -> Vec<String> {
     if !desde_env.is_empty() { return desde_env; }
     let mut v = vec![SESION.to_owned()];
     for n in 2..=6 { v.push(format!("taller-cpu-{n}")); }
+    v.push("taller-gpu".to_owned());
     v
 }
 
@@ -158,7 +165,7 @@ fn apagar_sesiones_taller(colab: &Path) -> bool {
         }
         if alguna { return true; }
     }
-    detener_sesion(colab, SESION)
+    detener_sesion(colab, SESION) || detener_sesion(colab, "taller-gpu")
 }
 
 /// SG-35/SG-47: solo se cierran las sesiones gestionadas por sentinela cuando no hay uso
@@ -275,6 +282,7 @@ mod pruebas {
         // SG-98: umbrales por sesion con valores de config.
         assert_eq!(umbral_inactividad_sesion_con("taller-cpu", 3000, 900), 3000);
         assert_eq!(umbral_inactividad_sesion_con("taller-cpu-2", 3000, 900), 900);
+        assert_eq!(umbral_inactividad_sesion_con("taller-gpu", 3000, 900), 900);
     }
 
     #[test]
@@ -302,6 +310,7 @@ mod pruebas {
         assert!(sesiones_a_cerrar(&nombres, &|_| false).is_empty());
         assert!(sesiones_a_cerrar(&["stems".to_owned()], &|_| true).is_empty());
         assert!(es_sesion_taller("taller-cpu-3", &sesiones_taller()));
+        assert!(es_sesion_taller("taller-gpu", &sesiones_taller()));
         assert!(!es_sesion_taller("taller-cpu-7", &sesiones_taller()));
         assert!(!es_sesion_taller("taller-cpu-x", &sesiones_taller()));
     }

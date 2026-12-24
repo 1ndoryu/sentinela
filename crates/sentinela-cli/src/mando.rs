@@ -223,14 +223,15 @@ fn proyecto_actual() -> String {
 /// comando pesado lanzado a mano no tiene ni la cola ni el techo de disco, y ese es el fallo que
 /// este verbo existe para evitar.
 /// Binarios de lectura pura que no deben esperar el candado Rust (`cm-heavy`).
-pub fn run(comando: &[String], colab: bool, stall_s: Option<u64>, salida: Option<String>, proyecto: &Option<String>, area: &Option<String>) -> i32 {
+pub fn run(comando: &[String], colab: bool, colab_gpu: bool, stall_s: Option<u64>, salida: Option<String>, proyecto: &Option<String>, area: &Option<String>) -> i32 {
     // SG-76: `--stall-s` del llamante manda sobre `[overflow] stall_s` sin tocar perfiles.
     if let Some(n) = stall_s.filter(|n| *n > 0) { std::env::set_var("SENTINELA_COLAB_STALL_S", n.to_string()); }
     if comando.is_empty() {
         eprintln!("sentinela: falta el comando; ejemplo: sentinela run -- npm run build");
         return 2;
     }
-    if !colab {
+    let en_colab = colab || colab_gpu;
+    if !en_colab {
         if let Some(msg) = bloqueo_run(comando) {
             eprintln!("{msg}");
             return 75;
@@ -244,7 +245,7 @@ pub fn run(comando: &[String], colab: bool, stall_s: Option<u64>, salida: Option
             return 75;
         }
     }
-    if colab {
+    if en_colab {
         // SG-116: en --colab un script local que vuelca base64/binario a stdout se bloquea (salvo --out).
         if salida.is_none() {
             if let Some(msg) = bloqueo_salida_script(comando, proyecto, area) {
@@ -274,7 +275,7 @@ pub fn run(comando: &[String], colab: bool, stall_s: Option<u64>, salida: Option
     }
     let ctx = match contexto(area) { Ok(c) => c, Err(c) => return c };
     let id = proyecto.clone().unwrap_or_else(proyecto_actual);
-    if colab {
+    if en_colab {
         let raiz = ctx.ficha(&id).map(|f| ctx.raiz(f))
             .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
         // SG-154: --colab empaqueta la réplica de la 66; sin asegurar ignores + flush se sube un árbol viejo.
@@ -283,7 +284,7 @@ pub fn run(comando: &[String], colab: bool, stall_s: Option<u64>, salida: Option
             eprintln!("sentinela: la réplica de {id} no se pudo sincronizar antes de --colab: {e}");
             return 2;
         }
-        return sentinela_taller::overflow::colab::correr_run_en_colab(&ctx, &id, &raiz, comando, salida.as_deref().map(std::path::Path::new));
+        return sentinela_taller::overflow::colab::correr_run_en_colab(&ctx, &id, &raiz, comando, salida.as_deref().map(std::path::Path::new), colab_gpu);
     }
     // La réplica al día antes de compilar: un `cargo` sobre un árbol viejo da errores que no existen.
     // SG-26: una lectura pura sobre `/var/tmp` no depende del árbol sincronizado.
@@ -471,7 +472,7 @@ mod pruebas {
     #[test]
     fn sg154_run_colab_sincroniza_mutagen() {
         let fuente = include_str!("mando.rs");
-        let bloque = fuente.split("if colab {").find(|b| b.contains("correr_run_en_colab")).unwrap_or("");
+        let bloque = fuente.split("if en_colab {").find(|b| b.contains("correr_run_en_colab")).unwrap_or("");
         assert!(bloque.contains("mutagen::asegurar"), "run --colab debe asegurar la réplica antes de empaquetar");
         assert!(bloque.contains("ignores_sync(&id)"), "run --colab debe aplicar los ignores vigentes");
     }

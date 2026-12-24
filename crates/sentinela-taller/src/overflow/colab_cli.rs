@@ -14,7 +14,7 @@ use super::colab::{ENV_COLAB, SESION_DEFECTO};
 /// `maquina` no vacía), sin duplicados (SG-71 REV-13). Vacío = el llamante decide el fallback.
 pub fn sesiones_desde(trabajadores: &[TrabajadorOverflow]) -> Vec<String> {
     let mut sesiones: Vec<String> = Vec::new();
-    for w in trabajadores.iter().filter(|w| w.tipo == "colab" && !w.maquina.is_empty()) {
+    for w in trabajadores.iter().filter(|w| es_colab(w) && !w.maquina.is_empty()) {
         if !sesiones.contains(&w.maquina) { sesiones.push(w.maquina.clone()); }
     }
     sesiones
@@ -47,7 +47,7 @@ pub fn extraer_nombres_sesiones(texto: &str) -> Vec<String> {
 /// SG-131: ¿la sesion del trabajador esta viva? Sin lista fiable (`None`) o sin maquina declarada
 /// se da por buena; a un trabajador de caja nunca se le aplica el filtro de sesiones.
 pub fn sesion_viva_ok(w: &TrabajadorOverflow, vivas: &Option<Vec<String>>) -> bool {
-    if w.tipo != "colab" || w.maquina.is_empty() { return true; }
+    if !es_colab(w) || w.maquina.is_empty() { return true; }
     match vivas { None => true, Some(lista) => lista.iter().any(|n| n == &w.maquina) }
 }
 
@@ -59,6 +59,31 @@ pub fn hay_otro_worker_viable(ws: &[TrabajadorOverflow], probados: &[String], ac
 /// Sesiones del pool según la config viva; `None` si no se pudo leer (SG-71 REV-13).
 fn sesiones_config(ajustes: &crate::config::Ajustes) -> Vec<String> {
     crate::taller::leer(ajustes).map(|t| sesiones_desde(&t.overflow.trabajadores)).unwrap_or_default()
+}
+
+/// Trabajadores Colab (CPU o GPU) con sesión declarada.
+fn trabajadores_colab(ajustes: &crate::config::Ajustes) -> Vec<TrabajadorOverflow> {
+    crate::taller::leer(ajustes).map(|t| t.overflow.trabajadores.into_iter().filter(|w| es_colab(w) && !w.maquina.is_empty()).collect()).unwrap_or_default()
+}
+
+fn es_colab(w: &TrabajadorOverflow) -> bool { w.tipo == "colab" || w.tipo == "colab-gpu" }
+
+/// Flags de creación de la sesión: GPU dedicada (`--gpu T4`) o CPU High-RAM (`--high-mem`).
+fn crear_flags(w: &TrabajadorOverflow) -> String {
+    match w.gpu.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
+        Some(g) => format!("--gpu {}", cita(g)),
+        None => "--high-mem".to_owned(),
+    }
+}
+
+fn acciones_crear(trabajadores: &[TrabajadorOverflow]) -> String {
+    if trabajadores.is_empty() {
+        return format!("(! colab status -s {SESION_DEFECTO} 2>&1 | grep -qiE 'not found|error' || colab new -s {SESION_DEFECTO} --high-mem)");
+    }
+    trabajadores.iter().map(|w| {
+        let s = cita(&w.maquina);
+        format!("(! colab status -s {s} 2>&1 | grep -qiE 'not found|error' || colab new -s {s} {})", crear_flags(w))
+    }).collect::<Vec<_>>().join("; ")
 }
 
 /// `sentinela colab up|status|stop`: gestión directa de las sesiones del pool en `dev66` (SG-71 REV-13).
@@ -75,7 +100,8 @@ pub fn ejecutar_cli(accion: &str) -> i32 {
         "up" => {
             let sesiones = sesiones_config(&ajustes);
             let sesiones = if sesiones.is_empty() { vec![SESION_DEFECTO.to_owned()] } else { sesiones };
-            let acciones = sesiones.iter().map(|s| format!("(! colab status -s {s} 2>&1 | grep -qiE 'not found|error' || colab new -s {s} --high-mem)")).collect::<Vec<_>>().join("; ");
+            let trabajadores = trabajadores_colab(&ajustes);
+            let acciones = acciones_crear(&trabajadores);
             format!(
                 "bash -lc {}",
                 cita(&format!(
@@ -115,7 +141,7 @@ pub fn ejecutar_cli(accion: &str) -> i32 {
 /// Sesiones a apagar en `colab stop`: las de la config o el pool histórico completo (SG-71 REV-13).
 fn sesiones_stop(ajustes: &crate::config::Ajustes) -> Vec<String> {
     let sesiones = sesiones_config(ajustes);
-    if sesiones.is_empty() { ["taller-cpu", "taller-cpu-2", "taller-cpu-3", "taller-cpu-4", "taller-cpu-5", "taller-cpu-6"].iter().map(|s| s.to_string()).collect() } else { sesiones }
+    if sesiones.is_empty() { ["taller-cpu", "taller-cpu-2", "taller-cpu-3", "taller-cpu-4", "taller-cpu-5", "taller-cpu-6", "taller-gpu"].iter().map(|s| s.to_string()).collect() } else { sesiones }
 }
 
 /// SG-41: libera asignaciones Colab activas sin sesión local (`[?]`), p. ej. una huérfana

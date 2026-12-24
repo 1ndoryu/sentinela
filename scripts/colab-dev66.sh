@@ -13,7 +13,7 @@ set -e; set -o pipefail; %%ENV_COLAB%%; \
          B0=$(date +%s); \
          ACTF="$BASE/colab-actividad-%%ses_lock%%.ts"; ACT=$(cat "$ACTF" 2>/dev/null || cat "$BASE/colab-actividad.ts" 2>/dev/null || echo 0); date +%s > "$ACTF"; date +%s > "$BASE/colab-actividad.ts"; \
          crear() { ( if command -v flock >/dev/null 2>&1; then flock 9; fi; \
-           (! colab status -s %%ses%% 2>&1 | grep -qiE 'not found|error' || colab new -s %%ses%% --high-mem) ) 9>"$BASE/colab-crear-%%ses_lock%%.lock"; }; \
+           (! colab status -s %%ses%% 2>&1 | grep -qiE 'not found|error' || colab new -s %%ses%% %%crear_flags%%) ) 9>"$BASE/colab-crear-%%ses_lock%%.lock"; }; \
          if [ $(($(date +%s) - ACT)) -ge 300 ]; then crear; rm -f "$BASE/colab-src-%%ses_lock%%.sha" "$BASE/colab-ref-%%ses_lock%%.sha"; fi; \
          echo "__SENTINELA_COLAB_BOOT__=$(($(date +%s)-B0))"; \
          SUBE=1; U0=$(date +%s); if [ -f "$BASE/colab-src-%%ses_lock%%.sha" ] && [ "$(cat "$BASE/colab-src-%%ses_lock%%.sha")" = "$SHA" ] && [ "$BYTES" -ge 5242880 ]; then printf "!bash -lc 'test -f /content/src.tar.gz && test -f /content/.sentinela-src-%s.ok && echo SENTINELA_SRC_OK'

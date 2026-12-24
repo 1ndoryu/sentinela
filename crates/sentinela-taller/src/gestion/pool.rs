@@ -63,7 +63,7 @@ pub(super) fn comprobar_aceleracion() -> Vec<Comprobacion> {
         let mut faltan = Vec::new();
         for w in &ov.trabajadores {
             // `colab` autentica via OAuth keyring en `dev66` (comprobado en `informe_remoto`), nunca en laptop.
-            if w.tipo == "colab" { continue; }
+            if w.tipo == "colab" || w.tipo == "colab-gpu" { continue; }
             let nombre = nombre_env(&w.tipo);
             let env = crate::ruta::dentro(&dir, &nombre);
             if !env.is_file() { faltan.push(format!("{}(falta {nombre})", w.id)); }

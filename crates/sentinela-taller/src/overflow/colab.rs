@@ -108,10 +108,11 @@ pub fn correr_run_en_colab(
     raiz: &std::path::Path,
     comando: &[String],
     salida: Option<&std::path::Path>,
+    gpu: bool,
 ) -> i32 {
     // SG-131: las sesiones vivas se consultan una vez para todo el reintento entre workers.
     let vivas = super::colab_cli::nombres_sesiones_vivas(&ctx.ajustes);
-    correr_run_en_colab_int(ctx, id, raiz, comando, salida, &vivas, Vec::new())
+    correr_run_en_colab_int(ctx, id, raiz, comando, salida, gpu, &vivas, Vec::new())
 }
 
 /// SG-131: un intento de `run --colab` en un worker; ante infra y con otro viable, reintenta ahi.
@@ -121,6 +122,7 @@ fn correr_run_en_colab_int(
     raiz: &std::path::Path,
     comando: &[String],
     salida: Option<&std::path::Path>,
+    gpu: bool,
     vivas: &Option<Vec<String>>,
     probados: Vec<String>,
 ) -> i32 {
@@ -133,8 +135,15 @@ fn correr_run_en_colab_int(
     let mut excl: Vec<String> = super::EXCLUSIONES_FIJAS.iter().map(|s| (*s).to_owned()).collect();
     for p in ctx.taller.ignores(id) { excl.push(p.trim_matches('/').to_owned()); }
     let hermanas = super::hermanas_de(raiz);
-    let mut colab_ws: Vec<TrabajadorOverflow> = ctx.taller.overflow.trabajadores.iter().filter(|w| w.tipo == "colab").cloned().collect();
-    if colab_ws.is_empty() { colab_ws.push(TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), maquina: SESION_DEFECTO.into(), jobs: 8, ..Default::default() }); }
+    let tipo = if gpu { "colab-gpu" } else { "colab" };
+    let mut colab_ws: Vec<TrabajadorOverflow> = ctx.taller.overflow.trabajadores.iter().filter(|w| w.tipo == tipo).cloned().collect();
+    if colab_ws.is_empty() {
+        colab_ws.push(if gpu {
+            TrabajadorOverflow { id: "colab-gpu".into(), tipo: "colab-gpu".into(), maquina: "taller-gpu".into(), gpu: Some("T4".into()), jobs: 4, ..Default::default() }
+        } else {
+            TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), maquina: SESION_DEFECTO.into(), jobs: 8, ..Default::default() }
+        });
+    }
     colab_ws.sort_by_key(|w| w.prioridad);
     // SG-51: afinidad: prefiere la ultima sesion Colab de este proyecto (target caliente).
     if let Some(pref) = super::estado::ultimo_worker_colab_de(id) {
@@ -202,7 +211,7 @@ fn correr_run_en_colab_int(
             probados.push(colab_w.id.clone());
             // SG-149: soltar el slot antes de reintentar; si no, el reintento retenia los dos.
             drop(_slot);
-            return correr_run_en_colab_int(ctx, id, raiz, comando, salida, vivas, probados);
+            return correr_run_en_colab_int(ctx, id, raiz, comando, salida, gpu, vivas, probados);
         }
     }
     let res = match clase {
@@ -259,6 +268,10 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
         format!("REFTAR=\"/tmp/sentinela-colab-ref-{id_s}_$$.tar.gz\"; if [ -d {ref_abs} ]; then tar -cf - --sort=name --directory={} {ref_rel} | gzip -n > \"$REFTAR\"; RSHA=$(sha256sum \"$REFTAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_REF_SHA__=$RSHA\"; R0=$(date +%s); RB=$(stat -c%s \"$REFTAR\"); SUBER=1; if [ -f \"$BASE/colab-ref-{ses_lock}.sha\" ] && [ \"$(cat \"$BASE/colab-ref-{ses_lock}.sha\")\" = \"$RSHA\" ] && [ \"$RB\" -ge 5242880 ]; then printf \"!bash -lc 'test -f /content/ref.tar.gz && test -f /content/.sentinela-ref-%s.ok && echo SENTINELA_REF_OK'\\n\" \"$RSHA\" | timeout 120 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_REF_OK && SUBER=0; fi; if [ \"$RB\" -lt 5242880 ]; then SUBER=1; fi; if [ \"$SUBER\" = 1 ]; then if ! colab upload -s {ses} \"$REFTAR\" /content/ref.tar.gz >/dev/null 2>&1; then crear && colab upload -s {ses} \"$REFTAR\" /content/ref.tar.gz >/dev/null 2>&1; fi; fi; echo \"__SENTINELA_COLAB_REF_S__=$(( $(date +%s) - R0 ))\"; echo \"$RSHA\" > \"$BASE/colab-ref-{ses_lock}.sha\"; rm -f \"$REFTAR\"; fi; ", cita(dest.dir_remoto), id_s = super::estado::sanitiza_segmento(dest.id), ses_lock = super::estado::sanitiza_segmento(sesion), ses = cita(sesion))
     } else { String::new() };
     // SG-72 REV-16/37: la plantilla `dev66` vive en `scripts/colab-dev66.sh` con marcadores `%%…%%`.
+    let crear_flags = match w.gpu.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
+        Some(g) => format!("--gpu {}", cita(g)),
+        None => "--high-mem".to_owned(),
+    };
     let plantilla = include_str!("../../../../scripts/colab-dev66.sh");
     plantilla
         .replace("%%ENV_COLAB%%", &format!("{ENV_COLAB} SENTINELA_COLAB_STALL_S={stall_s}"))
@@ -271,10 +284,11 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
         .replace("%%id_s%%", &super::estado::sanitiza_segmento(dest.id))
         .replace("%%ses%%", &cita(sesion))
         .replace("%%ses_lock%%", &super::estado::sanitiza_segmento(sesion))
+        .replace("%%crear_flags%%", &crear_flags)
         .to_owned()
 }
 
-/// Script puro ejecutado dentro de la VM Colab (8 vCPU / 50 GiB RAM, nunca GPU).
+/// Script puro ejecutado dentro de la VM Colab (CPU High-RAM u GPU según el trabajador).
 pub(crate) fn script_colab_remoto(id: &str, dir_local: &str, jobs: u64, plan: &Plan) -> String {
     let es_xwin = plan.args.iter().any(|a| a == "xwin" || a.contains("x86_64-pc-windows"));
     let sqlx = if plan.raiz.join(".sqlx").is_dir() { "export SQLX_OFFLINE=true; " } else { "" };

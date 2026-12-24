@@ -216,7 +216,7 @@ fn es_cuota_agotada(texto: &str) -> bool {
 }
 
 fn cu_estimado(w: &TrabajadorOverflow, dur_s: u64) -> f64 {
-    if w.tipo == "colab" { (dur_s as f64) * colab::CU_POR_HORA / 3600.0 } else { 0.0 }
+    if w.tipo == "colab" || w.tipo == "colab-gpu" { (dur_s as f64) * colab::CU_POR_HORA / 3600.0 } else { 0.0 }
 }
 
 fn apto(ctx: &Contexto, plan: &Plan) -> bool {
@@ -285,6 +285,8 @@ fn suspended_bloquea(tipo: &str, suspended: bool) -> bool {
 }
 
 pub(crate) fn apto_trabajador(w: &TrabajadorOverflow, plan: &Plan) -> bool {
+    // La GPU es un canal explícito (`run --colab-gpu`): el enrutado normal de cargo no la usa.
+    if w.tipo == "colab-gpu" { return false; }
     // SG-81: un trabajador suspendido (caché de créditos) no se reintenta a ciegas.
     // SG-106: excepción Instabox (suspended = reposo inactivo, se resume en `despertar`).
     if suspended_bloquea(&w.tipo, creditos::trabajador_suspended(&w.id)) { return false; }

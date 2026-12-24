@@ -10,7 +10,7 @@ use clap::{Parser, Subcommand};
     name = "sentinela",
     version,
     about = "Gate y mando del taller en un solo binario",
-    after_help = "GUÍA RÁPIDA POR INTENCIÓN (no elijas máquinas a mano):\n  sentinela cargo check | test <filtro>  -> enruta solo (R: 0,7s -> 66 -> Colab 8vCPU -> Freestyle)\n  sentinela cargo test <f> -- --ignored  -> inyecta --profile release-rapido y corre en Colab (8 vCPU)\n  sentinela check | sentinela test       -> análisis/pruebas oficiales en la 66 (emite sello)\n  sentinela colab up | status | stop     -> gestiona sesión Colab Pro (auto-apagado 45 min)\n  sentinela ruta | doctor | uso --motores -> foto del pool, salud/CU y top comandos lentos"
+    after_help = "GUÍA RÁPIDA POR INTENCIÓN (no elijas máquinas a mano):\n  sentinela cargo check | test <filtro>  -> enruta solo (R: 0,7s -> 66 -> Colab 8vCPU -> Freestyle)\n  sentinela cargo test <f> -- --ignored  -> inyecta --profile release-rapido y corre en Colab (8 vCPU)\n  sentinela check | sentinela test       -> análisis/pruebas oficiales en la 66 (emite sello)\n  sentinela colab up | status | stop     -> gestiona sesión Colab Pro (auto-apagado 45 min)\n  sentinela run --colab-gpu -- <cmd>      -> ejecuta en Colab Pro GPU T4 (taller-gpu)\n  sentinela ruta | doctor | uso --motores -> foto del pool, salud/CU y top comandos lentos"
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -221,7 +221,7 @@ pub enum Comando {
     /// Sesion Colab Pro CPU High-RAM en dev66: `colab up|status|stop|limpiar` (SG-23/K3, SG-41).
     #[command(
         subcommand,
-        after_help = "Pool de hasta 6 sesiones `taller-cpu`..`taller-cpu-6` (--high-mem, 8 vCPU / 50 GiB, 0,26 CU/h). Se apaga sola tras 45 min sin uso; `limpiar` libera asignaciones huérfanas `[?]`."
+        after_help = "Pool de sesiones `taller-cpu`..`taller-cpu-6` (--high-mem, 8 vCPU / 50 GiB, 0,26 CU/h) y `taller-gpu` (--gpu T4, auto-apagado 20 min). `limpiar` libera asignaciones huérfanas `[?]`."
     )]
     Colab(ColabComando),
     /// Da de alta un proyecto en `[[registro.proyectos]]` de `config.toml` (plan; escribe con `--aplicar`).
@@ -455,6 +455,9 @@ pub enum Comando {
         /// Ejecuta en Colab Pro CPU High-RAM (`8 vCPU / 50 GiB`) fuera de la `66` y de `cm-heavy`.
         #[arg(long)]
         colab: bool,
+        /// Ejecuta en Colab Pro GPU T4 (`taller-gpu`, auto-apagado 20 min) fuera de la `66`.
+        #[arg(long = "colab-gpu")]
+        colab_gpu: bool,
         /// Segundos sin salida antes de cortar por stall en Colab (`--stall-s`, SG-76).
         #[arg(long = "stall-s")]
         stall_s: Option<u64>,
@@ -487,7 +490,7 @@ pub enum Comando {
 
 #[derive(Subcommand)]
 pub enum ColabComando {
-    /// Enciende o mantiene viva la sesión `taller-cpu` (--high-mem, nunca GPU).
+    /// Enciende o mantiene vivas las sesiones Colab configuradas (CPU `--high-mem` y GPU `--gpu`).
     Up,
     /// Muestra keyring, sesiones activas y balance de compute units.
     Status,

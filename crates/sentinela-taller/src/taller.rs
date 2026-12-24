@@ -120,6 +120,8 @@ pub struct TrabajadorOverflow {
     pub min_libre_gb: u64,
     pub jobs: u64,
     pub timeout_s: Option<u64>,
+    /// GPU de la sesión Colab (`T4`, `L4`…); `None` = CPU High-RAM.
+    pub gpu: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -182,6 +184,7 @@ struct CrudoTrabajador {
     min_libre_gb: Option<u64>,
     jobs: Option<u64>,
     timeout_s: Option<u64>,
+    gpu: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -276,7 +279,7 @@ fn overflow_cfg_desde(c: CrudoOverflow) -> OverflowCfg {
             target_dir: t.target_dir.unwrap_or_default(),
             cargo_home: t.cargo_home.unwrap_or_default(), tmp_dir: t.tmp_dir.unwrap_or_default(),
             techo_disco_gb: t.techo_disco_gb.unwrap_or(14), min_libre_gb: t.min_libre_gb.unwrap_or(2),
-            jobs: t.jobs.unwrap_or(4), timeout_s: t.timeout_s,
+            jobs: t.jobs.unwrap_or(4), timeout_s: t.timeout_s, gpu: t.gpu,
         }).collect(),
     }
 }
