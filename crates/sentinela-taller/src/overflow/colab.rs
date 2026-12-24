@@ -118,7 +118,7 @@ pub fn correr_run_en_colab(
     let mut elegido = None;
     while elegido.is_none() {
         for w in &colab_ws {
-            if let Some(slot) = super::estado::Slot::tomar(&w.id) { elegido = Some((w.clone(), slot)); break; }
+            if let Some(slot) = super::estado::Slot::tomar_con_dueno(&w.id, id, "colab") { elegido = Some((w.clone(), slot)); break; }
         }
         if elegido.is_none() {
             if Instant::now() >= limite { break; }

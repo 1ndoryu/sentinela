@@ -39,7 +39,7 @@ fn con_candado_en<R>(dir: &std::path::Path, f: impl FnOnce() -> R) -> R {
     f()
 }
 
-fn epoch() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
+pub(crate) fn epoch() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
 
 pub(super) fn registrar(w: &TrabajadorOverflow, plan: &Plan, resultado: &str, t: TelemetriaColab) {
     registrar_linea(&[&epoch().to_string(), &w.id, &plan.id, &plan.args.join(" "), resultado,
@@ -187,14 +187,68 @@ pub(super) fn anota_cuota_agotada(id: &str, fallos_max: u64, cooldown_s: u64) {
     });
 }
 
-pub(super) struct Slot { _archivo: std::fs::File }
+pub(super) struct Slot { _archivo: std::fs::File, dueno_ruta: PathBuf }
 impl Slot {
     pub(super) fn tomar(id: &str) -> Option<Slot> {
-        let nombre = sanitiza_segmento(&format!("overflow-{id}.lock"));
-        let ruta = dir_estado().join(nombre);
+        Self::tomar_con_dueno(id, "desconocido", "")
+    }
+
+    /// SG-110: al tomar el slot se deja sidecar con el dueno (pid/proyecto/cmd/inicio)
+    /// para que `overflow.log`, `ruta` y el aviso de salto lo muestren. El flock del
+    /// sistema ya libera el slot si el proceso muere; el sidecar se borra en el Drop.
+    pub(super) fn tomar_con_dueno(id: &str, proyecto: &str, cmd: &str) -> Option<Slot> {
+        let ruta = dir_estado().join(sanitiza_segmento(&format!("overflow-{id}.lock")));
         let archivo = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(ruta).ok()?;
         archivo.try_lock().ok()?;
-        Some(Slot { _archivo: archivo })
+        let dueno_ruta = dir_estado().join(sanitiza_segmento(&format!("overflow-{id}.lock.owner")));
+        let _ = std::fs::write(&dueno_ruta, formatear_dueno(std::process::id(), proyecto, cmd, epoch()));
+        Some(Slot { _archivo: archivo, dueno_ruta })
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.dueno_ruta);
+    }
+}
+
+/// SG-110: dueno registrado de un slot del pool (sidecar `<lock>.owner`).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DuenoSlot { pub pid: u32, pub proyecto: String, pub cmd: String, pub inicio: u64 }
+
+impl DuenoSlot {
+    pub(crate) fn resumen(&self, ahora: u64) -> String {
+        let cmd_corto: String = self.cmd.chars().take(40).collect();
+        format!("pid={} proy={} hace {}s cmd={}", self.pid, self.proyecto, ahora.saturating_sub(self.inicio), cmd_corto)
+    }
+}
+
+pub(crate) fn formatear_dueno(pid: u32, proyecto: &str, cmd: &str, inicio: u64) -> String {
+    let limpia = |s: &str| s.chars().filter(|c| *c != '\t' && *c != '\n' && *c != '\r').collect::<String>();
+    format!("{pid}\t{}\t{}\t{inicio}", limpia(proyecto), limpia(cmd))
+}
+
+pub(crate) fn parsear_dueno(texto: &str) -> Option<DuenoSlot> {
+    let mut it = texto.trim().splitn(4, '\t');
+    Some(DuenoSlot { pid: it.next()?.parse().ok()?, proyecto: it.next()?.to_owned(), cmd: it.next()?.to_owned(), inicio: it.next()?.parse().ok()? })
+}
+
+pub(crate) fn leer_dueno_slot(id: &str) -> Option<DuenoSlot> {
+    let ruta = dir_estado().join(sanitiza_segmento(&format!("overflow-{id}.lock.owner")));
+    parsear_dueno(&std::fs::read_to_string(ruta).ok()?)
+}
+
+/// SG-110: dueno vivo del slot; si el pid murio, el sidecar es historico y no se muestra.
+pub(crate) fn dueno_slot_vivo(id: &str) -> Option<DuenoSlot> {
+    let d = leer_dueno_slot(id)?;
+    if pid_vivo(d.pid) { Some(d) } else { None }
+}
+
+fn pid_vivo(pid: u32) -> bool {
+    if cfg!(windows) {
+        std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(&pid.to_string()))
+    } else {
+        std::path::Path::new(&format!("/proc/{pid}")).exists()
     }
 }
 
@@ -228,6 +282,19 @@ mod pruebas {
         let mut hallados = Vec::new();
         recorrer(&raiz, aguja, &mut hallados);
         assert!(hallados.is_empty(), "queda ssh literal en: {hallados:?}");
+    }
+
+    #[test]
+    fn sg110_dueno_slot_formato_y_resumen() {
+        use super::{formatear_dueno, parsear_dueno, DuenoSlot};
+        let texto = formatear_dueno(4242, "replica-sonido", "cargo test x", 1_000);
+        assert_eq!(parsear_dueno(&texto), Some(DuenoSlot { pid: 4242, proyecto: "replica-sonido".into(), cmd: "cargo test x".into(), inicio: 1_000 }));
+        assert_eq!(parsear_dueno("basura"), None);
+        assert_eq!(parsear_dueno("12\tsolo"), None);
+        let d = DuenoSlot { pid: 7, proyecto: "p".into(), cmd: "cargo check".into(), inicio: 100 };
+        assert_eq!(d.resumen(160), "pid=7 proy=p hace 60s cmd=cargo check");
+        assert_eq!(d.resumen(50), "pid=7 proy=p hace 0s cmd=cargo check");
+        assert!(!formatear_dueno(1, "a\tb", "c\nd", 0).contains("a\tb"));
     }
 
     #[test]

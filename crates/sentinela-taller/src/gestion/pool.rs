@@ -172,7 +172,9 @@ pub fn ruta(proyecto: Option<&str>, vivo: bool) -> i32 {
         ajustes.host, ajustes.modo);
     for (idx, w) in workers.iter().enumerate() {
         let res = crate::overflow::creditos::resumen_trabajador(w, &cache, &seg_30d);
-        println!("  {}. {:<10}: {res} | para {}", idx + 3, w.id, rol_de(&w.tipo));
+        // SG-110: dueno vivo del slot del pool, si lo hay.
+        let slot_txt = crate::overflow::estado::dueno_slot_vivo(&w.id).map(|d| format!(" | slot: {}", d.resumen(crate::overflow::estado::epoch()))).unwrap_or_default();
+        println!("  {}. {:<10}: {res}{slot_txt} | para {}", idx + 3, w.id, rol_de(&w.tipo));
     }
     println!("  +. Sengi CI  : runner GitHub Actions | para .exe (`build-exe.yml`) y deploy (`coolify-manager`)");
     println!("enrutado por intencion:");

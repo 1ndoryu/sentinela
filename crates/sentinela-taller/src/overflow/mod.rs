@@ -99,9 +99,11 @@ pub(crate) fn despachar_con_resumen(ctx: &Contexto, plan: &Plan, orden_sin_esper
     for w in roster {
         if !apto_trabajador(w, plan) { continue; }
         if en_cooldown(&w.id) { registrar(w, plan, "saltado-cooldown", TelemetriaColab::de(0)); saltados.push(format!("{}:cooldown", w.id)); continue; }
-        let Some(_slot) = Slot::tomar(&w.id) else {
-            registrar(w, plan, "saltado-ocupado", TelemetriaColab::de(0));
-            saltados.push(format!("{}:ocupado", w.id));
+        let Some(_slot) = Slot::tomar_con_dueno(&w.id, &plan.id, &cmd_txt) else {
+            // SG-110: el salto nombra al dueno del slot (pid/proyecto/cmd/hace cuanto).
+            let dueno_txt = estado::dueno_slot_vivo(&w.id).map(|d| d.resumen(estado::epoch())).unwrap_or_else(|| "sin-dueno".to_owned());
+            registrar(w, plan, &format!("saltado-ocupado[{dueno_txt}]"), TelemetriaColab::de(0));
+            saltados.push(format!("{}:ocupado[{dueno_txt}]", w.id));
             continue;
         };
         eprintln!("[sentinela -> {} ({}) | {motivo} | 0 bytes SSD]", w.id, w.tipo);
