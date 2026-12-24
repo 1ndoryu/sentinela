@@ -155,7 +155,7 @@ fn correr_run_en_colab_int(
     let mut elegido = None;
     while elegido.is_none() {
         for w in &colab_ws {
-            if probados.iter().any(|p| p == &w.id) || !super::colab_cli::sesion_viva_ok(w, vivas) { continue; }
+            if probados.iter().any(|p| p == &w.id) || (!gpu && !super::colab_cli::sesion_viva_ok(w, vivas)) { continue; }
             if let Some(slot) = super::estado::Slot::tomar_con_dueno(&w.id, id, "colab") { elegido = Some((w.clone(), slot)); break; }
         }
         if elegido.is_none() {
