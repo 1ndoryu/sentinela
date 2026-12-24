@@ -103,7 +103,9 @@ fn informe_remoto(host: &str, u: &crate::config::UmbralesDisco) -> Result<Vec<Co
 
                  echo ram_mb=$(free -m | awk '/^Mem:/ {print $7}' 2>/dev/null); \
                  echo mutagen=$(pgrep mutagen-agent 2>/dev/null | wc -l); \
-                 echo bucles=$(pgrep -u dev -f 'bash [-]c ([u]ntil|[w]hile).*sleep' 2>/dev/null | wc -l); \
+                 echo bucles=$(pgrep -u dev -f '[-]c ([u]ntil|[w]hile).*sleep' 2>/dev/null | wc -l); \
+                 echo cron_precalentar=$(crontab -l 2>/dev/null | grep -c 'sentinela precalentar'); \
+                 echo precalentar_ultima=$(stat -c %y ~/.local/share/sentinela/precalentar.log 2>/dev/null | cut -d' ' -f1 || echo sin-corrida); \
                  echo lentos=$(test -f ~/.local/share/cm-heavy/esperas.log && tail -n 200 ~/.local/share/cm-heavy/esperas.log | awk '/estado=fin/ { for(i=1;i<=NF;i++) if ($i ~ /^espera=[0-9]+s$/) { s=$i; gsub(/[^0-9]/,\"\",s); if (s+0 >= 300) c++ } } END { print c+0 }' || echo 0)";
     let orden = orden.replace("__VENTANA__", &u.lentos_ventana.to_string()).replace("__MIN_S__", &u.lentos_min_s.to_string());
     let salida = std::process::Command::new(crate::transporte::cliente())
@@ -124,7 +126,9 @@ fn interpretar(u: &crate::config::UmbralesDisco, texto: &str) -> Vec<Comprobacio
         let Some((clave, valor)) = linea.trim().split_once('=') else { continue };
         let ok = match clave {
             "disco" => valor.parse::<u64>().is_ok_and(|gb| gb >= u.aviso_gb),
-            "lentos" | "colab_cu" | "bucles" | "ram_mb" | "mutagen" => true,
+            "lentos" | "colab_cu" | "bucles" | "ram_mb" | "mutagen" | "precalentar_ultima" => true,
+            // SG-137: exactamente una linea de cron (0 = falta instalarlo; mas de 1 = duplicada).
+            "cron_precalentar" => valor.parse::<u64>().is_ok_and(|n| n == 1),
 
             _ => valor == "ok",
         };
@@ -141,6 +145,8 @@ fn interpretar(u: &crate::config::UmbralesDisco, texto: &str) -> Vec<Comprobacio
             "mutagen" => format!("{valor} agentes mutagen-agent en dev66 (pausa los proyectos sin actividad)"),
             "colab" => if valor == "ok" { "keyring OAuth presente en dev66".into() } else { "falta keyring en dev66 (`sentinela colab status`)".into() },
             "colab_cu" => valor.replace('|', " | "),
+            "cron_precalentar" => match valor.trim() { "1" => "cron nocturno de precalentar instalado (03:17, una sola linea)".to_owned(), otro => format!("{otro} lineas de cron de precalentar (debe ser 1: reinstala con sentinela precalentar --instalar-cron)"), },
+            "precalentar_ultima" => format!("ultima corrida del precalentado: {valor}"),
 
             "bucles" => match valor.parse::<u64>().unwrap_or(0) {
                 0 => "sin bucles until/while durmiendo en dev66".to_owned(),
@@ -377,6 +383,15 @@ mod pruebas {
 
     #[test]
     fn el_informe_remoto_se_lee_y_el_disco_bajo_60_falla() {
+        // SG-137: el cron debe ser exactamente una linea; la ultima corrida solo informa.
+        let cron = interpretar(&crate::config::UmbralesDisco::default(), "cron_precalentar=1\nprecalentar_ultima=2026-12-24\n");
+        assert!(cron.iter().find(|c| c.nombre == "cron_precalentar").is_some_and(|c| c.ok));
+        assert!(cron.iter().find(|c| c.nombre == "precalentar_ultima").is_some_and(|c| c.ok));
+        let sin_cron = interpretar(&crate::config::UmbralesDisco::default(), "cron_precalentar=0\n");
+        assert!(sin_cron.iter().find(|c| c.nombre == "cron_precalentar").is_some_and(|c| !c.ok));
+        let dup = interpretar(&crate::config::UmbralesDisco::default(), "cron_precalentar=2\n");
+        assert!(dup.iter().find(|c| c.nombre == "cron_precalentar").is_some_and(|c| !c.ok));
+
         let lista = interpretar(&crate::config::UmbralesDisco::default(), "cmheavy=ok\ntaller=ok\ntarget=falta\ndisco=12\n");
         assert_eq!(lista.len(), 4);
         assert!(lista.iter().find(|c| c.nombre == "cmheavy").is_some_and(|c| c.ok));

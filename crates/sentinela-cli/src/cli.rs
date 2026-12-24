@@ -211,6 +211,9 @@ pub enum Comando {
         /// Instala el cron nocturno en dev66 (03:17, cortes de la propia orden).
         #[arg(long = "instalar-cron")]
         instalar_cron: bool,
+        /// Area explicita (lo usa el cron: corre con cwd=$HOME y sin esto no encuentra el area).
+        #[arg(long)]
+        area: Option<String>,
     },
     /// Sesion RAM local del portatil: `ram up|down|status|limpiar` (SG-22/L1, SG-30).
     #[command(subcommand)]
