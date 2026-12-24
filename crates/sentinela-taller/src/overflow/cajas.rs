@@ -41,15 +41,7 @@ pub(super) fn ejecutar_en_caja(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverfl
 
 fn despertar(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::Result<()> {
     match w.tipo.as_str() {
-        "freestyle" => {
-            let (mut cmd, _) = freestyle_cmd(env);
-            cmd.args(["vm", "start", &w.maquina]).stdout(Stdio::null()).stderr(Stdio::null());
-            let _ = cmd.status();
-            let (mut upd, _) = freestyle_cmd(env);
-            let _ = upd.args(["vm", "update", &w.maquina, "--idle-timeout-seconds", "120"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
-            if freestyle_en_marcha(w, env) { return Ok(()); }
-            anyhow::bail!("freestyle {} no llegó a running", w.maquina)
-        }
+        "freestyle" => despertar_freestyle(w, env),
         "instabox" => despertar_instabox(w, env),
         otro => anyhow::bail!("tipo de trabajador desconocido: {otro}"),
     }
@@ -73,15 +65,57 @@ fn despertar_instabox(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) ->
             anyhow::bail!("instabox no responde por SSH tras resume ({causa_resume}; maquina dormida o SSH caido)")
 }
 
-fn freestyle_en_marcha(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> bool {
+/// SG-107: arranca la VM y sondea su estado con causa visible (nada a Stdio::null).
+fn despertar_freestyle(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::Result<()> {
+    let bin = resolver_bin_freestyle();
+    let salida_start = comando_freestyle(&bin, env).args(["vm", "start", &w.maquina]).output();
+    let resumen_start = resumen_salida(&salida_start);
+    eprintln!("[freestyle {}] vm start -> {resumen_start}", w.id);
+    let salida_upd = comando_freestyle(&bin, env).args(["vm", "update", &w.maquina, "--idle-timeout-seconds", "120"]).output();
+    eprintln!("[freestyle {}] vm update -> {}", w.id, resumen_salida(&salida_upd));
+    let mut ultimo_estado: Option<String> = None;
+    let mut ultimo_get = String::from("sin sondeo");
     for _ in 0..30 {
-        let (mut cmd, _) = freestyle_cmd(env);
-        let out = cmd.args(["--output", "json", "vm", "get", &w.maquina]).output();
-        let en_marcha = out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("\"running\""));
-        if en_marcha { return true; }
+        let out = comando_freestyle(&bin, env).args(["--output", "json", "vm", "get", &w.maquina]).output();
+        ultimo_get = resumen_salida(&out);
+        if let Ok(o) = &out {
+            if let Some(e) = estado_freestyle(&String::from_utf8_lossy(&o.stdout)) {
+                let marcha = e.eq_ignore_ascii_case("running");
+                ultimo_estado = Some(e);
+                if marcha { return Ok(()); }
+            }
+        }
         std::thread::sleep(Duration::from_secs(2));
     }
-    false
+    anyhow::bail!("freestyle {} no llegó a running (start: {resumen_start}; último estado: {}; último get: {ultimo_get})", w.maquina, ultimo_estado.as_deref().unwrap_or("?"))
+}
+
+/// SG-107: estado de `vm get --output json` (claves `state`/`status`; texto como respaldo).
+fn estado_freestyle(salida: &str) -> Option<String> {
+    for clave in ["\"state\"", "\"status\""] {
+        if let Some(v) = valor_de_clave(salida, clave) { return Some(v); }
+    }
+    let bajo = salida.to_ascii_lowercase();
+    ["running", "paused", "suspended", "stopped"].into_iter().find(|e| bajo.contains(e)).map(str::to_owned)
+}
+
+/// SG-107: valor entrecomillado de una clave JSON simple (`"state": "..."`).
+fn valor_de_clave(salida: &str, clave: &str) -> Option<String> {
+    let resto = &salida[salida.find(clave)? + clave.len()..];
+    let dos = resto.find(':')?;
+    resto[dos + 1..].trim().strip_prefix('"')?.split('"').next().map(str::to_owned)
+}
+
+/// SG-107: resumen de una salida capturada (código y colas, una línea, acotado).
+fn resumen_salida(out: &std::io::Result<std::process::Output>) -> String {
+    match out {
+        Ok(o) => {
+            let limpia = |b: &[u8]| String::from_utf8_lossy(b).replace(['\n', '\r'], " ").trim().chars().take(240).collect::<String>();
+            let rc = o.status.code().map(|c| c.to_string()).unwrap_or_else(|| "sinal".into());
+            format!("rc={rc} out='{}' err='{}'", limpia(&o.stdout), limpia(&o.stderr))
+        }
+        Err(e) => format!("error de spawn: {e}"),
+    }
 }
 
 fn instabox_id<'a>(w: &'a TrabajadorOverflow, env: &'a BTreeMap<String, String>) -> &'a str {
@@ -202,16 +236,48 @@ fn correr_script_largo(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, s
     }
 }
 
-fn freestyle_cmd(env: &BTreeMap<String, String>) -> (Command, ()) {
-    let mut cmd = if let Some(bin) = freestyle_global() {
-        Command::new(bin)
-    } else {
-        let mut c = if cfg!(windows) { Command::new("npx.cmd") } else { Command::new("npx") };
-        c.args(["-y", "freestyle@latest"]);
-        c
+enum BinFreestyle { Ruta(PathBuf), Npx }
+
+/// SG-107: se resuelve una vez por despertar (global → caché npx → npx), no por sondeo.
+fn resolver_bin_freestyle() -> BinFreestyle {
+    if let Some(p) = freestyle_global().or_else(freestyle_en_cache_npx) { return BinFreestyle::Ruta(p); }
+    BinFreestyle::Npx
+}
+
+fn comando_freestyle(bin: &BinFreestyle, env: &BTreeMap<String, String>) -> Command {
+    let mut cmd = match bin {
+        BinFreestyle::Ruta(p) => Command::new(p),
+        BinFreestyle::Npx => {
+            let mut c = if cfg!(windows) { Command::new("npx.cmd") } else { Command::new("npx") };
+            c.args(["-y", "freestyle@latest"]);
+            c
+        }
     };
     if let Some(k) = env.get("FREESTYLE_API_KEY") { cmd.env("FREESTYLE_API_KEY", k); }
-    (cmd, ())
+    cmd
+}
+
+fn freestyle_cmd(env: &BTreeMap<String, String>) -> (Command, ()) {
+    (comando_freestyle(&resolver_bin_freestyle(), env), ())
+}
+
+/// SG-107: binario ya descargado por npx en la caché local (sin red por iteración).
+fn freestyle_en_cache_npx() -> Option<PathBuf> {
+    let (base, nombre_bin) = if cfg!(windows) {
+        (PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("npm-cache").join("_npx"), "freestyle.cmd")
+    } else {
+        (PathBuf::from(std::env::var_os("HOME")?).join(".npm").join("_npx"), "freestyle")
+    };
+    let base_canon = std::fs::canonicalize(&base).ok()?;
+    let mut mejor: Option<(std::time::SystemTime, PathBuf)> = None;
+    for entrada in std::fs::read_dir(&base_canon).ok()?.flatten() {
+        let cand = entrada.path().join("node_modules").join(".bin").join(nombre_bin);
+        let Ok(canon) = std::fs::canonicalize(&cand) else { continue };
+        if !canon.starts_with(&base_canon) { continue; }
+        let mtime = std::fs::metadata(&canon).and_then(|m| m.modified()).unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        if mejor.as_ref().is_none_or(|(t, _)| mtime > *t) { mejor = Some((mtime, canon)); }
+    }
+    mejor.map(|(_, p)| p)
 }
 
 fn freestyle_global() -> Option<PathBuf> {
@@ -260,4 +326,19 @@ fn instabox_destino(env: &BTreeMap<String, String>) -> anyhow::Result<(String, S
     Ok((env.get("INSTABOX_SSH_HOST").cloned().unwrap_or_else(|| "ssh.instabox.sh".into()),
         user,
         env.get("INSTABOX_SSH_PORT").cloned().unwrap_or_else(|| "2222".into())))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::estado_freestyle;
+
+    #[test]
+    fn sg107_parsea_estado_de_vm_get() {
+        assert_eq!(estado_freestyle("{\"state\":\"running\",\"id\":\"overflow-1\"}").as_deref(), Some("running"));
+        assert_eq!(estado_freestyle("{\"status\":\"Paused\"}").as_deref(), Some("Paused"));
+        assert_eq!(estado_freestyle("{\"name\":\"x\", \"state\": \"suspended\"}").as_deref(), Some("suspended"));
+        assert_eq!(estado_freestyle("VM is running now").as_deref(), Some("running"));
+        assert_eq!(estado_freestyle("sin datos"), None);
+        assert_eq!(estado_freestyle(""), None);
+    }
 }
