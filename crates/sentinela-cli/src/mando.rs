@@ -277,6 +277,12 @@ pub fn run(comando: &[String], colab: bool, stall_s: Option<u64>, salida: Option
     if colab {
         let raiz = ctx.ficha(&id).map(|f| ctx.raiz(f))
             .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+        // SG-154: --colab empaqueta la réplica de la 66; sin asegurar ignores + flush se sube un árbol viejo.
+        let mutagen = ctx.taller.mutagen.clone().unwrap_or_else(sentinela_taller::mutagen::binario);
+        if let Err(e) = sentinela_taller::mutagen::asegurar(&mutagen, &id, &raiz, &ctx.taller.ignores_sync(&id), &ctx.ajustes) {
+            eprintln!("sentinela: la réplica de {id} no se pudo sincronizar antes de --colab: {e}");
+            return 2;
+        }
         return sentinela_taller::overflow::colab::correr_run_en_colab(&ctx, &id, &raiz, comando, salida.as_deref().map(std::path::Path::new));
     }
     // La réplica al día antes de compilar: un `cargo` sobre un árbol viejo da errores que no existen.
@@ -460,6 +466,14 @@ mod pruebas {
         assert!(bloqueo_run(&vecs(&["bash", "-c", "while true; do sleep 60; tail a; done"])).is_some());
         assert!(bloqueo_run(&vecs(&["nohup", "mi-bin", "&"])).is_some());
         assert!(bloqueo_run(&vecs(&["cargo", "build", "--release"])).is_none());
+    }
+
+    #[test]
+    fn sg154_run_colab_sincroniza_mutagen() {
+        let fuente = include_str!("mando.rs");
+        let bloque = fuente.split("if colab {").find(|b| b.contains("correr_run_en_colab")).unwrap_or("");
+        assert!(bloque.contains("mutagen::asegurar"), "run --colab debe asegurar la réplica antes de empaquetar");
+        assert!(bloque.contains("ignores_sync(&id)"), "run --colab debe aplicar los ignores vigentes");
     }
 
     #[test]

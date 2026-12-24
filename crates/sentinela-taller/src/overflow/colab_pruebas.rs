@@ -197,6 +197,19 @@
     }
 
     #[test]
+    fn sg155_cache_grande_verifica_remoto_aunque_sha_coincida() {
+        let plantilla = std::fs::read_to_string(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/colab-dev66.sh")).unwrap_or_default();
+        assert!(plantilla.contains("] && [ \"$BYTES\" -ge 5242880 ]; then printf"), "src grande con sha coincidente debe verificar el remoto");
+        assert!(!plantilla.contains("if [ \"$SUBE\" = 1 ] && [ \"$BYTES\" -ge 5242880 ]"), "no debe saltarse la verificacion remota cuando SUBE=0");
+        let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
+        let excl = vec!["ref".to_owned()];
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &excl, servir_ref: true };
+        let s = script_dev66_con(&dest, &w, "echo ok", 60, 240);
+        assert!(s.contains("] && [ \"$RB\" -ge 5242880 ]; then printf"), "ref grande con sha coincidente debe verificar el remoto");
+        assert!(!s.contains("if [ \"$SUBER\" = 1 ] && [ \"$RB\" -ge 5242880 ]"), "no debe saltarse la verificacion remota de ref cuando SUBER=0");
+    }
+
+    #[test]
     fn sg148_timeout_no_reintenta_y_tar_reintenta() {
         let plantilla = std::fs::read_to_string(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/colab-dev66.sh")).unwrap_or_default();
         assert!(plantilla.contains("crear_tar()"), "tar debe reintentarse una vez");

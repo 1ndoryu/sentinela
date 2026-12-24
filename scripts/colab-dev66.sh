@@ -16,8 +16,8 @@ set -e; set -o pipefail; %%ENV_COLAB%%; \
            (! colab status -s %%ses%% 2>&1 | grep -qiE 'not found|error' || colab new -s %%ses%% --high-mem) ) 9>"$BASE/colab-crear-%%ses_lock%%.lock"; }; \
          if [ $(($(date +%s) - ACT)) -ge 300 ]; then crear; rm -f "$BASE/colab-src-%%ses_lock%%.sha" "$BASE/colab-ref-%%ses_lock%%.sha"; fi; \
          echo "__SENTINELA_COLAB_BOOT__=$(($(date +%s)-B0))"; \
-         SUBE=1; if [ -f "$BASE/colab-src-%%ses_lock%%.sha" ] && [ "$(cat "$BASE/colab-src-%%ses_lock%%.sha")" = "$SHA" ]; then SUBE=0; fi; if [ "$BYTES" -lt 5242880 ]; then SUBE=1; fi; U0=$(date +%s); if [ "$SUBE" = 1 ] && [ "$BYTES" -ge 5242880 ]; then printf "!bash -lc 'test -f /content/src.tar.gz && test -f /content/.sentinela-src-%s.ok && echo SENTINELA_SRC_OK'
-" "$SHA" | timeout -k 5 120 colab exec -s %%ses%% --timeout 0 2>/dev/null | grep -q SENTINELA_SRC_OK && SUBE=0; fi; \
+         SUBE=1; U0=$(date +%s); if [ -f "$BASE/colab-src-%%ses_lock%%.sha" ] && [ "$(cat "$BASE/colab-src-%%ses_lock%%.sha")" = "$SHA" ] && [ "$BYTES" -ge 5242880 ]; then printf "!bash -lc 'test -f /content/src.tar.gz && test -f /content/.sentinela-src-%s.ok && echo SENTINELA_SRC_OK'
+" "$SHA" | timeout -k 5 120 colab exec -s %%ses%% --timeout 0 2>/dev/null | grep -q SENTINELA_SRC_OK && SUBE=0; fi; if [ "$BYTES" -lt 5242880 ]; then SUBE=1; fi; \
          if [ "$SUBE" = 1 ]; then if ! colab upload -s %%ses%% "$TAR" /content/src.tar.gz >/dev/null 2>&1; then \
            crear && colab upload -s %%ses%% "$TAR" /content/src.tar.gz >/dev/null 2>&1; \
          fi; fi; echo "__SENTINELA_COLAB_UPLOAD_S__=$(( $(date +%s) - U0 ))"; echo "$SHA" > "$BASE/colab-src-%%ses_lock%%.sha"; \

@@ -39,7 +39,9 @@ Auditoría 2026-12-24: pool Colab con 2 sesiones activas y 4 configuradas sin se
 
 ## Pendientes
 
-- (ninguno)
+- [ ] `SG-154` — **`run --colab`: sincronizar Mutagen (ignores + flush) antes de empaquetar.** `mando.rs` retorna a `correr_run_en_colab` antes de `mutagen::flush`; cambios locales y `versiones` pueden no llegar a la 66/Colab. Hecho cuando `run --colab` llame a `mutagen::asegurar` con `ignores_sync`, exista prueba `sg154_run_colab_sincroniza_mutagen` y una corrida viva con marcador local lo confirme. · prioridad: alta · urgencia: normal
+- [ ] `SG-155` — **Caché grande de `src`/`ref` en Colab: verificar el archivo remoto aunque el sha local coincida.** `scripts/colab-dev66.sh` y `capa_ref` de `colab.rs` solo comprueban `/content/src.tar.gz`/`ref.tar.gz` si `SUBE/SUBER=1`; con sha coincidente y tamaño >=5 MB reportan `REF_S__=0` sin subir el tar. Hecho cuando la comprobación remota se haga también con `SUBE/SUBER=0`, exista prueba `sg155_cache_grande_verifica_remoto_aunque_sha_coincida` y una sesión recreada reciba `ref.tar.gz`/`src.tar.gz`. · prioridad: alta · urgencia: normal
+- [ ] `SG-156` — **`versiones` de `replica-sonido` en Colab: dejar de ignorarlo en Mutagen.** `sync.ignorarPorProyecto replica-sonido = ["ref", "versiones"]` excluye `versiones` del sync y del tar; `include_str!` no-test de `motor-estado` lo necesita. Hecho cuando la config quede en `["ref"]`, `versiones` sincronice y `run --colab --proyecto replica-sonido` vea `/content/ws/replica-sonido/versiones/v4/preset.txt` (sin tocar el WIP ajeno). · prioridad: alta · urgencia: normal
 
 ## Bloqueos
 
@@ -51,7 +53,7 @@ Auditoría 2026-12-24: pool Colab con 2 sesiones activas y 4 configuradas sin se
 
 ## Planes activos
 
-- (ninguno)
+- [plan-revision-colab-2026-12-24.md](Agente/planes/plan-revision-colab-2026-12-24.md) — `SG-154`..`SG-156` (revisión del reporte de Colab).
 
 
 
