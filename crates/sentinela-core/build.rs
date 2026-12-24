@@ -8,13 +8,13 @@ use std::path::{Path, PathBuf};
 
 fn primera_linea(ruta: &Path) -> String {
     let Ok(texto) = std::fs::read_to_string(ruta) else { return String::new() };
-    for linea in texto.lines() {
-        let limpia = linea.trim();
-        if !limpia.is_empty() {
-            return limpia.chars().take(90).collect();
-        }
-    }
-    String::new()
+    let mut lineas = texto.lines().map(str::trim).filter(|l| !l.is_empty());
+    let Some(primera) = lineas.next() else { return String::new() };
+    // Si la primera linea es solo la firma (acaba en `{`), el ejemplo util es la siguiente.
+    let texto = if primera.ends_with('{') {
+        match lineas.next() { Some(segunda) => format!("{primera} {segunda}"), None => primera.to_owned() }
+    } else { primera.to_owned() };
+    texto.chars().take(90).collect()
 }
 
 fn es_de(ruta: &Path, raiz: &Path, lado: &str) -> bool {
