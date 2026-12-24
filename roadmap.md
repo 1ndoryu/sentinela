@@ -34,7 +34,11 @@ Auditoría 2026-12-24: pool Colab con 2 sesiones activas y 4 configuradas sin se
 
 ## Siguiente bloque
 
-- Ejecutar `SG-131`..`SG-140` según `Agente/planes/plan-auditoria-taller-2026-12-24.md`.
+- **Fase 1 — Pool Colab (P1):** `SG-131` (no ofrecer sesiones inexistentes, cooldown por `Infra`, reintento en otro worker) → `SG-139` (causa real en `overflow.log`) → `SG-132` (reconciliar 2 vs 6, `doctor`/`ruta`/docs). Cierre: `coolify-manager-rs check` no supera la 66 y `colab status`/config/README/roadmap coinciden.
+- **Fase 2 — Guardia y salidas (P1/P2):** `SG-133` (bypass de `run --colab` y `comprobar`) → `SG-134` (`base64`/`Get-Content`/`cat`) → `SG-135` (`run --out` con stderr y sin ruido de Colab). Cierre: matriz de guardia rc=2/75 y archivos de salida limpios.
+- **Fase 3 — Estabilidad y flujo (P2):** `SG-138` (watchdog de túneles) → `SG-137` (cron de `precalentar`, `--area`, `doctor`) → `SG-140` (`status` global <15 s). Cierre: túneles se rearman, cron único y `status` rápido.
+- **Fase 4 — Rendimiento (P3):** `SG-136` (`leer` con streaming real y memoria acotada). Cierre: línea gigante sin cargar entera.
+- **Verificación transversal:** `SG-102` se cierra con `SG-137`; `SG-93` queda fuera; `sentinela problemas` OK y `sentinela check` 0 al cerrar.
 
 ## Pendientes
 
