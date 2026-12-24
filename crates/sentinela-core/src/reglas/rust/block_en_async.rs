@@ -58,6 +58,29 @@ fn cerrar_llave(pila: &mut Vec<bool>, profundidad: &mut usize) {
     }
 }
 
+
+/// SG-123: lineas dentro de un bloque `spawn_blocking(...)` (por llaves, como el async).
+/// Antes solo se eximia la linea que llevaba el nombre y el cuerpo multilinea disparaba.
+fn lineas_en_spawn_blocking(codigo: &str) -> Vec<bool> {
+    let mut res = Vec::new();
+    let mut pila: Vec<bool> = Vec::new();
+    let mut pendiente = false;
+    let mut dentro = 0usize;
+    for linea in codigo.split('\n') {
+        if linea.contains("spawn_blocking") { pendiente = true; }
+        let marca = dentro > 0 || pendiente;
+        for ch in linea.chars() {
+            match ch {
+                '{' => { pila.push(pendiente); if pendiente { dentro += 1; pendiente = false; } }
+                '}' => if let Some(abierto) = pila.pop() { if abierto { dentro = dentro.saturating_sub(1); } },
+                _ => {}
+            }
+        }
+        res.push(marca);
+    }
+    res
+}
+
 pub struct BlockEnAsync;
 
 impl Regla for BlockEnAsync {
@@ -70,6 +93,7 @@ impl Regla for BlockEnAsync {
         if !es_async.is_match(&vista.codigo) { return Vec::new(); }
         let e = vista.estructura(ruta);
         let dentro_async = lineas_en_async(&vista.codigo, es_async);
+        let en_spawn = lineas_en_spawn_blocking(&vista.codigo);
         vista.codigo.split('\n').enumerate()
             .filter(|(i, l)| {
                 let ln = i + 1;
@@ -77,7 +101,7 @@ impl Regla for BlockEnAsync {
                 !e.en_test(ln)
                     && dentro_async.get(*i).copied().unwrap_or(false)
                     && bloqueo.is_match(l)
-                    && !l.contains("spawn_blocking")
+                    && !en_spawn.get(*i).copied().unwrap_or(false)
                     && !apoyo::suprimida(ruta, vista, self.nombre(), ln)
             })
             .map(|(i, _)| Hallazgo::nuevo(self.nombre(), ruta, i + 1,
@@ -96,6 +120,14 @@ mod pruebas {
         let fuente = "fn hilo() {\n    std::thread::sleep(d);\n}\n\npub fn lanzar() {\n    tokio::spawn(async move {\n        let _ = 1;\n    });\n}\n";
         let vista = Vista::nueva(Lenguaje::Rust, fuente.to_owned());
         assert!(BlockEnAsync.analizar("a.rs", &vista).is_empty());
+    }
+
+    /// SG-123: el cuerpo multilinea de un spawn_blocking queda exento entero, no solo su primera linea.
+    #[test]
+    fn sg123_spawn_blocking_multilinea_queda_exento() {
+        let fuente = "async fn tarea() {\n    tokio::task::spawn_blocking(|| {\n        std::thread::sleep(d);\n    }).await;\n}\n";
+        let vista = Vista::nueva(Lenguaje::Rust, fuente.to_owned());
+        assert!(BlockEnAsync.analizar("a.rs", &vista).is_empty(), "el sleep va en un hilo declarado");
     }
 
     #[test]

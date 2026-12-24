@@ -13,7 +13,10 @@ use crate::regla::{Familia, Regla};
 use crate::reglas::apoyo;
 use crate::vista::Vista;
 
-static UNSAFE: LazyLock<Option<Regex>> = LazyLock::new(|| apoyo::compilar(r"\bunsafe\s*(\{|fn\b|impl\b)"));
+// SG-123: tambien `unsafe trait`, `unsafe extern` y el atributo `#[unsafe(...)]`.
+static UNSAFE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    apoyo::compilar(r"\bunsafe\s*(\{|fn\b|impl\b|trait\b|extern\b)|#\[\s*unsafe\s*\(")
+});
 
 pub struct UnsafeSinJustificacion;
 
@@ -39,5 +42,26 @@ impl Regla for UnsafeSinJustificacion {
             }
         }
         salida
+    }
+}
+
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::regla::Regla;
+
+    fn cuenta(texto: &str) -> usize {
+        UnsafeSinJustificacion.analizar("a.rs", &Vista::nueva(crate::lenguaje::Lenguaje::Rust, texto.to_owned())).len()
+    }
+
+    /// SG-123: trait/extern/atributo unsafe exigen SAFETY igual que el bloque.
+    #[test]
+    fn sg123_unsafe_trait_extern_y_atributo_exigen_safety() {
+        assert_eq!(cuenta("unsafe trait Compartido {}\n"), 1);
+        assert_eq!(cuenta("unsafe extern \"C\" { fn a(); }\n"), 1);
+        assert_eq!(cuenta("#[unsafe(no_mangle)]\npub static X: u8 = 0;\n"), 1);
+        assert_eq!(cuenta("// SAFETY: el llamante garantiza la alineacion de X.\nunsafe trait Compartido {}\n"), 0);
+        assert_eq!(cuenta("unsafe { peligro(); }\n"), 1);
     }
 }

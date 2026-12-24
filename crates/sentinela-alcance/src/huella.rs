@@ -21,6 +21,9 @@ use anyhow::Result;
 use crate::clasificador::es_documento;
 use crate::git;
 
+/// SG-123: hash de las fuentes de reglas inyectado por build.rs (cambia al cambiar reglas).
+pub const BUILD_HASH: &str = match option_env!("SENTINELA_BUILD_HASH") { Some(h) => h, None => "" };
+
 /// Estado del árbol: de dónde sale y qué huella tiene.
 #[derive(Debug, Clone)]
 pub struct Huella {
@@ -65,7 +68,7 @@ fn componer(version: &str, raiz: &Path, rutas: &[String]) -> String {
         }
     }
     let mut texto = String::new();
-    let _ = writeln!(texto, "sentinela {version}");
+    let _ = writeln!(texto, "sentinela {version} build {BUILD_HASH}");
     for (ruta, hash) in &mapa {
         let _ = writeln!(texto, "{ruta} {hash}");
     }
@@ -78,7 +81,7 @@ fn componer(version: &str, raiz: &Path, rutas: &[String]) -> String {
 /// se usa para sellar una corrida completa, no en el camino rápido.
 pub fn de_arbol(raiz: &Path, version: &str) -> Result<String> {
     let mut texto = String::new();
-    let _ = writeln!(texto, "sentinela {version}");
+    let _ = writeln!(texto, "sentinela {version} build {BUILD_HASH}");
     for ruta in recorrer(raiz)? {
         if es_documento(&ruta) { continue; }
         let marca = std::fs::read(dentro_de(raiz, &ruta)).map(|b| blake3::hash(&b).to_hex().to_string())
@@ -149,6 +152,24 @@ mod pruebas {
             if !estado.success() { return None; }
         }
         Some(base)
+    }
+
+    /// SG-123: el build hash de las reglas entra en la huella; sin el, un sello viejo valdria tras reinstalar.
+    #[test]
+    fn sg123_el_build_hash_entra_en_la_huella() {
+        assert!(!BUILD_HASH.is_empty(), "build.rs debe inyectar SENTINELA_BUILD_HASH");
+        let Some(base) = repo("buildhash") else { return; };
+        let con_hash = componer("0.1.0", &base, &[]);
+        let sin_hash = {
+            let mapa: std::collections::BTreeMap<String, String> = crate::git::blobs_head(&base).into_iter()
+                .filter(|(ruta, _)| !crate::clasificador::es_documento(ruta)).collect();
+            let mut texto = String::new();
+            let _ = std::fmt::Write::write_str(&mut texto, "sentinela 0.1.0\n");
+            for (ruta, hash) in &mapa { let _ = std::fmt::Write::write_str(&mut texto, &format!("{ruta} {hash}\n")); }
+            blake3::hash(texto.as_bytes()).to_hex().to_string()
+        };
+        assert_ne!(con_hash, sin_hash, "la huella debe mezclar el BUILD_HASH");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
