@@ -45,7 +45,7 @@ impl Regla for ShellInterpolado {
         let e = vista.estructura(ruta);
         let lineas: Vec<&str> = vista.con_cadenas.split('\n').collect();
         let mut salida = Vec::new();
-        let mut ultima_ancla = 0usize;
+        let mut ultima_ancla: Option<usize> = None;
         for (i, l) in lineas.iter().enumerate() {
             let ln = i + 1;
             if apoyo::es_definicion_de_patron(l) || e.en_test(ln) { continue; }
@@ -57,8 +57,8 @@ impl Regla for ShellInterpolado {
             let ventana = lineas[desde..hasta].join("\n");
             let ancla = shell.is_match(l) || l.contains("Command::new(");
             // SG-121: un mismo constructo multilinea no se cuenta dos veces (Command::new y su shell).
-            let ancla_nueva = ancla && ln - ultima_ancla > 5;
-            if ancla { ultima_ancla = ln; }
+            let ancla_nueva = ancla && ultima_ancla.is_none_or(|u| ln - u > 5);
+            if ancla { ultima_ancla = Some(ln); }
             let peligrosa = ancla_nueva && shell.is_match(&ventana) && flag_c.is_match(&ventana) && interp.is_match(&ventana) && !ventana.contains("sh_quote(");
             if bypass || peligrosa {
                 salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln,
