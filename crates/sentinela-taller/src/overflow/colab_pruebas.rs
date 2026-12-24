@@ -40,7 +40,7 @@
         let dest = super::DestinoColab { dir_remoto: "/home/dev/taller", id: "x", dir_local: "x", hermanas: &[], exclusiones: &[], servir_ref: false };
         let script = super::script_dev66_con(&dest, &w, "true", 1200, 240);
         assert!(script.contains("SENTINELA_COLAB_STALL_S=240"), "stall_s de config llega a la plantilla: {script}");
-        assert!(script.contains("timeout 1200 colab exec"), "sin suelo de 3600: respeta timeout_s=1200");
+        assert!(script.contains("timeout -k 10 1200 colab exec"), "sin suelo de 3600: respeta timeout_s=1200");
         let celda = super::script_colab_shell("x", "x", 8, "", "", "true");
         assert!(celda.contains("__SENTINELA_COLAB_GLIBC__="), "la celda reporta su glibc en vivo");
         assert_eq!(super::glibc_vm_de("__SENTINELA_COLAB_GLIBC__=ldd (Ubuntu GLIBC 2.39-0ubuntu8.13) 2.39"), Some((2, 39)));

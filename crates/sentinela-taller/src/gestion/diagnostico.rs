@@ -101,7 +101,6 @@ fn informe_remoto(host: &str, u: &crate::config::UmbralesDisco) -> Result<Vec<Co
                  echo disco=$(df -BG --output=avail / | tail -1 | tr -dc 0-9); \
                  echo colab=$(test -f ~/.local/share/python_keyring/keyring_pass.cfg && echo ok || echo falta); \
                  echo colab_cu=$(PATH=\"$HOME/.local/bin:$PATH\" PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring colab usage 2>/dev/null | tr '\\n' '|' | sed 's/|$//' || echo sin-datos); \
-
                  echo ram_mb=$(free -m | awk '/^Mem:/ {print $7}' 2>/dev/null); \
                  echo mutagen=$(pgrep mutagen-agent 2>/dev/null | wc -l); \
                  echo bucles=$(pgrep -u dev -f '[-]c ([u]ntil|[w]hile).*sleep' 2>/dev/null | wc -l); \
