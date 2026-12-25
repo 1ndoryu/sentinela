@@ -1,6 +1,6 @@
 # Roadmap — sentinela
 
-**Objetivo.** Consolidar `sentinela` (`beta 0.1.0` → `1.0`) como una herramienta **agnóstica, universal y AI-first** (pensada para ser operada por agentes IA, no para adorno humano) que **elimina AI slop** y eleva la calidad de agentes económicos: análisis cada vez más rápido, cero falsos positivos, cero bypasses de guardia, salidas ultra-compactas (mínimo consumo de tokens sin perder señal), cero hardcodeos, instalación/configuración simple y mando fiable del taller sin fugas de cuota.
+**Objetivo.** Consolidar `sentinela` (`beta 0.1.0` → `1.0`) como el **acelerador del taller y gate AI-first** (agnóstica, universal, pensada para agentes IA y no para adorno humano): **eliminar las esperas largas** al compilar, probar, levantar o ejecutar comandos (`R:` local → 66 caliente → pool Colab/Freestyle/Instabox sin colas muertas), **eliminar AI slop** elevando la calidad de agentes económicos (análisis rápido, cero falsos positivos, cero bypasses), **ahorrar tokens** con salidas ultra-compactas, y eliminar hardcodeos para que sea fácil de instalar y configurar.
 
 **Orden.** 1) **Fijar `V0`** en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md) (baseline real de latencias, telemetría de logs y batería `guardia comprobar`). 2) **Bucle de mejora continua (`V<N>`, dos velocidades)** guiado por la skill `bucle-mejora` y respaldado en los hitos por `auditar-flujo-taller`, hasta cumplir los umbrales de madurez `v1.0`.
 
@@ -14,7 +14,7 @@
 
 **Bucle de trabajo (dos velocidades, skill `bucle-mejora`).** Avanza por vueltas acotadas registradas en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md), sin backlog inflado; cada vuelta de código cierra con commit, `push`, `self-install` (si afecta operación diaria) y `sentinela close "sentinela" --tarea V<N>`:
 - **Vuelta corta (`V<N>`, 1 foco, 1–2 cambios acotados):**
-  1. **Decidir eje (árbol `bucle-mejora`):** prioridad a bugs reales de uso/corrupción/fuga de cuota → regla anti-monocultivo (máx. 2 vueltas seguidas en el mismo eje) → rotar entre `fiabilidad-transporte`, `rendimiento-latencia`, `guardia-y-calidad`, `cuota-y-telemetria`, `ergonomia-ia-y-tokens` e `investigacion-y-arquitectura`.
+  1. **Decidir eje (árbol `bucle-mejora`):** prioridad a esperas largas/bloqueos del taller, bugs de corrupción o fuga de cuota → regla anti-monocultivo (máx. 2 vueltas seguidas en el mismo eje) → rotar entre `rendimiento-taller`, `fiabilidad-transporte`, `guardia-y-calidad`, `cuota-y-telemetria`, `ergonomia-ia-y-tokens` e `investigacion-y-arquitectura`.
   2. **Hipótesis y filtro anti-hinchazón:** fijar evidencia (`archivo:línea` o línea de log), delta esperado y criterio de reversión antes de editar.
   3. **Implementar y pasar `canario-v1`:** test reproductor + `sentinela check` solo sobre lo tocado + canario local (y remoto solo si toca transporte/pool).
   4. **Verificar impacto:** re-medir antes → después; si no mejora o degrada otro eje, revertir o ajustar antes de cerrar.
