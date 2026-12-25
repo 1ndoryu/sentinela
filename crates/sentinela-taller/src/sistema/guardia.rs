@@ -224,66 +224,6 @@ pub fn bloqueo_node_envuelto(comando: &[String]) -> Option<String> {
     None
 }
 
-/// ¿Algún token es la bandera `-f`/`--force` de un push (sin mirar otras banderas)?
-fn fuerza_push(tokens: &[&String]) -> bool {
-    tokens.iter().any(|t| {
-        let s = t.as_str();
-        s == "--force"
-            || s.starts_with("--force-with-lease")
-            || s == "--force-if-includes"
-            || (s.starts_with('-') && !s.starts_with("--") && s.contains('f'))
-    })
-}
-
-/// Git destructivo o fuera del protocolo. Devuelve el bloqueo con su alternativa exacta.
-fn bloqueo_git(tokens: &[String]) -> Option<Bloqueo> {
-    let sub = tokens.get(1).map(|s| base(s)).unwrap_or_default();
-    let args: Vec<&String> = tokens.iter().skip(2).collect();
-    let bloqueo = |motivo: &str, sugerencia: &str| Bloqueo {
-        motivo: motivo.to_owned(),
-        sugerencia: sugerencia.to_owned(),
-    };
-    match sub.as_str() {
-        "push" => {
-            if fuerza_push(&args) { return Some(bloqueo("git push con force está prohibido", "git push")); }
-            if args.iter().any(|t| t.as_str() == "--no-verify") {
-                return Some(bloqueo("git push --no-verify está prohibido", "git push"));
-            }
-            None
-        }
-        "commit" if args.iter().any(|t| matches!(t.as_str(), "--no-verify" | "-n")) => {
-            Some(bloqueo("git commit --no-verify salta el hook de secretos", "git commit -m \"...\""))
-        }
-        "reset" if args.iter().any(|t| t.as_str() == "--hard") => {
-            Some(bloqueo("git reset --hard está prohibido", "git reset --soft HEAD~1"))
-        }
-        "clean" => {
-            let hay = args.iter().any(|t| {
-                let s = t.as_str();
-                (s.starts_with('-') && !s.starts_with("--") && s.contains('f') && s.contains('d'))
-                    || (s == "-f" && args.iter().any(|o| o.as_str() == "-d"))
-            });
-            hay.then(|| bloqueo("git clean -fd está prohibido", "git clean -i"))
-        }
-        "add" if args.iter().any(|t| matches!(t.as_str(), "." | "-A" | "--all" | "-u" | "--update" | "*")) => {
-            Some(bloqueo("git add global (. / -A / -u / *) está prohibido", "git add <archivo1> <archivo2>"))
-        }
-        "restore" | "checkout" if args.iter().any(|t| t.as_str() == ".") => {
-            Some(bloqueo(&format!("git {sub} . descarta cambios del árbol"), &format!("git {sub} -- <archivo>")))
-        }
-        "stash" if !args.first().is_some_and(|t| matches!(t.as_str(), "list" | "show")) => {
-            Some(bloqueo("git stash está prohibido (no muevas trabajo ajeno)", "git status"))
-        }
-        "branch" if args.iter().any(|t| t.as_str() == "-D") => {
-            Some(bloqueo("git branch -D borra ramas sin validar merge", "git branch -d <rama>"))
-        }
-        "rebase" if args.iter().any(|t| matches!(t.as_str(), "-i" | "--interactive")) => {
-            Some(bloqueo("git rebase interactivo está prohibido para agentes", "git merge --ff-only"))
-        }
-        _ => None,
-    }
-}
-
 /// Clasifica un comando. `None` si pasa; `Some` con el motivo y el comando exacto a usar.
 pub fn clasificar(comando: &[String]) -> Option<Bloqueo> {
     clasificar_en(comando, None)
@@ -348,8 +288,8 @@ pub fn clasificar_en(comando: &[String], cwd: Option<&std::path::Path>) -> Optio
     if matches!(primero.as_str(), "curl" | "wget") && apunta_a_produccion(&tokens) {
         return bloq("prohibido consultar la IP de producción directo", "coolify-manager health --name <sitio>".to_owned());
     }
-    if primero == "git" {
-        return bloqueo_git(&tokens);
+    if let Some(b) = sentinela_core::guardia::evaluar_tokens_portatil(&tokens, &sentinela_core::guardia::PoliticaGuardia::default()) {
+        return Some(Bloqueo { motivo: b.motivo, sugerencia: b.sugerencia });
     }
     if let Some(bloqueo) = hook::bloqueo_salida_grande(&tokens, cwd) {
         return Some(bloqueo);

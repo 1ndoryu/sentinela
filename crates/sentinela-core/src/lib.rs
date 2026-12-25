@@ -10,6 +10,7 @@ hallazgos. Así se prueba entero en el taller con fixtures, sin red ni base de d
 pub mod descubrir;
 pub mod excepciones;
 pub mod estructura;
+pub mod guardia;
 pub mod hallazgo;
 pub mod lenguaje;
 pub mod memoria;
@@ -20,4 +21,5 @@ pub mod snippets;
 pub mod sugerencias;
 pub mod vista;
 
+pub use guardia::{evaluar_comando_portatil, evaluar_comando_portatil_con, evaluar_tokens_portatil, BloqueoPortatil, PoliticaGuardia, ReglaComando};
 pub use memoria::{analizar_archivos_en_memoria, formatear_para_agente};
