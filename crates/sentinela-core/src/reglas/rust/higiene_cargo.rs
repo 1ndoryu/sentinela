@@ -75,7 +75,7 @@ pub fn hallazgos(raiz: &Path, filtro: Option<&[String]>) -> Vec<Hallazgo> {
     salida
 }
 
-/// Eficiencia de compilación en VPS compartida: perfiles flojos cuestan RAM y minutos de más.
+/// Eficiencia de compilación: perfiles flojos cuestan RAM y minutos de más.
 ///
 /// [por que solo en la raiz (workspace o crate suelto)] Los perfiles son globales: repetir el aviso en
 /// cada crate multiplica el ruido sin añadir información.
@@ -99,7 +99,7 @@ fn eficiencia(raiz: &Path, ruta: &str, texto: &str) -> Vec<Hallazgo> {
         let fat = release.get("lto").is_some_and(|l| l.as_bool() == Some(true) || l.as_str() == Some("fat"));
         let cgu_uno = release.get("codegen-units").and_then(|c| c.as_integer()) == Some(1);
         if fat && release.get("codegen-units").is_none() {
-            aviso("`lto = \"fat\"` sin `codegen-units`: OOM probable en VPS; usa `thin` y `strip`");
+            aviso("`lto = \"fat\"` sin `codegen-units`: OOM probable en la máquina; usa `thin` y `strip`");
         } else if fat && cgu_uno && perfil("release-rapido").is_none() {
             aviso("`lto = \"fat\"` con `codegen-units = 1` sin `[profile.release-rapido]`: los builds normales seran lentos; crea el perfil rapido");
         }
@@ -118,7 +118,7 @@ fn eficiencia(raiz: &Path, ruta: &str, texto: &str) -> Vec<Hallazgo> {
         let jobs = texto.lines().find_map(|l| l.trim().strip_prefix("jobs")?.split('=').nth(1)
             .and_then(|n| n.trim().parse::<u32>().ok()));
         if jobs.is_some_and(|n| n > 16) {
-            aviso("`.cargo/config.toml` con `jobs` alto: satura la VPS compartida; usa `cm-heavy`");
+            aviso("`.cargo/config.toml` con `jobs` alto: satura la máquina; limita `jobs` o usa un perfil de compilación acotado");
         }
     }
     salida
@@ -279,7 +279,8 @@ mod pruebas {
         let gordo = "[workspace]\nmembers = [\"a\"]\n[profile.release]\nlto = \"fat\"\n";
         let mas = eficiencia(&dir, "Cargo.toml", gordo);
         assert!(mas.iter().any(|h| h.mensaje.contains("target/")), "{mas:?}");
-        assert!(mas.iter().any(|h| h.mensaje.contains("jobs")), "{mas:?}");
+        let jobs = mas.iter().find(|h| h.mensaje.contains("jobs")).unwrap_or_else(|| panic!("sin aviso de jobs: {mas:?}"));
+        assert!(!jobs.mensaje.contains("cm-") && !jobs.mensaje.contains("VPS"), "mensaje neutro: {}", jobs.mensaje);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

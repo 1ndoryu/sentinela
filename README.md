@@ -198,7 +198,7 @@ taller y `config doctor` valida las claves. Secciones principales:
 
 ## 15. Licencia
 
-GPL-3.0-only (declarada en `Cargo.toml`).
+MIT OR Apache-2.0 (declarada en `Cargo.toml`).
 
 ## 16. Estado y roadmap
 
