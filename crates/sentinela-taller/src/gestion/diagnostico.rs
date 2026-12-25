@@ -36,14 +36,20 @@ pub fn doctor(json: bool) -> i32 {
     lista.push(comprobar_fichas());
     lista.push(comprobar_ram_local());
     lista.push(comprobar_tuneles());
-    match informe_remoto(&ajustes.host, &crate::config::umbrales_disco()) {
+    let (remotas, sesiones) = std::thread::scope(|s| {
+        let remoto = s.spawn(|| informe_remoto(&ajustes.host, &crate::config::umbrales_disco()));
+        let sesiones = comprobar_colab_sesiones(&ajustes);
+        let remotas = remoto.join().unwrap_or_else(|_| Err(anyhow::anyhow!("hilo de informe remoto abortado")));
+        (remotas, sesiones)
+    });
+    match remotas {
         Ok(remotas) => lista.extend(remotas),
         Err(e) => {
             eprintln!("sentinela doctor: no se pudo comprobar {host}: {e}", host = ajustes.host);
             return 2;
         }
     }
-    lista.push(comprobar_colab_sesiones(&ajustes));
+    lista.push(sesiones);
     imprimir(&lista, json);
     if lista.iter().all(|c| c.ok) { 0 } else { 1 }
 }
