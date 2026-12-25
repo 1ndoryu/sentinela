@@ -10,20 +10,22 @@ taller con un fallo: `1` es «hay algo mal», `2` es «no pude mirar». */
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Result};
+use super::diagnostico_cache::{guardar_cache_doctor, leer_cache_doctor};
+use super::diagnostico_colab::comprobar_colab_sesiones;
 use super::diagnostico_config::{comprobar_fichas, comprobar_ram_local, comprobar_tuneles, ficha_de, hallazgos_config, ignores_de};
 use super::diagnostico_planes::{revisar_planes, revisar_roadmap};
 pub(crate) use super::diagnostico_planes::{dias_hoy, parsear_fecha};
 
 /// Una comprobación con su resultado y el detalle que se imprime.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Comprobacion {
     pub nombre: String,
     pub ok: bool,
     pub detalle: String,
 }
 
-/// `sentinela doctor [--json]`: `0` todo bien, `1` algo falla, `2` no se pudo comprobar.
-pub fn doctor(json: bool) -> i32 {
+/// `sentinela doctor [--json] [--vivo]`: `0` todo bien, `1` algo falla, `2` no se pudo comprobar.
+pub fn doctor(json: bool, vivo: bool) -> i32 {
     let ajustes = match crate::config::ajustes() {
         Ok(a) => a,
         Err(e) => {
@@ -36,52 +38,33 @@ pub fn doctor(json: bool) -> i32 {
     lista.push(comprobar_fichas());
     lista.push(comprobar_ram_local());
     lista.push(comprobar_tuneles());
-    let (remotas, sesiones) = std::thread::scope(|s| {
-        let remoto = s.spawn(|| informe_remoto(&ajustes.host, &crate::config::umbrales_disco()));
-        let sesiones = comprobar_colab_sesiones(&ajustes);
-        let remotas = remoto.join().unwrap_or_else(|_| Err(anyhow::anyhow!("hilo de informe remoto abortado")));
-        (remotas, sesiones)
-    });
-    match remotas {
-        Ok(remotas) => lista.extend(remotas),
+    let remotas = match remotas_o_cache(&ajustes, vivo) {
+        Ok(remotas) => remotas,
         Err(e) => {
             eprintln!("sentinela doctor: no se pudo comprobar {host}: {e}", host = ajustes.host);
             return 2;
         }
-    }
-    lista.push(sesiones);
+    };
+    lista.extend(remotas);
     imprimir(&lista, json);
     if lista.iter().all(|c| c.ok) { 0 } else { 1 }
 }
 
-/// SG-132: sesiones Colab configuradas que no existen vivas (la cuenta admite 2 simultaneas;
-/// el pool declara 6 y SG-131 las salta sin sesion). Aviso en el detalle; fallo solo si no hay
-/// ninguna viva o no se pudo listar.
-fn comprobar_colab_sesiones(ajustes: &crate::config::Ajustes) -> Comprobacion {
-    let configuradas = crate::taller::leer(ajustes)
-        .map(|t| crate::overflow::colab_cli::sesiones_desde(&t.overflow.trabajadores))
-        .unwrap_or_default();
-    let vivas = crate::overflow::colab_cli::nombres_sesiones_vivas(ajustes);
-    let (ok, detalle) = match &vivas {
-        None => (false, "no se pudo listar `colab sessions` en dev66".to_owned()),
-        Some(lista) => {
-            let n_vivas = configuradas.iter().filter(|c| lista.contains(c)).count();
-            (n_vivas > 0, detalle_sesiones(&configuradas, lista))
-        }
-    };
-    Comprobacion { nombre: "colab_sesiones".into(), ok, detalle }
-}
-
-/// SG-132: configuradas sin sesion viva (puro, para su prueba).
-fn sesiones_faltantes(configuradas: &[String], vivas: &[String]) -> Vec<String> {
-    configuradas.iter().filter(|c| !vivas.contains(c)).cloned().collect()
-}
-
-/// V5: el aviso dice que sesiones configuradas no estan vivas, no que falten en la config.
-fn detalle_sesiones(configuradas: &[String], vivas: &[String]) -> String {
-    let faltan = sesiones_faltantes(configuradas, vivas);
-    let n_vivas = configuradas.iter().filter(|c| vivas.contains(c)).count();
-    format!("{n_vivas}/{} sesiones vivas; sin sesión viva: {}", configuradas.len(), if faltan.is_empty() { "ninguna".to_owned() } else { faltan.join(", ") })
+/// V8: usa la caché remota si está vigente; si no, consulta el taller y la renueva.
+fn remotas_o_cache(ajustes: &crate::config::Ajustes, vivo: bool) -> Result<Vec<Comprobacion>> {
+    if !vivo {
+        if let Some(cache) = leer_cache_doctor() { return Ok(cache); }
+    }
+    let (remotas, sesiones) = std::thread::scope(|s| {
+        let remoto = s.spawn(|| informe_remoto(&ajustes.host, &crate::config::umbrales_disco()));
+        let sesiones = comprobar_colab_sesiones(ajustes);
+        let remotas = remoto.join().unwrap_or_else(|_| Err(anyhow::anyhow!("hilo de informe remoto abortado")));
+        (remotas, sesiones)
+    });
+    let mut remotas = remotas?;
+    remotas.push(sesiones);
+    guardar_cache_doctor(&remotas);
+    Ok(remotas)
 }
 
 fn comprobar_config() -> Comprobacion {
@@ -385,20 +368,6 @@ mod pruebas {
     }
 
     /// SG-127: duplicados pesados se nombran; el lock limpio calla.
-    /// SG-132: faltan las configuradas que no estan vivas; ninguna si estan todas.
-    #[test]
-    fn sg132_sesiones_faltantes() {
-        let cfg = vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned(), "taller-cpu-3".to_owned()];
-        let vivas = vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned()];
-        assert_eq!(super::sesiones_faltantes(&cfg, &vivas), vec!["taller-cpu-3".to_owned()]);
-        assert!(super::sesiones_faltantes(&cfg, &cfg).is_empty());
-        let detalle = super::detalle_sesiones(&cfg, &vivas);
-        assert!(detalle.contains("2/3 sesiones vivas"), "{detalle}");
-        assert!(detalle.contains("sin sesión viva: taller-cpu-3"), "{detalle}");
-        assert!(!detalle.contains("faltan en config"), "{detalle}");
-    }
-
-
     #[test]
     fn sg127_duplicados_pesados_del_lock() {
         let lock = "[[package]]\nname = \"syn\"\nversion = \"1.0.0\"\n[[package]]\nname = \"syn\"\nversion = \"2.0.0\"\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\n[[package]]\nname = \"serde\"\nversion = \"1.0.1\"\n";

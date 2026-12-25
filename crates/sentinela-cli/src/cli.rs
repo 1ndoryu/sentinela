@@ -152,6 +152,9 @@ pub enum Comando {
     Doctor {
         #[arg(long)]
         json: bool,
+        /// Ignora la caché remota de 60 s y consulta el taller ahora.
+        #[arg(long)]
+        vivo: bool,
     },
     /// Problemas de protocolo de un proyecto: roadmap, git, excepciones y target.
     Problemas {

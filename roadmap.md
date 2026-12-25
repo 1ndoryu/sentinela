@@ -41,7 +41,7 @@
 
 ## Pendientes
 
-- (ninguno fuera del bucle; cola viva priorizada en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md) §4)
+- [ ] `V8` — **`doctor` con caché remota acotada (T-P1).** Cachear 60 s las comprobaciones remotas (`informe_remoto` + `colab_sesiones`) en `estado/doctor-remoto.json`, con `--vivo` para saltar la caché; medir 3 corridas y mantener la salida. · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: alta · urgencia: normal
 
 ## Bloqueos
 

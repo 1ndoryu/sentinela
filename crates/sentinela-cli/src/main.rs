@@ -64,7 +64,7 @@ fn comando(cli: Cli) -> i32 {
         Comando::DocsSync { host } => mando::instalar::docs_sync(host),
         Comando::Ignore { id, motivo } => uno(sentinela_taller::proyectos::ignorar(&id, &motivo)),
         Comando::Unignore { id } => uno(sentinela_taller::proyectos::designorar(&id)),
-        Comando::Doctor { json } => sentinela_taller::diagnostico::doctor(json),
+        Comando::Doctor { json, vivo } => sentinela_taller::diagnostico::doctor(json, vivo),
         Comando::Problemas { proyecto, json, area } => {
             sentinela_taller::diagnostico::problemas(proyecto.as_deref(), json, area.as_deref())
         }
