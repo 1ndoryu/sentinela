@@ -37,11 +37,11 @@
 
 ## Siguiente bloque
 
-- Hito de contraste `V9` en curso: `bench-v1`, `bench-competidores` (`C1..C4` parcial) y auditoría de flujo; después abrir `V10` en `portabilidad-open-source` (`P2`) o `taller-y-rendimiento` (`T-P1`: `colab-gpu < 40 s`) (§4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md)).
+- Sin vuelta abierta (`V9` cerró el hito de contraste con `bench-v1`, `bench-competidores` parcial y auditoría); siguiente `V10` en `portabilidad-open-source` (`P2`: canario público con `alcance`/`check --all`) o `taller-y-rendimiento` (`T-P1`: `colab-gpu < 40 s`) (§4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md)).
 
 ## Pendientes
 
-- [ ] `V9` — **Hito de contraste (`bench-v1` + `bench-competidores` + auditoría).** Medir `L1..L6`, `C1..C4` con `ast-grep`/`ruff` y documentar ausentes; actualizar umbrales y cola viva. · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: alta · urgencia: normal
+- (ninguno fuera del bucle; cola viva priorizada en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md) §4)
 
 ## Bloqueos
 
