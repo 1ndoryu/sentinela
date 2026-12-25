@@ -40,10 +40,6 @@ Auditoría 2026-12-24: pool Colab con 2 sesiones activas y 4 configuradas sin se
 ## Pendientes
 
 - [ ] `SG-157` — **Soporte `run --colab-gpu` (T4) y sesión `taller-gpu` con auto-apagado 20 min.** Añadir trabajador `colab-gpu` (`tipo = "colab-gpu"`, `gpu = "T4"`), flag `--colab-gpu` en `run`, creación `colab new -s taller-gpu --gpu T4`, exclusión del enrutado normal de `cargo` y vigilancia con umbral de 20 min. Hecho cuando `sentinela run --colab-gpu -- python3 -c "import torch; print(torch.cuda.is_available())"` devuelva `True` en `< 30 s` de arranque, con pruebas y gate verdes. · prioridad: alta · urgencia: inmediata
-- [ ] `SG-158` — **`sentinela ruta`: separar `colab-gpu` del enrutado normal y darle rol explícito.** Ordenar trabajadores normales antes que la GPU, calcular `primero_ov` solo con normales y devolver `run --colab-gpu (T4)` en `rol_de`. Hecho cuando `ruta` no muestre `colab-gpu` en `overflow (...)` ni en `--release`/`xwin`, con prueba `sg158_ruta_no_mete_colab_gpu_en_overflow_normal`. · prioridad: media · urgencia: normal
-- [ ] `SG-159` — **`causa_en_cola`: ignorar líneas sin alfanuméricos.** Exigir al menos un alfanumérico en `util` para que `]` no sea causa. Hecho cuando `causa_en_cola("]\n") == "sin-salida"` y `causa_en_cola("error real\n]\n") == "error real"`, con prueba `sg159_causa_ignora_lineas_sin_alfanumericos`. · prioridad: baja · urgencia: normal
-- [ ] `SG-160` — **`run --colab-gpu`: etiquetar el slot como `cmd=colab-gpu`.** Usar `etiqueta_slot(gpu)` en `Slot::tomar_con_dueno` para que `ruta` muestre `cmd=colab-gpu`. Hecho con prueba `sg160_slot_gpu_se_etiqueta_colab_gpu` y `ruta` en vivo. · prioridad: baja · urgencia: normal
-- [ ] `SG-161` — **`transmitir`: conservar stderr en la cola y en la salida.** Drenar stderr en un hilo, imprimirlo y añadirlo a la cola de `transmitir` (SG-135 solo lo hizo en `transmitir_a_fichero`). Hecho con prueba `sg161_transmitir_conserva_stderr` y `run --colab`/`colab status` sin regresiones. · prioridad: media · urgencia: normal
 
 ## Bloqueos
 
@@ -55,7 +51,7 @@ Auditoría 2026-12-24: pool Colab con 2 sesiones activas y 4 configuradas sin se
 
 ## Planes activos
 
-- [Plan auditoría de taller — cuarta pasada (2026-12-24)](Agente/planes/plan-auditoria-taller-2026-12-24-d.md)
+- (ninguno)
 
 
 
