@@ -37,11 +37,11 @@
 
 ## Siguiente bloque
 
-- Sin vuelta abierta (`V5` corrigió el aviso `colab_sesiones`, `V6` compactó `ruta` y `V7` fijó el canario público cero-config); en `V8` toca **aceleración del taller (`T-P1`: `doctor` `< 3 s` con caché acotada o `colab-gpu` `< 40 s`)** y después el hito de contraste `bench-v2`/`C1..C5` o `portabilidad-open-source` (`P2`/`P3`) (§4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md)).
+- Sin vuelta abierta (`V8` cerró `doctor` en `2,17 s` con caché remota de 60 s y `--vivo`); próximo hito de contraste `bench-v2`/`C1..C5` o `portabilidad-open-source` (`P2`/`P3`) (§4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md)).
 
 ## Pendientes
 
-- [ ] `V8` — **`doctor` con caché remota acotada (T-P1).** Cachear 60 s las comprobaciones remotas (`informe_remoto` + `colab_sesiones`) en `estado/doctor-remoto.json`, con `--vivo` para saltar la caché; medir 3 corridas y mantener la salida. · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: alta · urgencia: normal
+- (ninguno fuera del bucle; cola viva priorizada en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md) §4)
 
 ## Bloqueos
 
