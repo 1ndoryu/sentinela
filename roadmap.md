@@ -37,11 +37,11 @@
 
 ## Siguiente bloque
 
-- `V11` en curso: `integracion-glory-harness` (`P4` parte 1: `analizar_archivos_en_memoria` + `formatear_para_agente` en `sentinela-core`, medido `< 5 ms` por archivo); después `evaluar_comando_portatil` o `colab-gpu < 40 s` (§4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md)).
+- Sin vuelta abierta (`V11` cerró la API en memoria de `sentinela-core`); siguiente `V12` en `integracion-glory-harness` (`P4` parte 2: `evaluar_comando_portatil` + enganche configurable) o `taller-y-rendimiento` (`T-P1`: `colab-gpu < 40 s`) (§4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md)).
 
 ## Pendientes
 
-- [ ] `V11` — **API en memoria en `sentinela-core` (P4 parte 1).** Exponer `analizar_archivos_en_memoria` y `formatear_para_agente(max_tokens)` sin I/O de taller, con prueba de hallazgos y medición `< 5 ms` por archivo. · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: alta · urgencia: normal
+- (ninguno fuera del bucle; cola viva priorizada en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md) §4)
 
 ## Bloqueos
 
