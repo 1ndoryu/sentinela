@@ -29,11 +29,11 @@
 
 ## Siguiente bloque
 
-- `V1` — Corregir los falsos bloqueos de la guardia detectados en `V0` (`sentinela run --colab -- npm/npx …` y `sentinela leer … --tail 40`) con pruebas positivas/negativas y canario local.
+- `V1` — Hacer que `sentinela docs-sync` descubra y copie todas las skills instaladas en `~/.agents/skills` (sin cachés ni artefactos), con prueba de descubrimiento y sincronización real.
 
 ## Pendientes
 
-- [ ] `V1` — **Eliminar falsos bloqueos de guardia en `run --colab` y `sentinela leer --tail`.** Evidencia `V0`: `25/175` bloqueos en 7 días (`14` de `sentinela run --colab -- npm/npx` y `11` de `sentinela leer --tail`). Permitir pesados dentro de `sentinela run --colab` y no confundir `sentinela leer` con `Get-Content`; añadir pruebas positivas/negativas y verificar la batería de `guardia comprobar` (8/8) más los casos nuevos. · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: alta · urgencia: inmediata
+- [ ] `V1` — **`docs-sync` para todas las skills instaladas.** `V0` detectó que `archivos_docs_sync` tiene lista fija (`sentinela` y `auditar-flujo-taller`) y deja fuera `bucle-mejora`, `auditar-sonido`, etc. Descubrir dinámicamente `~/.agents/skills/*` excluyendo `__pycache__`, `.pyc`, `.git`, `node_modules` y `target`; actualizar prueba y verificar `sentinela docs-sync` real. · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: alta · urgencia: inmediata
 
 ## Bloqueos
 
