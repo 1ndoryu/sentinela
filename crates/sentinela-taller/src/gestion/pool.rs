@@ -183,15 +183,8 @@ pub fn ruta(proyecto: Option<&str>, vivo: bool) -> i32 {
         println!("  {}. {:<10}: {res}{slot_txt}{ultimo_txt}{cd_txt} | para {}", idx + 3, w.id, rol_de(&w.tipo));
     }
     println!("  +. Sengi CI  : runner GitHub Actions | para .exe (`build-exe.yml`) y deploy (`coolify-manager`)");
-    println!("enrutado por intencion:");
     let motor_check = if local_ok { format!("{} local", lr.letra) } else if ov.activo && !con_bd { format!("66 -> overflow ({primero_ov})") } else { "66".into() };
-    println!("  sentinela cargo check|clippy|test <filtro> -> {motor_check}");
-    println!("  sentinela check | sentinela test | close   -> sello en 66 (etapas sin BD pueden correr en el pool, SG-90)");
-    println!("  cargo --release / --ignored / target frio  -> {primero_ov} -> Freestyle -> Instabox -> 66");
-    println!("  cargo xwin (arbol local)                   -> {primero_ov} (8 vCPU) -> 66 xwin");
-    println!("  sentinela app / build-exe.yml              -> Sengi Basic 8 / 66 xwin");
-    println!("  coolify-manager deploy-service             -> Sengi Basic + GHCR (pull 5s en 66)");
-    println!("  auditoria / refrescar saldos en vivo       -> sentinela uso --motores | sentinela ruta --vivo");
+    println!("enrutado: cargo check|clippy|test -> {motor_check} | check|test|close -> 66 | release/--ignored -> {primero_ov}->Freestyle->Instabox->66 | xwin -> {primero_ov}->66 | app/build-exe -> Sengi | deploy -> Sengi+GHCR | saldos -> uso --motores|ruta --vivo");
     0
 }
 
