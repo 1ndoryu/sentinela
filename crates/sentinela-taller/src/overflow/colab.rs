@@ -40,7 +40,7 @@ pub(crate) fn ejecutar_en_colab(
         .unwrap_or_else(|| plan.id.clone());
     let script = script_dev66(&ctx.ajustes.dir_remoto, &dir_local, hermanas, exclusiones, w, plan, timeout_s, stall_efectivo(plan.stall_s, stall_cfg));
     let mut cmd = ssh_taller(&ctx.ajustes.host);
-    cmd.arg(format!("bash -lc {} 2>&1", cita(&script)));
+    cmd.arg(format!("bash -lc {}", cita(&script)));
     let (codigo, cola) = super::transmitir(cmd)?;
     super::creditos::guardar_colab_si_presente(&cola);
     let total_s = inicio.elapsed().as_secs();
@@ -185,7 +185,7 @@ fn correr_run_en_colab_int(
     let dest = DestinoColab { dir_remoto: &ctx.ajustes.dir_remoto, id, dir_local: &dir_local, hermanas: &hermanas, exclusiones: &excl, servir_ref: servir_ref_en_run(&excl) };
     let script = script_dev66_con(&dest, &colab_w, &remoto, timeout_s, stall_efectivo(None, ctx.taller.overflow.stall_s));
     let mut cmd = ssh_taller(&ctx.ajustes.host);
-    cmd.arg(format!("bash -lc {} 2>&1", cita(&script)));
+    cmd.arg(format!("bash -lc {}", cita(&script)));
     let inicio = Instant::now();
     eprintln!("[sentinela -> {} (colab) | run --colab | 0 bytes SSD]", colab_w.id);
     let mut linea_max_salida = 0usize;

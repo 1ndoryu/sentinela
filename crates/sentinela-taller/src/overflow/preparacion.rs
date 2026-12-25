@@ -8,6 +8,7 @@ pub(super) fn es_ruido_celda(l: &str) -> bool {
     if t.contains("__SENTINELA_COLAB_STALL__") { return false; }
     t.contains("__SENTINELA_COLAB_")
         || t.starts_with("[colab]")
+        || t.starts_with("colab:")
         || t.starts_with("[colab-prep]")
         || t.starts_with("[sentinela ->")
         || t.starts_with("Current balance:")
@@ -97,6 +98,8 @@ mod pruebas {
         let con_error = "error[E0308]: mismatched types\n__SENTINELA_COLAB_RC__=101\n[colab] celda en curso";
         assert_eq!(causa_en_cola(con_error), "error[E0308]: mismatched types");
         assert!(causa_en_cola("__SENTINELA_COLAB_STALL__=1 sin salida en 240s").contains("STALL"));
+        assert!(super::es_ruido_celda("colab: reconectando websocket (reintento 1/1)..."));
+        assert!(super::es_ruido_celda("[colab] celda en curso en 'taller-gpu': 15s sin salida nueva"));
     }
 
 
