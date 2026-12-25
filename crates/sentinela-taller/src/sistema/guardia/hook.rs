@@ -337,10 +337,6 @@ fn bloqueo_en_payload_con(texto: &str, prof: u8, permitir_find: bool) -> Option<
         if primero == "tmux" && resto.get(1).is_some_and(|t| t.to_ascii_lowercase().starts_with("new")) {
             return bloq("prohibido desacoplar trabajo en la 66 con `tmux new-session`", "sentinela cargo <args> o sentinela run --colab -- <comando>; para servidores, sentinela up");
         }
-        let decodifica = resto.iter().skip(1).any(|t| {
-            let b = t.to_ascii_lowercase();
-            b == "--decode" || (b.starts_with("-d") && !b.starts_with("--"))
-        });
         // SG-85: `find` sin acotar recorre la réplica entera bajo cm-heavy; se acota con rutas concretas.
         if primero == "find" && !permitir_find && !find_acotado(resto) {
             return bloq("`find` sin acotar dentro de sentinela run", "acota la búsqueda (ruta concreta) o usa `rg --files <ruta>`");
@@ -356,13 +352,13 @@ fn bloqueo_en_payload_con(texto: &str, prof: u8, permitir_find: bool) -> Option<
         if escribe_sensible {
             return bloq("escritura en ruta sensible (~/.local/bin, ~/.config) dentro de sentinela run", "instala con el flujo previsto (sentinela app/self-install o coolify-manager)");
         }
-        // SG-134: decodificar con salida a archivo es trabajo legitimo (no vuelca a la salida);
-        // decodificar a pantalla o codificar dentro de run sigue bloqueado (con o sin espacios
-        // tras `>`: `>out.bin` y `> out.bin` cuentan igual).
+        // SG-134/SG-166: base64 con salida a archivo es trabajo legitimo (no vuelca a la salida);
+        // sin redireccion sigue bloqueado (con o sin espacios tras `>`: `>out.bin` y `> out.bin`
+        // cuentan igual). Codificar a archivo es la via de la bajada por trozos de build-web.
         if primero == "base64" {
             let redirige = resto.iter().any(|t| t == ">" || t == ">>" || (t.starts_with('>') && t.chars().nth(1).is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '/' | '\\' | '-' | '_' | '$' | '~'))));
-            if !(decodifica && redirige) {
-                return bloq("base64 dentro de sentinela run sin salida a archivo", "decodifica con `> archivo`, o usa `sentinela run --out` / `sentinela leer`");
+            if !redirige {
+                return bloq("base64 dentro de sentinela run sin salida a archivo", "redirige a archivo (`> archivo.b64`), o usa `sentinela run --out` / `sentinela leer`");
             }
         }
         if prof < 2 {

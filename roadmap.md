@@ -33,7 +33,7 @@
 
 ## Pendientes
 
-- [ ] `SG-166` — **Recuperación de artefactos corrupta en `build-web` (fiabilidad-transporte).** Evidencia 2026-12-25 (Réplica, wasm release 537 387 B, sha256 `8f1320ef…60d2`): la compilación en Colab `taller-cpu` termina `RC=0`, pero la recuperación falla dos veces seguidas con `[build-web] el artefacto recuperado no es wasm` y deja el artefacto viejo en `dist-web` sin publicar el nuevo; la extracción manual por trozos choca además con la guardia SG-134 (base64 en `sentinela run`, incluso con `--out`), `xxd` ausente en la sesión y `run --colab` con timeouts de 300 s. Impacto: recargar un VST web en el taller exige rodeos manuales de >25 min por artefacto. Hecho cuando la bajada sea verificada por trozos (sha256 por trozo + reintento del trozo malo, nunca todo-o-nada) o ensamblando en remoto (enlace con `SG-142` P2), y un fallo de recuperación pare el build con error claro en vez de dejar el artefacto anterior. Candidatos del bucle: [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md) §4.
+- (ninguno abierto; ver candidatos en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md) §4)
 
 ## Bloqueos
 

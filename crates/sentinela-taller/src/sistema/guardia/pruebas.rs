@@ -379,8 +379,8 @@ fn sg96_sugerencias_sin_circulos_y_consultas() {
     assert_eq!(hook_claude_con("sentinela run --colab -- find . -name '*.log'", &bloqueo), 0);
 }
 
-/// SG-134: decode a archivo pasa en run; encode (con o sin espacio tras >) y cat/Get-Content
-/// sin cota o de archivo grande bloquean igual dentro y fuera de run.
+/// SG-134/SG-166: base64 con salida a archivo (decode o encode) pasa en run; sin redireccion
+/// y cat/Get-Content sin cota o de archivo grande bloquean igual dentro y fuera de run.
 #[test]
 fn sg134_base64_getcontent_cat_afinados() {
     let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };
@@ -388,12 +388,14 @@ fn sg134_base64_getcontent_cat_afinados() {
         "sentinela run -- bash -c \"base64 -d big.b64 > out.bin\"",
         "sentinela run -- bash -c \"base64 -d big.b64 >out.bin\"",
         "sentinela run --colab -- base64 -d big.b64 > out.bin",
+        "sentinela run -- bash -c \"base64 -w0 big.txt > big.b64\"",
+        "sentinela run -- bash -c \"base64 big.txt >big.b64\"",
     ] {
         assert_eq!(hook_claude_con(cmd, &bloqueo), 0, "falso positivo en: {cmd}");
     }
     for cmd in [
-        "sentinela run -- bash -c \"base64 big.txt > big.b64\"",
-        "sentinela run -- bash -c \"base64 big.txt >big.b64\"",
+        "sentinela run -- bash -c \"base64 big.txt\"",
+        "sentinela run -- bash -c \"base64 -w0 big.txt\"",
         "sentinela run -- bash -c \"base64 -d big.b64\"",
     ] {
         assert_eq!(hook_claude_con(cmd, &bloqueo), 2, "debio bloquear: {cmd}");
