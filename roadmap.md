@@ -37,11 +37,11 @@
 
 ## Siguiente bloque
 
-- `V10` en curso: `portabilidad-open-source` (`P2`: `check --all` y `alcance` sin config caen a análisis local en vez de fallar); después `taller-y-rendimiento` (`T-P1`: `colab-gpu < 40 s`) o `integracion-glory-harness` (`P4`) (§4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md)).
+- Sin vuelta abierta (`V10` cerró el canario público con `check --all`/`alcance` sin config); siguiente `V11` en `taller-y-rendimiento` (`T-P1`: `colab-gpu < 40 s`) o `integracion-glory-harness` (`P4`: API en memoria) (§4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md)).
 
 ## Pendientes
 
-- [ ] `V10` — **Canario público cero-config con `check --all` y `alcance` (P2).** Si falta `config.toml`, `check`/`check --all` deben analizar localmente en vez de fallar; ampliar `publico_sin_config_no_exige_taller` con repo git. · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: alta · urgencia: normal
+- (ninguno fuera del bucle; cola viva priorizada en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md) §4)
 
 ## Bloqueos
 
