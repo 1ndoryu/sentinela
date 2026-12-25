@@ -1,0 +1,27 @@
+id: rust-unwrap
+language: Rust
+severity: warning
+message: unwrap en produccion
+rule:
+  pattern: $X.unwrap()
+---
+id: ts-console
+language: TypeScript
+severity: warning
+message: console.log en produccion
+rule:
+  pattern: console.log($$$ARGS)
+---
+id: ts-eval
+language: TypeScript
+severity: error
+message: eval con texto dinamico
+rule:
+  pattern: eval($$$ARGS)
+---
+id: py-shell
+language: Python
+severity: warning
+message: subprocess con shell
+rule:
+  pattern: subprocess.check_output($$$ARGS)
