@@ -29,12 +29,11 @@
 
 ## Siguiente bloque
 
-- `V0` — Congelar la línea base real en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md) (latencias `bench-v1`, foto de logs de 7 días y batería `guardia comprobar`) y entrar en vueltas cortas `V1, V2, …` atacando la cola viva (`docs-sync` para todas las skills, tiempo de arranque `taller-gpu`, `Cargo.lock` duplicados).
+- `V1` — Corregir los falsos bloqueos de la guardia detectados en `V0` (`sentinela run --colab -- npm/npx …` y `sentinela leer … --tail 40`) con pruebas positivas/negativas y canario local.
 
 ## Pendientes
 
-- [ ] `V0` — **Congelar línea base del bucle de `sentinela` y script reproducible de `canario-v1`/`bench-v1`.** Medir los 6 escenarios de latencia (mediana de 3), foto de telemetría real (7 días), batería de `sentinela guardia comprobar` y suite completa sobre `HEAD` (`281d250`), rellenando §1 y §3 de `Agente/documentacion/bucle-sentinela-2026-12-25.md`. Hecho cuando `V0` tenga todas las celdas con dato medido y `canario-v1` corra en `<= 45 s` a coste `0`.
-  · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: alta · urgencia: inmediata
+- [ ] `V1` — **Eliminar falsos bloqueos de guardia en `run --colab` y `sentinela leer --tail`.** Evidencia `V0`: `25/175` bloqueos en 7 días (`14` de `sentinela run --colab -- npm/npx` y `11` de `sentinela leer --tail`). Permitir pesados dentro de `sentinela run --colab` y no confundir `sentinela leer` con `Get-Content`; añadir pruebas positivas/negativas y verificar la batería de `guardia comprobar` (8/8) más los casos nuevos. · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: alta · urgencia: inmediata
 
 ## Bloqueos
 
