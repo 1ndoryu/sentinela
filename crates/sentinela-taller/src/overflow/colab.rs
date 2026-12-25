@@ -336,15 +336,15 @@ fn celda_preambulo(seguro: &str, jobs: u64, xwin_setup: &str, sqlx: &str) -> Str
                     CARGO_TARGET_DIR=/content/target/{seguro} TMPDIR=/tmp RUSTC_WRAPPER= CARGO_BUILD_JOBS={jobs} \
                     NO_COLOR=1 CARGO_TERM_PROGRESS_WHEN=never CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_INCREMENTAL=0; \
              {bootstrap}\
-             echo \"[colab-prep] xwin/sqlx\"; {xwin_setup}{sqlx}"
+             echo \"[colab-prep] xwin/sqlx\" >&2; {xwin_setup}{sqlx}"
         , bootstrap = celda_bootstrap()
     )
 }
 
 fn celda_bootstrap() -> String {
-             "echo \"[colab-prep] base\"; \
-             echo \"[colab-prep] node\"; if [ ! -x /content/node22/bin/node ] && ! command -v node >/dev/null 2>&1; then mkdir -p /content/node22; curl -sL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.gz -o /tmp/node22.tar.gz && echo \"9d942932535988091034dc94cc5f42b6dc8784d6366df3a36c4c9ccb3996f0c2  /tmp/node22.tar.gz\" | sha256sum -c - >/dev/null && tar -xzf /tmp/node22.tar.gz -C /content/node22 --strip-components=1; fi; \
-             echo \"[colab-prep] rustup\"; if [ ! -x /content/cargo/bin/cargo ]; then \
+             "echo \"[colab-prep] base\" >&2; \
+             echo \"[colab-prep] node\" >&2; if [ ! -x /content/node22/bin/node ] && ! command -v node >/dev/null 2>&1; then mkdir -p /content/node22; curl -sL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.gz -o /tmp/node22.tar.gz && echo \"9d942932535988091034dc94cc5f42b6dc8784d6366df3a36c4c9ccb3996f0c2  /tmp/node22.tar.gz\" | sha256sum -c - >/dev/null && tar -xzf /tmp/node22.tar.gz -C /content/node22 --strip-components=1; fi; \
+             echo \"[colab-prep] rustup\" >&2; if [ ! -x /content/cargo/bin/cargo ]; then \
                if [ -f /content/drive/MyDrive/sentinela-colab/cargo-cache.tar ]; then \
                  tar -xf /content/drive/MyDrive/sentinela-colab/cargo-cache.tar -C /content >/dev/null 2>&1 || true; \
                fi; \
@@ -356,10 +356,10 @@ fn celda_bootstrap() -> String {
 
 fn celda_cierre(dir: &str, cmd_linea: &str) -> String {
     format!(
-             "echo \"[colab-prep] src\"; SHA_R=$(sha256sum /content/src.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$SHA_R\" ] && [ -f \"/content/.sentinela-src-$SHA_R.ok\" ] && [ -d \"/content/ws/{dir}\" ]; then echo \"__SENTINELA_COLAB_SRC_CACHE__=1\"; else rm -rf /content/ws/{dir}; tar -xzf /content/src.tar.gz -C /content/ws && touch \"/content/.sentinela-src-$SHA_R.ok\"; fi; \
-             echo \"[colab-prep] ref\"; if [ -f /content/ref.tar.gz ]; then RSHA_R=$(sha256sum /content/ref.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$RSHA_R\" ] && {{ [ ! -f \"/content/.sentinela-ref-$RSHA_R.ok\" ] || [ ! -d \"/content/ws/{dir}/ref\" ]; }}; then rm -rf /content/ws/{dir}/ref; tar -xzf /content/ref.tar.gz -C /content/ws && touch \"/content/.sentinela-ref-$RSHA_R.ok\" && echo \"__SENTINELA_COLAB_REF_EXTRACT__=1\"; fi; fi; \
-             echo \"__SENTINELA_COLAB_GLIBC__=$(ldd --version 2>/dev/null | head -1)\"; \
-             echo \"[colab-prep] cmd\"; cd /content/ws/{dir} && {{ {cmd_linea} & CMD_PID=$!; ( while kill -0 $CMD_PID 2>/dev/null; do sleep 30; echo \"[colab] vivo: el comando sigue ($SECONDSs)\"; done ) & LATIDO=$!; wait $CMD_PID; RC=$?; kill $LATIDO 2>/dev/null; echo \"__SENTINELA_COLAB_RC__=$RC\"; }}"
+             "echo \"[colab-prep] src\" >&2; SHA_R=$(sha256sum /content/src.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$SHA_R\" ] && [ -f \"/content/.sentinela-src-$SHA_R.ok\" ] && [ -d \"/content/ws/{dir}\" ]; then echo \"__SENTINELA_COLAB_SRC_CACHE__=1\" >&2; else rm -rf /content/ws/{dir}; tar -xzf /content/src.tar.gz -C /content/ws && touch \"/content/.sentinela-src-$SHA_R.ok\"; fi; \
+             echo \"[colab-prep] ref\" >&2; if [ -f /content/ref.tar.gz ]; then RSHA_R=$(sha256sum /content/ref.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$RSHA_R\" ] && {{ [ ! -f \"/content/.sentinela-ref-$RSHA_R.ok\" ] || [ ! -d \"/content/ws/{dir}/ref\" ]; }}; then rm -rf /content/ws/{dir}/ref; tar -xzf /content/ref.tar.gz -C /content/ws && touch \"/content/.sentinela-ref-$RSHA_R.ok\" && echo \"__SENTINELA_COLAB_REF_EXTRACT__=1\" >&2; fi; fi; \
+             echo \"__SENTINELA_COLAB_GLIBC__=$(ldd --version 2>/dev/null | head -1)\" >&2; \
+             echo \"[colab-prep] cmd\" >&2; cd /content/ws/{dir} && {{ : > /tmp/sentinela-out; rm -f /tmp/sentinela-rc; {{ {cmd_linea} 2>&1 | tee /tmp/sentinela-out; }} & CMD_PID=$!; ( while kill -0 $CMD_PID 2>/dev/null; do sleep 30; echo \"[colab] vivo: el comando sigue ($SECONDSs)\" >&2; done ) & LATIDO=$!; wait $CMD_PID; RC=$?; kill $LATIDO 2>/dev/null; echo \"$RC\" > /tmp/sentinela-rc; echo \"__SENTINELA_COLAB_RC__=$RC\" >&2; }}"
     )
 }
 

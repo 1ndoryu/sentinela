@@ -33,6 +33,10 @@
         let plantilla = include_str!("../../../../scripts/colab-dev66.sh");
         assert!(plantilla.contains("tail -c +$((EMIT+1)) \"$LOG\" 2>/dev/null | head -c $((TAM_N - EMIT)) || true"), "el streaming debe acotar a TAM_N y tolerar SIGPIPE: {plantilla}");
         assert!(plantilla.contains("tail -c +$((EMIT+1)) \"$LOG\" 2>/dev/null | head -c $((FINT - EMIT)) || true"), "el cierre debe acotar a FINT y tolerar SIGPIPE: {plantilla}");
+        assert!(plantilla.contains("colab download -s %%ses%% /tmp/sentinela-out"), "si se corta el websocket, la salida completa se recupera del fichero remoto: {plantilla}");
+        let celda = super::script_colab_shell("sentinela", "sentinela", 4, "", "", "echo ok");
+        assert!(celda.contains("tee /tmp/sentinela-out"), "la celda debe dejar copia remota de la salida: {celda}");
+        assert!(celda.contains("echo \"$RC\" > /tmp/sentinela-rc"), "la celda debe dejar el RC remoto: {celda}");
     }
 
     #[test]
