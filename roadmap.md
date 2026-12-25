@@ -37,7 +37,7 @@
 
 ## Siguiente bloque
 
-- Sin vuelta abierta (`V3` cerró `doctor` paralelo y `SG-166` cerró la recuperación de `build-web`); en `V4` conviene alternar con **`portabilidad-open-source` (`P1`: último hardcodeo de `sentinela-core` + licencia `MIT OR Apache-2.0`)** y volver en `V5` a **aceleración del taller (`T-P1`: bajar `colab-gpu` `< 40 s` o resolver esperas `>= 300 s` / tasa del pool)**, manteniendo ambos frentes avanzando en paralelo (§4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md)).
+- Sin vuelta abierta (`V4` cerró el núcleo limpio y la licencia `MIT OR Apache-2.0`); en `V5` toca **aceleración del taller (`T-P1`: bajar `colab-gpu` `< 40 s` o `doctor` `< 3 s`, o `T-P3`: tasa del pool y aviso `colab_sesiones`)** y después volver a `portabilidad-open-source` (`P2`) / `glory-harness` (§4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md)).
 
 ## Pendientes
 
