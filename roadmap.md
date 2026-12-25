@@ -37,7 +37,7 @@
 
 ## Siguiente bloque
 
-- Sin vuelta abierta (`V4` cerró el núcleo limpio y la licencia `MIT OR Apache-2.0`); en `V5` toca **aceleración del taller (`T-P1`: bajar `colab-gpu` `< 40 s` o `doctor` `< 3 s`, o `T-P3`: tasa del pool y aviso `colab_sesiones`)** y después volver a `portabilidad-open-source` (`P2`) / `glory-harness` (§4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md)).
+- Sin vuelta abierta (`V5` corrigió el aviso `colab_sesiones`, `V6` compactó `ruta` y `V7` fijó el canario público cero-config); en `V8` toca **aceleración del taller (`T-P1`: `doctor` `< 3 s` con caché acotada o `colab-gpu` `< 40 s`)** y después el hito de contraste `bench-v2`/`C1..C5` o `portabilidad-open-source` (`P2`/`P3`) (§4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md)).
 
 ## Pendientes
 
