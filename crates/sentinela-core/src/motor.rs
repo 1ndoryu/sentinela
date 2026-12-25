@@ -33,7 +33,7 @@ pub struct Resultado {
     pub archivos: u64,
     pub bytes: u64,
     /// Cuerpos de función de 20+ líneas, para las reglas que miran el árbol entero.
-    cuerpos: Vec<(String, usize, String)>,
+    pub(crate) cuerpos: Vec<(String, usize, String)>,
     /// Hallazgos callados por `sentinela.toml`; se informan para que la deuda sea visible.
     pub callados: usize,
     /// Rutas con cabecera de generado; no cuentan como archivos de una carpeta.
@@ -217,23 +217,29 @@ fn analizar_uno(raiz: &Path, archivo: &Descubierto, avisos: &std::sync::Mutex<Ve
         return r;
     }
     bytes.fetch_add(texto.len() as u64, Ordering::Relaxed);
-    let mut vista = Vista::nueva(Lenguaje::de(&archivo.absoluta), texto);
-    if modulos_test.contains(&archivo.ruta) { vista.marcar_test(); }
-    let estructura = vista.estructura(&archivo.ruta);
-    r.indice.sumar(&archivo.ruta, &vista);
-    if reglas::ui::es_tsx(&archivo.ruta) {
-        if let Some(hechos) = reglas::ui::indice::extraer(&archivo.ruta, &vista) {
+    analizar_texto(&archivo.ruta, texto, modulos_test)
+}
+
+/// Analiza un texto ya leído: reglas por archivo, índice y cuerpos para las reglas de árbol.
+pub(crate) fn analizar_texto(ruta: &str, texto: String, modulos_test: &std::collections::HashSet<String>) -> Resultado {
+    let mut r = Resultado::default();
+    let mut vista = Vista::nueva(Lenguaje::de(Path::new(ruta)), texto);
+    if modulos_test.contains(ruta) { vista.marcar_test(); }
+    let estructura = vista.estructura(ruta);
+    r.indice.sumar(ruta, &vista);
+    if reglas::ui::es_tsx(ruta) {
+        if let Some(hechos) = reglas::ui::indice::extraer(ruta, &vista) {
             r.ui.push(hechos);
         }
     }
     for f in &estructura.funciones {
         if f.lineas < LINEAS_PARA_DUPLICADO || estructura.en_test(f.linea) { continue; }
         let cuerpo = cuerpo_de(&vista, f);
-        r.cuerpos.push((archivo.ruta.clone(), f.linea, cuerpo));
+        r.cuerpos.push((ruta.to_owned(), f.linea, cuerpo));
     }
     for regla in reglas::TODAS {
         if regla.aplica(&vista) {
-            r.hallazgos.extend(regla.analizar(&archivo.ruta, &vista));
+            r.hallazgos.extend(regla.analizar(ruta, &vista));
         }
     }
     r.archivos = 1;
@@ -255,7 +261,7 @@ fn cuerpo_de(vista: &Vista, f: &crate::estructura::Funcion) -> String {
     lineas.get(desde..hasta).map_or_else(String::new, |t| t.join("\n"))
 }
 
-fn fusionar(mut a: Resultado, b: Resultado) -> Resultado {
+pub(crate) fn fusionar(mut a: Resultado, b: Resultado) -> Resultado {
     a.generados.extend(b.generados);
     a.hallazgos.extend(b.hallazgos);
     a.cuerpos.extend(b.cuerpos);
@@ -300,7 +306,7 @@ fn nombre_mod_declarado(linea: &str) -> Option<String> {
 }
 
 /// SG-118: nombres de modulo que un texto declara tras `#[cfg(test)]`, ya como rutas con carpeta.
-fn escanea_modulos_test(texto: &str, carpeta: &str, salida: &mut std::collections::HashSet<String>) {
+pub(crate) fn escanea_modulos_test(texto: &str, carpeta: &str, salida: &mut std::collections::HashSet<String>) {
     let lineas: Vec<&str> = texto.lines().collect();
     for (i, l) in lineas.iter().enumerate() {
         if !l.trim().starts_with("#[cfg(test)]") { continue; }

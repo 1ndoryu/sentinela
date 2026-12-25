@@ -12,9 +12,12 @@ pub mod excepciones;
 pub mod estructura;
 pub mod hallazgo;
 pub mod lenguaje;
+pub mod memoria;
 pub mod motor;
 pub mod regla;
 pub mod reglas;
 pub mod snippets;
 pub mod sugerencias;
 pub mod vista;
+
+pub use memoria::{analizar_archivos_en_memoria, formatear_para_agente};
