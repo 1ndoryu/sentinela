@@ -29,11 +29,11 @@
 
 ## Siguiente bloque
 
-- `V1` — Hacer que `sentinela docs-sync` descubra y copie todas las skills instaladas en `~/.agents/skills` (sin cachés ni artefactos), con prueba de descubrimiento y sincronización real.
+- `V2` — Compactar `sentinela uso --motores` agrupando las filas `github-actions-*` en una sola entrada para bajar la verbosidad de `T5` sin perder señal.
 
 ## Pendientes
 
-- [ ] `V1` — **`docs-sync` para todas las skills instaladas.** `V0` detectó que `archivos_docs_sync` tiene lista fija (`sentinela` y `auditar-flujo-taller`) y deja fuera `bucle-mejora`, `auditar-sonido`, etc. Descubrir dinámicamente `~/.agents/skills/*` excluyendo `__pycache__`, `.pyc`, `.git`, `node_modules` y `target`; actualizar prueba y verificar `sentinela docs-sync` real. · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: alta · urgencia: inmediata
+- [ ] `V2` — **Compactar `uso --motores` (T5).** `V0`: `7469 B/100` líneas, casi todas de `github-actions-<run_id>`; agrupar por prefijo `github-actions` sumando runs/ok/fallo/bytes/CU y conservando la mediana/p95 ponderada o representativa; añadir prueba y medir antes → después. · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: media · urgencia: normal
 
 ## Bloqueos
 
