@@ -30,3 +30,32 @@ fn help_lista_config() -> Result<(), Box<dyn Error>> {
     assert!(String::from_utf8_lossy(&salida.stdout).contains("config"));
     Ok(())
 }
+
+#[test]
+fn publico_sin_config_no_exige_taller() -> Result<(), Box<dyn Error>> {
+    let dir = std::env::temp_dir().join(format!("sentinela-publico-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")?;
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}\n")?;
+    let sin_config = dir.join("no-existe.toml");
+    let correr = |args: &[&str]| -> Result<std::process::Output, Box<dyn Error>> {
+        let mut c = bin()?;
+        c.args(args).current_dir(&dir).env("SENTINELA_CONFIG", &sin_config);
+        Ok(c.output()?)
+    };
+    assert!(correr(&["reglas"])?.status.success());
+    assert!(correr(&["explicar", "archivo-enorme"])?.status.success());
+    let check = correr(&["check"])?;
+    let texto = String::from_utf8_lossy(&check.stdout);
+    assert!(texto.contains("higiene-cargo"), "check: {texto}");
+    assert!(!texto.contains("no se pudo leer"), "check pidio config: {texto}");
+    let problemas = correr(&["problemas"])?;
+    let texto = String::from_utf8_lossy(&problemas.stdout);
+    assert!(texto.contains("roadmap"), "problemas: {texto}");
+    let guardia = correr(&["guardia", "comprobar", "sentinela run -- bash -c \"sleep 5\""])?;
+    let texto = format!("{}{}", String::from_utf8_lossy(&guardia.stdout), String::from_utf8_lossy(&guardia.stderr));
+    assert!(texto.contains("no se duerme"), "guardia: {texto}");
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
