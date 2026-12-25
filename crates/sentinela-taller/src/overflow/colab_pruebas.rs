@@ -31,8 +31,8 @@
     #[test]
     fn sg163_plantilla_acota_tail_a_tam() {
         let plantilla = include_str!("../../../../scripts/colab-dev66.sh");
-        assert!(plantilla.contains("tail -c +$((EMIT+1)) \"$LOG\" 2>/dev/null | head -c $((TAM_N - EMIT))"), "el streaming debe acotar a TAM_N para no duplicar: {plantilla}");
-        assert!(plantilla.contains("tail -c +$((EMIT+1)) \"$LOG\" 2>/dev/null | head -c $((FINT - EMIT))"), "el cierre debe acotar a FINT: {plantilla}");
+        assert!(plantilla.contains("tail -c +$((EMIT+1)) \"$LOG\" 2>/dev/null | head -c $((TAM_N - EMIT)) || true"), "el streaming debe acotar a TAM_N y tolerar SIGPIPE: {plantilla}");
+        assert!(plantilla.contains("tail -c +$((EMIT+1)) \"$LOG\" 2>/dev/null | head -c $((FINT - EMIT)) || true"), "el cierre debe acotar a FINT y tolerar SIGPIPE: {plantilla}");
     }
 
     #[test]
