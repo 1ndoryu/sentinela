@@ -17,6 +17,7 @@ mod lectura;
 mod mando;
 mod prueba;
 mod remoto;
+mod remoto_docs;
 
 /// SG-87: el vigía (infra, sin config) recibe las sesiones Colab configuradas por entorno.
 fn fijar_sesiones_colab_env() {

@@ -124,25 +124,6 @@ fn delegar_captura(host: &str, orden: &str, entrada: &[u8]) -> Option<std::proce
     hijo.wait_with_output().ok()
 }
 
-/// SG-62: archivos que `docs-sync` copia del portátil al taller: protocolos del área, skill
-/// `sentinela` y skill `auditar-flujo-taller` completa (mapa, plantilla, historial y script).
-fn archivos_docs_sync(area: &std::path::Path, casa: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
-    let area = area.canonicalize().unwrap_or_else(|_| area.to_path_buf());
-    let casa = casa.canonicalize().unwrap_or_else(|_| casa.to_path_buf());
-    let mut archivos: Vec<(std::path::PathBuf, String)> = Vec::new();
-    for nombre in ["AGENTS.md", "AGENTS-detalle.md", "AGENTS-entornos.md"] {
-        archivos.push((area.join(nombre), format!("$HOME/taller/{nombre}")));
-    }
-    let skills = casa.join(".agents").join("skills");
-    archivos.push((skills.join("sentinela").join("SKILL.md"), "$HOME/.agents/skills/sentinela/SKILL.md".to_owned()));
-    let audit = skills.join("auditar-flujo-taller");
-    let audit = audit.canonicalize().unwrap_or(audit);
-    for rel in ["SKILL.md", "historial.md", "informe-plantilla.md", "mapa.md", "scripts/historial.py"] {
-        archivos.push((audit.join(rel), format!("$HOME/.agents/skills/auditar-flujo-taller/{rel}")));
-    }
-    archivos
-}
-
 /// Copia los protocolos del área y las skills a la 66 por el canal stdin de siempre (nada de
 /// `scp` suelto), verificando el sha256 que devuelve el taller (SG-55, SG-62).
 pub fn docs_sync(host: &str, area: &std::path::Path, casa: &std::path::Path) -> i32 {
@@ -150,7 +131,7 @@ pub fn docs_sync(host: &str, area: &std::path::Path, casa: &std::path::Path) -> 
     let mut fallos = 0;
     let mut lote: Vec<(String, u64, String)> = Vec::new();
     let mut entradas: Vec<u8> = Vec::new();
-    for (local, dest) in archivos_docs_sync(&area, casa) {
+    for (local, dest) in crate::remoto_docs::archivos_docs_sync(&area, casa) {
         if !local.is_file() { continue; }
         let bytes = match std::fs::read(&local) {
             Ok(b) => b,
@@ -512,14 +493,7 @@ mod pruebas {
     }
 
     #[test]
-    fn docs_sync_incluye_la_skill_de_auditoria_y_el_sha_toma_el_primer_campo() {
-        let archivos = super::archivos_docs_sync(std::path::Path::new("/area"), std::path::Path::new("/casa"));
-        let destinos: Vec<&str> = archivos.iter().map(|(_, d)| d.as_str()).collect();
-        assert!(destinos.contains(&"$HOME/.agents/skills/sentinela/SKILL.md"));
-        assert!(destinos.contains(&"$HOME/.agents/skills/auditar-flujo-taller/SKILL.md"));
-        assert!(destinos.contains(&"$HOME/.agents/skills/auditar-flujo-taller/scripts/historial.py"));
-        assert!(destinos.contains(&"$HOME/taller/AGENTS-detalle.md"));
-        assert_eq!(archivos.len(), 3 + 1 + 5);
+    fn sha_de_fichero_sha256_toma_el_primer_campo() {
         assert_eq!(super::sha_de_fichero_sha256("abc123  sentinela.exe\n").as_deref(), Some("abc123"));
         assert_eq!(super::sha_de_fichero_sha256("  \n"), None);
     }
