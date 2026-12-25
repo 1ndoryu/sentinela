@@ -29,11 +29,11 @@
 
 ## Siguiente bloque
 
-- `V2` — Compactar `sentinela uso --motores` agrupando las filas `github-actions-*` en una sola entrada para bajar la verbosidad de `T5` sin perder señal.
+- Sin vuelta abierta; la próxima (`V3`) debe rotar a un eje distinto de `ergonomia-ia-y-tokens` (candidatos en §4 de la bitácora: `fiabilidad-transporte` T2, `cuota-y-telemetria` T3, `guardia-y-calidad` T4).
 
 ## Pendientes
 
-- [ ] `V2` — **Compactar `uso --motores` (T5).** `V0`: `7469 B/100` líneas, casi todas de `github-actions-<run_id>`; agrupar por prefijo `github-actions` sumando runs/ok/fallo/bytes/CU y conservando la mediana/p95 ponderada o representativa; añadir prueba y medir antes → después. · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: media · urgencia: normal
+- (ninguno abierto; ver candidatos en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md) §4)
 
 ## Bloqueos
 
