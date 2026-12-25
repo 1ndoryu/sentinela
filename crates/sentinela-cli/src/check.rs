@@ -324,9 +324,10 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     }
     let ajustes = match sentinela_taller::config::ajustes() {
         Ok(a) => a,
-        Err(e) => {
-            eprintln!("sentinela: {e}");
-            return 2;
+        Err(_) => {
+            let mut local = opciones.clone();
+            if !manifiesto.rutas.is_empty() { local.rutas = manifiesto.rutas.clone(); }
+            return analisis_local(&local);
         }
     };
     let replicas = format!("{}/{}", ajustes.dir_remoto.trim_end_matches('/'), manifiesto.proyecto);

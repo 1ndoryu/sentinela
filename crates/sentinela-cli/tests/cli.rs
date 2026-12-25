@@ -38,6 +38,16 @@ fn publico_sin_config_no_exige_taller() -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all(dir.join("src"))?;
     std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")?;
     std::fs::write(dir.join("src/main.rs"), "fn main() {}\n")?;
+    let git = |args: &[&str]| -> Result<(), Box<dyn Error>> {
+        let estado = Command::new("git").args(args).current_dir(&dir).status()?;
+        assert!(estado.success(), "git {args:?}");
+        Ok(())
+    };
+    git(&["init", "-q"])?;
+    git(&["config", "user.email", "test@example.com"])?;
+    git(&["config", "user.name", "test"])?;
+    git(&["add", "Cargo.toml", "src/main.rs"])?;
+    git(&["commit", "-qm", "init"])?;
     let sin_config = dir.join("no-existe.toml");
     let correr = |args: &[&str]| -> Result<std::process::Output, Box<dyn Error>> {
         let mut c = bin()?;
@@ -47,9 +57,17 @@ fn publico_sin_config_no_exige_taller() -> Result<(), Box<dyn Error>> {
     assert!(correr(&["reglas"])?.status.success());
     assert!(correr(&["explicar", "archivo-enorme"])?.status.success());
     let check = correr(&["check"])?;
-    let texto = String::from_utf8_lossy(&check.stdout);
-    assert!(texto.contains("higiene-cargo"), "check: {texto}");
+    let texto = format!("{}{}", String::from_utf8_lossy(&check.stdout), String::from_utf8_lossy(&check.stderr));
+    assert_ne!(check.status.code(), Some(2), "check pidio config: {texto}");
     assert!(!texto.contains("no se pudo leer"), "check pidio config: {texto}");
+    let alcance = correr(&["alcance"])?;
+    let texto = String::from_utf8_lossy(&alcance.stdout);
+    assert!(alcance.status.success(), "alcance: {texto}");
+    assert!(texto.contains("rama"), "alcance: {texto}");
+    let check_all = correr(&["check", "--all"])?;
+    let texto = format!("{}{}", String::from_utf8_lossy(&check_all.stdout), String::from_utf8_lossy(&check_all.stderr));
+    assert_ne!(check_all.status.code(), Some(2), "check --all pidio config: {texto}");
+    assert!(texto.contains("higiene-cargo"), "check --all: {texto}");
     let problemas = correr(&["problemas"])?;
     let texto = String::from_utf8_lossy(&problemas.stdout);
     assert!(texto.contains("roadmap"), "problemas: {texto}");
