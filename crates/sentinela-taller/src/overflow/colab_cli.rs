@@ -29,6 +29,33 @@ pub fn nombres_sesiones_vivas(ajustes: &crate::config::Ajustes) -> Option<Vec<St
     Some(extraer_nombres_sesiones(&salida.stdout))
 }
 
+/// SG-164: sesiones GPU vivas segun `colab sessions`; `None` si no se pudo consultar.
+fn sesiones_gpu_vivas(ajustes: &crate::config::Ajustes) -> Option<Vec<String>> {
+    let orden = format!("bash -lc {}", cita(&format!("{ENV_COLAB}; colab sessions 2>/dev/null")));
+    let salida = transporte::correr(&ajustes.host, &orden, &[], ajustes).ok()?;
+    Some(extraer_sesiones_gpu(&salida.stdout))
+}
+
+fn extraer_sesiones_gpu(texto: &str) -> Vec<String> {
+    let mut salida: Vec<String> = Vec::new();
+    for linea in texto.lines() {
+        let t = linea.trim();
+        let Some(resto) = t.strip_prefix('[') else { continue };
+        let Some((nombre, resto)) = resto.split_once(']') else { continue };
+        let nombre = nombre.trim();
+        if nombre.is_empty() || nombre.eq_ignore_ascii_case("colab") { continue; }
+        let baja = resto.to_ascii_lowercase();
+        let es_gpu = baja.contains("hardware: t4") || baja.contains("hardware: gpu") || baja.contains("variant: gpu");
+        if es_gpu && !salida.iter().any(|n| n == nombre) { salida.push(nombre.to_owned()); }
+    }
+    salida
+}
+
+/// SG-164: una sesion GPU viva que no es de las configuradas ocupa el unico slot GPU.
+fn gpu_ocupada_por_ajena(gpus: &[String], configuradas: &[TrabajadorOverflow]) -> Option<String> {
+    gpus.iter().find(|n| !configuradas.iter().any(|w| w.gpu.is_some() && w.maquina == **n)).cloned()
+}
+
 /// SG-131: extrae los nombres `[sesion]` de `colab sessions` (ignora los avisos `[colab]`).
 pub fn extraer_nombres_sesiones(texto: &str) -> Vec<String> {
     let mut salida: Vec<String> = Vec::new();
@@ -96,12 +123,30 @@ pub fn ejecutar_cli(accion: &str) -> i32 {
         eprintln!("sentinela colab: host '{}' no permitido", ajustes.host);
         return 2;
     }
+    let mut gpu_ocupada = false;
     let orden = match accion {
         "up" => {
             let sesiones = sesiones_config(&ajustes);
             let sesiones = if sesiones.is_empty() { vec![SESION_DEFECTO.to_owned()] } else { sesiones };
             let trabajadores = trabajadores_colab(&ajustes);
-            let acciones = acciones_crear(&trabajadores);
+            let dueno_gpu = if trabajadores.iter().any(|w| w.gpu.is_some()) {
+                sesiones_gpu_vivas(&ajustes).and_then(|gpus| gpu_ocupada_por_ajena(&gpus, &trabajadores))
+            } else { None };
+            if let Some(dueno) = &dueno_gpu {
+                let objetivo = trabajadores.iter().find(|w| w.gpu.is_some()).map(|w| w.maquina.as_str()).unwrap_or("taller-gpu");
+                eprintln!("sentinela colab up: slot GPU ocupado por '{dueno}' (Hardware: T4); no se crea '{objetivo}'");
+                gpu_ocupada = true;
+            }
+            let trabajadores_crear: Vec<TrabajadorOverflow> = trabajadores.iter()
+                .filter(|w| !(w.gpu.is_some() && dueno_gpu.is_some()))
+                .cloned().collect();
+            let acciones = if trabajadores.is_empty() {
+                acciones_crear(&[])
+            } else if trabajadores_crear.is_empty() {
+                String::new()
+            } else {
+                acciones_crear(&trabajadores_crear)
+            };
             format!(
                 "bash -lc {}",
                 cita(&format!(
@@ -135,7 +180,7 @@ pub fn ejecutar_cli(accion: &str) -> i32 {
         return transporte::correr_heredando(&ajustes, &orden).unwrap_or(1);
     };
     super::creditos::guardar_colab_si_presente(&cola);
-    codigo
+    if gpu_ocupada { 1 } else { codigo }
 }
 
 /// Sesiones a apagar en `colab stop`: las de la config o el pool histórico completo (SG-71 REV-13).
@@ -204,6 +249,17 @@ mod pruebas {
         let vivas = Some(vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned()]);
         assert!(hay_otro_worker_viable(&ws, &[], "colab-1", &vivas));
         assert!(!hay_otro_worker_viable(&ws, &["colab-2".to_owned()], "colab-1", &vivas), "colab-3 no vive: no es viable");
+    }
+
+    #[test]
+    fn sg164_gpu_ocupada_por_otra_sesion() {
+        let texto = "[stems] gpu-t4-s-usc1f2-uzny72ctmeis | Hardware: T4 | Shape: Standard | Variant: GPU\n[taller-cpu] m-hm | Hardware: CPU | Shape: High-RAM\n";
+        let gpus = extraer_sesiones_gpu(texto);
+        assert_eq!(gpus, vec!["stems".to_owned()]);
+        let cfg = vec![TrabajadorOverflow { tipo: "colab-gpu".into(), maquina: "taller-gpu".into(), gpu: Some("T4".into()), ..Default::default() }];
+        assert_eq!(gpu_ocupada_por_ajena(&gpus, &cfg), Some("stems".to_owned()));
+        let propia = vec![TrabajadorOverflow { tipo: "colab-gpu".into(), maquina: "stems".into(), gpu: Some("T4".into()), ..Default::default() }];
+        assert_eq!(gpu_ocupada_por_ajena(&gpus, &propia), None);
     }
 
     /// SG-143: el script de `colab stop` debe ser shell válido (una comilla suelta tras `done`

@@ -204,14 +204,7 @@ pub fn preparar(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas, rama: &str, modo: 
         anyhow::bail!("--sin-compilar pero {} no tiene publicados todos sus binarios en ~/taller/_bin: quita --sin-compilar para compilarlos", ficha.id);
     }
 
-    for sub in &ficha.dependencias {
-        let orden = comandos::orden_npm_ci(&rutas.dir_remoto, &rutas.dir_logs, sub, &ficha.id);
-        let t = Instant::now();
-        eprintln!("[up {}] npm ci ({sub})…", ficha.id);
-        let res = correr_largo(ctx, &orden, &format!("npm ci ({sub})"));
-        registrar_paso(&ficha.id, "npm-ci", t.elapsed().as_secs(), res.is_ok());
-        res?;
-    }
+    asegurar_dependencias(ctx, ficha, rutas)?;
 
     // Front y precompilado en solape: dos ssh concurrentes, publicación solo al terminar ambos.
     let debe_front = modo == Modo::Build && !saltar_front;
@@ -408,11 +401,26 @@ fn publicar_botones(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas, raiz: &Path, m
     Ok(salida)
 }
 
+/// SG-162: `npm ci` idempotente por sha256 del lock antes de cualquier build del front; el
+/// camino ya-arriba no pasa por `preparar` y antes construía con dependencias viejas.
+fn asegurar_dependencias(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas) -> anyhow::Result<()> {
+    for sub in &ficha.dependencias {
+        let orden = comandos::orden_npm_ci(&rutas.dir_remoto, &rutas.dir_logs, sub, &ficha.id);
+        let t = Instant::now();
+        eprintln!("[up {}] npm ci ({sub})…", ficha.id);
+        let res = correr_largo(ctx, &orden, &format!("npm ci ({sub})"));
+        registrar_paso(&ficha.id, "npm-ci", t.elapsed().as_secs(), res.is_ok());
+        res?;
+    }
+    Ok(())
+}
+
 /// Rehace solo el front de un proyecto ya arriba (el backend lo sirve desde disco). Con huella
 /// al día y 'dist/index.html' presente se salta el build (SG-63), salvo '--forzar-build'.
 pub fn construir_front_publico(ctx: &Contexto, ficha: &Ficha, rutas: &Rutas, forzar_build: bool) -> anyhow::Result<()> {
     let raiz = ctx.raiz(ficha);
     let Some(build) = &ficha.build else { return construir_front(ctx, ficha, rutas, &raiz) };
+    asegurar_dependencias(ctx, ficha, rutas)?;
     let dist = build.dist_front.as_deref().unwrap_or(DIST_FRONT).to_owned();
     let argv_texto = build.construir_front.iter().map(|p| p.join(" ")).collect::<Vec<_>>().join("; ");
     let local = huella::huella_front(&raiz, &dist, &argv_texto);
@@ -479,6 +487,14 @@ pub fn correr_largo(ctx: &Contexto, orden: &str, etiqueta: &str) -> anyhow::Resu
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn sg162_npm_ci_idempotente_por_lock() {
+        let o = comandos::orden_npm_ci("~/taller/x", "~/taller/x/logs", "frontend", "x");
+        assert!(o.contains("npm ci"), "{o}");
+        assert!(o.contains("package-lock.json"), "{o}");
+        assert!(o.contains(".taller-lock-sha256"), "{o}");
+    }
 
     #[test]
     fn un_env_remoto_desconocido_no_se_copia() -> anyhow::Result<()> {

@@ -29,6 +29,21 @@
     }
 
     #[test]
+    fn sg163_plantilla_acota_tail_a_tam() {
+        let plantilla = include_str!("../../../../scripts/colab-dev66.sh");
+        assert!(plantilla.contains("tail -c +$((EMIT+1)) \"$LOG\" 2>/dev/null | head -c $((TAM_N - EMIT))"), "el streaming debe acotar a TAM_N para no duplicar: {plantilla}");
+        assert!(plantilla.contains("tail -c +$((EMIT+1)) \"$LOG\" 2>/dev/null | head -c $((FINT - EMIT))"), "el cierre debe acotar a FINT: {plantilla}");
+    }
+
+    #[test]
+    fn sg165_run_colab_sirve_ref_sin_mencionarla() {
+        assert!(super::servir_ref_en_run(&["ref".to_owned()]));
+        assert!(super::servir_ref_en_run(&["/ref/".to_owned()]));
+        assert!(!super::servir_ref_en_run(&["versiones".to_owned()]));
+        assert!(!super::servir_ref_en_run(&[]));
+    }
+
+    #[test]
     fn colab_gpu_crea_sesion_con_gpu_y_no_high_mem() {
         let w = TrabajadorOverflow { id: "colab-gpu".into(), tipo: "colab-gpu".into(), maquina: "taller-gpu".into(), gpu: Some("T4".into()), jobs: 4, ..Default::default() };
         let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };

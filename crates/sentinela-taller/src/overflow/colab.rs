@@ -119,6 +119,12 @@ fn etiqueta_slot(gpu: bool) -> &'static str {
     if gpu { "colab-gpu" } else { "colab" }
 }
 
+/// SG-165: la capa `ref` se sirve siempre que el proyecto la excluya del sync; no depende de
+/// que el comando la mencione (un `cargo build` puede incluir `ref/...` desde el código).
+fn servir_ref_en_run(exclusiones: &[String]) -> bool {
+    exclusiones.iter().any(|p| p.trim_matches('/') == "ref")
+}
+
 /// SG-131: un intento de `run --colab` en un worker; ante infra y con otro viable, reintenta ahi.
 #[allow(clippy::too_many_arguments)]
 fn correr_run_en_colab_int(
@@ -176,9 +182,7 @@ fn correr_run_en_colab_int(
     let seguro = super::estado::sanitiza_segmento(id);
     let linea = super::preparacion::reescribir_rutas_target(&crate::cita::unir(comando), &seguro);
     let remoto = script_colab_shell(id, &dir_local, colab_w.jobs, "", "", &linea);
-    // SG-58: la capa `ref` (varios MB) solo se sube si el comando la menciona.
-    let menciona_ref = comando.iter().any(|a| a == "ref" || a.contains("ref/"));
-    let dest = DestinoColab { dir_remoto: &ctx.ajustes.dir_remoto, id, dir_local: &dir_local, hermanas: &hermanas, exclusiones: &excl, servir_ref: excl.iter().any(|p| p.trim_matches('/') == "ref") && menciona_ref };
+    let dest = DestinoColab { dir_remoto: &ctx.ajustes.dir_remoto, id, dir_local: &dir_local, hermanas: &hermanas, exclusiones: &excl, servir_ref: servir_ref_en_run(&excl) };
     let script = script_dev66_con(&dest, &colab_w, &remoto, timeout_s, stall_efectivo(None, ctx.taller.overflow.stall_s));
     let mut cmd = ssh_taller(&ctx.ajustes.host);
     cmd.arg(format!("bash -lc {} 2>&1", cita(&script)));
@@ -242,7 +246,7 @@ fn script_dev66(
     stall_s: u64,
 ) -> String {
     let remoto = script_colab_remoto(&plan.id, dir_local, w.jobs, plan);
-    let servir_ref = exclusiones.iter().any(|p| p.trim_matches('/') == "ref") && !matches!(plan.args.first().map(String::as_str), Some("check" | "clippy" | "build"));
+    let servir_ref = servir_ref_en_run(exclusiones);
     let dest = DestinoColab { dir_remoto, id: &plan.id, dir_local, hermanas, exclusiones, servir_ref };
     script_dev66_con(&dest, w, &remoto, timeout_s, stall_s)
 }
