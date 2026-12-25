@@ -65,10 +65,8 @@ fn comprobar_colab_sesiones(ajustes: &crate::config::Ajustes) -> Comprobacion {
     let (ok, detalle) = match &vivas {
         None => (false, "no se pudo listar `colab sessions` en dev66".to_owned()),
         Some(lista) => {
-            let faltan = sesiones_faltantes(&configuradas, lista);
             let n_vivas = configuradas.iter().filter(|c| lista.contains(c)).count();
-            let detalle = format!("{n_vivas}/{} sesiones vivas; faltan en config: {}", configuradas.len(), if faltan.is_empty() { "ninguna".to_owned() } else { faltan.join(", ") });
-            (n_vivas > 0, detalle)
+            (n_vivas > 0, detalle_sesiones(&configuradas, lista))
         }
     };
     Comprobacion { nombre: "colab_sesiones".into(), ok, detalle }
@@ -77,6 +75,13 @@ fn comprobar_colab_sesiones(ajustes: &crate::config::Ajustes) -> Comprobacion {
 /// SG-132: configuradas sin sesion viva (puro, para su prueba).
 fn sesiones_faltantes(configuradas: &[String], vivas: &[String]) -> Vec<String> {
     configuradas.iter().filter(|c| !vivas.contains(c)).cloned().collect()
+}
+
+/// V5: el aviso dice que sesiones configuradas no estan vivas, no que falten en la config.
+fn detalle_sesiones(configuradas: &[String], vivas: &[String]) -> String {
+    let faltan = sesiones_faltantes(configuradas, vivas);
+    let n_vivas = configuradas.iter().filter(|c| vivas.contains(c)).count();
+    format!("{n_vivas}/{} sesiones vivas; sin sesión viva: {}", configuradas.len(), if faltan.is_empty() { "ninguna".to_owned() } else { faltan.join(", ") })
 }
 
 fn comprobar_config() -> Comprobacion {
@@ -387,6 +392,10 @@ mod pruebas {
         let vivas = vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned()];
         assert_eq!(super::sesiones_faltantes(&cfg, &vivas), vec!["taller-cpu-3".to_owned()]);
         assert!(super::sesiones_faltantes(&cfg, &cfg).is_empty());
+        let detalle = super::detalle_sesiones(&cfg, &vivas);
+        assert!(detalle.contains("2/3 sesiones vivas"), "{detalle}");
+        assert!(detalle.contains("sin sesión viva: taller-cpu-3"), "{detalle}");
+        assert!(!detalle.contains("faltan en config"), "{detalle}");
     }
 
 
