@@ -23,6 +23,12 @@
     }
 
     #[test]
+    fn sg160_slot_gpu_se_etiqueta_colab_gpu() {
+        assert_eq!(super::etiqueta_slot(true), "colab-gpu");
+        assert_eq!(super::etiqueta_slot(false), "colab");
+    }
+
+    #[test]
     fn colab_gpu_crea_sesion_con_gpu_y_no_high_mem() {
         let w = TrabajadorOverflow { id: "colab-gpu".into(), tipo: "colab-gpu".into(), maquina: "taller-gpu".into(), gpu: Some("T4".into()), jobs: 4, ..Default::default() };
         let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };

@@ -115,6 +115,10 @@ pub fn correr_run_en_colab(
     correr_run_en_colab_int(ctx, id, raiz, comando, salida, gpu, &vivas, Vec::new())
 }
 
+fn etiqueta_slot(gpu: bool) -> &'static str {
+    if gpu { "colab-gpu" } else { "colab" }
+}
+
 /// SG-131: un intento de `run --colab` en un worker; ante infra y con otro viable, reintenta ahi.
 #[allow(clippy::too_many_arguments)]
 fn correr_run_en_colab_int(
@@ -156,7 +160,7 @@ fn correr_run_en_colab_int(
     while elegido.is_none() {
         for w in &colab_ws {
             if probados.iter().any(|p| p == &w.id) || (!gpu && !super::colab_cli::sesion_viva_ok(w, vivas)) { continue; }
-            if let Some(slot) = super::estado::Slot::tomar_con_dueno(&w.id, id, "colab") { elegido = Some((w.clone(), slot)); break; }
+            if let Some(slot) = super::estado::Slot::tomar_con_dueno(&w.id, id, etiqueta_slot(gpu)) { elegido = Some((w.clone(), slot)); break; }
         }
         if elegido.is_none() {
             if Instant::now() >= limite { break; }

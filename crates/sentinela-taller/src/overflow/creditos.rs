@@ -228,7 +228,7 @@ pub fn linea_pool_con_ram(taller: &Taller, libre: Option<f64>) -> String {
     }
     partes.push("66(taller)".to_owned());
     let mut lista: Vec<&TrabajadorOverflow> = taller.overflow.trabajadores.iter().collect();
-    lista.sort_by_key(|w| w.prioridad);
+    lista.sort_by_key(|w| (w.tipo == "colab-gpu", w.prioridad));
     for w in lista {
         let corta = match w.tipo.as_str() {
             "colab" => cache.get(&w.id).or_else(|| cache.get("colab-1"))
@@ -265,6 +265,26 @@ mod pruebas {
         let map = resumir_segundos_30d(log, 0);
         assert_eq!(map.get("freestyle-1"), Some(&180));
         assert!(resumir_segundos_30d(log, 1500).get("freestyle-1") == Some(&60));
+    }
+
+    #[test]
+    fn sg158_linea_pool_deja_colab_gpu_al_final() {
+        let taller = crate::taller::Taller {
+            overflow: crate::taller::OverflowCfg {
+                activo: true,
+                trabajadores: vec![
+                    TrabajadorOverflow { id: "colab-gpu".into(), tipo: "colab-gpu".into(), prioridad: 0, ..Default::default() },
+                    TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), prioridad: 0, ..Default::default() },
+                    TrabajadorOverflow { id: "freestyle-1".into(), tipo: "freestyle".into(), prioridad: 1, ..Default::default() },
+                ],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let linea = super::linea_pool_con_ram(&taller, Some(8.0));
+        let pos = |id: &str| linea.find(id).unwrap_or(usize::MAX);
+        assert!(pos("colab-1") < pos("freestyle-1"), "{linea}");
+        assert!(pos("freestyle-1") < pos("colab-gpu"), "{linea}");
     }
 
     #[test]

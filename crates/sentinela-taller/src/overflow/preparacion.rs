@@ -20,7 +20,7 @@ pub(super) fn es_ruido_celda(l: &str) -> bool {
 pub(super) fn causa_en_cola(cola: &str) -> String {
     let limpia = |l: &str| l.chars().filter(|c| *c != '\t').take(160).collect::<String>();
     let intereses = ["error", "stall", "refused", "not found", "ALLOCATE", "failed"];
-    let util = |l: &str| !l.trim().is_empty() && !es_ruido_celda(l);
+    let util = |l: &str| !l.trim().is_empty() && l.chars().any(|c| c.is_alphanumeric()) && !es_ruido_celda(l);
     for linea in cola.lines().rev() {
         if !util(linea) { continue; }
         let baja = linea.to_ascii_lowercase();
@@ -99,6 +99,14 @@ mod pruebas {
         assert!(causa_en_cola("__SENTINELA_COLAB_STALL__=1 sin salida en 240s").contains("STALL"));
     }
 
+
+    #[test]
+    fn sg159_causa_ignora_lineas_sin_alfanumericos() {
+        use super::causa_en_cola;
+        assert_eq!(causa_en_cola("]\n"), "sin-salida");
+        assert_eq!(causa_en_cola("error real\n]\n"), "error real");
+        assert_eq!(causa_en_cola("]\nlinea real"), "linea real");
+    }
 
     #[test]
     fn sg95_targets_y_causa_en_cola() {

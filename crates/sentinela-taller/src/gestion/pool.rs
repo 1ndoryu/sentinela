@@ -161,8 +161,8 @@ pub fn ruta(proyecto: Option<&str>, vivo: bool) -> i32 {
     let cache = crate::overflow::creditos::leer_cache();
     let seg_30d = crate::overflow::creditos::consumo_30d_segundos();
     let mut workers: Vec<&crate::taller::TrabajadorOverflow> = ov.trabajadores.iter().collect();
-    workers.sort_by_key(|w| w.prioridad);
-    let primero_ov = workers.first().map(|w| w.id.as_str()).unwrap_or("ninguno");
+    ordenar_trabajadores_ruta(&mut workers);
+    let primero_ov = primero_overflow_normal(&workers).map(|w| w.id.as_str()).unwrap_or("ninguno");
 
     println!("proyecto: {id}{}", if con_bd { " (con BD)" } else { "" });
     println!("motores (orden recomendado, saldo/capacidad y uso):");
@@ -195,9 +195,18 @@ pub fn ruta(proyecto: Option<&str>, vivo: bool) -> i32 {
     0
 }
 
+fn ordenar_trabajadores_ruta(workers: &mut Vec<&crate::taller::TrabajadorOverflow>) {
+    workers.sort_by_key(|w| (w.tipo == "colab-gpu", w.prioridad));
+}
+
+fn primero_overflow_normal<'a>(workers: &[&'a crate::taller::TrabajadorOverflow]) -> Option<&'a crate::taller::TrabajadorOverflow> {
+    workers.iter().copied().find(|w| w.tipo != "colab-gpu")
+}
+
 fn rol_de(tipo: &str) -> &'static str {
     match tipo {
         "colab" => "--release, --ignored (8 vCPU/50 GiB), target frio y xwin",
+        "colab-gpu" => "run --colab-gpu (T4), canal explicito (fuera del enrutado normal)",
         "freestyle" => "overflow rapido si 66/colab no estan disponibles",
         "instabox" => "respaldo overflow gratuito (4 vCPU/8 GiB)",
         _ => "overflow",
@@ -207,6 +216,19 @@ fn rol_de(tipo: &str) -> &'static str {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn sg158_ruta_no_mete_colab_gpu_en_overflow_normal() {
+        let gpu = crate::taller::TrabajadorOverflow { id: "colab-gpu".into(), tipo: "colab-gpu".into(), prioridad: 0, ..Default::default() };
+        let cpu = crate::taller::TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), prioridad: 0, ..Default::default() };
+        let fs = crate::taller::TrabajadorOverflow { id: "freestyle-1".into(), tipo: "freestyle".into(), prioridad: 1, ..Default::default() };
+        let mut workers = vec![&gpu, &cpu, &fs];
+        ordenar_trabajadores_ruta(&mut workers);
+        assert_eq!(workers.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), vec!["colab-1", "freestyle-1", "colab-gpu"]);
+        assert_eq!(primero_overflow_normal(&workers).map(|w| w.id.as_str()), Some("colab-1"));
+        assert!(rol_de("colab-gpu").contains("run --colab-gpu"));
+        assert!(!rol_de("colab-gpu").contains("overflow"));
+    }
 
     #[test]
     fn snapshot_avisa_cuando_quedan_menos_de_5_dias() {

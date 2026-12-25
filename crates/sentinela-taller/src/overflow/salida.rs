@@ -17,9 +17,23 @@ pub(super) fn acumula_stats(linea: &[u8], stats: &mut StatsSalida) {
 }
 
 pub(crate) fn transmitir(mut cmd: Command) -> anyhow::Result<(i32, String)> {
-    cmd.stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null());
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
     let mut hijo = cmd.spawn().map_err(|e| anyhow::anyhow!("no se pudo lanzar el ejecutor: {e}"))?;
     let stdout = hijo.stdout.take().ok_or_else(|| anyhow::anyhow!("sin stdout del ejecutor"))?;
+    let stderr = hijo.stderr.take();
+    let hilo_err = stderr.map(|e| std::thread::spawn(move || {
+        let mut lector = BufReader::new(e);
+        let mut lineas: Vec<String> = Vec::new();
+        let mut buf: Vec<u8> = Vec::new();
+        loop {
+            buf.clear();
+            match lector.read_until(b'\n', &mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => lineas.push(String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']).to_owned()),
+            }
+        }
+        lineas
+    }));
     let mut cola: std::collections::VecDeque<String> = std::collections::VecDeque::new();
     let mut stats = StatsSalida::default();
     let mut lector = BufReader::new(stdout);
@@ -35,6 +49,16 @@ pub(crate) fn transmitir(mut cmd: Command) -> anyhow::Result<(i32, String)> {
                 cola.push_back(l);
                 if cola.len() > 200 { cola.pop_front(); }
             }
+        }
+    }
+    // SG-161: el stderr no se descarta; se imprime y entra en la cola para que la causa
+    // de un fallo de ssh/CLI no se pierda cuando no se usa `--out`.
+    if let Some(hilo) = hilo_err {
+        for l in hilo.join().unwrap_or_default() {
+            acumula_stats(l.as_bytes(), &mut stats);
+            println!("{l}");
+            cola.push_back(l);
+            if cola.len() > 200 { cola.pop_front(); }
         }
     }
     let codigo = hijo.wait().map(|s| s.code().unwrap_or(1)).unwrap_or(1);
@@ -137,7 +161,18 @@ pub fn resumen_salida(ruta: &std::path::Path, stats: &StatsSalida) {
 mod pruebas {
     use std::process::Command;
 
-    use super::transmitir_a_fichero;
+    use super::{transmitir, transmitir_a_fichero};
+
+/// SG-161: sin `--out`, `transmitir` tambien conserva stderr en la cola para la causa.
+#[test]
+fn sg161_transmitir_conserva_stderr() {
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", "printf 'salida\\n'; printf 'error-err\\n' >&2"]);
+    let (codigo, cola) = transmitir(cmd).expect("transmitir");
+    assert_eq!(codigo, 0);
+    assert!(cola.contains("salida"), "{cola}");
+    assert!(cola.contains("error-err"), "stderr perdido: {cola}");
+}
 
 /// SG-135: con limpiar, el fichero guarda stdout+stderr reales y ninguna linea de ruido;
 /// sin limpiar, el stderr tambien se conserva (antes se perdia en Stdio::null).
