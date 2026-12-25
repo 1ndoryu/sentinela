@@ -1,6 +1,8 @@
 # Roadmap — sentinela
 
-**Objetivo.** Consolidar `sentinela` (`beta 0.1.0` → `1.0`) como un **gate anti-AI-slop y guardrail de agentes de código abierto (`MIT OR Apache-2.0`), universal y cero-config**, integrado de forma nativa y configurable en **`glory-harness`** (su diferenciador clave para terminar tareas más rápido y sin AI slop), **conservando 100 % intacto el módulo opcional `[taller]`** (`R:` local → 66 caliente → pool Colab/Freestyle/Instabox, `up`/`stop`/`self-install`/`docs-sync`, `cm-heavy` y `~/.config/sentinela/config.toml` actual sin ninguna rotura).
+**Objetivo.** Consolidar `sentinela` (`beta 0.1.0` → `1.0`) sobre **dos pilares de igual prioridad**:
+1. **Acelerador del taller (velocidad diaria):** eliminar esperas largas al compilar, probar, levantar o correr cargas pesadas (`R:` local → 66 caliente → pool Colab CPU/GPU, Freestyle e Instabox sin colas muertas ni fugas de cuota), conservando 100 % operativa `~/.config/sentinela/config.toml`.
+2. **Gate anti-AI-slop y guardrail open-source (`MIT OR Apache-2.0`) integrado en `glory-harness`:** capa pública cero-config y sin hardcodeos usable por cualquiera, contrastada contra alternativas abiertas (`C1..C5`) y embebida de forma configurable en `glory-harness` para terminar tareas más rápido y sin AI slop.
 
 **Decisiones fijadas (2026-12-25):**
 - **Producto open-source sin competir como SaaS genérico:** arquitectura en dos capas: **capa pública por defecto** (`sentinela-core` + `sentinela-alcance` + `guardia` portátil + CLI base usable por cualquiera sin config privada) y **capa `[taller]` opt-in** (todo lo actual sigue igual cuando `[taller]` está en `config.toml`).
@@ -20,7 +22,7 @@
 
 **Bucle de trabajo (dos velocidades, skill `bucle-mejora`).** Avanza por vueltas acotadas registradas en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md), sin backlog inflado; cada vuelta de código cierra con commit, `push`, `self-install` (si afecta operación diaria) y `sentinela close "sentinela" --tarea V<N>`:
 - **Vuelta corta (`V<N>`, 1 foco, 1–2 cambios acotados):**
-  1. **Decidir eje (árbol `bucle-mejora`):** prioridad a rotura del taller, bugs de corrupción o fuga de cuota → regla anti-monocultivo (máx. 2 vueltas seguidas en el mismo eje) → rotar entre los 6 ejes: `taller-y-rendimiento`, `fiabilidad-transporte`, `guardia-y-anti-slop`, `portabilidad-open-source`, `integracion-glory-harness` y `competencia-y-benchmarks`.
+  1. **Decidir eje (árbol `bucle-mejora` + balance de pilares):** prioridad a bloqueos/esperas críticas del taller, bugs de corrupción o fuga de cuota → regla anti-monocultivo (máx. 2 vueltas seguidas en el mismo eje) → **balance obligatorio cada 4 vueltas** (al menos 1 vuelta de aceleración/fiabilidad del taller y al menos 1 vuelta de portabilidad open-source / competidores / `glory-harness`) → rotar entre los 6 ejes: `taller-y-rendimiento`, `fiabilidad-transporte`, `guardia-y-anti-slop`, `portabilidad-open-source`, `integracion-glory-harness` y `competencia-y-benchmarks`.
   2. **Hipótesis y filtro anti-hinchazón:** fijar evidencia (`archivo:línea`, log o cifra de competidor), delta esperado, comprobación de no-rotura del taller y criterio de reversión antes de editar.
   3. **Implementar y pasar `canario-v1`:** test reproductor + `sentinela check` solo sobre lo tocado + canario local (perfil taller + perfil público si aplica; remoto solo si toca transporte/pool).
   4. **Verificar impacto:** re-medir antes → después; si no mejora, rompe el taller o degrada otro eje, revertir o ajustar antes de cerrar.
@@ -35,7 +37,7 @@
 
 ## Siguiente bloque
 
-- Sin vuelta abierta (`V3` y `SG-166` cerradas); la próxima vuelta (`V4`) debe abrir **`portabilidad-open-source`** o **`competencia-y-benchmarks`** (candidatos priorizados en §4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md): P1 limpiar el último hardcodeo de `sentinela-core` + migración de licencia a `MIT OR Apache-2.0` + modo cero-config sin tocar `[taller]`, o P2 congelar el corpus y runner `C1..C4` frente a `ast-grep`/`oxlint`/`biome`/`ruff`).
+- Sin vuelta abierta (`V3` cerró `doctor` paralelo y `SG-166` cerró la recuperación de `build-web`); en `V4` conviene alternar con **`portabilidad-open-source` (`P1`: último hardcodeo de `sentinela-core` + licencia `MIT OR Apache-2.0`)** y volver en `V5` a **aceleración del taller (`T-P1`: bajar `colab-gpu` `< 40 s` o resolver esperas `>= 300 s` / tasa del pool)**, manteniendo ambos frentes avanzando en paralelo (§4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md)).
 
 ## Pendientes
 
