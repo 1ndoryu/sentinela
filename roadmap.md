@@ -16,11 +16,7 @@ Gate y mando del taller en un solo binario Rust (`beta 0.1.0`). `sentinela` es e
 
 ## Pendientes
 
-- [ ] `SG-157` — **`run --colab-gpu` (T4) y `taller-gpu` con auto-apagado 20 min.** Funcionalidad y pruebas verdes; medido `cuda True`/T4 en 62 s caliente (84,7 s frío), el criterio `< 30 s` no se cumple por el handshake de `colab exec`. Cerrar con la medición real. · prioridad: alta · urgencia: inmediata
-- [ ] `SG-162` — **`up` en modo build ejecuta `npm ci` antes del front.** Mover el `npm ci` idempotente por sha256 del lock al inicio de `construir_front_publico`; prueba `sg162_npm_ci_idempotente_por_lock`. · prioridad: media · urgencia: normal
-- [ ] `SG-163` — **`run --colab`/`--colab-gpu` corrompe salidas grandes.** Acotar el streaming a `TAM_N`/`FINT` para no duplicar bloques; verificar salida de 32 MB con y sin `--out` (sha256 y `gzip -t`). Evidencia: [NN-0](Agente/documentacion/auditorias/observaciones-colab-nn0-2026-12-25.md). · prioridad: alta · urgencia: alta
-- [ ] `SG-164` — **`colab up` con slot GPU ocupado.** Detectar sesión GPU ajena, mostrar dueño/motivo, no crear `taller-gpu` y devolver error claro; prueba `sg164_gpu_ocupada_por_otra_sesion`. · prioridad: media · urgencia: normal
-- [ ] `SG-165` — **`run --colab` sirve la capa `ref` sin mencionarla.** Servir `ref` siempre que el proyecto la excluya del sync; prueba `sg165_run_colab_sirve_ref_sin_mencionarla`. · prioridad: media · urgencia: normal
+- (ninguno)
 
 ## Bloqueos
 
@@ -30,4 +26,4 @@ Gate y mando del taller en un solo binario Rust (`beta 0.1.0`). `sentinela` es e
 
 ## Planes activos
 
-- [Plan pendientes del roadmap (2026-12-25)](Agente/planes/plan-pendientes-2026-12-25.md)
+- (ninguno)
