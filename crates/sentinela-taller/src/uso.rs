@@ -54,7 +54,11 @@ pub fn registrar_en(ruta: &Path, proyecto: &str, huella: &str, real: Nivel, pedi
     let motivo: String = motivo.unwrap_or("").chars().map(|c| if c == '\t' || c == '\n' || c == '\r' { ' ' } else { c }).collect();
     let linea = format!("{}\t{proyecto}\t{huella}\t{}\t{}\t{}\t{motivo}\t{resultado}\n",
         ahora(), real.etiqueta(), pedido.etiqueta(), u8::from(completa));
-    if let Some(padre) = ruta.parent() { let _ = std::fs::create_dir_all(padre); }
+    if let Some(padre) = ruta.parent() {
+        if let Err(e) = std::fs::create_dir_all(padre) {
+            eprintln!("sentinela: no se pudo crear {}: {e}", padre.display());
+        }
+    }
     let mut f = match std::fs::OpenOptions::new().create(true).append(true).open(ruta) {
         Ok(f) => f,
         Err(e) => { eprintln!("sentinela: uso.log no escribible ({}): {e}", ruta.display()); return; }
@@ -166,9 +170,18 @@ pub fn registrar_motor(
         ahora()
     );
     let ruta = ruta_motores_log();
-    if let Some(padre) = ruta.parent() { let _ = std::fs::create_dir_all(padre); }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&ruta) {
-        let _ = f.write_all(linea.as_bytes());
+    if let Some(padre) = ruta.parent() {
+        if let Err(e) = std::fs::create_dir_all(padre) {
+            eprintln!("sentinela: no se pudo crear {}: {e}", padre.display());
+        }
+    }
+    match std::fs::OpenOptions::new().create(true).append(true).open(&ruta) {
+        Ok(mut f) => {
+            if let Err(e) = f.write_all(linea.as_bytes()) {
+                eprintln!("sentinela: motores.log no escrito ({}): {e}", ruta.display());
+            }
+        }
+        Err(e) => eprintln!("sentinela: motores.log no escribible ({}): {e}", ruta.display()),
     }
 }
 
@@ -185,6 +198,10 @@ struct ResumenMotor {
 type TopLento = (u64, String, String, String);
 type ResumenMotores = (BTreeMap<String, ResumenMotor>, Vec<TopLento>);
 
+fn motor_agrupado(motor: &str) -> String {
+    if motor.starts_with("github-actions-") { "github-actions".to_owned() } else { motor.to_owned() }
+}
+
 fn resumir_motores(texto: &str, desde: i64) -> ResumenMotores {
     let mut por_motor: BTreeMap<String, ResumenMotor> = BTreeMap::new();
     let mut top: Vec<TopLento> = Vec::new();
@@ -194,13 +211,14 @@ fn resumir_motores(texto: &str, desde: i64) -> ResumenMotores {
         let Ok(ep) = c[0].parse::<i64>() else { continue; };
         if ep < desde { continue; }
         let dur = c[5].parse::<u64>().unwrap_or(0);
-        let entry = por_motor.entry(c[1].to_owned()).or_default();
+        let motor = motor_agrupado(c[1]);
+        let entry = por_motor.entry(motor.clone()).or_default();
         entry.runs += 1;
         if c[4] == "ok" { entry.ok += 1; } else { entry.fallos += 1; }
         entry.duraciones.push(dur);
         entry.bytes = entry.bytes.saturating_add(c[7].parse::<u64>().unwrap_or(0));
         entry.cu += c[8].parse::<f64>().unwrap_or(0.0);
-        top.push((dur, c[2].to_owned(), c[1].to_owned(), c[3].to_owned()));
+        top.push((dur, c[2].to_owned(), motor, c[3].to_owned()));
     }
     top.sort_by_key(|a| std::cmp::Reverse(a.0));
     top.truncate(5);
@@ -277,6 +295,21 @@ mod pruebas {
         assert_eq!(res.get("colab-1").map(|r| r.ok), Some(1));
         assert_eq!(res.get("freestyle-1").map(|r| r.fallos), Some(1));
         assert_eq!(top.first().map(|t| t.0), Some(338));
+    }
+
+    #[test]
+    fn agrupa_github_actions_por_prefijo() {
+        let muestra = "100\tgithub-actions-111\tsentinela\tself-install\tok\t7\t0\t1048576\t0.0000\n\
+                       200\tgithub-actions-222\tsentinela\tself-install\tok\t15\t0\t2097152\t0.0000\n\
+                       300\tgithub-actions-111\tsentinela\tself-install\tinfra\t9\t0\t524288\t0.0000\n\
+                       400\tR:\tsentinela\tcheck\tok\t1\t0\t0\t0.0000\n";
+        let (res, top) = resumir_motores(muestra, 0);
+        let g = res.get("github-actions").expect("grupo github-actions");
+        assert_eq!((g.runs, g.ok, g.fallos), (3, 2, 1));
+        assert_eq!(g.bytes, 3_670_016);
+        assert_eq!(res.len(), 2);
+        assert!(res.keys().all(|k| !k.starts_with("github-actions-")));
+        assert!(top.iter().all(|t| t.2 != "github-actions-111" && t.2 != "github-actions-222"));
     }
 
     #[test]
