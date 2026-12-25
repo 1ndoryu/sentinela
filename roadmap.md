@@ -37,11 +37,11 @@
 
 ## Siguiente bloque
 
-- `V12` en curso: `integracion-glory-harness` (`P4` parte 2: `evaluar_comando_portatil` en `sentinela-core`, política pura y configurable reutilizada por la guardia del taller); después `P5` (enganche en `glory-harness` + `C5`) o `T-P1` (`colab-gpu < 40 s`) (§4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md)).
+- Sin vuelta abierta (`V12` cerró la guardia portátil en `sentinela-core`); siguiente `V13` en `integracion-glory-harness` (`P5`: enganche configurable en `glory-harness` + A/B `C5`) o `taller-y-rendimiento` (`T-P1`: `colab-gpu < 40 s`) (§4 de [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md)).
 
 ## Pendientes
 
-- [ ] `V12` — **Guardia portátil en `sentinela-core` (P4 parte 2).** Exponer `evaluar_comando_portatil` con política configurable (git destructivo, `rm -rf` crítico, tuberías de descarga a intérprete y reglas por binario), reutilizarla en la guardia del taller y cubrir pruebas positivas/negativas y latencia `< 5 ms`. · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: alta · urgencia: normal
+- (ninguno fuera del bucle; cola viva priorizada en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md) §4)
 
 ## Bloqueos
 
