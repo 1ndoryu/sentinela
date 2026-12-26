@@ -37,7 +37,7 @@
 
 ## Siguiente bloque
 
-- Sin vuelta abierta. `V22` cerró en código `SG-168` (`colab-gpu` caliente `28 s`); `V21` cerró `SG-174` (manifiesto autónomo y guía de consumo de `sentinela-core`); `V20` cerró la parte de docs/config/prueba de `SG-171`, que conserva su residual operativo. Close de `V22` pendiente de suite completa (interrumpida por parada de la usuaria). Después: `SG-175` → `SG-176` de la [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) y `P5` (`glory-harness` + `C5`).
+- Sin vuelta abierta. `V22` cerró `SG-168` (`colab-gpu` caliente `28 s`); `V21` cerró `SG-174` (manifiesto autónomo y guía de consumo de `sentinela-core`); `V20` cerró la parte de docs/config/prueba de `SG-171`, que conserva su residual operativo. Después: `SG-175` → `SG-176` de la [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) y `P5` (`glory-harness` + `C5`).
 
 ## Pendientes
 
@@ -48,7 +48,6 @@
 ## Bloqueos
 
 - La VPS 89 está fuera de servicio desde el 2026-12-14; no se reabre sin decisión de la usuaria.
-- `V22` (commit `b1a65e2`, self-install `51981097068`): close pendiente de `sentinela test --completa`; el binario ya está instalado y `run --colab-gpu` caliente quedó en `28 s` (`38 s` en frío).
 - `SG-142` P2 (ensamblar el build web en remoto) pendiente de decisión de la usuaria; el commit `a70f070` de `plugin-base` sigue local por WIP ajeno.
 - `SG-130` residual P3: quedan WANDORI-OS, PROYECTO TASKS, templates glory y perfiles/duplicados; desbloqueo por cada sesión dueña.
 
