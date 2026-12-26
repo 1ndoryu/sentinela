@@ -52,6 +52,7 @@ fn intentar(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
         .ok_or_else(|| anyhow::anyhow!("la ficha no declara appCli"))?;
     validar(ctx, ficha)?;
     let ajustes = config::ajustes()?;
+    asegurar_replica(ctx, ficha)?;
     let rutas = ctx.rutas(ficha, &ctx.rama(ficha));
     let destino = PathBuf::from(&cli.instalado);
 
@@ -97,6 +98,7 @@ fn intentar_gui(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
         .ok_or_else(|| anyhow::anyhow!("la ficha no declara appGui"))?;
     validar(ctx, ficha)?;
     let ajustes = config::ajustes()?;
+    asegurar_replica(ctx, ficha)?;
     let rutas = ctx.rutas(ficha, &ctx.rama(ficha));
     let destino = PathBuf::from(&gui.instalado);
     // Front previo si la ficha declara comandos.build (el plugin empotra su dist).
@@ -165,6 +167,15 @@ fn orden_build(cli: &AppCli, target_dir: &str) -> String {
 /// Ruta del `.exe` compilado en el taller para esta rama.
 fn remoto_de(rutas: &Rutas, binario: &str) -> String {
     format!("{}/{TARGET}/release/{binario}.exe", rutas.target.trim_end_matches('/'))
+}
+
+/// Sin la réplica al día, `app` compila en la 66 un árbol viejo (SG-172).
+fn asegurar_replica(ctx: &Contexto, ficha: &Ficha) -> anyhow::Result<()> {
+    let mutagen = ctx.taller.mutagen.clone()
+        .ok_or_else(|| anyhow::anyhow!("config.toml no declara [sync] binario (Mutagen)"))?;
+    let raiz = ctx.raiz(ficha);
+    crate::mutagen::asegurar(&mutagen, &ficha.id, &raiz, &ctx.taller.ignores_sync(&ficha.id), &ctx.ajustes)?;
+    Ok(())
 }
 
 /// Compila el `.exe` en la 66 o, si `cm-heavy` está ocupado, en el pool (SG-167).
