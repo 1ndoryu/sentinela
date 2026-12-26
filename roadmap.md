@@ -37,7 +37,7 @@
 
 ## Siguiente bloque
 
-- Sin vuelta abierta. `V23` limpió dependencias de workspace sin uso; `V22` cerró `SG-168` (`colab-gpu` caliente `28 s`); `V21` cerró `SG-174` (manifiesto autónomo y guía de consumo de `sentinela-core`); `V20` cerró la parte de docs/config/prueba de `SG-171`, que conserva su residual operativo. Después: `SG-175` → `SG-176` de la [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) y `P5` (`glory-harness` + `C5`).
+- Sin vuelta abierta. `V24` hizo que `problemas --proyecto` resuelva la carpeta local sin config de taller; `V23` limpió dependencias de workspace sin uso; `V22` cerró `SG-168` (`colab-gpu` caliente `28 s`); `V21` cerró `SG-174` (manifiesto autónomo y guía de consumo de `sentinela-core`); `V20` cerró la parte de docs/config/prueba de `SG-171`, que conserva su residual operativo. Después: `SG-175` → `SG-176` de la [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) y `P5` (`glory-harness` + `C5`).
 
 ## Pendientes
 
