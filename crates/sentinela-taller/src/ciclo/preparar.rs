@@ -497,6 +497,16 @@ mod pruebas {
     }
 
     #[test]
+    fn sg171_ya_arriba_asegura_dependencias_del_front() {
+        let arranque = include_str!("arranque.rs");
+        let bloque = arranque.split("fn previo_y_front").nth(1).unwrap_or("");
+        assert!(bloque.contains("construir_front_publico"), "ya-arriba debe rehacer el front por construir_front_publico");
+        let fuente = include_str!("preparar.rs");
+        let bloque = fuente.split("pub fn construir_front_publico").nth(1).unwrap_or("");
+        assert!(bloque.contains("asegurar_dependencias"), "construir_front_publico debe asegurar package-lock.json");
+    }
+
+    #[test]
     fn un_env_remoto_desconocido_no_se_copia() -> anyhow::Result<()> {
         let caja = std::env::temp_dir().join("sentinela-preparar-env");
         std::fs::create_dir_all(&caja)?;
