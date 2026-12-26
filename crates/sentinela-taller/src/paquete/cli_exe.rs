@@ -14,11 +14,15 @@ prueba con `--version` y solo entonces se renombra. */
 
 use std::path::PathBuf;
 use std::process::Command;
+use std::time::Instant;
 
+use super::cargo::Plan;
 use crate::cita::cita;
+use crate::config::{self, Ajustes};
 use crate::contexto::Contexto;
-use crate::ficha::AppCli;
-use crate::{config, transporte};
+use crate::ficha::{AppCli, Ficha};
+use crate::rutas::Rutas;
+use crate::transporte;
 
 use crate::ciclo::{Informe, validar};
 
@@ -28,10 +32,18 @@ const XWIN_CACHE: &str = "XWIN_CACHE_DIR=$HOME/.local/share/cargo-xwin";
 
 /// `sentinela app <id>` cuando la ficha declara `appCli`.
 pub fn ejecutar(ctx: &Contexto, id: &str) -> Informe {
-    match intentar(ctx, id) {
+    let inicio = Instant::now();
+    let informe = match intentar(ctx, id) {
         Ok(resumen) => Informe::ok(resumen),
         Err(e) => Informe::mal(format!("app {id}: {e}")),
-    }
+    };
+    registrar_app(id, informe.codigo == 0, inicio.elapsed().as_secs());
+    informe
+}
+
+/// Fila `app` en `motores.log` (SG-85/SG-167): `uso --motores` ve también los `.exe` de `cli_exe`.
+fn registrar_app(id: &str, ok: bool, duracion_s: u64) {
+    crate::uso::registrar_motor("66", id, "app", if ok { "ok" } else { "error" }, duracion_s, 0, 0, 0.0);
 }
 
 fn intentar(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
@@ -40,22 +52,11 @@ fn intentar(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
         .ok_or_else(|| anyhow::anyhow!("la ficha no declara appCli"))?;
     validar(ctx, ficha)?;
     let ajustes = config::ajustes()?;
-    let replica = format!("{}/{}", ajustes.dir_remoto.trim_end_matches('/'), id);
+    let rutas = ctx.rutas(ficha, &ctx.rama(ficha));
     let destino = PathBuf::from(&cli.instalado);
-    let target_dir = format!("{}/{id}", ajustes.target_base);
 
-    let orden = orden_build(cli, &target_dir);
-    let completo = format!(
-        "cd {} && cm-heavy bash -lc {}",
-        cita(&replica.replace("~/", "$HOME/")),
-        cita(&orden),
-    );
-    let codigo = transporte::correr_heredando(&ajustes, &completo)?;
-    if codigo != 0 {
-        anyhow::bail!("el build del `.exe` salió con {codigo} (revisa la salida de arriba)");
-    }
-
-    let remoto = format!("{target_dir}/{TARGET}/release/{}.exe", cli.binario);
+    compilar_exe(ctx, &ajustes, id, ficha, cli, &rutas)?;
+    let remoto = remoto_de(&rutas, &cli.binario);
     let tamano = transporte::traer(&ajustes, &remoto, &destino)?;
 
     // Instalación atómica: `.nuevo` → probar → `.prev` → sitio final. En Windows no se puede
@@ -81,10 +82,13 @@ fn intentar(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
 /// `sentinela app <id>` cuando la ficha declara `appGui` (SG-20): como el CLI, pero sin
 /// probar con `--version` (abriria la ventana): la identidad es el tamano + el sha256.
 pub fn ejecutar_gui(ctx: &Contexto, id: &str) -> Informe {
-    match intentar_gui(ctx, id) {
+    let inicio = Instant::now();
+    let informe = match intentar_gui(ctx, id) {
         Ok(resumen) => Informe::ok(resumen),
         Err(e) => Informe::mal(format!("app {id}: {e}")),
-    }
+    };
+    registrar_app(id, informe.codigo == 0, inicio.elapsed().as_secs());
+    informe
 }
 
 fn intentar_gui(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
@@ -93,12 +97,17 @@ fn intentar_gui(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
         .ok_or_else(|| anyhow::anyhow!("la ficha no declara appGui"))?;
     validar(ctx, ficha)?;
     let ajustes = config::ajustes()?;
-    let replica = format!("{}/{}", ajustes.dir_remoto.trim_end_matches('/'), id);
+    let rutas = ctx.rutas(ficha, &ctx.rama(ficha));
     let destino = PathBuf::from(&gui.instalado);
-    let target_dir = format!("{}/{id}", ajustes.target_base);
     // Front previo si la ficha declara comandos.build (el plugin empotra su dist).
     if let Some(build) = ficha.comandos.get("build").map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        let completo = format!("cd {} && cm-heavy bash -lc {}", cita(&replica.replace("~/", "$HOME/")), cita(build));
+        let interno = format!(
+            "{}cd {} && {}",
+            crate::comandos::PATH_NODE,
+            cita(&rutas.dir_remoto.replace("~/", "$HOME/")),
+            cita(build),
+        );
+        let completo = format!("bash -lc {}", cita(&interno));
         let codigo = transporte::correr_heredando(&ajustes, &completo)?;
         if codigo != 0 {
             anyhow::bail!("el front previo (comandos.build) salio con {codigo}");
@@ -111,17 +120,8 @@ fn intentar_gui(ctx: &Contexto, id: &str) -> anyhow::Result<String> {
         prepath: gui.prepath.clone().or_else(|| Some("/usr/lib/llvm-18/bin".to_owned())),
         env: gui.env.clone(),
     };
-    let orden = orden_build(&como_cli, &target_dir);
-    let completo = format!(
-        "cd {} && cm-heavy bash -lc {}",
-        cita(&replica.replace("~/", "$HOME/")),
-        cita(&orden),
-    );
-    let codigo = transporte::correr_heredando(&ajustes, &completo)?;
-    if codigo != 0 {
-        anyhow::bail!("el build del `.exe` GUI salio con {codigo} (revisa la salida de arriba)");
-    }
-    let remoto = format!("{target_dir}/{TARGET}/release/{}.exe", gui.binario);
+    compilar_exe(ctx, &ajustes, id, ficha, &como_cli, &rutas)?;
+    let remoto = remoto_de(&rutas, &gui.binario);
     if let Some(padre) = destino.parent() { std::fs::create_dir_all(padre)?; }
     let nuevo = con_sufijo(&destino, ".nuevo");
     let tamano = transporte::traer(&ajustes, &remoto, &nuevo)?;
@@ -159,7 +159,70 @@ fn orden_build(cli: &AppCli, target_dir: &str) -> String {
             partes.insert(0, extra.clone());
         }
     }
-    partes.join(" ")
+    format!("{}{}", crate::comandos::SIN_RUSTC_WRAPPER, partes.join(" "))
+}
+
+/// Ruta del `.exe` compilado en el taller para esta rama.
+fn remoto_de(rutas: &Rutas, binario: &str) -> String {
+    format!("{}/{TARGET}/release/{binario}.exe", rutas.target.trim_end_matches('/'))
+}
+
+/// Compila el `.exe` en la 66 o, si `cm-heavy` está ocupado, en el pool (SG-167).
+fn compilar_exe(
+    ctx: &Contexto, ajustes: &Ajustes, id: &str, ficha: &Ficha, cli: &AppCli, rutas: &Rutas,
+) -> anyhow::Result<()> {
+    let orden = orden_build(cli, &rutas.target);
+    let dir = rutas.dir_remoto.replace("~/", "$HOME/");
+    let completo = format!("cd {} && cm-heavy bash -lc {}", cita(&dir), cita(&orden));
+    let sonda = format!("cd {} && CM_HEAVY_SIN_ESPERA=1 cm-heavy bash -lc {}", cita(&dir), cita(&orden));
+    let codigo = transporte::correr_heredando(ajustes, &sonda)?;
+    if codigo == 76 {
+        eprintln!("[app {id}] cm-heavy ocupado; compilo el .exe en el pool sin esperar la cola");
+        if compilar_en_pool(ctx, id, ficha, cli, rutas) && transporte::existe(ajustes, &remoto_de(rutas, &cli.binario))? {
+            return Ok(());
+        }
+        eprintln!("[app {id}] pool no disponible; vuelvo a compilar en la 66 (en cola)");
+        let codigo = transporte::correr_heredando(ajustes, &completo)?;
+        if codigo != 0 {
+            anyhow::bail!("el build del `.exe` salió con {codigo} (revisa la salida de arriba)");
+        }
+    } else if codigo == 75 {
+        let codigo = transporte::correr_heredando(ajustes, &completo)?;
+        if codigo != 0 {
+            anyhow::bail!("el build del `.exe` salió con {codigo} (revisa la salida de arriba)");
+        }
+    } else if codigo != 0 {
+        anyhow::bail!("el build del `.exe` salió con {codigo} (revisa la salida de arriba)");
+    }
+    let remoto = remoto_de(rutas, &cli.binario);
+    if !transporte::existe(ajustes, &remoto)? {
+        anyhow::bail!("el build terminó pero no dejó {remoto}");
+    }
+    Ok(())
+}
+
+/// Plan de overflow para `cargo xwin`: sin `--target-dir` (lo pone `CARGO_TARGET_DIR` en `orden_remota`).
+fn plan_pool(id: &str, raiz: PathBuf, rutas: Rutas, cli: &AppCli) -> Plan {
+    let mut args = vec![
+        "xwin".to_owned(), "build".to_owned(), "--release".to_owned(),
+        "--target".to_owned(), TARGET.to_owned(),
+    ];
+    if let Some(paquete) = &cli.paquete { args.push("-p".to_owned()); args.push(paquete.clone()); }
+    args.push("--bin".to_owned());
+    args.push(cli.binario.clone());
+    let env = cli.env.iter().filter(|e| !e.contains(' ') && e.contains('=')).cloned().collect();
+    let prepath = cli.prepath.iter().cloned().collect();
+    Plan {
+        id: id.to_owned(), raiz, rutas, args, env, prepath,
+        nombre_bd: None, base_bd: None, semilla: None, stall_s: None,
+    }
+}
+
+/// Desborda `cargo xwin` al pool y baja el `.exe` a la 66; `false` si el pool no pudo.
+fn compilar_en_pool(ctx: &Contexto, id: &str, ficha: &Ficha, cli: &AppCli, rutas: &Rutas) -> bool {
+    let plan = plan_pool(id, ctx.raiz(ficha), rutas.clone(), cli);
+    if !matches!(crate::overflow::despachar(ctx, &plan, ""), Some(Ok(0))) { return false; }
+    crate::escritorio::descargar_exe_colab(ctx, id, rutas, &cli.binario)
 }
 
 fn con_sufijo(ruta: &std::path::Path, sufijo: &str) -> PathBuf {
@@ -195,6 +258,14 @@ mod pruebas {
         }
     }
 
+    fn rutas() -> Rutas {
+        Rutas {
+            dir_remoto: "~/taller/glory-harness".into(),
+            dir_logs: "~/taller/_logs/glory-harness".into(),
+            target: "/var/tmp/glory-target/glory-harness_main".into(),
+        }
+    }
+
     #[test]
     fn el_build_lleva_target_paquete_binario_y_prepath() {
         let orden = orden_build(&cli(), "/var/tmp/glory-target/coolify-manager-rs");
@@ -205,6 +276,36 @@ mod pruebas {
         assert!(orden.contains("PATH=/usr/lib/llvm-18/bin:$PATH"), "{orden}");
         assert!(orden.ends_with("--bin 'coolify-manager'"), "{orden}");
         assert!(orden.contains("SQLX_OFFLINE=true"), "{orden}");
+        assert!(orden.starts_with("RUSTC_WRAPPER="), "{orden}");
+    }
+
+    #[test]
+    fn el_pool_lleva_xwin_sin_target_dir_y_con_env_y_prepath() {
+        let plan = plan_pool("glory-harness", PathBuf::from("/area/glory-harness"), rutas(), &cli());
+        assert_eq!(plan.args.first().map(String::as_str), Some("xwin"));
+        assert!(plan.args.contains(&"--target".to_owned()));
+        assert!(!plan.args.iter().any(|a| a == "--target-dir"));
+        assert_eq!(plan.env, vec!["SQLX_OFFLINE=true"]);
+        assert_eq!(plan.prepath, vec!["/usr/lib/llvm-18/bin"]);
+        assert_eq!(plan.rutas.target, "/var/tmp/glory-target/glory-harness_main");
+    }
+
+    #[test]
+    fn la_corrida_de_app_deja_fila_en_motores_log() {
+        let dir = std::env::temp_dir().join(format!("sentinela-cli-exe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("caja temporal");
+        let ruta = dir.join("motores.log");
+        let previo = std::env::var_os("SENTINELA_MOTORES_LOG");
+        std::env::set_var("SENTINELA_MOTORES_LOG", &ruta);
+        registrar_app("glory-harness", true, 3);
+        let texto = std::fs::read_to_string(&ruta).unwrap_or_default();
+        match previo {
+            Some(v) => std::env::set_var("SENTINELA_MOTORES_LOG", v),
+            None => std::env::remove_var("SENTINELA_MOTORES_LOG"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(texto.contains("\t66\tglory-harness\tapp\tok\t3\t"), "{texto}");
     }
 
     #[test]

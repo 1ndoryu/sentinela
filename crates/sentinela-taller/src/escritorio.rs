@@ -225,7 +225,7 @@ fn compilar_en_pool(ctx: &Contexto, id: &str, raiz: &Path, rutas: &Rutas, argv: 
 
 /// Baja el `.exe` recién compilado en alguna sesión del pool a su sitio en la 66 (hecho como en
 /// `preparar::descargar_binario_colab`): valida que sea un PE (`MZ`) antes del `mv` atómico.
-fn descargar_exe_colab(ctx: &Contexto, id: &str, rutas: &Rutas, paquete: &str) -> bool {
+pub(crate) fn descargar_exe_colab(ctx: &Contexto, id: &str, rutas: &Rutas, paquete: &str) -> bool {
     let destino = format!("{}/{TARGET_WINDOWS}/release/{paquete}.exe", rutas.target.trim_end_matches('/'));
     let Some((dir_destino, _)) = destino.rsplit_once('/') else { return false };
     let tmp = format!("{dir_destino}/.{paquete}.nuevo.exe");
