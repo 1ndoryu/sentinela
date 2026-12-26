@@ -44,4 +44,4 @@ set -e; set -o pipefail; %%ENV_COLAB%%; \
              else echo 'colab: error: sesión caída sin RC' >&2; fi; \
            fi; \
          fi; \
-         grep -E '__SENTINELA_COLAB_(GLIBC|SRC_CACHE|REF_EXTRACT|RC|STALL)__=' "$LOG_ERR" >&2 || true
+         grep -hE '__SENTINELA_COLAB_(GLIBC|SRC_CACHE|REF_EXTRACT|RC|STALL)__=' "$LOG_ERR" "$LOG" 2>/dev/null >&2 || true

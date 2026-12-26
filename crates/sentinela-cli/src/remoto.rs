@@ -392,7 +392,7 @@ pub fn self_install(host: &str, dir: &str, rollback: bool) -> i32 {
         }
         eprintln!("sentinela: el artefacto de GitHub no instaló (código {codigo}); compilo en el taller");
     }
-    eprintln!("[sentinela -> taller-66 | self-install] compilando con cm-heavy...");
+    eprintln!("[sentinela -> 66 | self-install] compilando con cm-heavy...");
     let compilar = sentinela_taller::cita::cita(
         "cargo build --release --target-dir /var/tmp/glory-target/sentinela_self",
     );
@@ -428,7 +428,7 @@ pub fn self_install(host: &str, dir: &str, rollback: bool) -> i32 {
     if codigo == 75 && ocupado {
         eprintln!("sentinela: cm-heavy sigue ocupado tras {ventana_s}s ({titular}); reencola el mismo self-install cuando libere");
     }
-    registrar_self_install("taller-66", inicio.elapsed().as_secs(), 0, codigo == 0);
+    registrar_self_install("66", inicio.elapsed().as_secs(), 0, codigo == 0);
     if codigo != 0 { eprintln!("sentinela: la instalación en {host} falló (código {codigo})"); }
     codigo
 }

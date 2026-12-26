@@ -294,6 +294,14 @@ __SENTINELA_COLAB_RC__=124
     }
 
     #[test]
+    fn sg169_plantilla_conserva_rc_de_log_y_err() {
+        let plantilla = std::fs::read_to_string(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/colab-dev66.sh")).unwrap_or_default();
+        assert!(plantilla.contains("grep -hE '__SENTINELA_COLAB_(GLIBC|SRC_CACHE|REF_EXTRACT|RC|STALL)__=' \"$LOG_ERR\" \"$LOG\""), "el RC debe recuperarse aunque caiga en stdout: {plantilla}");
+        assert_eq!(clasificar_salida_colab(1, "vitest run\n__SENTINELA_COLAB_RC__=1\n"), Clase::Codigo(1));
+        assert_eq!(clasificar_salida_colab(1, "SyntaxError: Unexpected token\n__SENTINELA_COLAB_RC__=1\n"), Clase::Codigo(1));
+    }
+
+    #[test]
     fn sg168_plantilla_sin_usage_y_bytes_subidos() {
         let plantilla = std::fs::read_to_string(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/colab-dev66.sh")).unwrap_or_default();
         assert!(!plantilla.contains("colab usage"), "la plantilla no debe gastar una llamada extra a colab usage");

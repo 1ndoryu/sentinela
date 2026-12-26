@@ -189,7 +189,8 @@ pub fn registrar_motor(
 struct ResumenMotor {
     runs: usize,
     ok: usize,
-    fallos: usize,
+    err_cmd: usize,
+    infra: usize,
     duraciones: Vec<u64>,
     bytes: u64,
     cu: f64,
@@ -199,7 +200,9 @@ type TopLento = (u64, String, String, String);
 type ResumenMotores = (BTreeMap<String, ResumenMotor>, Vec<TopLento>);
 
 fn motor_agrupado(motor: &str) -> String {
-    if motor.starts_with("github-actions-") { "github-actions".to_owned() } else { motor.to_owned() }
+    if motor.starts_with("github-actions-") { "github-actions".to_owned() }
+    else if motor == "taller-66" { "66".to_owned() }
+    else { motor.to_owned() }
 }
 
 fn resumir_motores(texto: &str, desde: i64) -> ResumenMotores {
@@ -210,11 +213,15 @@ fn resumir_motores(texto: &str, desde: i64) -> ResumenMotores {
         if c.len() < 9 { continue; }
         let Ok(ep) = c[0].parse::<i64>() else { continue; };
         if ep < desde { continue; }
+        // SG-169: `iniciado` es una fila de arranque que luego se cierra con `ok`/`error`.
+        if c[4] == "iniciado" { continue; }
         let dur = c[5].parse::<u64>().unwrap_or(0);
         let motor = motor_agrupado(c[1]);
         let entry = por_motor.entry(motor.clone()).or_default();
         entry.runs += 1;
-        if c[4] == "ok" { entry.ok += 1; } else { entry.fallos += 1; }
+        if c[4] == "ok" { entry.ok += 1; }
+        else if c[4].starts_with("error") || c[4] == "fallo" { entry.err_cmd += 1; }
+        else { entry.infra += 1; }
         entry.duraciones.push(dur);
         entry.bytes = entry.bytes.saturating_add(c[7].parse::<u64>().unwrap_or(0));
         entry.cu += c[8].parse::<f64>().unwrap_or(0.0);
@@ -234,14 +241,14 @@ fn ejecutar_motores(horas: Option<u64>) -> i32 {
     let desde = horas.map(|h| ahora().saturating_sub((h * 3600) as i64)).unwrap_or(i64::MIN);
     let (por_motor, top) = resumir_motores(&texto, desde);
     if por_motor.is_empty() { println!("sin corridas en el rango pedido"); return 0; }
-    println!("{:<12} {:>4} {:>4} {:>6} {:>7} {:>7} {:>7} {:>8}", "motor", "runs", "ok", "fallo", "med_s", "p95_s", "MB", "CU_est");
+    println!("{:<12} {:>4} {:>4} {:>7} {:>5} {:>7} {:>7} {:>7} {:>8}", "motor", "runs", "ok", "err_cmd", "infra", "med_s", "p95_s", "MB", "CU_est");
     for (m, mut r) in por_motor {
         r.duraciones.sort_unstable();
         let n = r.duraciones.len().max(1);
         let media = r.duraciones.iter().sum::<u64>() as f64 / n as f64;
         let p95 = r.duraciones[(n * 95 / 100).min(n - 1)];
-        println!("{m:<12} {:>4} {:>4} {:>6} {:>7.1} {:>7} {:>7.1} {:>8.3}",
-            r.runs, r.ok, r.fallos, media, p95, r.bytes as f64 / 1_048_576.0, r.cu);
+        println!("{m:<12} {:>4} {:>4} {:>7} {:>5} {:>7.1} {:>7} {:>7.1} {:>8.3}",
+            r.runs, r.ok, r.err_cmd, r.infra, media, p95, r.bytes as f64 / 1_048_576.0, r.cu);
     }
     if !top.is_empty() {
         println!("\ntop 5 comandos mas lentos:");
@@ -290,10 +297,14 @@ mod pruebas {
     fn resume_motores_y_top_lentos() {
         let muestra = "100\tR:\tsentinela\tcheck\tok\t1\t0\t0\t0.0000\n\
                        200\tcolab-1\treplica-sonido\ttest --ignored\tok\t338\t4\t1048576\t0.0244\n\
-                       300\tfreestyle-1\tpulso-vst\tclippy\tinfra\t45\t10\t524288\t0.0000\n";
+                       300\tfreestyle-1\tpulso-vst\tclippy\tinfra\t45\t10\t524288\t0.0000\n\
+                       350\tfreestyle-1\tpulso-vst\tcheck\terror:101\t12\t0\t0\t0.0000\n\
+                       360\t66\tsentinela\tup\tiniciado\t0\t0\t0\t0.0000\n";
         let (res, top) = resumir_motores(muestra, 0);
         assert_eq!(res.get("colab-1").map(|r| r.ok), Some(1));
-        assert_eq!(res.get("freestyle-1").map(|r| r.fallos), Some(1));
+        let f = res.get("freestyle-1").expect("freestyle-1");
+        assert_eq!((f.runs, f.ok, f.err_cmd, f.infra), (2, 0, 1, 1));
+        assert!(!res.contains_key("66"), "iniciado no cuenta como corrida");
         assert_eq!(top.first().map(|t| t.0), Some(338));
     }
 
@@ -305,11 +316,22 @@ mod pruebas {
                        400\tR:\tsentinela\tcheck\tok\t1\t0\t0\t0.0000\n";
         let (res, top) = resumir_motores(muestra, 0);
         let g = res.get("github-actions").expect("grupo github-actions");
-        assert_eq!((g.runs, g.ok, g.fallos), (3, 2, 1));
+        assert_eq!((g.runs, g.ok, g.err_cmd, g.infra), (3, 2, 0, 1));
         assert_eq!(g.bytes, 3_670_016);
         assert_eq!(res.len(), 2);
         assert!(res.keys().all(|k| !k.starts_with("github-actions-")));
         assert!(top.iter().all(|t| t.2 != "github-actions-111" && t.2 != "github-actions-222"));
+    }
+
+    #[test]
+    fn sg169_unifica_taller_66_y_separa_err_cmd_de_infra() {
+        let muestra = "100\ttaller-66\tsentinela\tself-install\tok\t7\t0\t0\t0.0000\n\
+                       200\t66\tsentinela\tcheck\terror:101\t3\t0\t0\t0.0000\n\
+                       300\t66\tsentinela\tcheck\tinfra\t4\t0\t0\t0.0000\n";
+        let (res, _) = resumir_motores(muestra, 0);
+        let m = res.get("66").expect("66 agrupado");
+        assert_eq!((m.runs, m.ok, m.err_cmd, m.infra), (3, 1, 1, 1));
+        assert!(!res.contains_key("taller-66"));
     }
 
     #[test]

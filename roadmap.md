@@ -37,7 +37,7 @@
 
 ## Siguiente bloque
 
-- Sin vuelta abierta (`V17` cerró `SG-168` resto: sin `colab usage`, exclusiones por proyecto y `bytes=0` con `SUBE=0`, y `SG-173`: timeout de despertar Freestyle/Instabox); queda `SG-168` (`< 35 s`) → `SG-169` → `SG-170` → `SG-171` de la [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) y `P5` (`glory-harness` + `C5`).
+- `V18` en curso: `taller-y-rendimiento` (`SG-169`: `uso --motores` sin `iniciado`, `err_cmd` vs `infra`, `taller-66`→`66`, RC de Colab con salidas grandes y `CM_HEAVY_PROYECTO` en `prueba.rs`); después `SG-168` (`< 35 s`) → `SG-170` → `SG-171` de la [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) y `P5` (`glory-harness` + `C5`).
 
 ## Pendientes
 
@@ -45,6 +45,8 @@
 - [ ] `SG-169` — **Corregir métricas de `uso --motores`, clasificación `infra` restante y atribución en `esperas.log`.** Ignorar `iniciado` en `uso.rs`, separar `err_cmd` de `infra`, unificar `taller-66` en `66`, evitar que salidas grandes reclasifiquen `vitest`/`SyntaxError` como `infra` (complementando `V13`) y propagar el proyecto real desde `prueba.rs` para eliminar `proyecto: dev` en `cm-heavy`. · origen: [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) · prioridad: alta · urgencia: alta
 - [ ] `SG-170` — **Corregir bugs y huecos de la guardia (`hook.rs`/`guardia.rs`) y timeout de `taller-gpu`.** Reescribir sugerencia de `sentinela run -- npm install|ci|test` a `--colab`, conservar comillas en `payload_run_colab` (`node -e`), permitir `Get-Content` en archivos `<= 256 KB` sin línea gigante, bloquear `Start-Sleep >= 10 s` / polling de `sentinela cola` con `75`, frenar lecturas puras `python3 -c`/`bash -c` en `--colab`/`--colab-gpu`, evaluar hook `PreToolUse` en Antigravity y bajar inactividad de `taller-gpu` en `colab_vigia.rs` a `15–20 min`. · origen: [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) · prioridad: alta · urgencia: alta
 - [ ] `SG-171` — **Alinear `AGENTS*.md`, skill `sentinela` y limpieza operativa del taller.** Actualizar docs al límite real de 2 sesiones Colab y `local_ram` inactivo, verificar `package-lock.json` en `arranque.rs` (`ya-arriba`), retirar VPS `89` de `config.toml` y resolver puerto `3108`, deriva `4190`, PID ajeno `25920` (`WANDORI-OS`) y `mutagen-agent` ociosos. · origen: [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) · prioridad: alta · urgencia: alta
+- [ ] `SG-174` — **Documentar consumo de `sentinela-core` desde repos hermanos (path dependency).** Al integrar `sentinela-core` en `glory-harness`, la dependencia path `../../sentinela/crates/sentinela-core` no se sincronizó a Colab y rompió `sentinela cargo build --release`; `glory-harness` lo resolvió vendorizando el crate en `vendor/sentinela-core`. Documentar en `sentinela` que consumidores externos deben vendorizar/copiar `sentinela-core` (o añadir ruta de sincronización explícita) y mantener su `Cargo.toml` autónomo. · origen: V28/V29 glory-harness · prioridad: media · urgencia: media
+- [ ] `V18` — **Cerrar `SG-169`.** `uso --motores` ignora `iniciado`, separa `err_cmd`/`infra` y unifica `taller-66`; Colab conserva RC con salidas grandes; `prueba.rs` propaga `CM_HEAVY_PROYECTO`. · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: alta · urgencia: alta
 
 ## Bloqueos
 

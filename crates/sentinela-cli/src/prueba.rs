@@ -276,7 +276,8 @@ fn correr_gate(opciones: &Opciones, plan: &Plan, pendientes: &[Etapa], gate: &st
     );
     let con_lld = !adaptada.contains("windows") && !adaptada.contains("xwin");
     let mut cmd_gate = std::process::Command::new(&opciones.lock);
-    cmd_gate.args(["bash", "-lc", &linea]).env("CARGO_TARGET_DIR", &opciones.target);
+    cmd_gate.args(["bash", "-lc", &linea]);
+    entorno_taller(&mut cmd_gate, &opciones.target, &proyecto_de(opciones));
     sentinela_taller::comandos::aplicar_prefijo_rustc(&mut cmd_gate, con_lld);
     let estado = cmd_gate.status();
     match estado {
@@ -294,6 +295,17 @@ fn gate_para_taller(gate: &str) -> String {
     gate.replace("sentinela cargo ", "cargo ")
 }
 
+/// SG-169: `cm-heavy` debe saber el proyecto real para atribuir `esperas.log` (no `dev`).
+fn entorno_taller(cmd: &mut std::process::Command, target: &str, proyecto: &str) {
+    cmd.env("CARGO_TARGET_DIR", target).env("CM_HEAVY_PROYECTO", proyecto);
+}
+
+fn proyecto_de(opciones: &Opciones) -> String {
+    opciones.proyecto.clone().filter(|p| !p.is_empty())
+        .or_else(|| Path::new(&opciones.dir_remoto).file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "proyecto".to_owned())
+}
+
 fn calcular(opciones: &Opciones, version: &str) -> anyhow::Result<Plan> {
     if let Some(ruta) = &opciones.alcance {
         let manifiesto = Manifiesto::leer(ruta)?;
@@ -305,9 +317,10 @@ fn calcular(opciones: &Opciones, version: &str) -> anyhow::Result<Plan> {
 
 /// SG-90: sonda sin espera al candado del taller (misma señal 76 que usa el desborde
 /// de `cargo`): `true` si `cm-heavy` está ocupado ahora mismo.
-fn cm_ocupado(lock: &str) -> bool {
+fn cm_ocupado(lock: &str, proyecto: &str) -> bool {
     std::process::Command::new(lock)
         .env("CM_HEAVY_SIN_ESPERA", "1")
+        .env("CM_HEAVY_PROYECTO", proyecto)
         .args(["bash", "-lc", "true"])
         .status()
         .map(|s| s.code() == Some(76))
@@ -328,7 +341,7 @@ fn intentar_pool(opciones: &Opciones, args: &[String]) -> Option<i32> {
     };
     let raiz = Path::new(&opciones.dir_remoto);
     let ctx = sentinela_taller::contexto::Contexto::nuevo(raiz.parent()).ok()?;
-    let ocupado = cm_ocupado(&opciones.lock);
+    let ocupado = cm_ocupado(&opciones.lock, &proyecto);
     let frio = target_frio(&opciones.target);
     match sentinela_taller::overflow::despachar_etapa(&ctx, &proyecto, raiz, args, ocupado, frio) {
         Some(Ok(rc)) => Some(rc),
@@ -356,7 +369,8 @@ fn correr(opciones: &Opciones, plan: &Plan, etapa: Etapa) -> Result<(), i32> {
     let mut linea = format!("cd {} && ", cita(&opciones.dir_remoto));
     linea.push_str(&args.join(" "));
     let mut cmd_run = std::process::Command::new(&opciones.lock);
-    cmd_run.args(["bash", "-lc", &linea]).env("CARGO_TARGET_DIR", &opciones.target);
+    cmd_run.args(["bash", "-lc", &linea]);
+    entorno_taller(&mut cmd_run, &opciones.target, &proyecto_de(opciones));
     sentinela_taller::comandos::aplicar_prefijo_rustc(&mut cmd_run, sentinela_taller::comandos::rustflags_lld_aplica(&args));
     let estado = cmd_run.status();
     match estado {
@@ -447,5 +461,16 @@ mod pruebas {
         assert!(aviso_lento(Etapa::CargoCheck, Duration::from_secs(90)).is_none(),
             "compilar lento no es un test lento");
         assert_eq!(gate_para_taller("sentinela cargo check --tests && npm run typecheck"), "cargo check --tests && npm run typecheck");
+    }
+
+    #[test]
+    fn sg169_cm_heavy_recibe_proyecto_real() {
+        let mut cmd = std::process::Command::new("cm-heavy");
+        entorno_taller(&mut cmd, "/var/tmp/glory-target/sentinela_main", "sentinela");
+        let envs: Vec<(String, Option<String>)> = cmd.get_envs()
+            .map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned())))
+            .collect();
+        assert!(envs.contains(&("CM_HEAVY_PROYECTO".to_owned(), Some("sentinela".to_owned()))), "{envs:?}");
+        assert!(envs.contains(&("CARGO_TARGET_DIR".to_owned(), Some("/var/tmp/glory-target/sentinela_main".to_owned()))), "{envs:?}");
     }
 }
