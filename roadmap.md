@@ -37,11 +37,10 @@
 
 ## Siguiente bloque
 
-- Sin vuelta abierta. `V21` cerró `SG-174` (manifiesto autónomo y guía de consumo de `sentinela-core`); `V20` cerró la parte de docs/config/prueba de `SG-171`, que conserva su residual operativo. Después: `SG-168` (`< 35 s`) → `SG-175` → `SG-176` de la [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) y `P5` (`glory-harness` + `C5`).
+- Sin vuelta abierta. `V22` cerró en código `SG-168` (`colab-gpu` caliente `28 s`); `V21` cerró `SG-174` (manifiesto autónomo y guía de consumo de `sentinela-core`); `V20` cerró la parte de docs/config/prueba de `SG-171`, que conserva su residual operativo. Close de `V22` pendiente de suite completa (interrumpida por parada de la usuaria). Después: `SG-175` → `SG-176` de la [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) y `P5` (`glory-harness` + `C5`).
 
 ## Pendientes
 
-- [ ] `SG-168` — **Bajar `colab-gpu` caliente a `< 35 s` (resto de `SG-168`).** `V14` dejó `49,5 s`; `V17` ya quitó `colab usage`, añadió exclusiones por proyecto y `bytes=0` con `SUBE=0`; falta recortar el arranque de celda/`colab exec` para `< 35 s`. · origen: [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) · prioridad: alta · urgencia: alta
 - [ ] `SG-171` — **Cerrar limpieza operativa del taller (resto de `SG-171`).** Docs, `config.toml` y prueba `ya-arriba` quedaron cerrados en `V20`; falta resolver puerto `3108` (`WANDORIUS` + `cap-rust`), deriva `4190` (`../PROYECTO TASKS/.env.example`), PID ajeno `25920` (`WANDORI-OS`) y `mutagen-agent` ociosos. · origen: [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) · prioridad: alta · urgencia: alta
 - [ ] `SG-175` — **Evitar `execution: background` en Capy (bug de entrega de operaciones).** El reporte de operaciones en segundo plano puede tardar decenas de minutos aunque el comando real termine en segundos (visto 2026-12-26: 35 min y 13m41s para tests/self-install de 163 s/131,9 s; también sin comando). Mitigación local: regla en `AGENTS.md` §0 y uso de primer plano con timeout acotado; pendiente de que Capy lo corrija. · origen: hallazgo V18 · prioridad: alta · urgencia: alta
 - [ ] `SG-176` — **Añadir soporte explícito a Kaggle GPU solo para entrenamientos y lotes largos estables.** Subcomando manual `sentinela kaggle doctor|push|status|output` en capa `[taller]` opt-in usando `~/.kaggle/access_token` (nunca en la cascada automática de `sentinela cargo`/`test`), registro en `motores.log` y nota clara en `AGENTS*.md`/`sentinela ruta`/`--help` para que los agentes lo elijan a mano en entrenamientos ML o corridas largas desatendidas (9–12 h sin cortes). Criterio de hecho: `canario-v1` (taller + perfil público) en verde y prueba real `push → status → output` con SHA-256 verificado. · prioridad: media · urgencia: normal · plan: `Agente/planes/plan-soporte-kaggle-gpu-2026-12-26.md`
@@ -49,6 +48,7 @@
 ## Bloqueos
 
 - La VPS 89 está fuera de servicio desde el 2026-12-14; no se reabre sin decisión de la usuaria.
+- `V22` (commit `b1a65e2`, self-install `51981097068`): close pendiente de `sentinela test --completa`; el binario ya está instalado y `run --colab-gpu` caliente quedó en `28 s` (`38 s` en frío).
 - `SG-142` P2 (ensamblar el build web en remoto) pendiente de decisión de la usuaria; el commit `a70f070` de `plugin-base` sigue local por WIP ajeno.
 - `SG-130` residual P3: quedan WANDORI-OS, PROYECTO TASKS, templates glory y perfiles/duplicados; desbloqueo por cada sesión dueña.
 
