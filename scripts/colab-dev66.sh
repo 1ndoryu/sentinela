@@ -31,9 +31,9 @@ set -e; set -o pipefail; %%ENV_COLAB%%; \
          if grep -q '__SENTINELA_COLAB_STALL__=1' "$LOG_ERR"; then echo 'colab: celda muda cortada por stall (SG-53); sin reintento a ciegas' >&2; \
          elif [ "$RC_CELDA" = 124 ] || [ "$RC_CELDA" = 137 ]; then echo "colab: tiempo agotado tras %%timeout_s%%s (sin reintento)" >&2; echo "__SENTINELA_COLAB_TIMEOUT__=1"; echo "__SENTINELA_COLAB_RC__=124"; \
          elif ! grep -q '__SENTINELA_COLAB_RC__=' "$LOG_ERR"; then \
+           if colab download -s %%ses%% /tmp/sentinela-rc "$LOG_RC" >/dev/null 2>&1; then RC_REM=$(tr -dc '0-9' < "$LOG_RC" 2>/dev/null | head -c 3 || true); if [ -n "$RC_REM" ]; then echo "__SENTINELA_COLAB_RC__=$RC_REM" >> "$LOG_ERR"; fi; fi; \
            if colab download -s %%ses%% /tmp/sentinela-out "$LOG_DL" >/dev/null 2>&1; then \
              FINT=$(wc -c < "$LOG_DL" 2>/dev/null || echo 0); if [ "$FINT" -gt "$EMIT" ]; then tail -c +$((EMIT+1)) "$LOG_DL" 2>/dev/null | head -c $((FINT - EMIT)) || true; EMIT=$FINT; fi; \
-             if colab download -s %%ses%% /tmp/sentinela-rc "$LOG_RC" >/dev/null 2>&1; then RC_REM=$(tr -dc '0-9' < "$LOG_RC" 2>/dev/null | head -c 3 || true); if [ -n "$RC_REM" ]; then echo "__SENTINELA_COLAB_RC__=$RC_REM" >> "$LOG_ERR"; fi; fi; \
            fi; \
            if ! grep -q '__SENTINELA_COLAB_RC__=' "$LOG_ERR"; then \
              if ! colab status -s %%ses%% 2>&1 | grep -qiE 'not found|error'; then \

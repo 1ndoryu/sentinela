@@ -40,6 +40,19 @@
     }
 
     #[test]
+    fn v13_recupera_rc_antes_de_la_salida_grande() {
+        let plantilla = include_str!("../../../../scripts/colab-dev66.sh");
+        let rc = plantilla.find("colab download -s %%ses%% /tmp/sentinela-rc");
+        let out = plantilla.find("colab download -s %%ses%% /tmp/sentinela-out");
+        assert!(rc.is_some() && out.is_some() && rc < out, "el RC pequeño se recupera antes de la salida grande: {plantilla}");
+        let inicio = plantilla.find("elif ! grep -q '__SENTINELA_COLAB_RC__=' \"$LOG_ERR\"; then").unwrap_or(0);
+        let tramo = &plantilla[inicio..];
+        let rc_pos = tramo.find("colab download -s %%ses%% /tmp/sentinela-rc");
+        let out_pos = tramo.find("colab download -s %%ses%% /tmp/sentinela-out");
+        assert!(rc_pos.is_some() && out_pos.is_some() && rc_pos < out_pos, "el RC se intenta aunque falle la descarga de salida");
+    }
+
+    #[test]
     fn sg165_run_colab_sirve_ref_sin_mencionarla() {
         assert!(super::servir_ref_en_run(&["ref".to_owned()]));
         assert!(super::servir_ref_en_run(&["/ref/".to_owned()]));
