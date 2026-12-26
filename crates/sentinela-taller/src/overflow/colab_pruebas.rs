@@ -279,6 +279,15 @@ __SENTINELA_COLAB_RC__=124
     }
 
     #[test]
+    fn v14_espera_reactiva_y_sin_crear_duplicado() {
+        let plantilla = include_str!("../../../../scripts/colab-dev66.sh");
+        assert!(plantilla.contains("do sleep 2;"), "la espera de la celda debe ser reactiva (<= 2 s): {plantilla}");
+        assert!(!plantilla.contains("sleep 15"), "sin sleep 15 en el bucle de la celda: {plantilla}");
+        assert_eq!(plantilla.matches("crear;").count(), 1, "crear no debe duplicarse: {plantilla}");
+        assert!(plantilla.contains("base64 -d > \"$SCR\"; crear;"), "la sesión se asegura antes de correr la celda");
+    }
+
+    #[test]
     fn sg153_sesion_se_crea_antes_de_correr_celda() {
         let plantilla = std::fs::read_to_string(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/colab-dev66.sh")).unwrap_or_default();
         assert!(plantilla.contains("base64 -d > \"$SCR\"; crear;"), "la sesión debe asegurarse antes de correr la celda");
