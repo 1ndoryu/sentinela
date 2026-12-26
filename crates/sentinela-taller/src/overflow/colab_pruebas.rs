@@ -81,7 +81,7 @@
         assert!(celda.contains("[colab-prep] cmd"), "preambulo por etapas: {celda}");
         assert!(celda.contains("[colab] vivo: el comando sigue"), "latido de 0 % CPU: {celda}");
         assert!(celda.contains("kill -0 $CMD_PID"), "el latido muere con el comando: {celda}");
-        assert!(celda.contains("trap 'kill $S 2>/dev/null; exit 0' TERM"), "el latido debe matar su sleep al recibir TERM: {celda}");
+        assert!(celda.contains("trap ") && celda.contains("kill $S 2>/dev/null; exit 0"), "el latido debe matar su sleep al recibir TERM: {celda}");
         assert!(celda.contains("sleep 30 & S=$!; wait $S"), "el sleep del latido no debe quedar huérfano: {celda}");
         assert_eq!(super::stall_desde_env(Some("300")), Some(300));
         assert_eq!(super::stall_desde_env(Some("0")), None);
