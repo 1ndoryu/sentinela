@@ -153,7 +153,17 @@ taller y `config doctor` valida las claves. Secciones principales:
   `casilla`, `tabla`, `menu`) fuera de su componente centralizado; sin bypass inline
   (`sentinela-ok(...)` no calla estas reglas).
 
-## 11. Logs y telemetría
+## 11. Consumo externo de `sentinela-core`
+
+`sentinela-core` es un crate público (`MIT OR Apache-2.0`) sin dependencias del taller. Si lo
+integras desde otro repo, **vendoriza o copia** `crates/sentinela-core` dentro del consumidor
+(por ejemplo `vendor/sentinela-core`) en vez de usar una ruta relativa a un repo hermano: el
+taller solo sincroniza el repo del consumidor y una ruta `../../sentinela/...` no existe en
+Colab. La copia debe conservar un `Cargo.toml` autónomo (sin `workspace = true`); el manifiesto
+de este repo ya lo es y una prueba de regresión lo exige. Detalle y verificación en
+[`Agente/documentacion/operacion/consumo-sentinela-core-2026-12-26.md`](Agente/documentacion/operacion/consumo-sentinela-core-2026-12-26.md).
+
+## 12. Logs y telemetría
 
 - `~/.local/share/sentinela/motores.log` — duración y motor de cada etapa pesada (la verdad de
   los tiempos está aquí, no en la shell del agente).
