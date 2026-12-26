@@ -16,7 +16,7 @@ pub fn comando_de_pretooluse(json: &str) -> Option<String> {
 }
 
 /// Divide la línea en segmentos por operadores fuera de comillas (`&&`, `||`, `;`, `|`, `&`).
-fn segmentos(linea: &str) -> Vec<String> {
+pub(super) fn segmentos(linea: &str) -> Vec<String> {
     let mut salida = Vec::new();
     let mut actual = String::new();
     let mut comilla: Option<char> = None;
@@ -63,7 +63,7 @@ fn paso_en_comillas(
     false
 }
 
-fn tokenizar(segmento: &str) -> Vec<String> {
+pub(super) fn tokenizar(segmento: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut actual = String::new();
     let mut en_token = false;
@@ -212,6 +212,12 @@ fn hook_claude_nivel(comando: &str, estado: &Estado, prof: u8, cwd: Option<&std:
 }
 
 pub(super) fn recolectar_bloqueos(texto: &str, prof: u8, salida: &mut Vec<Bloqueo>, cwd: Option<&std::path::Path>) {
+    if prof == 0 && !super::espera::es_run_o_heavy(texto) {
+        if let Some(b) = super::espera::bloqueo_polling_portatil(texto) {
+            salida.push(b);
+            return;
+        }
+    }
     for segmento in segmentos(texto) {
         let tokens = tokenizar(&segmento);
         recolectar_en_tokens(&tokens, prof, salida, cwd);
@@ -230,14 +236,20 @@ fn recolectar_en_tokens(tokens: &[String], prof: u8, salida: &mut Vec<Bloqueo>, 
         recolectar_bloqueos(&sub, prof + 1, salida, cwd);
         return;
     }
-    if let Some(sub) = payload_heavy(tokens) {
+    if let Some(sub) = super::payload::payload_heavy(tokens) {
         // SG-96: heavy -- npx/npm se inspecciona como cualquier comando directo.
         recolectar_bloqueos(&sub, prof + 1, salida, cwd);
         return;
     }
-    if let Some((sub, es_colab)) = payload_run_colab(tokens) {
+    if let Some((sub, es_colab)) = super::payload::payload_run_colab(tokens) {
         // SG-96: el typecheck ligero dentro de run esta permitido (corre en la 66 sin cm-heavy).
         if !es_colab && es_typecheck_ligero(&tokenizar(&sub)) { return; }
+        if es_colab {
+            if let Some(b) = super::lectura_pura::bloqueo_lectura_pura_colab(tokens, &sub) {
+                salida.push(b);
+                return;
+            }
+        }
         if let Some(b) = bloqueo_en_payload_con(&sub, 0, es_colab) {
             salida.push(b);
             return;
@@ -279,36 +291,6 @@ fn es_typecheck_ligero(tokens: &[String]) -> bool {
     if bases.iter().any(|b| b == "tsc") && tokens.iter().any(|t| t == "--noEmit") { return true; }
     matches!(bases.first().map(String::as_str), Some("npm" | "pnpm" | "yarn"))
         && tokens.windows(2).any(|w| base(&w[0]) == "run" && matches!(base(&w[1]).as_str(), "typecheck" | "type-check"))
-}
-
-/// SG-96: payload de sentinela heavy (tras -- o saltando flags): tambien se inspecciona.
-fn payload_heavy(tokens: &[String]) -> Option<String> {
-    if tokens.first().map(|t| base(t)).as_deref() != Some("sentinela") { return None; }
-    if tokens.get(1).map(|t| base(t)).as_deref() != Some("heavy") { return None; }
-    let resto: &[String] = if let Some(pos) = tokens.iter().position(|t| t == "--") {
-        &tokens[pos + 1..]
-    } else {
-        let mut i = 2usize;
-        while i < tokens.len() && tokens[i].starts_with('-') { i += 1; }
-        &tokens[i..]
-    };
-    (!resto.is_empty()).then(|| resto.join(" "))
-}
-
-/// Payload real de sentinela run (o sin --, saltando flags).
-/// SG-83: además del payload, si el `run` lleva `--colab` (su carga ya no corre en la 66).
-pub(super) fn payload_run_colab(tokens: &[String]) -> Option<(String, bool)> {
-    if tokens.first().map(|t| base(t)).as_deref() != Some("sentinela") { return None; }
-    if tokens.get(1).map(|t| base(t)).as_deref() != Some("run") { return None; }
-    let es_colab = tokens.iter().any(|t| t == "--colab");
-    let resto = if let Some(pos) = tokens.iter().position(|t| t == "--") {
-        &tokens[pos + 1..]
-    } else {
-        let mut i = 2;
-        while i < tokens.len() && tokens[i].starts_with('-') { i += 1; }
-        &tokens[i..]
-    };
-    (!resto.is_empty()).then(|| (resto.join(" "), es_colab))
 }
 
 /// SG-32: dentro de `sentinela run` no se duerme (`sleep`), no se desacopla trabajo con
@@ -477,7 +459,7 @@ fn trozo_supera_linea(trozo: &[u8], actual: &mut usize, limite: usize) -> bool {
 
 fn bloqueo_get_content(tokens: &[String], cwd: Option<&std::path::Path>) -> Option<Bloqueo> {
     // SG-134: sin cota (-Tail/-TotalCount/-First/-Last) Get-Content vuelca el archivo entero;
-    // con cota grande (>1000 lineas) tampoco: en ambos casos, `sentinela leer`.
+    // SG-170: si el archivo existe y es <= 256 KB sin linea gigante, leerlo entero es seguro.
     let mut n_tail = 40usize;
     let mut cota: Option<usize> = None;
     for (i, t) in tokens.iter().enumerate() {
@@ -487,13 +469,18 @@ fn bloqueo_get_content(tokens: &[String], cwd: Option<&std::path::Path>) -> Opti
         }
     }
     let fichero = primer_fichero(tokens)?;
+    let ruta = resolver_ruta(&fichero, cwd);
+    if let Ok(meta) = std::fs::metadata(&ruta) {
+        if meta.len() > 256 * 1024 || linea_supera(&ruta, 65_536) {
+            return Some(Bloqueo { motivo: "Get-Content sobre archivo grande o linea gigante se cuelga en PowerShell".to_owned(), sugerencia: format!("sentinela leer {fichero} --tail {n_tail}") });
+        }
+        return None;
+    }
     if cota.is_none_or(|n| n > 1000) {
         return Some(Bloqueo { motivo: "Get-Content sin cota de lineas vuelca el archivo entero".to_owned(), sugerencia: format!("sentinela leer {fichero} --tail 40") });
     }
-    let ruta = resolver_ruta(&fichero, cwd);
-    let grande = std::fs::metadata(&ruta).is_ok_and(|m| m.len() > 1_000_000 || linea_supera(&ruta, 65_536));
-    let destino = !ruta.exists() && tokens.windows(2).any(|w| (w[0] == ">" || w[0] == ">>") && w[1] == fichero);
-    if grande || destino {
+    let destino = tokens.windows(2).any(|w| (w[0] == ">" || w[0] == ">>") && w[1] == fichero);
+    if destino {
         return Some(Bloqueo { motivo: "Get-Content -Tail sobre archivo grande se cuelga en PowerShell".to_owned(), sugerencia: format!("sentinela leer {fichero} --tail {n_tail}") });
     }
     None

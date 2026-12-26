@@ -334,7 +334,7 @@ fn sg83_sin_bloqueos_circulares_ni_falsos_positivos() {
 #[test]
 fn sg83_payload_run_colab_permite_npm_ci() {
     let tokens: Vec<String> = ["sentinela", "run", "--colab", "--", "npm", "ci"].iter().map(|s| s.to_string()).collect();
-    let par = super::hook::payload_run_colab(&tokens); assert!(par.is_some(), "había payload de run"); let (sub, es_colab) = par.unwrap_or_default();
+    let par = super::payload::payload_run_colab(&tokens); assert!(par.is_some(), "había payload de run"); let (sub, es_colab) = par.unwrap_or_default();
     assert_eq!(sub, "npm ci");
     assert!(es_colab);
 }
@@ -407,7 +407,7 @@ fn sg134_base64_getcontent_cat_afinados() {
     let cwd = Some(dir.as_path());
     assert!(clasificar_en(&vec_tokens(&["Get-Content", "small.txt", "-TotalCount", "5"]), cwd).is_none());
     assert!(clasificar_en(&vec_tokens(&["Get-Content", "big.txt", "-TotalCount", "5"]), cwd).is_some());
-    assert!(clasificar_en(&vec_tokens(&["Get-Content", "small.txt"]), cwd).is_some(), "sin cota bloquea aunque sea pequeno");
+    assert!(clasificar_en(&vec_tokens(&["Get-Content", "small.txt"]), cwd).is_none(), "SG-170: archivo <=256KB sin linea gigante se permite");
     assert!(clasificar_en(&vec_tokens(&["cat", "big.txt"]), cwd).is_some());
     assert!(clasificar_en(&vec_tokens(&["cat", "small.txt"]), cwd).is_none());
     let _ = std::fs::remove_dir_all(&dir);
@@ -435,5 +435,117 @@ fn sg113_get_content_y_base64_grandes_bloquean() {
     assert!(clasificar_en(&vec_tokens(&["base64", "small.txt"]), cwd).is_none());
     assert_eq!(super::hook::cwd_de_pretooluse("{\"tool_input\":{\"command\":\"ls\",\"cwd\":\"D:/x\"}}").as_deref(), Some("D:/x"));
     assert_eq!(super::hook::cwd_de_pretooluse("{\"tool_input\":{\"command\":\"ls\"}}"), None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sg170_sugerencia_npm_install_va_a_colab() {
+    assert_eq!(sugerencia(&vec_tokens(&["npm", "install"])), "sentinela run --colab -- npm install");
+    assert_eq!(
+        sugerencia(&vec_tokens(&["npm", "--prefix", "frontend", "install", "--no-audit", "--no-fund"])),
+        "sentinela run --colab -- npm --prefix frontend install --no-audit --no-fund"
+    );
+    let bloqueo = Estado { activo: true, modo: "bloqueo".into() };
+    assert_eq!(hook_claude_con("sentinela run -- npm install", &bloqueo), 2);
+    let mut v = Vec::new();
+    super::hook::recolectar_bloqueos("sentinela run -- npm install", 0, &mut v, None);
+    assert!(v.iter().any(|b| b.sugerencia == "sentinela run --colab -- npm install"), "{v:?}");
+}
+
+#[test]
+fn sg170_payload_run_colab_conserva_comillas() {
+    let tokens: Vec<String> = ["sentinela", "run", "--colab", "--", "node", "-e", "console.log(1); console.log(2)"]
+        .iter().map(|s| s.to_string()).collect();
+    let (sub, es_colab) = super::payload::payload_run_colab(&tokens).unwrap_or_default();
+    assert!(es_colab);
+    assert_eq!(sub, "node -e \"console.log(1); console.log(2)\"");
+    let bloqueo = Estado { activo: true, modo: "bloqueo".into() };
+    assert_eq!(hook_claude_con("sentinela run --colab -- node -e \"console.log(1); console.log(2)\"", &bloqueo), 0);
+    assert_eq!(hook_claude_con("sentinela run --colab-gpu -- npm ci", &bloqueo), 0);
+}
+
+#[test]
+fn sg170_get_content_limite_256kb_y_linea() {
+    let dir = std::env::temp_dir().join(format!("sentinela-sg170-getcontent-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    assert!(std::fs::write(dir.join("small.txt"), "hola\n").is_ok());
+    assert!(std::fs::write(dir.join("medium.txt"), "a\n".repeat(150_000)).is_ok());
+    assert!(std::fs::write(dir.join("wide.txt"), format!("{}\n", "x".repeat(100_000))).is_ok());
+    let cwd = Some(dir.as_path());
+    assert!(clasificar_en(&vec_tokens(&["Get-Content", "small.txt"]), cwd).is_none());
+    assert!(clasificar_en(&vec_tokens(&["Get-Content", "medium.txt"]), cwd).is_some());
+    assert!(clasificar_en(&vec_tokens(&["Get-Content", "wide.txt"]), cwd).is_some());
+    assert!(clasificar_en(&vec_tokens(&["Get-Content", "nuevo.txt"]), cwd).is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sg170_start_sleep_y_polling_cola() {
+    let bloqueo = Estado { activo: true, modo: "bloqueo".into() };
+    for cmd in [
+        "Start-Sleep -Seconds 60",
+        "Start-Sleep -Seconds 10",
+        "Start-Sleep -Milliseconds 10000",
+        "sleep 10",
+        "sleep 10s",
+        "sleep 1m",
+        "Start-Sleep -Seconds 5; sentinela cola",
+        "Start-Sleep -Seconds 115; sentinela cola | Select-Object -First 3",
+        "while ($true) { Start-Sleep -Seconds 5; sentinela cola }",
+        "while true; do sleep 5; done",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 2, "debió bloquear: {cmd}");
+    }
+    for cmd in [
+        "Start-Sleep -Seconds 5",
+        "Start-Sleep -Milliseconds 500",
+        "sleep 5",
+        "sleep 9",
+        "sentinela cola",
+        "echo sleep 60",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 0, "falso positivo en: {cmd}");
+    }
+}
+
+#[test]
+fn sg170_lecturas_puras_colab_y_gpu() {
+    let bloqueo = Estado { activo: true, modo: "bloqueo".into() };
+    for cmd in [
+        "sentinela run --colab -- python3 -c \"import os; print(os.listdir('.'))\"",
+        "sentinela run --colab -- bash -c \"ls\"",
+        "sentinela run --colab -- grep -c foo src/lib.rs",
+        "sentinela run --colab-gpu -- bash -c \"ls /content\"",
+        "sentinela run --colab-gpu -- python3 -c \"import os; print(os.listdir('/content'))\"",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 2, "debió bloquear: {cmd}");
+    }
+    for cmd in [
+        "sentinela run --colab -- python3 -c \"print('OK')\"",
+        "sentinela run --colab -- bash -c \"ls /content\"",
+        "sentinela run --colab -- npm ci",
+        "sentinela run --colab -- find . -name '*.log'",
+    ] {
+        assert_eq!(hook_claude_con(cmd, &bloqueo), 0, "falso positivo en: {cmd}");
+    }
+}
+
+#[test]
+fn sg170_hook_antigravity_extrae_comando_e_instala() {
+    let entrada = r#"{"toolCall":{"name":"run_command","args":{"CommandLine":"Start-Sleep -Seconds 60; sentinela cola"}},"cwd":"C:/tmp"}"#;
+    let (cmd, cwd) = super::antigravity::comando_antigravity(entrada).unwrap_or_default();
+    assert_eq!(cmd, "Start-Sleep -Seconds 60; sentinela cola");
+    assert_eq!(cwd.as_deref(), Some("C:/tmp"));
+    let dir = std::env::temp_dir().join(format!("sentinela-sg170-antigravity-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    let ruta = dir.join("hooks.json");
+    assert!(std::fs::write(&ruta, "{\"otro\":{\"PreToolUse\":[]}}").is_ok());
+    assert!(super::antigravity::instalar_en(&ruta).is_ok());
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&ruta).unwrap_or_default()).unwrap_or_default();
+    assert!(v.get("otro").is_some());
+    assert_eq!(v.pointer("/sentinela-guardia/PreToolUse/0/matcher").and_then(|x| x.as_str()), Some("run_command"));
+    assert_eq!(v.pointer("/sentinela-guardia/PreToolUse/0/hooks/0/command").and_then(|x| x.as_str()), Some("sentinela guardia hook-antigravity"));
     let _ = std::fs::remove_dir_all(&dir);
 }

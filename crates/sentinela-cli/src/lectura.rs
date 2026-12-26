@@ -79,7 +79,7 @@ pub(crate) fn es_ligero(comando: &[String]) -> bool {
     if matches!(bin.as_str(), "bash" | "sh") {
         return cuerpo_shell(comando).is_some_and(|cuerpo| es_ligero_shell(&cuerpo));
     }
-    false
+    es_lectura_pura_python(comando)
 }
 
 fn es_typecheck(comando: &[String]) -> bool {
@@ -163,6 +163,7 @@ fn es_ligero_segmento(segmento: &str) -> bool {
 }
 
 /// SG-58: orden de solo lectura (`LECTURA` o `bash -c` con todos los segmentos de lectura).
+/// SG-170: `python3 -c` que solo lista/lee el repo también es lectura pura.
 pub(crate) fn es_lectura_pura(comando: &[String]) -> bool {
     let Some(primero) = comando.first() else { return false };
     let bin = binario_base(primero);
@@ -171,7 +172,45 @@ pub(crate) fn es_lectura_pura(comando: &[String]) -> bool {
     if matches!(bin.as_str(), "bash" | "sh") {
         return cuerpo_shell(comando).is_some_and(|cuerpo| es_ligero_shell(&cuerpo));
     }
+    es_lectura_pura_python(comando)
+}
+
+fn es_lectura_pura_python(comando: &[String]) -> bool {
+    let Some(primero) = comando.first() else { return false };
+    let bin = binario_base(primero);
+    if !matches!(bin.as_str(), "python" | "python3") { return false; }
+    let mut i = 1;
+    while i < comando.len() {
+        let a = &comando[i];
+        if a == "-c" {
+            let script = comando.get(i + 1).map(String::as_str).unwrap_or("");
+            return script_lectura_pura(script);
+        }
+        if a.starts_with('-') { i += 1; continue; }
+        return false;
+    }
     false
+}
+
+fn script_lectura_pura(script: &str) -> bool {
+    let l = script.to_ascii_lowercase();
+    const PELIGRO: &[&str] = &[
+        "write", "remove", "unlink", "mkdir", "rmdir", "rename", "replace", "chmod",
+        "chown", "system", "popen", "subprocess", "exec", "eval", "compile", "socket",
+        "urllib", "requests", "http", "shutil", "touch", "truncate", "send", "connect",
+        "upload", "download",
+    ];
+    if PELIGRO.iter().any(|p| l.contains(p)) { return false; }
+    if l.contains("open(")
+        && ["'w'", "\"w\"", "'a'", "\"a\"", "'x'", "\"x\"", "'+'", "\"+\""].iter().any(|m| l.contains(m))
+    {
+        return false;
+    }
+    const LECTURA_PY: &[&str] = &[
+        "os.listdir", "os.walk", "os.scandir", "os.stat", "os.path", "glob", "pathlib",
+        "json.load", "open(", "read_text", "read_bytes", "os.environ", "os.getcwd",
+    ];
+    LECTURA_PY.iter().any(|p| l.contains(p))
 }
 
 /// Divide por operadores fuera de comillas (`&&`, `||`, `;`, `|`, `&`, salto de línea).

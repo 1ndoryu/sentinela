@@ -37,7 +37,7 @@
 
 ## Siguiente bloque
 
-- Sin vuelta abierta (`V18` cerró `SG-169`: `uso --motores` sin `iniciado`, `err_cmd`/`infra`, `taller-66`→`66`, RC de Colab con salidas grandes y `CM_HEAVY_PROYECTO` en `prueba.rs`); queda `SG-168` (`< 35 s`) → `SG-170` → `SG-171` → `SG-174` → `SG-175` de la [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) y `P5` (`glory-harness` + `C5`).
+- `V19` abierta (`SG-170`): corregir sugerencia `sentinela run -- npm install` → `--colab`, conservar comillas en `payload_run_colab` (`node -e`), permitir `Get-Content` de archivos `<= 256 KB` sin línea gigante, bloquear `Start-Sleep >= 10 s`/polling de `cola` con `75`, frenar lecturas puras `python3 -c`/`bash -c` en `--colab`/`--colab-gpu`, evaluar hook `PreToolUse` en Antigravity y bajar inactividad de `taller-gpu` a `15–20 min`. Después: `SG-168` (`< 35 s`) → `SG-171` → `SG-174` → `SG-175` de la [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) y `P5` (`glory-harness` + `C5`).
 
 ## Pendientes
 

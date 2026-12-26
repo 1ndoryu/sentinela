@@ -10,6 +10,8 @@ use std::process::Command;
 
 /// Inactividad máxima sin trabajos activos antes de apagar Colab Pro (45 min).
 pub const INACTIVIDAD_MAX_S: u64 = 2700;
+/// SG-170: `taller-gpu` es la sesión más cara; se apaga a los 15 min sin uso.
+pub const INACTIVIDAD_GPU_S: u64 = 900;
 /// SG-98: umbrales del vigia desde [colab_vigia] (config.toml via entorno), defectos historicos.
 fn env_u64(nombre: &str, defecto: u64) -> u64 { std::env::var(nombre).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(defecto) }
 pub fn inactividad_max_s() -> u64 { env_u64("SENTINELA_VIGIA_INACTIVIDAD_S", INACTIVIDAD_MAX_S) }
@@ -144,11 +146,13 @@ fn auditar_huerfanas(
 /// SG-87: sesiones del taller desde la config viva (env `SENTINELA_COLAB_SESIONES`, que fija la
 /// CLI desde `[[overflow.trabajadores]]`); sin env, el rango histórico taller-cpu..taller-cpu-6.
 fn sesiones_taller() -> Vec<String> {
-    let desde_env: Vec<String> = std::env::var("SENTINELA_COLAB_SESIONES").map(|v| v.split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
-    if !desde_env.is_empty() { return desde_env; }
-    let mut v = vec![SESION.to_owned()];
-    for n in 2..=6 { v.push(format!("taller-cpu-{n}")); }
-    v.push("taller-gpu".to_owned());
+    let mut v: Vec<String> = std::env::var("SENTINELA_COLAB_SESIONES").map(|v| v.split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
+    if v.is_empty() {
+        v.push(SESION.to_owned());
+        for n in 2..=6 { v.push(format!("taller-cpu-{n}")); }
+    }
+    // SG-170: `taller-gpu` siempre es gestionada, aunque la config solo liste CPU.
+    if !v.iter().any(|s| s == "taller-gpu") { v.push("taller-gpu".to_owned()); }
     v
 }
 
@@ -175,10 +179,15 @@ fn sesiones_a_cerrar<'a>(nombres: &'a [String], inactiva: &dyn Fn(&str) -> bool)
 }
 
 /// SG-52 (plan Fase 1): umbral de inactividad por sesion: 45 min la principal, 20 min las demas.
+/// SG-170: `taller-gpu` baja a 15 min (o el umbral secundario si la config es menor).
 fn umbral_inactividad_sesion(nombre: &str) -> u64 { umbral_inactividad_sesion_con(nombre, inactividad_max_s(), inactividad_secundaria_s()) }
 
 /// SG-98: version pura con los umbrales dados (45 min principal, 20 min el resto por defecto).
-fn umbral_inactividad_sesion_con(nombre: &str, principal_s: u64, secundaria_s: u64) -> u64 { if nombre == SESION { principal_s } else { secundaria_s } }
+fn umbral_inactividad_sesion_con(nombre: &str, principal_s: u64, secundaria_s: u64) -> u64 {
+    if nombre == SESION { principal_s }
+    else if nombre == "taller-gpu" { INACTIVIDAD_GPU_S.min(secundaria_s) }
+    else { secundaria_s }
+}
 
 fn sesion_inactiva(dir: &Path, nombre: &str, ahora: u64) -> bool {
     let base = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
@@ -283,6 +292,8 @@ mod pruebas {
         assert_eq!(umbral_inactividad_sesion_con("taller-cpu", 3000, 900), 3000);
         assert_eq!(umbral_inactividad_sesion_con("taller-cpu-2", 3000, 900), 900);
         assert_eq!(umbral_inactividad_sesion_con("taller-gpu", 3000, 900), 900);
+        assert_eq!(umbral_inactividad_sesion_con("taller-gpu", 3000, 1200), INACTIVIDAD_GPU_S);
+        assert_eq!(INACTIVIDAD_GPU_S, 900);
     }
 
     #[test]

@@ -190,7 +190,7 @@ pub struct Bloqueo {
 }
 
 /// Nombre del binario sin ruta ni extensión: `C:/x/cargo.exe` → `cargo`.
-fn base(token: &str) -> String {
+pub(super) fn base(token: &str) -> String {
     let nombre = token.rsplit(['/', '\\']).next().unwrap_or(token);
     let nombre = nombre.strip_suffix(".exe").unwrap_or(nombre);
     nombre.to_lowercase()
@@ -236,6 +236,7 @@ pub fn clasificar_en(comando: &[String], cwd: Option<&std::path::Path>) -> Optio
     let primero = base(primero_o);
     // Producción se toca con `coolify-manager` directo: el guard nunca lo bloquea.
     if primero == "coolify-manager" || primero == "coolify-manager-rs" { return None; }
+    if let Some(b) = espera::bloqueo_espera_tokens(&tokens) { return Some(b); }
     let bloq = |motivo: &str, sug: String| Some(Bloqueo { motivo: motivo.to_owned(), sugerencia: sug });
 
     if RED.contains(&primero.as_str()) {
@@ -381,7 +382,8 @@ fn es_pesado_colab(tokens: &[String]) -> bool {
     if bases.iter().any(|b| b == "vite") && bases.iter().any(|b| b == "build") { return true; }
     if !matches!(bases.first().map(String::as_str), Some("npm" | "npx" | "pnpm" | "yarn")) { return false; }
     // SG-96: ci/vitest/run build aunque vengan tras --prefix <dir> o flags de npx.
-    bases.iter().any(|b| matches!(b.as_str(), "ci" | "vitest"))
+    // SG-170: install tambien es carga de Colab (antes sugeria el mismo `run --` circular).
+    bases.iter().any(|b| matches!(b.as_str(), "ci" | "vitest" | "install"))
         || tokens.windows(2).any(|w| base(&w[0]) == "run" && base(&w[1]) == "build")
 }
 
@@ -471,9 +473,14 @@ pub fn comprobar(comando: &[String]) -> i32 {
     0
 }
 
+mod antigravity;
+mod espera;
 mod hook;
+mod lectura_pura;
+mod payload;
 mod plugin;
 
+pub use antigravity::{hook as hook_antigravity, instalar as instalar_antigravity};
 pub use hook::{bloqueo_en_run, desenvolver_prefijos, hook_claude};
 
 /// `sentinela guardia instalar-opencode`: instala el plugin local y deja el siguiente paso.

@@ -259,10 +259,13 @@ pub fn run(comando: &[String], colab: bool, colab_gpu: bool, stall_s: Option<u64
         }
         // SG-58: una lectura pura sobre la réplica no justifica Colab (225 s y 6 MB por un `ls`);
         // la 66 la responde sin `cm-heavy`, salvo que apunte a `/content`, que solo existe allí.
+        // SG-170: en GPU una lectura pura tampoco se justifica aunque use `/content`; va a CPU Colab.
         let texto = comando.join(" ");
-        if es_lectura_pura(comando) && !texto.contains("/content") {
-            eprintln!("sentinela run --colab: `{texto}` es lectura pura; usa `sentinela run -- {texto}` (sin `--colab`, no toma `cm-heavy`)");
-            return 75;
+        if salida.is_none() {
+            if let Some(msg) = bloqueo_lectura_pura_colab(comando, &texto, colab_gpu) {
+                eprintln!("{msg}");
+                return 75;
+            }
         }
     }
     let ligero = es_ligero(comando);
@@ -316,6 +319,19 @@ pub fn run(comando: &[String], colab: bool, colab_gpu: bool, stall_s: Option<u64
     }
 }
 
+/// SG-170: lectura pura en `--colab`/`--colab-gpu`; en GPU ni `/content` justifica la GPU.
+fn bloqueo_lectura_pura_colab(comando: &[String], texto: &str, colab_gpu: bool) -> Option<String> {
+    if !es_lectura_pura(comando) { return None; }
+    let usa_content = texto.contains("/content");
+    if !colab_gpu && usa_content { return None; }
+    let sugerencia = if usa_content {
+        format!("sentinela run --colab -- {texto} (lectura pura: usa CPU Colab, no GPU)")
+    } else {
+        format!("sentinela run -- {texto} (lectura pura en la 66 sin cm-heavy ni cuota Colab)")
+    };
+    Some(format!("sentinela run --colab: `{texto}` es lectura pura; usa `{sugerencia}`"))
+}
+
 /// SG-115 (66): salida remota a fichero en streaming con resumen y registro en motores.
 fn correr_run_66_con_salida(ctx: &Contexto, orden: &str, ruta_out: &str, id: &str, comando: &[String], ligero: bool) -> i32 {
     let ruta = std::path::Path::new(ruta_out);
@@ -359,11 +375,20 @@ pub fn guardia(accion: &str, comando: &[String]) -> i32 {
     if accion == "instalar-opencode" {
         return sentinela_taller::guardia::instalar_opencode();
     }
+    if accion == "instalar-antigravity" {
+        return sentinela_taller::guardia::instalar_antigravity();
+    }
     if accion == "hook-claude" {
         use std::io::Read as _;
         let mut entrada = String::new();
         if std::io::stdin().read_to_string(&mut entrada).is_err() { return 0; }
         return sentinela_taller::guardia::hook_claude(&entrada);
+    }
+    if accion == "hook-antigravity" {
+        use std::io::Read as _;
+        let mut entrada = String::new();
+        if std::io::stdin().read_to_string(&mut entrada).is_err() { return 0; }
+        return sentinela_taller::guardia::hook_antigravity(&entrada);
     }
     match sentinela_taller::guardia::fijar(accion) {
         Ok(()) => 0,
@@ -435,6 +460,9 @@ mod pruebas {
         assert!(es_lectura_pura(&vecs(&["bash", "-c", "ls ref/ckh6e | head -8; echo RC=$?"])));
         assert!(!es_lectura_pura(&vecs(&["bash", "ref/ckh6e/sh/rd-i2-3-verify.sh"])));
         assert!(!es_lectura_pura(&vecs(&["npm", "run", "typecheck"])));
+        assert!(es_lectura_pura(&vecs(&["python3", "-c", "import os; print(os.listdir('.'))"])));
+        assert!(!es_lectura_pura(&vecs(&["python3", "-c", "print('OK')"])));
+        assert!(!es_lectura_pura(&vecs(&["python3", "-c", "open('x','w').write('a')"])));
     }
 
     #[test]
@@ -467,6 +495,18 @@ mod pruebas {
         assert!(bloqueo_run(&vecs(&["bash", "-c", "while true; do sleep 60; tail a; done"])).is_some());
         assert!(bloqueo_run(&vecs(&["nohup", "mi-bin", "&"])).is_some());
         assert!(bloqueo_run(&vecs(&["cargo", "build", "--release"])).is_none());
+    }
+
+    #[test]
+    fn sg170_lectura_pura_colab_y_gpu() {
+        let c = |v: &[&str]| vecs(v);
+        let py = c(&["python3", "-c", "import os; print(os.listdir('.'))"]);
+        assert!(bloqueo_lectura_pura_colab(&py, "python3 -c import os", false).is_some());
+        let ls_content = c(&["bash", "-c", "ls /content"]);
+        assert!(bloqueo_lectura_pura_colab(&ls_content, "bash -c ls /content", false).is_none());
+        assert!(bloqueo_lectura_pura_colab(&ls_content, "bash -c ls /content", true).is_some());
+        let ok = c(&["python3", "-c", "print('OK')"]);
+        assert!(bloqueo_lectura_pura_colab(&ok, "python3 -c print('OK')", true).is_none());
     }
 
     #[test]
