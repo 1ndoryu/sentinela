@@ -14,6 +14,9 @@ use super::estado::{leer_env, registrar, sanitiza_segmento, TelemetriaColab};
 use super::hermanas::hermanas_de;
 use super::{clasificar, empaquetar, transmitir, Clase};
 
+const FREESTYLE_CMD_S: u64 = 20;
+const FREESTYLE_DESPIERTE_S: u64 = 60;
+
 pub(super) fn ejecutar_en_caja(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverflow, cfg: &OverflowCfg) -> anyhow::Result<Clase> {
     let env = leer_env(&w.tipo);
     let inicio = Instant::now();
@@ -52,7 +55,9 @@ fn despertar_instabox(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) ->
             instabox_destino(env)?;
             // SG-106: la causa del resume queda visible si el SSH nunca responde.
             let resumio = env.contains_key("INSTABOX_API_KEY") && instabox_api(w, env, "resume");
+            let limite = Instant::now() + Duration::from_secs(FREESTYLE_DESPIERTE_S);
             for _ in 0..30 {
+                if Instant::now() >= limite { break; }
                 let codigo = ssh_cmd(env).arg("true").stdout(Stdio::null()).stderr(Stdio::null()).status()
                     .map(|s| s.code().unwrap_or(1)).unwrap_or(1);
                 if codigo == 0 {
@@ -68,15 +73,24 @@ fn despertar_instabox(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) ->
 /// SG-107: arranca la VM y sondea su estado con causa visible (nada a Stdio::null).
 fn despertar_freestyle(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::Result<()> {
     let bin = resolver_bin_freestyle();
-    let salida_start = comando_freestyle(&bin, env).args(["vm", "start", &w.maquina]).output();
+    let limite = Instant::now() + Duration::from_secs(FREESTYLE_DESPIERTE_S);
+    let mut cmd = comando_freestyle(&bin, env);
+    cmd.args(["vm", "start", &w.maquina]);
+    let salida_start = salida_con_timeout(&mut cmd, FREESTYLE_CMD_S, "freestyle vm start");
     let resumen_start = resumen_salida(&salida_start);
     eprintln!("[freestyle {}] vm start -> {resumen_start}", w.id);
-    let salida_upd = comando_freestyle(&bin, env).args(["vm", "update", &w.maquina, "--idle-timeout-seconds", "120"]).output();
+    let mut cmd = comando_freestyle(&bin, env);
+    cmd.args(["vm", "update", &w.maquina, "--idle-timeout-seconds", "120"]);
+    let salida_upd = salida_con_timeout(&mut cmd, FREESTYLE_CMD_S, "freestyle vm update");
     eprintln!("[freestyle {}] vm update -> {}", w.id, resumen_salida(&salida_upd));
     let mut ultimo_estado: Option<String> = None;
     let mut ultimo_get = String::from("sin sondeo");
     for _ in 0..30 {
-        let out = comando_freestyle(&bin, env).args(["--output", "json", "vm", "get", &w.maquina]).output();
+        if Instant::now() >= limite { break; }
+        let restante = limite.saturating_duration_since(Instant::now()).as_secs().max(1);
+        let mut cmd = comando_freestyle(&bin, env);
+        cmd.args(["--output", "json", "vm", "get", &w.maquina]);
+        let out = salida_con_timeout(&mut cmd, restante.min(FREESTYLE_CMD_S), "freestyle vm get");
         ultimo_get = resumen_salida(&out);
         if let Ok(o) = &out {
             if let Some(e) = estado_freestyle(&String::from_utf8_lossy(&o.stdout)) {
@@ -107,15 +121,43 @@ fn valor_de_clave(salida: &str, clave: &str) -> Option<String> {
 }
 
 /// SG-107: resumen de una salida capturada (código y colas, una línea, acotado).
-fn resumen_salida(out: &std::io::Result<std::process::Output>) -> String {
+fn resumen_salida(out: &anyhow::Result<std::process::Output>) -> String {
     match out {
         Ok(o) => {
             let limpia = |b: &[u8]| String::from_utf8_lossy(b).replace(['\n', '\r'], " ").trim().chars().take(240).collect::<String>();
             let rc = o.status.code().map(|c| c.to_string()).unwrap_or_else(|| "sinal".into());
             format!("rc={rc} out='{}' err='{}'", limpia(&o.stdout), limpia(&o.stderr))
         }
-        Err(e) => format!("error de spawn: {e}"),
+        Err(e) => format!("error: {e}"),
     }
+}
+
+/// SG-173: ejecuta un comando con techo; si vence, mata el hijo y devuelve la causa.
+fn salida_con_timeout(cmd: &mut Command, timeout_s: u64, que: &str) -> anyhow::Result<std::process::Output> {
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let hijo = cmd.spawn().map_err(|e| anyhow::anyhow!("{que}: {e}"))?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let id = hijo.id();
+    std::thread::spawn(move || { let _ = tx.send(hijo.wait_with_output()); });
+    match rx.recv_timeout(Duration::from_secs(timeout_s.max(1))) {
+        Ok(r) => r.map_err(|e| anyhow::anyhow!("{que} terminó mal: {e}")),
+        Err(_) => {
+            let _ = matar_hijo(id);
+            anyhow::bail!("{que} superó los {timeout_s}s (timeout)")
+        }
+    }
+}
+
+#[cfg(windows)]
+fn matar_hijo(pid: u32) -> std::io::Result<()> {
+    Command::new("taskkill.exe").args(["/F", "/T", "/PID", &pid.to_string()])
+        .stdout(Stdio::null()).stderr(Stdio::null()).status().map(|_| ())
+}
+
+#[cfg(not(windows))]
+fn matar_hijo(pid: u32) -> std::io::Result<()> {
+    Command::new("kill").args(["-9", &pid.to_string()])
+        .stdout(Stdio::null()).stderr(Stdio::null()).status().map(|_| ())
 }
 
 fn instabox_id<'a>(w: &'a TrabajadorOverflow, env: &'a BTreeMap<String, String>) -> &'a str {
@@ -326,7 +368,7 @@ fn instabox_api(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, accion: 
     let url = format!("https://api.instabox.sh/v1/machines/{id}/{accion}");
     let nulo = if cfg!(windows) { "NUL" } else { "/dev/null" };
     let mut cmd = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
-    cmd.args(["-s", "-o", nulo, "-w", "%{http_code}", "-X", "POST", "-H", &format!("Idempotency-Key: {idem}"), "-K", "-", &url])
+    cmd.args(["-s", "--max-time", "10", "-o", nulo, "-w", "%{http_code}", "-X", "POST", "-H", &format!("Idempotency-Key: {idem}"), "-K", "-", &url])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut hijo = match cmd.spawn() { Ok(h) => h, Err(_) => return false };
     if let Some(mut stdin) = hijo.stdin.take() {
@@ -366,5 +408,19 @@ mod pruebas {
         assert_eq!(estado_freestyle("VM is running now").as_deref(), Some("running"));
         assert_eq!(estado_freestyle("sin datos"), None);
         assert_eq!(estado_freestyle(""), None);
+    }
+
+    #[test]
+    fn sg173_salida_con_timeout_corta_y_devuelve_salida() {
+        let mut ok = std::process::Command::new("sh");
+        ok.args(["-c", "printf ok"]);
+        let salida = super::salida_con_timeout(&mut ok, 5, "prueba").expect("salida");
+        assert_eq!(String::from_utf8_lossy(&salida.stdout), "ok");
+        let mut lento = std::process::Command::new("sh");
+        lento.args(["-c", "sleep 5"]);
+        let inicio = std::time::Instant::now();
+        let err = super::salida_con_timeout(&mut lento, 1, "prueba lenta").expect_err("debe cortar");
+        assert!(err.to_string().contains("timeout"), "{err}");
+        assert!(inicio.elapsed() < std::time::Duration::from_secs(4));
     }
 }

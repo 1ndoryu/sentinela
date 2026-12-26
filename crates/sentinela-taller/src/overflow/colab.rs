@@ -44,7 +44,7 @@ pub(crate) fn ejecutar_en_colab(
     let (codigo, cola) = super::transmitir(cmd)?;
     super::creditos::guardar_colab_si_presente(&cola);
     let total_s = inicio.elapsed().as_secs();
-    let bytes = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BYTES__=").unwrap_or(0);
+    let bytes = bytes_subidos(&cola);
     let boot_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BOOT__=").unwrap_or(0);
     let upload_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_UPLOAD_S__=").unwrap_or(0);
     let cache_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_CACHE_S__=").unwrap_or(0);
@@ -70,6 +70,13 @@ pub(super) fn stall_efectivo(plan_s: Option<u64>, cfg_s: u64) -> u64 {
         .unwrap_or(if cfg_s > 0 { cfg_s } else { 240 })
 }
 
+/// SG-168: bytes realmente subidos; `SUBE=0` (caché remota) registra 0, no el tamaño del tar.
+fn bytes_subidos(cola: &str) -> u64 {
+    extraer_marcador_u64(cola, "__SENTINELA_COLAB_BYTES_SUBIDOS__=")
+        .or_else(|| extraer_marcador_u64(cola, "__SENTINELA_COLAB_BYTES__="))
+        .unwrap_or(0)
+}
+
 /// Línea `__SENTINELA_COLAB_GLIBC__=...` que emite la celda (SG-68 REV-06).
 fn glibc_vm_de(cola: &str) -> Option<(u32, u32)> {
     let linea = cola.lines().find(|l| l.contains("__SENTINELA_COLAB_GLIBC__="))?;
@@ -92,7 +99,7 @@ fn clasificar_salida_colab(codigo: i32, cola: &str) -> Clase {
         return if rc == 0 { Clase::Codigo(0) } else { super::clasificar(rc, cola) };
     }
     // SG-47: sin marcador, la celda remota nunca terminó el comando (p. ej. `Allocation
-    // refused` al pedir una sesión de más); el `colab usage` final no debe contar como éxito.
+    // refused` al pedir una sesión de más); la salida final no debe contar como éxito.
     let _ = codigo;
     if super::es_cuota_agotada(cola) {
         Clase::CuotaAgotada
@@ -143,8 +150,7 @@ fn correr_run_en_colab_int(
     }
     let dir_local = raiz.file_name().map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| id.to_owned());
-    let mut excl: Vec<String> = super::EXCLUSIONES_FIJAS.iter().map(|s| (*s).to_owned()).collect();
-    for p in ctx.taller.ignores(id) { excl.push(p.trim_matches('/').to_owned()); }
+    let excl = super::exclusiones_de(ctx, id);
     let hermanas = super::hermanas_de(raiz);
     let tipo = if gpu { "colab-gpu" } else { "colab" };
     let mut colab_ws: Vec<TrabajadorOverflow> = ctx.taller.overflow.trabajadores.iter().filter(|w| w.tipo == tipo).cloned().collect();
@@ -196,7 +202,7 @@ fn correr_run_en_colab_int(
     super::creditos::guardar_colab_si_presente(&cola);
     let dur = inicio.elapsed().as_secs();
     let boot_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BOOT__=").unwrap_or(0);
-    let bytes = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_BYTES__=").unwrap_or(0);
+    let bytes = bytes_subidos(&cola);
     let upload_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_UPLOAD_S__=").unwrap_or(0);
     let cache_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_CACHE_S__=").unwrap_or(0);
     registrar_glibc_vm(&colab_w.id, id, &cola);

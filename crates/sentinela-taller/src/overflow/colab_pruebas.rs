@@ -294,6 +294,16 @@ __SENTINELA_COLAB_RC__=124
     }
 
     #[test]
+    fn sg168_plantilla_sin_usage_y_bytes_subidos() {
+        let plantilla = std::fs::read_to_string(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/colab-dev66.sh")).unwrap_or_default();
+        assert!(!plantilla.contains("colab usage"), "la plantilla no debe gastar una llamada extra a colab usage");
+        assert!(plantilla.contains("__SENTINELA_COLAB_BYTES_SUBIDOS__=$BYTES_SUBIDOS"));
+        assert!(plantilla.contains("BYTES_SUBIDOS=0; if [ \"$SUBE\" = 1 ]; then BYTES_SUBIDOS=$BYTES; fi"));
+        assert_eq!(super::bytes_subidos("__SENTINELA_COLAB_BYTES__=100\n__SENTINELA_COLAB_BYTES_SUBIDOS__=0\n"), 0);
+        assert_eq!(super::bytes_subidos("__SENTINELA_COLAB_BYTES__=100\n"), 100);
+    }
+
+    #[test]
     fn sg145_out_clasifica_ejecutado() {
         let dir = std::env::temp_dir().join(format!("sentinela-sg145-colab-{}", std::process::id()));
         assert!(std::fs::create_dir_all(&dir).is_ok());

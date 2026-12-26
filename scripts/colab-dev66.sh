@@ -20,7 +20,7 @@ set -e; set -o pipefail; %%ENV_COLAB%%; \
 " "$SHA" | timeout -k 5 120 colab exec -s %%ses%% --timeout 0 2>/dev/null | grep -q SENTINELA_SRC_OK && SUBE=0; fi; if [ "$BYTES" -lt 5242880 ]; then SUBE=1; fi; \
          if [ "$SUBE" = 1 ]; then if ! colab upload -s %%ses%% "$TAR" /content/src.tar.gz >/dev/null 2>&1; then \
            crear && colab upload -s %%ses%% "$TAR" /content/src.tar.gz >/dev/null 2>&1; \
-         fi; fi; echo "__SENTINELA_COLAB_UPLOAD_S__=$(( $(date +%s) - U0 ))"; echo "$SHA" > "$BASE/colab-src-%%ses_lock%%.sha"; \
+         fi; fi; BYTES_SUBIDOS=0; if [ "$SUBE" = 1 ]; then BYTES_SUBIDOS=$BYTES; fi; echo "__SENTINELA_COLAB_BYTES_SUBIDOS__=$BYTES_SUBIDOS"; echo "__SENTINELA_COLAB_UPLOAD_S__=$(( $(date +%s) - U0 ))"; echo "$SHA" > "$BASE/colab-src-%%ses_lock%%.sha"; \
          %%capa_ref%%\
          rm -f "$TAR"; \
          printf '%s' %%b64%% | base64 -d > "$SCR"; crear; \
@@ -44,5 +44,4 @@ set -e; set -o pipefail; %%ENV_COLAB%%; \
              else echo 'colab: error: sesión caída sin RC' >&2; fi; \
            fi; \
          fi; \
-         grep -E '__SENTINELA_COLAB_(GLIBC|SRC_CACHE|REF_EXTRACT|RC|STALL)__=' "$LOG_ERR" >&2 || true; \
-         colab usage 2>/dev/null || true
+         grep -E '__SENTINELA_COLAB_(GLIBC|SRC_CACHE|REF_EXTRACT|RC|STALL)__=' "$LOG_ERR" >&2 || true

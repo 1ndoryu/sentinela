@@ -35,6 +35,23 @@ const EXCLUSIONES_FIJAS: &[&str] = &[
     "config/settings.json", "config/backups", "Agente/usuario", "Agente",
 ];
 
+/// Exclusiones extra por proyecto (SG-168): datos pesados que no hacen falta en el taller.
+const EXCLUSIONES_POR_PROYECTO: &[(&str, &[&str])] = &[
+    ("WANDORI-OS", &["backups", "frontend/public"]),
+    ("glory-harness", &["data/referencias-cli"]),
+];
+
+fn exclusiones_extra(id: &str) -> &'static [&'static str] {
+    EXCLUSIONES_POR_PROYECTO.iter().find(|(proy, _)| *proy == id).map(|(_, extra)| *extra).unwrap_or(&[])
+}
+
+pub(crate) fn exclusiones_de(ctx: &Contexto, id: &str) -> Vec<String> {
+    let mut excl: Vec<String> = EXCLUSIONES_FIJAS.iter().map(|s| (*s).to_owned()).collect();
+    excl.extend(exclusiones_extra(id).iter().map(|s| (*s).to_owned()));
+    for p in ctx.taller.ignores(id) { excl.push(p.trim_matches('/').to_owned()); }
+    excl
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Clase {
     Codigo(i32),
@@ -314,8 +331,7 @@ fn recrear_sesion_colab(ctx: &Contexto, w: &TrabajadorOverflow) {
 
 fn ejecutar_en(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverflow, cfg: &OverflowCfg) -> anyhow::Result<Clase> {
     if w.tipo == "colab" {
-        let mut excl: Vec<String> = EXCLUSIONES_FIJAS.iter().map(|s| (*s).to_owned()).collect();
-        for p in ctx.taller.ignores(&plan.id) { excl.push(p.trim_matches('/').to_owned()); }
+        let excl = exclusiones_de(ctx, &plan.id);
         let hermanas = hermanas_de(&plan.raiz);
         let timeout_s = w.timeout_s.unwrap_or(cfg.timeout_s);
         let (clase, dur_s, boot_s, bytes, upload_s, cache_s) = colab::ejecutar_en_colab(ctx, plan, w, &excl, &hermanas, timeout_s, cfg.stall_s)?;
@@ -349,11 +365,10 @@ pub(super) fn empaquetar(ctx: &Contexto, plan: &Plan, trabajador: &str) -> anyho
     let dir_proy = plan.raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| plan.id.clone());
     let mut tops_excl = vec![dir_proy.clone()];
     tops_excl.extend(hermanas_de(&plan.raiz));
-    for p in EXCLUSIONES_FIJAS {
+    for p in exclusiones_de(ctx, &plan.id) {
         if p.contains('/') { for top in &tops_excl { cmd.arg(format!("--exclude={top}/{p}")); } }
         cmd.arg(format!("--exclude={p}"));
     }
-    for p in ctx.taller.ignores(&plan.id) { cmd.arg(format!("--exclude={}", p.trim_matches('/'))); }
     let padre = plan.raiz.parent().ok_or_else(|| anyhow::anyhow!("el proyecto no tiene carpeta padre"))?;
     let mut tops = vec![dir_proy];
     tops.extend(hermanas_de(&plan.raiz));
@@ -466,6 +481,14 @@ fn sg90_decision_de_ruta_etapas() {
     #[test]
     fn sg141_backups_fuera_del_tar() {
         assert!(super::EXCLUSIONES_FIJAS.contains(&"config/backups"));
+    }
+
+    #[test]
+    fn sg168_exclusiones_extra_por_proyecto() {
+        assert!(super::exclusiones_extra("WANDORI-OS").contains(&"backups"));
+        assert!(super::exclusiones_extra("WANDORI-OS").contains(&"frontend/public"));
+        assert!(super::exclusiones_extra("glory-harness").contains(&"data/referencias-cli"));
+        assert!(super::exclusiones_extra("sentinela").is_empty());
     }
 
 

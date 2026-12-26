@@ -37,7 +37,7 @@
 
 ## Siguiente bloque
 
-- Sin vuelta abierta (`V16` cerró `SG-172`: `cli_exe` sincroniza Mutagen antes de `sentinela app`); prioridad inmediata de la [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md): resolver en orden **`SG-168` (resto: `< 35 s`, `colab usage`, exclusiones, `bytes=0`) → `SG-169` → `SG-170` → `SG-171`** antes de retomar `P5` (`glory-harness` + `C5`).
+- `V17` en curso: `taller-y-rendimiento` (`SG-168` resto: quitar `colab usage`, exclusiones por proyecto y `bytes=0` con `SUBE=0`) y `SG-173` (timeout de despertar Freestyle/Instabox); después `SG-168` (`< 35 s`) → `SG-169` → `SG-170` → `SG-171` de la [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) y `P5` (`glory-harness` + `C5`).
 
 ## Pendientes
 
@@ -45,6 +45,8 @@
 - [ ] `SG-169` — **Corregir métricas de `uso --motores`, clasificación `infra` restante y atribución en `esperas.log`.** Ignorar `iniciado` en `uso.rs`, separar `err_cmd` de `infra`, unificar `taller-66` en `66`, evitar que salidas grandes reclasifiquen `vitest`/`SyntaxError` como `infra` (complementando `V13`) y propagar el proyecto real desde `prueba.rs` para eliminar `proyecto: dev` en `cm-heavy`. · origen: [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) · prioridad: alta · urgencia: alta
 - [ ] `SG-170` — **Corregir bugs y huecos de la guardia (`hook.rs`/`guardia.rs`) y timeout de `taller-gpu`.** Reescribir sugerencia de `sentinela run -- npm install|ci|test` a `--colab`, conservar comillas en `payload_run_colab` (`node -e`), permitir `Get-Content` en archivos `<= 256 KB` sin línea gigante, bloquear `Start-Sleep >= 10 s` / polling de `sentinela cola` con `75`, frenar lecturas puras `python3 -c`/`bash -c` en `--colab`/`--colab-gpu`, evaluar hook `PreToolUse` en Antigravity y bajar inactividad de `taller-gpu` en `colab_vigia.rs` a `15–20 min`. · origen: [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) · prioridad: alta · urgencia: alta
 - [ ] `SG-171` — **Alinear `AGENTS*.md`, skill `sentinela` y limpieza operativa del taller.** Actualizar docs al límite real de 2 sesiones Colab y `local_ram` inactivo, verificar `package-lock.json` en `arranque.rs` (`ya-arriba`), retirar VPS `89` de `config.toml` y resolver puerto `3108`, deriva `4190`, PID ajeno `25920` (`WANDORI-OS`) y `mutagen-agent` ociosos. · origen: [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) · prioridad: alta · urgencia: alta
+- [ ] `V17` — **Cerrar `SG-168` (resto) y `SG-173`.** Quitar `colab usage` del camino crítico, exclusiones por proyecto (`WANDORI-OS`, `glory-harness`), `bytes=0` con `SUBE=0` y timeout de despertar Freestyle/Instabox. · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: alta · urgencia: alta
+- [ ] `SG-173` — **`despertar_freestyle`/`despertar_instabox` sin timeout puede colgar el despacho.** `vm start`/`vm update`/`vm get` usan `.output()` sin plazo y el sondeo SSH de Instabox no tiene deadline; `sentinela cargo check` con 66 frío y Colab sin sesión quedó colgado en `vm update` (visto 2026-12-26). · origen: hallazgo V17 · prioridad: alta · urgencia: alta
 
 ## Bloqueos
 
