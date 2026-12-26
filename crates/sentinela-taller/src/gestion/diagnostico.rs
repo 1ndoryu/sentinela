@@ -261,14 +261,27 @@ pub fn problemas(proyecto: Option<&str>, json: bool, area: Option<&str>) -> i32 
 fn raiz_de(proyecto: Option<&str>, area: Option<&str>) -> Result<PathBuf> {
     let actual = std::env::current_dir()?;
     let Some(id) = proyecto else { return Ok(raiz_git(&actual).unwrap_or(actual)) };
-    let area = match area {
-        Some(a) => PathBuf::from(a),
-        None => subir_a_area(&actual)?,
-    };
-    let registro = crate::ficha::Registro::leer()?;
-    let ficha = registro.por_id(id).ok_or_else(|| anyhow::anyhow!("{id} no está en [[registro.proyectos]] de config.toml"))?;
-    if ficha.ruta.is_empty() { bail!("la ficha de {id} no declara ruta"); }
-    Ok(crate::ruta::dentro(&area, &ficha.ruta))
+    if let Ok(registro) = crate::ficha::Registro::leer() {
+        if let Some(ficha) = registro.por_id(id) {
+            if ficha.ruta.is_empty() { bail!("la ficha de {id} no declara ruta"); }
+            let area = match area {
+                Some(a) => PathBuf::from(a),
+                None => subir_a_area(&actual)?,
+            };
+            return Ok(crate::ruta::dentro(&area, &ficha.ruta));
+        }
+    }
+    let area_path = area.map(PathBuf::from);
+    if let Some(ruta) = raiz_local(&actual, id, area_path.as_deref()) { return Ok(ruta); }
+    bail!("{id} no está en [[registro.proyectos]] de config.toml y no se encontró la carpeta local")
+}
+
+/// P2: sin config de taller, `problemas --proyecto <id>` busca la carpeta local por nombre.
+fn raiz_local(actual: &Path, id: &str, area: Option<&Path>) -> Option<PathBuf> {
+    if let Some(a) = area { let c = crate::ruta::dentro(a, id); if c.is_dir() { return Some(c); } }
+    if actual.file_name().is_some_and(|n| n.to_string_lossy() == id) { return Some(raiz_git(actual).unwrap_or_else(|| actual.to_path_buf())); }
+    if let Ok(a) = subir_a_area(actual) { let c = crate::ruta::dentro(&a, id); if c.is_dir() { return Some(c); } }
+    None
 }
 
 fn subir_a_area(desde: &Path) -> Result<PathBuf> {
@@ -395,6 +408,17 @@ mod pruebas {
         assert!(lista.iter().find(|c| c.nombre == "disco").is_some_and(|c| !c.ok), "12 GB no llega al suelo");
         let sano = interpretar(&crate::config::UmbralesDisco::default(), "disco=85\n"); // SG-65: sano = sobre el objetivo de 80 GB
         assert!(sano.iter().all(|c| c.ok));
+    }
+
+    #[test]
+    fn problemas_sin_config_usa_carpeta_local() {
+        let dir = caja("publico");
+        let proyecto = dir.join("sentinela");
+        std::fs::create_dir_all(&proyecto).ok();
+        assert_eq!(raiz_local(&proyecto, "sentinela", None), Some(proyecto.clone()));
+        assert_eq!(raiz_local(&dir, "sentinela", Some(&dir)), Some(proyecto.clone()));
+        assert_eq!(raiz_local(&dir, "otro", Some(&dir)), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
