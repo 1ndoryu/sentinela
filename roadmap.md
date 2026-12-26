@@ -37,7 +37,7 @@
 
 ## Siguiente bloque
 
-- `V16` en curso: `fiabilidad-transporte` (`SG-172`: sincronizar Mutagen antes de `sentinela app` en `cli_exe.rs`); después `SG-168` (resto) → `SG-169` → `SG-170` → `SG-171` de la [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) y `P5` (`glory-harness` + `C5`).
+- Sin vuelta abierta (`V16` cerró `SG-172`: `cli_exe` sincroniza Mutagen antes de `sentinela app`); prioridad inmediata de la [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md): resolver en orden **`SG-168` (resto: `< 35 s`, `colab usage`, exclusiones, `bytes=0`) → `SG-169` → `SG-170` → `SG-171`** antes de retomar `P5` (`glory-harness` + `C5`).
 
 ## Pendientes
 
@@ -45,8 +45,6 @@
 - [ ] `SG-169` — **Corregir métricas de `uso --motores`, clasificación `infra` restante y atribución en `esperas.log`.** Ignorar `iniciado` en `uso.rs`, separar `err_cmd` de `infra`, unificar `taller-66` en `66`, evitar que salidas grandes reclasifiquen `vitest`/`SyntaxError` como `infra` (complementando `V13`) y propagar el proyecto real desde `prueba.rs` para eliminar `proyecto: dev` en `cm-heavy`. · origen: [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) · prioridad: alta · urgencia: alta
 - [ ] `SG-170` — **Corregir bugs y huecos de la guardia (`hook.rs`/`guardia.rs`) y timeout de `taller-gpu`.** Reescribir sugerencia de `sentinela run -- npm install|ci|test` a `--colab`, conservar comillas en `payload_run_colab` (`node -e`), permitir `Get-Content` en archivos `<= 256 KB` sin línea gigante, bloquear `Start-Sleep >= 10 s` / polling de `sentinela cola` con `75`, frenar lecturas puras `python3 -c`/`bash -c` en `--colab`/`--colab-gpu`, evaluar hook `PreToolUse` en Antigravity y bajar inactividad de `taller-gpu` en `colab_vigia.rs` a `15–20 min`. · origen: [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) · prioridad: alta · urgencia: alta
 - [ ] `SG-171` — **Alinear `AGENTS*.md`, skill `sentinela` y limpieza operativa del taller.** Actualizar docs al límite real de 2 sesiones Colab y `local_ram` inactivo, verificar `package-lock.json` en `arranque.rs` (`ya-arriba`), retirar VPS `89` de `config.toml` y resolver puerto `3108`, deriva `4190`, PID ajeno `25920` (`WANDORI-OS`) y `mutagen-agent` ociosos. · origen: [auditoría 2026-12-25 noche](Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md) · prioridad: alta · urgencia: alta
-- [ ] `V16` — **Sincronizar Mutagen antes de `sentinela app` (`cli_exe.rs`, SG-172).** Llamar `mutagen::asegurar` como `escritorio` antes de compilar `appCli`/`appGui`; smoke en 66 con réplica al día. · bitácora: [bucle de sentinela](Agente/documentacion/bucle-sentinela-2026-12-25.md) · prioridad: alta · urgencia: alta
-- [ ] `SG-172` — **Sincronizar Mutagen antes de `sentinela app` (`cli_exe.rs`).** `cli_exe` no llama `mutagen::asegurar` como `escritorio`; un `app` en 66 puede compilar réplica vieja (visto en V15: fallo `sentinela_core`/`toml` en 66 y éxito en pool con fuente local). · origen: hallazgo V15 · prioridad: alta · urgencia: alta
 
 ## Bloqueos
 
