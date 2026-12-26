@@ -71,6 +71,11 @@ fn publico_sin_config_no_exige_taller() -> Result<(), Box<dyn Error>> {
     let problemas = correr(&["problemas"])?;
     let texto = String::from_utf8_lossy(&problemas.stdout);
     assert!(texto.contains("roadmap"), "problemas: {texto}");
+    let nombre = dir.file_name().ok_or("sin nombre de carpeta")?.to_string_lossy().to_string();
+    let proyecto = correr(&["problemas", "--proyecto", &nombre])?;
+    let texto = format!("{}{}", String::from_utf8_lossy(&proyecto.stdout), String::from_utf8_lossy(&proyecto.stderr));
+    assert!(!texto.contains("no está en [[registro.proyectos]]"), "problemas --proyecto pidio config: {texto}");
+    assert_ne!(proyecto.status.code(), Some(2), "problemas --proyecto fallo: {texto}");
     let guardia = correr(&["guardia", "comprobar", "sentinela run -- bash -c \"sleep 5\""])?;
     let texto = format!("{}{}", String::from_utf8_lossy(&guardia.stdout), String::from_utf8_lossy(&guardia.stderr));
     assert!(texto.contains("no se duerme"), "guardia: {texto}");
