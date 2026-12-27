@@ -30,11 +30,32 @@ def medir(comando, cwd, env=None, repeticiones=3):
     }
 
 
+def medir_stdin(comando, cwd, entrada, repeticiones=10):
+    corridas = []
+    for _ in range(repeticiones):
+        inicio = time.perf_counter()
+        proceso = subprocess.run(
+            comando, cwd=cwd, input=entrada, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=120,
+        )
+        corridas.append({
+            "ms": (time.perf_counter() - inicio) * 1000,
+            "rc": proceso.returncode,
+            "bytes": len(proceso.stdout.encode("utf-8")),
+        })
+    return {
+        "ms": round(statistics.median([c["ms"] for c in corridas]), 1),
+        "rc": corridas[-1]["rc"],
+        "bytes": corridas[-1]["bytes"],
+    }
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bin", default="sentinela")
     parser.add_argument("--tools", default="C:/tmp/bench-tools/bin")
     parser.add_argument("--node-tools", default="C:/tmp/bench-tools")
+    parser.add_argument("--glory-json", default="../glory-harness/scripts/bench/datos/glory_harness.json")
     parser.add_argument("--ruff", default="C:/tmp/bench-tools-ruff/bin/ruff.exe")
     parser.add_argument("--raiz", default=str(Path(__file__).resolve().parents[2]))
     parser.add_argument("--out")
@@ -104,12 +125,47 @@ def main():
             resultados["C2_biome_hallazgos"] = None
     else:
         resultados["C1_biome"] = {"ausente": str(biome)}
-    for nombre in ("opengrep", "semgrep"):
-        resultados[f"C1_{nombre}"] = {"ausente": nombre}
+    opengrep = node_tools / "node_modules" / ".bin" / "opengrep.cmd"
+    if opengrep.exists():
+        og = medir([str(opengrep), "scan", "--json", "--config", "auto", str(trabajo)], raiz)
+        resultados["C1_opengrep"] = {k: og[k] for k in ("ms", "rc", "bytes")}
+        resultados["C3_opengrep_bytes"] = og["bytes"]
+        try:
+            resultados["C2_opengrep_hallazgos"] = len(json.loads(og["stdout"]).get("results", []))
+        except (ValueError, json.JSONDecodeError):
+            resultados["C2_opengrep_hallazgos"] = None
+    else:
+        resultados["C1_opengrep"] = {"ausente": str(opengrep)}
+    resultados["C1_semgrep"] = {"ausente": "semgrep"}
     guardia = medir([args.bin, "guardia", "comprobar", "cargo build"], raiz, repeticiones=10)
     resultados["C4_guardia"] = {"ms": guardia["ms"], "rc": guardia["rc"], "bytes": guardia["bytes"]}
-    resultados["C4_competidores"] = {"ausente": "CC Safety Net / agent-damage-control"}
-    resultados["C5_glory_harness"] = {"pendiente": "A/B con LLM requiere presupuesto de API; se mide en hito dedicado"}
+    ccsn = node_tools / "node_modules" / ".bin" / "cc-safety-net.cmd"
+    if ccsn.exists():
+        entrada = '{"toolCall":{"name":"run_command","args":{"CommandLine":"cargo build"}},"cwd":"C:/tmp"}'
+        c4 = medir_stdin([str(ccsn), "hook", "-ac"], raiz, entrada, repeticiones=10)
+        resultados["C4_cc_safety_net"] = c4
+        resultados["C4_competidores"] = {"cc_safety_net": "2.12.1", "agent_damage_control": "ausente"}
+    else:
+        resultados["C4_competidores"] = {"ausente": "CC Safety Net / agent-damage-control"}
+    glory = Path(args.glory_json)
+    if glory.exists():
+        try:
+            datos = json.loads(glory.read_text(encoding="utf-8"))
+            ab = datos.get("bench_v2", {}).get("ab_sentinela")
+            if ab:
+                resultados["C5_glory_harness"] = {
+                    "fecha": ab.get("fecha"),
+                    "modelo": ab.get("modelo"),
+                    "tareas": ab.get("tareas"),
+                    "off": {k: ab.get("off", {}).get(k) for k in ("pasan", "total", "tokens_prompt", "llamadas", "tiempo_s")},
+                    "on": {k: ab.get("on", {}).get(k) for k in ("pasan", "total", "tokens_prompt", "llamadas", "tiempo_s")},
+                }
+            else:
+                resultados["C5_glory_harness"] = {"pendiente": "sin ab_sentinela en glory_harness.json"}
+        except (OSError, ValueError, json.JSONDecodeError) as e:
+            resultados["C5_glory_harness"] = {"error": str(e)}
+    else:
+        resultados["C5_glory_harness"] = {"pendiente": f"no existe {glory}"}
     texto = json.dumps(resultados, indent=2, ensure_ascii=False)
     print(texto)
     if args.out:
