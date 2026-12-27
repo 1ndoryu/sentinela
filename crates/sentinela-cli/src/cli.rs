@@ -526,7 +526,7 @@ pub enum Comando {
         #[arg(long)]
         area: Option<String>,
     },
-        /// Enciende, apaga o consulta el guard global de comandos pesados (§3.13).
+        /// Enciende, apaga o consulta el guard global de comandos pesados (§3.13); la cuota de pesados locales se ajusta en `[guardia]` y el guard de disco (`R:` con sesión/espacio/RAM) es duro y no lo salta `SENTINELA_PASAR=1`.
     Guardia {
         /// `on`, `off`, `estado`, `modo`, `comprobar`, `hook-claude`, `hook-antigravity`, `hook-codex`, `instalar-opencode`, `instalar-claude`, `instalar-antigravity` o `instalar-codex`.
         #[arg(default_value = "estado")]

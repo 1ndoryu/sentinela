@@ -87,6 +87,14 @@ scripts/guardia-capy.sh desinstalar # quita el bloque y el wrapper; deja backup
 El wrapper `~/bin/git` es necesario porque Capy define su propio `git()` después del perfil
 (para la coautoría); el wrapper aplica la guardia por `PATH` sin pisar ese `git()`.
 
+## Cuota de pesados locales y protección de disco
+
+La guardia limita los comandos pesados locales (`cargo`/`rustc`, `npm` pesado, `python`/`pip`/`pytest`…) con una cuota configurable en `[guardia]` de `config.toml`:
+
+- `cuota_activa` (por defecto `true`), `cuota_por_ventana` (`1`), `cuota_ventana_min` (`60`) y `cuota_modo` (`bloqueo`).
+- El guard de disco es duro y no se desactiva por configuración ni con `SENTINELA_PASAR=1`: un pesado local solo puede escribir target/caché en `R:` (sesión montada, al menos 0,5 GB libres y 4 GB de RAM libre); `C:` y otros discos se rechazan con `75` y sugerencia de `sentinela run --colab` o `sentinela cargo`.
+- Los remotos (66/Colab) no pasan por este guard local.
+
 ## Hooks de Git
 
 ```bash

@@ -19,6 +19,8 @@ activo = true
 modo = "aviso"
 # SG-187: cuota configurable de pesados locales (cargo/rustc, npm pesado, python/pip/pytest...).
 # Defaults seguros si se omiten: activa=true, 1 por ventana de 60 min, modo bloqueo.
+# El guard de disco es duro y no se desactiva por config ni con SENTINELA_PASAR=1: un pesado
+# local solo puede escribir target/cache en R: (sesion montada, >=0.5 GB libres, >=4 GB RAM).
 # cuota_activa = true
 # cuota_por_ventana = 1
 # cuota_ventana_min = 60
