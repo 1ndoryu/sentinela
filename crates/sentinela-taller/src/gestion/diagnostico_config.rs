@@ -5,6 +5,39 @@ use std::path::{Path, PathBuf};
 
 use super::diagnostico::Comprobacion;
 
+/// `config`: existe, parsea y (en Unix) tiene permisos 0600. Sin archivo lo dice explícitamente.
+pub(crate) fn comprobar_config() -> Comprobacion {
+    let ruta = crate::config::ruta_config();
+    // En Windows no hay `0600` que comprobar: los `mut` sobran y el compilador lo dice.
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut detalle = ruta.display().to_string();
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut ok = ruta.is_file();
+    if !ok { detalle = format!("{detalle} (sin config.toml)"); }
+    if ok {
+        match std::fs::read_to_string(&ruta)
+            .map_err(|e| e.to_string())
+            .and_then(|texto| crate::config::validar_claves_raiz(&texto).map_err(|e| e.to_string()))
+        {
+            Ok(()) => {}
+            Err(e) => {
+                ok = false;
+                detalle = format!("{detalle}: {e}");
+            }
+        }
+    }
+    #[cfg(unix)]
+    if ok {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(meta) = std::fs::metadata(&ruta) {
+            let modo = meta.permissions().mode() & 0o777;
+            ok = modo == 0o600;
+            detalle = format!("{detalle} (0600: {modo:o})");
+        }
+    }
+    Comprobacion { nombre: "config".into(), ok, detalle }
+}
+
 /// SG-77: FALLAS de configuración de todas las fichas (los avisos no tumban el doctor).
 pub(crate) fn comprobar_fichas() -> Comprobacion {
     let Ok(registro) = crate::ficha::Registro::leer() else { return Comprobacion { nombre: "fichas".into(), ok: true, detalle: "sin registro legible".into() } };

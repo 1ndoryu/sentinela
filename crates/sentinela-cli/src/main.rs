@@ -195,6 +195,10 @@ fn cola() -> i32 {
     }
     match sentinela_taller::config::ajustes() {
         Ok(a) => remoto::delegar(&a.host, &format!("{} cola", remoto::SENTINELA_REMOTO), &[]),
+        Err(_) if !sentinela_taller::config::ruta_config().is_file() => {
+            println!("sin config.toml (perfil público): sin taller que consultar");
+            0
+        }
         Err(e) => { eprintln!("sentinela: {e}"); 2 }
     }
 }

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Result};
 use super::diagnostico_cache::{guardar_cache_doctor, leer_cache_doctor};
 use super::diagnostico_colab::comprobar_colab_sesiones;
-use super::diagnostico_config::{comprobar_fichas, comprobar_ram_local, comprobar_tuneles, ficha_de, hallazgos_config, ignores_de};
+use super::diagnostico_config::{comprobar_config, comprobar_fichas, comprobar_ram_local, comprobar_tuneles, ficha_de, hallazgos_config, ignores_de};
 use super::diagnostico_planes::{revisar_planes, revisar_roadmap};
 pub(crate) use super::diagnostico_planes::{dias_hoy, parsear_fecha};
 
@@ -26,26 +26,34 @@ pub struct Comprobacion {
 
 /// `sentinela doctor [--json] [--vivo]`: `0` todo bien, `1` algo falla, `2` no se pudo comprobar.
 pub fn doctor(json: bool, vivo: bool) -> i32 {
-    let ajustes = match crate::config::ajustes() {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("sentinela: BLOQUEADO(2): {e}");
-            return 2;
+    let ajustes = if crate::config::ruta_config().is_file() {
+        match crate::config::ajustes() {
+            Ok(a) => Some(a),
+            Err(e) => {
+                eprintln!("sentinela: BLOQUEADO(2): {e}");
+                return 2;
+            }
         }
+    } else {
+        None
     };
     let mut lista = vec![comprobar_config()];
     lista.extend(super::pool::comprobar_aceleracion());
     lista.push(comprobar_fichas());
     lista.push(comprobar_ram_local());
     lista.push(comprobar_tuneles());
-    let remotas = match remotas_o_cache(&ajustes, vivo) {
-        Ok(remotas) => remotas,
-        Err(e) => {
-            eprintln!("sentinela doctor: no se pudo comprobar {host}: {e}", host = ajustes.host);
-            return 2;
-        }
-    };
-    lista.extend(remotas);
+    if let Some(ajustes) = ajustes {
+        let remotas = match remotas_o_cache(&ajustes, vivo) {
+            Ok(remotas) => remotas,
+            Err(e) => {
+                eprintln!("sentinela doctor: no se pudo comprobar {host}: {e}", host = ajustes.host);
+                return 2;
+            }
+        };
+        lista.extend(remotas);
+    } else {
+        lista.push(Comprobacion { nombre: "remoto".into(), ok: false, detalle: "sin config.toml: no hay taller remoto que consultar".into() });
+    }
     imprimir(&lista, json);
     if lista.iter().all(|c| c.ok) { 0 } else { 1 }
 }
@@ -65,37 +73,6 @@ fn remotas_o_cache(ajustes: &crate::config::Ajustes, vivo: bool) -> Result<Vec<C
     remotas.push(sesiones);
     guardar_cache_doctor(&remotas);
     Ok(remotas)
-}
-
-fn comprobar_config() -> Comprobacion {
-    let ruta = crate::config::ruta_config();
-    // En Windows no hay `0600` que comprobar: los `mut` sobran y el compilador lo dice.
-    #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut detalle = ruta.display().to_string();
-    #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut ok = ruta.is_file();
-    if ok {
-        match std::fs::read_to_string(&ruta)
-            .map_err(|e| e.to_string())
-            .and_then(|texto| crate::config::validar_claves_raiz(&texto).map_err(|e| e.to_string()))
-        {
-            Ok(()) => {}
-            Err(e) => {
-                ok = false;
-                detalle = format!("{detalle}: {e}");
-            }
-        }
-    }
-    #[cfg(unix)]
-    if ok {
-        use std::os::unix::fs::PermissionsExt;
-        if let Ok(meta) = std::fs::metadata(&ruta) {
-            let modo = meta.permissions().mode() & 0o777;
-            ok = modo == 0o600;
-            detalle = format!("{detalle} (0600: {modo:o})");
-        }
-    }
-    Comprobacion { nombre: "config".into(), ok, detalle }
 }
 
 
