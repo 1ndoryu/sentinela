@@ -61,8 +61,8 @@ fn comando(cli: Cli) -> i32 {
             let proyecto = proyecto.unwrap_or_else(|| mando::preparar::nombre_de_proyecto(&r));
             alcance::ejecutar(&alcance::Opciones { raiz: r, proyecto, completo, completa, motivo, nivel, salida: salida.map(PathBuf::from) })
         }
-        Comando::Reglas { json, para_agentes } => resultado(sentinela_taller::reglas(json, para_agentes)),
-        Comando::Explicar { regla, json } => resultado(sentinela_taller::explicar(&regla, json)),
+        Comando::Reglas { json, para_agentes } => resultado(sentinela_base::reglas(json, para_agentes)),
+        Comando::Explicar { regla, json } => resultado(sentinela_base::explicar(&regla, json)),
         Comando::Problemas { proyecto, json, area } => {
             sentinela_taller::diagnostico::problemas(proyecto.as_deref(), json, area.as_deref())
         }

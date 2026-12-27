@@ -462,12 +462,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sentinela-base"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "sentinela-core",
+ "serde_json",
+]
+
+[[package]]
 name = "sentinela-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
  "sentinela-alcance",
+ "sentinela-base",
  "sentinela-core",
  "sentinela-infra",
  "sentinela-taller",
@@ -503,6 +513,7 @@ dependencies = [
  "anyhow",
  "regex",
  "sentinela-alcance",
+ "sentinela-base",
  "sentinela-core",
  "serde",
  "serde_json",

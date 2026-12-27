@@ -3,6 +3,7 @@ members = [
   "crates/sentinela-core",
   "crates/sentinela-alcance",
   "crates/sentinela-infra",
+  "crates/sentinela-base",
   "crates/sentinela-taller",
   "crates/sentinela-cli",
 ]

@@ -22,6 +22,7 @@ taller = []
 anyhow.workspace = true
 clap.workspace = true
 sentinela-core = { path = "../sentinela-core" }
+sentinela-base = { path = "../sentinela-base" }
 sentinela-alcance = { path = "../sentinela-alcance" }
 sentinela-infra = { path = "../sentinela-infra" }
 sentinela-taller = { path = "../sentinela-taller" }

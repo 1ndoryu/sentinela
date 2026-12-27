@@ -57,7 +57,7 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
     }
     // La réplica llega como `~/taller/x` entre comillas: se expande aquí, no en el shell.
     let mut expandidas = opciones.clone();
-    expandidas.raiz = sentinela_taller::ruta::con_tilde(&opciones.raiz);
+    expandidas.raiz = sentinela_base::ruta::con_tilde(&opciones.raiz);
     let opciones = &expandidas;
     // Un solo `.md` tocado no se analiza: el motor no lo trata como fuente y el agente merece
     // la respuesta en la misma línea, no el ruido de «no hay archivos que analizar».
@@ -187,7 +187,7 @@ pub(crate) fn auto_alcance(opciones: &Opciones) -> i32 {
 /// ¿La ruta ya es la réplica del taller? Entonces no hay a quién delegar.
 pub(crate) fn en_replica(raiz: &std::path::Path) -> bool {
     let Ok(ajustes) = sentinela_taller::config::ajustes() else { return false };
-    let base = sentinela_taller::ruta::con_tilde(std::path::Path::new(&ajustes.dir_remoto));
+    let base = sentinela_base::ruta::con_tilde(std::path::Path::new(&ajustes.dir_remoto));
     dentro_de(&base, raiz)
 }
 
@@ -219,7 +219,7 @@ pub(crate) fn manifiesto_local(proyecto: &str) -> PathBuf {
     };
     let carpeta = base.join("sentinela").join("alcance");
     let nombre = format!("{}-{}.json", cache::sanear(proyecto), std::process::id());
-    sentinela_taller::ruta::dentro(&carpeta, nombre)
+    sentinela_base::ruta::dentro(&carpeta, nombre)
 }
 
 /// Pasada con manifiesto: la huella y el nivel vienen del portátil, y el sello manda.

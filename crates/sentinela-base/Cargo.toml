@@ -1,0 +1,15 @@
+[package]
+name = "sentinela-base"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+sentinela-core = { path = "../sentinela-core" }
+
+[lints]
+workspace = true
