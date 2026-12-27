@@ -131,6 +131,7 @@ pub fn revisar(raiz: &Path) -> Vec<(String, String)> {
     let mut salida = Vec::new();
     salida.extend(revisar_roadmap(raiz));
     salida.extend(revisar_planes(raiz));
+    salida.extend(crate::salud::bucle::revisar_bucle_pendientes(raiz));
     salida.extend(revisar_docs(raiz));
     if let Ok(sucio) = git(raiz, &["status", "--porcelain"]) {
         let n = sucio.lines().filter(|l| !l.trim().is_empty()).count();

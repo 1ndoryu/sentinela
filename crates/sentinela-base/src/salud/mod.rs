@@ -1,4 +1,5 @@
 //! Salud de un proyecto: `sentinela problemas` y revisión de roadmap/planes.
 
+pub mod bucle;
 pub mod planes;
 pub mod problemas;
