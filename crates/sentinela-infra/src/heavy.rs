@@ -166,13 +166,13 @@ fn tomar_candado(config: &Config, comando: &[String], inicio: Instant) -> Option
     loop {
         // Recobro (SG-71): si nuestro turno ya no está en el archivo sin haber entrado, la cola
         // nos ignoraría para siempre sondeando en vano. Re-anotarse lo devuelve al final.
-        if turno.as_ref().is_some_and(|t| !cola::contiene(ruta, t)) {
-            turno = cola::anotarse(ruta);
+        if let Some(t) = &turno {
+            turno = if !cola::contiene(ruta, t) { cola::anotarse(ruta) } else { cola::primero_propio(ruta, t).or(Some(t.clone())) };
         }
         let primero = turno.as_ref().is_none_or(|t| cola::es_primero(ruta, t));
         if primero {
             if let Resultado::Tomado(c) = candado::pedir(Nombre::Heavy, ruta, Duration::ZERO) {
-                if let Some(t) = &turno { cola::salir(ruta, t); }
+                if let Some(t) = &turno { cola::salir_propio(ruta, t); }
                 return Some(c.con_dueno(candado::Dueno::actual(&candado::proyecto_por_defecto(), &comando.join(" "))));
             }
         }
@@ -197,7 +197,7 @@ fn tomar_candado(config: &Config, comando: &[String], inicio: Instant) -> Option
                     quien(ruta));
                 continue;
             }
-            if let Some(t) = &turno { cola::salir(ruta, t); }
+            if let Some(t) = &turno { cola::salir_propio(ruta, t); }
             registrar(&config.log_esperas, inicio.elapsed(), "tiempo_agotado", comando, &format!("holder={}", quien(ruta)));
             eprintln!("sentinela heavy: otro build ocupa el candado tras {} s (techo de espera agotado, titular: {})",
                 inicio.elapsed().as_secs(), quien(ruta));
@@ -433,7 +433,7 @@ fn lanzar(comando: &[String], config: &Config, cubierto: bool) -> i32 {
 
 /// Una línea por espera de 1 s o más. Nunca bloquea ni cambia el resultado.
 fn registrar(log: &Path, espera: Duration, estado: &str, comando: &[String], detalle: &str) {
-    if let Some(padre) = log.parent() { let _ = std::fs::create_dir_all(padre); }
+    if let Some(padre) = log.parent() { let _ = std::fs::create_dir_all(padre); } // log best-effort: si no se puede crear, no cambia el resultado
     use std::io::Write;
     let Ok(mut archivo) = std::fs::OpenOptions::new().create(true).append(true).open(log) else { return };
     let texto = comando.join(" ").replace('\n', " ");
@@ -441,7 +441,7 @@ fn registrar(log: &Path, espera: Duration, estado: &str, comando: &[String], det
     // [por que el detalle va al final] El prefijo hora/espera/estado/cmd se mantiene estable para quien
     // ya filtra el log; el titular de la cola y el código de salida son apéndices que no lo rompen.
     let extra = if detalle.is_empty() { String::new() } else { format!(" {detalle}") };
-    let _ = writeln!(archivo, "{} espera={}s estado={estado} cmd={recortado}{extra}", hora(), espera.as_secs());
+    let _ = writeln!(archivo, "{} espera={}s estado={estado} cmd={recortado}{extra}", hora(), espera.as_secs()); // log best-effort: si falla la escritura, no cambia el resultado
 }
 
 /// Marca de tiempo local para el log: misma forma que `date '+%Y-%m-%d %H:%M:%S'`.

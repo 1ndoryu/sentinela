@@ -11,7 +11,6 @@ turnos de PID que ya no existen, así que una cola no se queda esperando a un mu
 turno se borra justo antes de marcar el buzón. */
 
 use std::fs::{File, OpenOptions};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::candado;
@@ -52,8 +51,12 @@ pub fn anotarse_como(candado_ruta: &Path, pid: u32) -> Option<Turno> {
     let turnos = leer_cola(candado_ruta);
     let numero = turnos.iter().map(|t| t.numero).max().unwrap_or(0) + 1;
     let turno = Turno { numero, pid, desde: candado::ahora_legible() };
-    let mut archivo = OpenOptions::new().create(true).append(true).open(&cola).ok()?;
-    let _ = writeln!(archivo, "{}", turno.texto());
+    let bytes = std::fs::read(&cola).unwrap_or_default();
+    let mut texto = String::from_utf8_lossy(&bytes).into_owned();
+    if !texto.is_empty() && !texto.ends_with('\n') { texto.push('\n'); }
+    texto.push_str(&turno.texto());
+    texto.push('\n');
+    escribir_atomica(&cola, &texto).ok()?;
     Some(turno)
 }
 
@@ -71,17 +74,51 @@ pub fn contiene(ruta: &Path, turno: &Turno) -> bool {
 
 /// Quita el turno (al entrar, al rendirse o al cerrar).
 pub fn salir(candado_ruta: &Path, turno: &Turno) {
+    salir_con(candado_ruta, |t| t.numero == turno.numero && t.pid == turno.pid);
+}
+
+/// Quita todos los turnos de este proceso. Si una versión vieja dejó un duplicado del mismo PID,
+/// no debe quedar bloqueando la cola cuando el proceso ya entró o se rindió.
+pub fn salir_propio(candado_ruta: &Path, turno: &Turno) {
+    salir_con(candado_ruta, |t| t.pid == turno.pid);
+}
+
+fn salir_con(candado_ruta: &Path, quitar: impl Fn(&Turno) -> bool) {
     let _candado = abrir(&ruta_guardia(candado_ruta));
     let candado = match _candado { Some(c) => c, None => return };
     if candado.lock().is_err() { return; }
     let cola = ruta_cola(candado_ruta);
     let Ok(texto) = std::fs::read_to_string(&cola) else { return };
     let restante: Vec<&str> = texto.lines()
-        .filter(|l| Turno::leer(l).is_none_or(|t| t.numero != turno.numero || t.pid != turno.pid))
+        .filter(|l| Turno::leer(l).is_none_or(|t| !quitar(&t)))
         .collect();
     let mut salida = String::new();
     for linea in restante { salida.push_str(linea); salida.push('\n'); }
-    let _ = std::fs::write(&cola, salida);
+    let _ = escribir_atomica(&cola, &salida);
+}
+
+/// Si hay un turno anterior del mismo proceso que sí es el primero vivo, lo devuelve.
+/// Es la salida para colas viejas con un turno duplicado del mismo PID: el segundo turno nunca
+/// sería `es_primero`, así que el proceso adopta el primero y luego limpia ambos con `salir_propio`.
+pub fn primero_propio(candado_ruta: &Path, turno: &Turno) -> Option<Turno> {
+    let cola = leer_cola(candado_ruta);
+    let primero = first_live(&cola)?;
+    (primero.pid == turno.pid && primero.numero != turno.numero).then(|| primero.clone())
+}
+
+/// Escribe la cola con archivo temporal + rename: los lectores ven la versión vieja o la nueva,
+/// nunca un archivo truncado a medias (esa carrera hacía que un proceso se re-anotara y quedara
+/// con dos turnos del mismo PID, el segundo condenado a no ser nunca `es_primero`).
+fn escribir_atomica(ruta: &Path, contenido: &str) -> std::io::Result<()> {
+    let mut temporal = ruta.as_os_str().to_owned();
+    temporal.push(".tmp");
+    let temporal = PathBuf::from(temporal);
+    std::fs::write(&temporal, contenido)?;
+    if std::fs::rename(&temporal, ruta).is_err() {
+        let _ = std::fs::remove_file(&temporal); // limpieza best-effort: si el temporal ya no está, el rename falló igual
+        return std::fs::write(ruta, contenido);
+    }
+    Ok(())
 }
 
 /// Turnos vivos, en orden. Descarta (y no reescribe) los de procesos muertos.
@@ -111,13 +148,14 @@ fn ruta_guardia(candado_ruta: &Path) -> PathBuf {
 }
 
 fn abrir(ruta: &Path) -> Option<File> {
-    if let Some(padre) = ruta.parent() { let _ = std::fs::create_dir_all(padre); }
+    if let Some(padre) = ruta.parent() { let _ = std::fs::create_dir_all(padre); } // la apertura siguiente reporta el error real
     OpenOptions::new().read(true).write(true).create(true).truncate(false).open(ruta).ok()
 }
 
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use std::io::Write;
 
     fn temporal(etiqueta: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("sentinela-cola-{etiqueta}-{}", std::process::id()));
@@ -138,6 +176,22 @@ mod pruebas {
         assert!(es_primero(&ruta, &dos), "al salir el primero, avanza el segundo");
         salir(&ruta, &dos);
         assert!(leer_cola(&ruta).is_empty());
+        let _ = std::fs::remove_dir_all(ruta.parent().unwrap_or(&ruta));
+    }
+
+    #[test]
+    fn sg182_turno_duplicado_del_mismo_pid_no_cuelga() {
+        let ruta = temporal("duplicado");
+        let _ = std::fs::remove_dir_all(ruta.parent().unwrap_or(&ruta));
+        let _ = std::fs::create_dir_all(ruta.parent().unwrap_or(&ruta));
+        let uno = anotarse_como(&ruta, std::process::id());
+        let dos = anotarse_como(&ruta, std::process::id());
+        let (Some(uno), Some(dos)) = (uno, dos) else { return };
+        assert!(!es_primero(&ruta, &dos), "el segundo turno no es el primero");
+        let adoptado = primero_propio(&ruta, &dos);
+        assert_eq!(adoptado.as_ref().map(|t| t.numero), Some(uno.numero), "adopta el turno anterior");
+        salir_propio(&ruta, &dos);
+        assert!(leer_cola(&ruta).is_empty(), "salir_propio limpia los duplicados del PID");
         let _ = std::fs::remove_dir_all(ruta.parent().unwrap_or(&ruta));
     }
 

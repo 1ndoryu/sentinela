@@ -20,6 +20,9 @@ pub const HOOK: &str = "pre-push";
 
 /// `sentinela hook install`: escribe `.git/hooks/pre-push` y lo deja ejecutable.
 pub fn instalar(raiz: &Path) -> Result<()> {
+    if let Some(valor) = hooks_path_configurado(raiz) {
+        bail!("core.hooksPath ya está configurado en {valor}: git ignora los hooks locales. Usa `sentinela hook install --global` o quita core.hooksPath con `git config --unset core.hooksPath`");
+    }
     let hooks = ruta_hooks(raiz)?;
     std::fs::create_dir_all(&hooks)?;
     let bin = std::env::current_exe().context("no se pudo saber la ruta del binario")?;
@@ -192,14 +195,25 @@ pub fn verificar(raiz: &Path) -> i32 {
     }
 }
 
+/// `core.hooksPath` configurado (global o local), si lo hay.
+fn hooks_path_configurado(raiz: &Path) -> Option<String> {
+    let salida = std::process::Command::new("git").arg("-C").arg(raiz)
+        .args(["config", "--get", "core.hooksPath"]).output().ok()?;
+    if !salida.status.success() { return None; }
+    let valor = String::from_utf8_lossy(&salida.stdout).trim().to_owned();
+    (!valor.is_empty()).then_some(valor)
+}
+
+/// Carpeta de hooks propia del repo (`.git/hooks`), sin seguir `core.hooksPath`.
 fn ruta_hooks(raiz: &Path) -> Result<std::path::PathBuf> {
     let salida = std::process::Command::new("git").arg("-C").arg(raiz)
-        .args(["rev-parse", "--git-path", "hooks"]).output()
+        .args(["rev-parse", "--git-common-dir"]).output()
         .with_context(|| format!("no se pudo preguntar a git en {}", raiz.display()))?;
     if !salida.status.success() { bail!("{} no es un repositorio git", raiz.display()); }
     let texto = String::from_utf8_lossy(&salida.stdout).trim().to_owned();
     let ruta = Path::new(&texto);
-    Ok(if ruta.is_absolute() { ruta.to_path_buf() } else { crate::ruta::dentro(raiz, ruta) })
+    let comun = if ruta.is_absolute() { ruta.to_path_buf() } else { crate::ruta::dentro(raiz, ruta) };
+    Ok(comun.join("hooks"))
 }
 
 #[cfg(test)]
@@ -225,6 +239,23 @@ mod pruebas {
         assert!(texto.contains("SENTINELA_PASAR=1"), "sin escape humano no hay hook usable");
         assert!(texto.contains("hook verificar"));
         assert!(texto.contains(&std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sg181_hook_local_no_pisa_hooks_globales() {
+        let Some(base) = repo("hooks-path") else { return };
+        let global = base.join("global-hooks");
+        if std::fs::create_dir_all(&global).is_err() { return; }
+        let marcador = global.join("pre-push");
+        if std::fs::write(&marcador, "global\n").is_err() { return; }
+        let _ = Command::new("git").arg("-C").arg(&base)
+            .args(["config", "core.hooksPath", &global.to_string_lossy()]).status();
+        let hooks = ruta_hooks(&base).ok();
+        assert!(hooks.is_some_and(|h| h.starts_with(&base) && h.ends_with("hooks")), "debe apuntar al repo");
+        assert!(instalar(&base).is_err(), "con core.hooksPath no debe instalar local");
+        let texto = std::fs::read_to_string(&marcador).unwrap_or_default();
+        assert_eq!(texto, "global\n", "el hook global no se toca");
         let _ = std::fs::remove_dir_all(&base);
     }
 
