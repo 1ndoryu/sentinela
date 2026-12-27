@@ -2,6 +2,7 @@
 //! Vive fuera de `diagnostico.rs` para que ese archivo no crezca sin límite (regla archivo-enorme).
 
 use super::diagnostico::Comprobacion;
+use crate::ciclo::estado_arranque::modo_activo;
 use sentinela_base::salud::problemas::{hallazgos_config, ignores_de, raiz_ficha};
 
 /// `config`: existe, parsea y (en Unix) tiene permisos 0600. Sin archivo lo dice explícitamente.
@@ -79,14 +80,15 @@ pub(crate) fn comprobar_ram_local() -> Comprobacion {
 /// SG-147: un tunel registrado con PID muerto o sin su puerto local es una deriva que
 /// `status` ve pero `doctor` no debe callar. Solo mira estados presentes: un proyecto
 /// parado sin estado no es un fallo.
-pub(crate) fn comprobar_tuneles() -> Comprobacion {
+pub(crate) fn comprobar_tuneles(host: &str) -> Comprobacion {
     let Ok(registro) = crate::ficha::Registro::leer() else {
         return Comprobacion { nombre: "tuneles".into(), ok: true, detalle: "sin registro legible".into() };
     };
+    let vivos = crate::procesos::ssh_vivos();
     let mut revisados = 0usize;
     let mut caidos: Vec<String> = Vec::new();
     for f in registro.proyectos.iter().filter(|f| f.estado.as_deref().is_none_or(|e| e == "activo")) {
-        let pares = f.pares_tunel(f.modo_efectivo(None));
+        let pares = pares_tunel_activos(f, &vivos, host);
         if pares.is_empty() { continue; }
         let locales: Vec<u16> = pares.iter().map(|(l, _)| *l).collect();
         // El túnel permanente (`--solo-tunel`) manda si existe; el estado del `up` puede
@@ -111,6 +113,11 @@ pub(crate) fn comprobar_tuneles() -> Comprobacion {
     Comprobacion { nombre: "tuneles".into(), ok, detalle }
 }
 
+/// SG-186: el doctor juzga el túnel por el modo activo, igual que `status` y `puertos`.
+fn pares_tunel_activos(ficha: &crate::ficha::Ficha, vivos: &[crate::procesos::Proceso], host: &str) -> Vec<(u16, u16)> {
+    ficha.pares_tunel(modo_activo(ficha, vivos, host))
+}
+
 /// Motivo por el que un túnel registrado no está sano; `None` si PID y puertos responden.
 fn tunel_caido_motivo(pid: u32, puertos: &[u16], vivo: bool, escucha: impl Fn(u16) -> bool) -> Option<String> {
     if !vivo { return Some(format!("pid {pid} muerto")); }
@@ -127,5 +134,19 @@ mod pruebas {
         assert_eq!(super::tunel_caido_motivo(10, &[3184], false, |_| true), Some("pid 10 muerto".to_owned()));
         assert_eq!(super::tunel_caido_motivo(10, &[3184], true, |p| p == 3184), None);
         assert_eq!(super::tunel_caido_motivo(10, &[3184], true, |_| false), Some("pid 10 sin escuchar en 3184".to_owned()));
+    }
+
+    #[test]
+    fn sg186_doctor_tuneles_usa_modo_activo() {
+        let ficha: crate::ficha::Ficha = serde_json::from_str(r#"{"id":"WANDORI-OS","modo":"build","puertos":[3104,3177],"puertosLocales":[13104,15177],"puertosRemotos":[3104,3177],"build":{"puertos":[3104],"puertosLocales":[13104]}}"#).expect("ficha WANDORI-OS");
+        let p = crate::procesos::Proceso {
+            pid: 24580,
+            imagen: "ssh.exe".into(),
+            orden: "ssh -N -L 127.0.0.1:13104:127.0.0.1:3104 -L 127.0.0.1:15177:127.0.0.1:3177 dev66".into(),
+        };
+        let con_dev = super::pares_tunel_activos(&ficha, &[p], "dev66");
+        assert_eq!(con_dev, vec![(13104, 3104), (15177, 3177)]);
+        let sin_dev = super::pares_tunel_activos(&ficha, &[], "dev66");
+        assert_eq!(sin_dev, vec![(13104, 3104)]);
     }
 }

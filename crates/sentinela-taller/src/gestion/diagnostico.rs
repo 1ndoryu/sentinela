@@ -42,7 +42,8 @@ pub fn doctor(json: bool, vivo: bool) -> i32 {
     lista.push(comprobar_fichas());
     lista.push(comprobar_huerfanos());
     lista.push(comprobar_ram_local());
-    lista.push(comprobar_tuneles());
+    let host = ajustes.as_ref().map(|a| a.host.clone()).unwrap_or_default();
+    lista.push(comprobar_tuneles(&host));
     if let Some(ajustes) = ajustes {
         let remotas = match remotas_o_cache(&ajustes, vivo) {
             Ok(remotas) => remotas,
@@ -87,7 +88,7 @@ fn informe_remoto(host: &str, u: &crate::config::UmbralesDisco) -> Result<Vec<Co
                  echo colab_cu=$(PATH=\"$HOME/.local/bin:$PATH\" PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring colab usage 2>/dev/null | tr '\\n' '|' | sed 's/|$//' || echo sin-datos); \
                  echo ram_mb=$(free -m | awk '/^Mem:/ {print $7}' 2>/dev/null); \
                  echo mutagen=$(pgrep mutagen-agent 2>/dev/null | wc -l); \
-                 echo bucles=$(pgrep -u dev -f '[-]c ([u]ntil|[w]hile).*sleep' 2>/dev/null | wc -l); \
+                 echo bucles=$(pgrep -u dev -f '[-][a-z]*c .*([u]ntil|[w]hile).*sleep' 2>/dev/null | wc -l); \
                  echo cron_precalentar=$(crontab -l 2>/dev/null | grep -c 'sentinela precalentar'); \
                  echo precalentar_ultima=$(stat -c %y ~/.local/share/sentinela/precalentar.log 2>/dev/null | cut -d' ' -f1 || echo sin-corrida); \
                  echo lentos=$(test -f ~/.local/share/cm-heavy/esperas.log && tail -n __VENTANA__ ~/.local/share/cm-heavy/esperas.log | awk '/estado=fin/ { for(i=1;i<=NF;i++) if ($i ~ /^espera=[0-9]+s$/) { s=$i; gsub(/[^0-9]/,\"\",s); if (s+0 >= __MIN_S__) c++ } } END { print c+0 }' || echo 0)";
@@ -144,7 +145,7 @@ fn interpretar(u: &crate::config::UmbralesDisco, texto: &str) -> Vec<Comprobacio
 
             "bucles" => match valor.parse::<u64>().unwrap_or(0) {
                 0 => "sin bucles until/while en dev66".to_owned(),
-                n => format!("{n} bucles until/while en dev66 (limpiar tras confirmar el pid)"),
+                n => format!("{n} bucles until/while en dev66 (revisar pid; pueden ser supervisores legítimos)"),
             },
             "lentos" => match valor.parse::<u64>().unwrap_or(0) {
                 0 => format!("0 jobs >= {} min ({} esperas)", u.lentos_min_s / 60, u.lentos_ventana),
@@ -214,6 +215,17 @@ mod pruebas {
         );
         assert_eq!(lista.len(), 1);
         assert_eq!(lista[0].detalle, "188.76 CU, 0.26/hr, 1");
+    }
+
+    #[test]
+    fn sg186_bucles_reconoce_supervisores() {
+        let lista = interpretar(&crate::config::UmbralesDisco::default(), "bucles=1\n");
+        assert_eq!(lista.len(), 1);
+        assert!(lista[0].ok);
+        assert!(lista[0].detalle.contains("revisar pid"));
+        assert!(lista[0].detalle.contains("supervisores legítimos"));
+        let cero = interpretar(&crate::config::UmbralesDisco::default(), "bucles=0\n");
+        assert_eq!(cero[0].detalle, "sin bucles until/while en dev66");
     }
 
     #[test]
