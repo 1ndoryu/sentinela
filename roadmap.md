@@ -38,8 +38,9 @@
 ## Siguiente bloque
 
 - **V27 cerrada (hito de contraste, medición base):** `bench-v1` `L1 22,7 ms`, `L2 58,7 ms`, `L3 vivo 6388,4 ms`/`caché 2869,1 ms`, `L4 197,9 ms`, `L5 292,7 ms`, `L6 2222,5 ms`; `bench-competidores` `C1 48,7 ms` vs `ast-grep 23,8`/`ruff 32,5`, `C2 8` vs `5`/`1`, `C3 2499 B` vs `8029`/`794`, `C4 19,4 ms`; `check --all` OK, `docs-sync` OK, `doctor 21/0`; faltan `oxlint`/`biome`/`opengrep`/`CC Safety Net`, `C5` A/B y auditoría de flujo completa.
-- **V28 — completar hito de contraste:** instalar/medir competidores ausentes, correr `auditar-flujo-taller` post-`V22`, muestreo de AI slop y `C5` A/B en `glory-harness` sobre `bench-v2` (sincronizando `vendor/sentinela-core`).
-- **Después (`V29+`):** `SG-171` (residual operativo), `SG-176` (Kaggle GPU manual) y resto de `P2`/`P5` (adaptador CLI/hooks universal para harnesses externos).
+- **V28 cerrada (hito de contraste, competidores JS/TS):** `bench-competidores` mide `oxlint 1.99.0` y `biome 2.6.12` además de `ast-grep`/`ruff`; `C1 sentinela 164,9 ms` vs `ast-grep 33,4`/`ruff 42,9`/`oxlint 175,3`/`biome 189,4`; `C2 8` vs `5`/`1`/`1`/`3`; `C3 2487 B` vs `8029`/`794`/`695`/`1083`; `C4 53,6 ms`; `sentinela test --completa` OK (345 pruebas, 142 s); `sentinela close` OK.
+- **V29 — completar hito de contraste:** `opengrep`/`semgrep` y `CC Safety Net`/`agent-damage-control`, `C5` A/B en `glory-harness` sobre `bench-v2` (sincronizando `vendor/sentinela-core`), `auditar-flujo-taller` post-`V22` y muestreo de AI slop.
+- **Después (`V30+`):** `SG-171` (residual operativo), `SG-176` (Kaggle GPU manual) y resto de `P2`/`P5` (adaptador CLI/hooks universal para harnesses externos).
 
 ## Pendientes
 
