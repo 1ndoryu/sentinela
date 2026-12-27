@@ -34,6 +34,25 @@ pub struct Sesion {
     pub ignores: Vec<String>,
 }
 
+/// Una sesión de Mutagen detenida porque su raíz local ya no existe (basura demostrable).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SesionDetenida {
+    pub nombre: String,
+    pub ruta: String,
+}
+
+/// Sesiones `halted-on-root-deletion` de `mutagen sync list --template '{{json .}}'`.
+pub fn sesiones_detenidas_de_salida(salida: &str) -> Vec<SesionDetenida> {
+    let Ok(valor) = serde_json::from_str::<serde_json::Value>(salida) else { return Vec::new(); };
+    let Some(sesiones) = valor.as_array() else { return Vec::new(); };
+    sesiones.iter().filter_map(|s| {
+        if s.get("status").and_then(serde_json::Value::as_str) != Some("halted-on-root-deletion") { return None; }
+        let nombre = s.get("name").and_then(serde_json::Value::as_str)?.to_owned();
+        let ruta = s.get("alpha").and_then(|a| a.get("path")).and_then(serde_json::Value::as_str).unwrap_or("").to_owned();
+        Some(SesionDetenida { nombre, ruta })
+    }).collect()
+}
+
 /// Nombre de sesión válido para Mutagen: `[A-Za-z0-9._-]`, un `-` por cada tramo inválido.
 ///
 /// [por que] Mutagen rechaza nombres con espacio («invalid name character at index 15: ' '») y los
@@ -115,7 +134,11 @@ fn marcador_al_dia_en(ruta_marcador: &Path, huella: &str) -> bool {
 }
 
 fn guardar_marcador_en(ruta_marcador: &Path, huella: &str) {
-    if let Some(padre) = ruta_marcador.parent() { let _ = std::fs::create_dir_all(padre); }
+    if let Some(padre) = ruta_marcador.parent() {
+        // El marcador es una caché: si no se puede crear la carpeta, se reintenta en la próxima corrida.
+        let _ = std::fs::create_dir_all(padre);
+    }
+    // El marcador es una caché: un fallo de escritura no debe tumbar la sincronización.
     let _ = std::fs::write(ruta_marcador, huella);
 }
 
@@ -280,6 +303,17 @@ mod pruebas {
             ignores_de_salida(r#"[{"ignore":{"paths":["target",".env*"]}}]"#),
             Some(vec!["target".to_owned(), ".env*".to_owned()]),
         );
+    }
+
+    #[test]
+    fn sg186_detecta_sesiones_detenidas_por_raiz_borrada() {
+        let json = r#"[{"name":"taller-ok","status":"watching","alpha":{"path":"C:\\area"}},{"name":"taller-vieja","status":"halted-on-root-deletion","alpha":{"path":"C:\\tmp\\vieja"}}]"#;
+        let detenidas = sesiones_detenidas_de_salida(json);
+        assert_eq!(detenidas.len(), 1);
+        assert_eq!(detenidas[0].nombre, "taller-vieja");
+        assert_eq!(detenidas[0].ruta, "C:\\tmp\\vieja");
+        assert!(sesiones_detenidas_de_salida("no es json").is_empty());
+        assert!(sesiones_detenidas_de_salida("[]").is_empty());
     }
 
     #[test]

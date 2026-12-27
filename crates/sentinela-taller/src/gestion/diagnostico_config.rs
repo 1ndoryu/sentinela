@@ -113,6 +113,31 @@ pub(crate) fn comprobar_tuneles(host: &str) -> Comprobacion {
     Comprobacion { nombre: "tuneles".into(), ok, detalle }
 }
 
+/// SG-186: sesiones Mutagen detenidas porque su raíz local ya no existe (basura demostrable).
+pub(crate) fn comprobar_mutagen_sesiones() -> Comprobacion {
+    if cfg!(not(target_os = "windows")) {
+        return Comprobacion { nombre: "mutagen_sesiones".into(), ok: true, detalle: "solo se revisan en el portátil".into() };
+    }
+    let bin = crate::mutagen::binario();
+    let salida = std::process::Command::new(&bin)
+        .args(["sync", "list", "--template", "{{json .}}"])
+        .output();
+    let Ok(salida) = salida else {
+        return Comprobacion { nombre: "mutagen_sesiones".into(), ok: true, detalle: format!("no se pudo ejecutar {bin}") };
+    };
+    if !salida.status.success() {
+        return Comprobacion { nombre: "mutagen_sesiones".into(), ok: true, detalle: "mutagen sync list falló".into() };
+    }
+    let detenidas = crate::mutagen::sesiones_detenidas_de_salida(&String::from_utf8_lossy(&salida.stdout));
+    let detalle = if detenidas.is_empty() {
+        "sin sesiones detenidas por raíz borrada".to_owned()
+    } else {
+        let nombres: Vec<&str> = detenidas.iter().map(|d| d.nombre.as_str()).collect();
+        format!("{} sesiones detenidas por raíz borrada: {} (terminar con mutagen sync terminate)", detenidas.len(), nombres.join(", "))
+    };
+    Comprobacion { nombre: "mutagen_sesiones".into(), ok: true, detalle }
+}
+
 /// SG-186: el doctor juzga el túnel por el modo activo, igual que `status` y `puertos`.
 fn pares_tunel_activos(ficha: &crate::ficha::Ficha, vivos: &[crate::procesos::Proceso], host: &str) -> Vec<(u16, u16)> {
     ficha.pares_tunel(modo_activo(ficha, vivos, host))
