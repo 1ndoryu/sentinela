@@ -15,5 +15,8 @@ toml.workspace = true
 sentinela-alcance = { path = "../sentinela-alcance" }
 sentinela-core = { path = "../sentinela-core" }
 
+[target.'cfg(windows)'.dependencies]
+sysinfo.workspace = true
+
 [lints]
 workspace = true

@@ -172,6 +172,14 @@ fn delegar_con(opciones: &Opciones, manifiesto: &Manifiesto, comprobar_uso: bool
 
 /// Ejecuta las etapas que falten, aquí. Devuelve el código de salida del gate.
 fn local(opciones: &Opciones) -> i32 {
+    if cfg!(windows) {
+        let mut tokens = vec!["cargo".to_owned(), "test".to_owned()];
+        if let Some(f) = &opciones.filtro { tokens.push(f.clone()); }
+        if let Some(b) = sentinela_base::guardia::evaluar_pesado_local(&tokens, Some(&opciones.raiz)) {
+            eprintln!("guardia: {}. Usa: {}", b.motivo, b.sugerencia);
+            return 75;
+        }
+    }
     let version = env!("CARGO_PKG_VERSION");
     let plan = match calcular(opciones, version) {
         Ok(plan) => plan,

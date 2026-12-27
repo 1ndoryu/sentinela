@@ -165,12 +165,17 @@ fn saltar_prefijo(nombre: &str, tokens: &[String], i: usize) -> Option<usize> {
 /// de comillas (`git commit -m "..."`, `rg "ssh"`, `node -e "..."`) nunca dispara.
 pub fn hook_claude(entrada_json: &str) -> i32 {
     let Some(comando) = comando_de_pretooluse(entrada_json) else { return 0 };
+    let cwd_txt = cwd_de_pretooluse(entrada_json);
     if std::env::var_os("SENTINELA_PASAR").is_some_and(|v| v == "1") {
+        // SG-187 F2: el bypass humano no salta el guard de disco.
+        if let Some(b) = super::disco::revisar_texto(&comando, cwd_txt.as_deref().map(std::path::Path::new)) {
+            eprintln!("guardia: {}. Usa: {}", b.motivo, b.sugerencia);
+            return 2;
+        }
         registrar_bypass(&comando);
         return 0;
     }
     let estado = leer();
-    let cwd_txt = cwd_de_pretooluse(entrada_json);
     let codigo = hook_claude_con_cwd(&comando, &estado, cwd_txt.as_deref().map(std::path::Path::new));
     if codigo == 2 {
         // SG-37: el motivo queda en guardia-bloqueos.log (sin el comando, por privacidad).
@@ -196,6 +201,11 @@ pub(super) fn hook_claude_con_cwd(comando: &str, estado: &Estado, cwd: Option<&s
 
 /// Devuelve `2` en modo bloqueo al primer bloqueo; en aviso imprime todos y devuelve `0`.
 fn hook_claude_nivel(comando: &str, estado: &Estado, prof: u8, cwd: Option<&std::path::Path>) -> i32 {
+    // SG-187 F2: el guard de disco es duro; no lo apaga `[guardia] activo=false` ni `modo=aviso`.
+    if let Some(b) = super::disco::revisar_texto(comando, cwd) {
+        eprintln!("guardia: {}. Usa: {}", b.motivo, b.sugerencia);
+        return 2;
+    }
     if !estado.activo { return 0; }
     let mut bloqueos = Vec::new();
     recolectar_bloqueos(comando, prof, &mut bloqueos, cwd);
@@ -212,6 +222,10 @@ fn hook_claude_nivel(comando: &str, estado: &Estado, prof: u8, cwd: Option<&std:
 }
 
 pub(super) fn recolectar_bloqueos(texto: &str, prof: u8, salida: &mut Vec<Bloqueo>, cwd: Option<&std::path::Path>) {
+    recolectar_bloqueos_con(texto, prof, salida, cwd, true);
+}
+
+fn recolectar_bloqueos_con(texto: &str, prof: u8, salida: &mut Vec<Bloqueo>, cwd: Option<&std::path::Path>, local: bool) {
     if prof == 0 && !super::espera::es_run_o_heavy(texto) {
         if let Some(b) = super::espera::bloqueo_polling_portatil(texto) {
             salida.push(b);
@@ -220,32 +234,36 @@ pub(super) fn recolectar_bloqueos(texto: &str, prof: u8, salida: &mut Vec<Bloque
     }
     for segmento in segmentos(texto) {
         let tokens = tokenizar(&segmento);
-        recolectar_en_tokens(&tokens, prof, salida, cwd);
+        recolectar_en_tokens(&tokens, prof, salida, cwd, local);
     }
 }
 
-fn recolectar_en_tokens(tokens: &[String], prof: u8, salida: &mut Vec<Bloqueo>, cwd: Option<&std::path::Path>) {
-    let tokens = desenvolver_prefijos(tokens);
-    if tokens.is_empty() { return; }
-    if let Some(bloqueo) = clasificar_en(tokens, cwd) {
+fn recolectar_en_tokens(tokens: &[String], prof: u8, salida: &mut Vec<Bloqueo>, cwd: Option<&std::path::Path>, local: bool) {
+    let efectivo = desenvolver_prefijos(tokens);
+    if efectivo.is_empty() { return; }
+    if let Some(bloqueo) = clasificar_en(efectivo, cwd) {
+        if local && super::cuota::es_pesado_local(efectivo) {
+            if let Some(b) = super::disco::evaluar_pesado_local(tokens, cwd) { salida.push(b); }
+            return;
+        }
         salida.push(bloqueo);
         return;
     }
     if prof >= 2 { return; }
-    if let Some(sub) = payload_subshell(tokens) {
-        recolectar_bloqueos(&sub, prof + 1, salida, cwd);
+    if let Some(sub) = payload_subshell(efectivo) {
+        recolectar_bloqueos_con(&sub, prof + 1, salida, cwd, local);
         return;
     }
-    if let Some(sub) = super::payload::payload_heavy(tokens) {
+    if let Some(sub) = super::payload::payload_heavy(efectivo) {
         // SG-96: heavy -- npx/npm se inspecciona como cualquier comando directo.
-        recolectar_bloqueos(&sub, prof + 1, salida, cwd);
+        recolectar_bloqueos_con(&sub, prof + 1, salida, cwd, local);
         return;
     }
-    if let Some((sub, es_colab)) = super::payload::payload_run_colab(tokens) {
+    if let Some((sub, es_colab)) = super::payload::payload_run_colab(efectivo) {
         // SG-96: el typecheck ligero dentro de run esta permitido (corre en la 66 sin cm-heavy).
         if !es_colab && es_typecheck_ligero(&tokenizar(&sub)) { return; }
         if es_colab {
-            if let Some(b) = super::lectura_pura::bloqueo_lectura_pura_colab(tokens, &sub) {
+            if let Some(b) = super::lectura_pura::bloqueo_lectura_pura_colab(efectivo, &sub) {
                 salida.push(b);
                 return;
             }
@@ -258,7 +276,7 @@ fn recolectar_en_tokens(tokens: &[String], prof: u8, salida: &mut Vec<Bloqueo>, 
         // glory-target, ssh, SENTINELA_PASAR inline); solo se eximen las reglas de carga
         // local (SG-83: `npm ci`/`npx`/`cargo` ya no corren en el portatil ni en la 66).
         let mut del_run = Vec::new();
-        recolectar_bloqueos(&sub, prof + 1, &mut del_run, cwd);
+        recolectar_bloqueos_con(&sub, prof + 1, &mut del_run, cwd, false);
         let primero = tokenizar(&sub).first().map(|t| base(t)).unwrap_or_default();
         for mut b in del_run {
             if es_colab && es_carga_local(&primero, &b) { continue; }
@@ -371,7 +389,7 @@ pub fn bloqueo_en_run(comando: &[String]) -> Option<String> {
         return Some(format!("sentinela run: {}. Usa: {}", b.motivo, b.sugerencia));
     }
     let mut bloqueos = Vec::new();
-    recolectar_en_tokens(comando, 0, &mut bloqueos, None);
+    recolectar_en_tokens(comando, 0, &mut bloqueos, None, false);
     let b = bloqueos.into_iter().next()?;
     let primero = comando.first().map(|t| base(t)).unwrap_or_default();
     let (motivo, sugerencia) = if RED.contains(&primero.as_str()) {
@@ -497,7 +515,7 @@ fn bloqueo_base64(tokens: &[String], cwd: Option<&std::path::Path>) -> Option<Bl
     None
 }
 
-fn payload_subshell(tokens: &[String]) -> Option<String> {
+pub(super) fn payload_subshell(tokens: &[String]) -> Option<String> {
     let primero = base(tokens.first()?);
     if !matches!(primero.as_str(), "bash" | "sh" | "pwsh" | "powershell" | "cmd") { return None; }
     for (idx, t) in tokens.iter().enumerate().skip(1) {

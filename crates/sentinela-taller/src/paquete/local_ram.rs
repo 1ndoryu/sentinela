@@ -56,6 +56,17 @@ pub(super) fn correr_local_si_aplica(ctx: &Contexto, op: &Opciones, plan: &Plan,
         eprintln!("sentinela cargo: {} con {libre_r} libres (< minimo {:.1} GB) tras podar target viejos; via taller", cfg.letra, crate::ram::MIN_ESPACIO_R_GB);
         return None;
     }
+    // SG-187 F2: cuota y guard de disco también en la vía local de `sentinela cargo`.
+    let target = crate::ram::entorno_para_con(cfg, &plan.id, libre, None)
+        .into_iter()
+        .find_map(|(k, v)| (k == "CARGO_TARGET_DIR").then_some(v))
+        .unwrap_or_default();
+    let mut tokens = vec![format!("CARGO_TARGET_DIR={target}"), "cargo".to_owned()];
+    tokens.extend(plan.args.clone());
+    if let Some(b) = sentinela_base::guardia::evaluar_pesado_local(&tokens, Some(&plan.raiz)) {
+        eprintln!("guardia: {}. Usa: {}", b.motivo, b.sugerencia);
+        return Some(75);
+    }
     correr_local(cfg, plan, libre)
 }
 

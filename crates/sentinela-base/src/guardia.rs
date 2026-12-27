@@ -475,16 +475,29 @@ fn tokens_comprobar(comando: &[String]) -> Vec<String> {
 }
 
 pub fn comprobar(comando: &[String]) -> i32 {
+    let tokens = tokens_comprobar(comando);
+    let cwd = std::env::current_dir().ok();
     if std::env::var_os("SENTINELA_PASAR").is_some_and(|v| v == "1") {
+        // SG-187 F2: el bypass humano salta la cuota, nunca el guard de disco.
+        if let Some(b) = disco::revisar_texto(&tokens.join(" "), cwd.as_deref()) {
+            eprintln!("guardia: {}. Usa: {}", b.motivo, b.sugerencia);
+            return 75;
+        }
         registrar_bypass(&comando.join(" "));
         return 0;
     }
-    let tokens = tokens_comprobar(comando);
+    // SG-187 F2: el guard de disco es duro; no lo apaga `[guardia] activo=false` ni `modo=aviso`.
+    if let Some(b) = disco::revisar_texto(&tokens.join(" "), cwd.as_deref()) {
+        eprintln!("guardia: {}. Usa: {}", b.motivo, b.sugerencia);
+        return 75;
+    }
     // SG-133: comprobar usa el mismo recorrido que el hook (payloads de run/heavy y
     // subshells incluidos); antes solo miraba el primer comando y daba verde falso.
     let mut bloqueos = Vec::new();
-    hook::recolectar_bloqueos(&tokens.join(" "), 0, &mut bloqueos, std::env::current_dir().ok().as_deref());
-    let Some(bloqueo) = bloqueos.into_iter().next().or_else(|| clasificar_en(&tokens, None)) else { return 0 };
+    hook::recolectar_bloqueos(&tokens.join(" "), 0, &mut bloqueos, cwd.as_deref());
+    let Some(bloqueo) = bloqueos.into_iter().next().or_else(|| {
+        if cuota::es_pesado_local(&tokens) { None } else { clasificar_en(&tokens, None) }
+    }) else { return 0 };
     let estado = leer();
     if !estado.activo { return 0; }
     if estado.modo == "bloqueo" {
@@ -499,6 +512,7 @@ mod antigravity;
 mod claude;
 mod codex;
 mod cuota;
+mod disco;
 mod espera;
 mod hook;
 mod lectura_pura;
@@ -509,6 +523,10 @@ pub use antigravity::{hook as hook_antigravity, instalar as instalar_antigravity
 pub use claude::instalar as instalar_claude;
 pub use codex::{hook as hook_codex, instalar as instalar_codex};
 pub use cuota::{es_pesado_local, leer_cuota, permitir, permitir_en, ruta_estado, BloqueoCuota, CuotaConfig};
+pub use disco::{
+    evaluar_pesado_local, evaluar_pesado_local_con, revisar_con, revisar_texto, BloqueoDisco,
+    EntornoDisco, MIN_ESPACIO_R_GB, MIN_RAM_GB,
+};
 pub use hook::{bloqueo_en_run, desenvolver_prefijos, hook_claude};
 
 /// `sentinela guardia instalar-opencode`: instala el plugin local y deja el siguiente paso.

@@ -156,7 +156,7 @@ fn el_hook_bloquea_ejecutables_reales_y_shells() {
         assert_eq!(hook_claude_con(cmd, &bloqueo), 2, "debió bloquear: {cmd}");
     }
     let aviso = Estado { activo: true, modo: "aviso".to_owned() };
-    assert_eq!(hook_claude_con("npm run build", &aviso), 0);
+    assert_eq!(hook_claude_con("git reset --hard", &aviso), 0);
 }
 
 #[test]

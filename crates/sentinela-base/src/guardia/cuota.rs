@@ -51,16 +51,20 @@ pub fn leer_cuota() -> CuotaConfig {
 
 /// ¿Es un comando pesado local para la cuota? Las consultas ligeras (`--version`, `--help`) no.
 pub fn es_pesado_local(comando: &[String]) -> bool {
-    let tokens: Vec<String> = comando.iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect();
+    let limpios: Vec<String> = comando.iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect();
+    let tokens = super::hook::desenvolver_prefijos(&limpios);
     let Some(primero_o) = tokens.first() else { return false; };
     let primero = super::base(primero_o);
-    if matches!(primero.as_str(), "cargo" | "rustc") { return !super::es_consulta(&tokens); }
+    if matches!(primero.as_str(), "cargo" | "rustc") {
+        if primero == "cargo" && tokens.get(1).is_some_and(|t| super::base(t) == "fmt") { return false; }
+        return !super::es_consulta(tokens);
+    }
     if super::PESADOS.contains(&primero.as_str()) { return true; }
-    if matches!(primero.as_str(), "npm" | "npx" | "pnpm" | "yarn") { return super::npm_es_pesado(&tokens); }
-    if super::bloqueo_node_envuelto(&tokens).is_some() { return true; }
+    if matches!(primero.as_str(), "npm" | "npx" | "pnpm" | "yarn") { return super::npm_es_pesado(tokens); }
+    if super::bloqueo_node_envuelto(tokens).is_some() { return true; }
     if super::en_node_bin(primero_o) { return true; }
     if matches!(primero.as_str(), "python" | "python3" | "py" | "pip" | "pip3" | "pytest" | "uv" | "poetry" | "conda" | "mamba") {
-        return !es_consulta_python(&tokens);
+        return !es_consulta_python(tokens);
     }
     false
 }
@@ -123,10 +127,14 @@ pub fn permitir_en(ruta: &Path, comando: &[String], ahora: u64, cfg: &CuotaConfi
     Ok(())
 }
 
+/// Reloj real en segundos epoch, inyectable en pruebas vía `permitir_en`.
+pub fn ahora() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
 /// Como `permitir_en` con el reloj del sistema y la config viva.
 pub fn permitir(comando: &[String]) -> Result<(), BloqueoCuota> {
-    let ahora = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    permitir_en(&ruta_estado(), comando, ahora, &leer_cuota())
+    permitir_en(&ruta_estado(), comando, ahora(), &leer_cuota())
 }
 
 #[cfg(test)]

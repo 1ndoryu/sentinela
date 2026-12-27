@@ -188,6 +188,14 @@ fn cargo_en_head(args: &[String], env: &[String], prepath: &[String]) -> i32 {
         Ok(w) => w,
         Err(e) => { eprintln!("sentinela: {e}"); return 2; }
     };
+    if cfg!(windows) {
+        let mut tokens = vec!["cargo".to_owned()];
+        tokens.extend(args.clone());
+        if let Some(b) = sentinela_base::guardia::evaluar_pesado_local(&tokens, Some(&cwd)) {
+            eprintln!("guardia: {}. Usa: {}", b.motivo, b.sugerencia);
+            return 75;
+        }
+    }
     match sentinela_base::worktree::ejecutar(&wt, "cargo", &args, env, prepath) {
         Ok(codigo) => codigo,
         Err(e) => { eprintln!("sentinela: {e}"); 2 }

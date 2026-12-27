@@ -471,6 +471,7 @@ dependencies = [
  "sentinela-core",
  "serde",
  "serde_json",
+ "sysinfo",
  "toml",
 ]
 

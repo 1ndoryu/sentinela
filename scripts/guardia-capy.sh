@@ -87,6 +87,7 @@ verificar() {
 
   probar 75 "ssh directo" "ssh no_existe.invalid echo hola"
   if command -v cargo >/dev/null 2>&1; then probar 75 "cargo build" "cargo build"; fi
+  if command -v cargo >/dev/null 2>&1; then probar 75 "SENTINELA_PASAR=1 no salta disco" "SENTINELA_PASAR=1 cargo build"; fi
   if command -v npm >/dev/null 2>&1; then probar 75 "npm test" "npm test"; fi
   if command -v taskkill >/dev/null 2>&1; then probar 75 "taskkill" "taskkill /F /IM no_existe_guardia_capy.exe"; fi
   if command -v pkill >/dev/null 2>&1; then probar 75 "pkill" "pkill -f no_existe_guardia_capy"; fi

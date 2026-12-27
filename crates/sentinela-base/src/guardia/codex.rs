@@ -18,7 +18,20 @@ pub fn hook(entrada_json: &str) -> i32 {
         return 0;
     };
     if std::env::var_os("SENTINELA_PASAR").is_some_and(|v| v == "1") {
+        if let Some(b) = super::disco::revisar_texto(&comando, cwd.as_deref().map(Path::new)) {
+            let bloqueo = super::Bloqueo { motivo: b.motivo, sugerencia: b.sugerencia };
+            super::registrar_bloqueo(&bloqueo.motivo, &bloqueo.sugerencia);
+            println!("{}", respuesta(Some(&bloqueo), "bloqueo"));
+            return 0;
+        }
         println!("{}", respuesta(None, "aviso"));
+        return 0;
+    }
+    // SG-187 F2: el guard de disco es duro; no lo apaga `[guardia] activo=false` ni `modo=aviso`.
+    if let Some(b) = super::disco::revisar_texto(&comando, cwd.as_deref().map(Path::new)) {
+        let bloqueo = super::Bloqueo { motivo: b.motivo, sugerencia: b.sugerencia };
+        super::registrar_bloqueo(&bloqueo.motivo, &bloqueo.sugerencia);
+        println!("{}", respuesta(Some(&bloqueo), "bloqueo"));
         return 0;
     }
     let estado = super::leer();
