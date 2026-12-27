@@ -9,6 +9,8 @@ esperando minutos sin saber por qué.
 
 ## 1. Qué es
 
+> Perfil público sin configuración: [README-publico.md](README-publico.md) y [guía de integración con harnesses externos](Agente/documentacion/operacion/integracion-harnesses-externos-2026-12-26.md).
+
 `sentinela` es la única herramienta de mando del área de trabajo: gate oficial de calidad,
 enrutador de compilaciones y operador del taller. Nació para sustituir a Sentinel y VarSense
 (hoy **legacy: no se usan ni se citan como autoridad**).
