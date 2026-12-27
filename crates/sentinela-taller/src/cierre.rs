@@ -59,9 +59,15 @@ fn cerrar(op: &Opciones) -> Result<String> {
     let proyecto = op.id.map(str::to_owned).unwrap_or_else(|| nombre(&raiz));
 
     let sucio = git(&raiz, &["status", "--porcelain"]).ok_or(NoSePudo)?;
-    if !sucio.trim().is_empty() {
+    let (docs_sucias, codigo_sucio) = sentinela_base::salud::wip::separar(&sucio);
+    if !codigo_sucio.is_empty() {
         bail!("árbol sucio: comitea o descarta antes de cerrar:\n{}", sucio.trim_end());
     }
+    let aviso_docs = if docs_sucias.is_empty() {
+        String::new()
+    } else {
+        format!("; aviso: WIP de docs/roadmap sin comitear ({})", docs_sucias.join(", "))
+    };
 
     if let Some(doc) = doc_con_tarea(&raiz, op.tarea) {
         bail!("la tarea {} sigue en {}: quítala al cerrar", op.tarea, doc);
@@ -169,6 +175,7 @@ fn cerrar(op: &Opciones) -> Result<String> {
         )
     };
 
+    let resumen_base = format!("{resumen_base}{aviso_docs}");
     Ok(anadir_auditoria(resumen_base, &supresiones, &exclusiones, &cod_sup))
 }
 
@@ -393,6 +400,15 @@ mod pruebas {
         assert_eq!(asuntos_que_bloquean(&asuntos, &["doc.md".to_owned(), "roadmap.md".to_owned()]).len(), 2);
         let sin_roadmap = vec![("roadmap".to_owned(), "falta roadmap.md".to_owned())];
         assert_eq!(asuntos_que_bloquean(&sin_roadmap, &["src/main.rs".to_owned()]).len(), 1, "sin roadmap bloquea siempre");
+    }
+
+    #[test]
+    fn sg180_git_docs_no_bloquea_el_cierre() {
+        let asuntos = vec![
+            ("git-docs".to_owned(), "1 archivos de docs/roadmap sin comitear (no bloquea el cierre)".to_owned()),
+            ("git".to_owned(), "1 archivos de código sin comitear (WIP real)".to_owned()),
+        ];
+        assert!(asuntos_que_bloquean(&asuntos, &["roadmap.md".to_owned()]).is_empty());
     }
 
     #[test]

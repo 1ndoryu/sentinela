@@ -8,6 +8,7 @@ use crate::area::{area_por_defecto, es_area};
 use crate::ficha::{Ficha, Modo, Registro};
 use crate::ruta;
 use crate::salud::planes::{revisar_planes, revisar_roadmap};
+use crate::salud::wip;
 use crate::taller;
 
 /// SG-127 (informativo): duplicados pesados en Cargo.lock y falta de [lints.clippy].
@@ -64,19 +65,20 @@ pub fn problemas(proyecto: Option<&str>, json: bool, area: Option<&str>) -> i32 
         }
     };
     let asuntos = revisar(&raiz);
-    // SG-127: lo de Cargo.lock se lista como informativo: no cuenta ni bloquea la salida.
-    let bloqueantes: Vec<&(String, String)> = asuntos.iter().filter(|(c, _)| c != "cargo-lock").collect();
-    let informativos: Vec<&(String, String)> = asuntos.iter().filter(|(c, _)| c == "cargo-lock").collect();
+    // SG-127/SG-180: Cargo.lock y docs/roadmap sucios se listan como informativos: no bloquean.
+    let es_informativo = |c: &str| c == "cargo-lock" || c == "git-docs";
+    let bloqueantes: Vec<&(String, String)> = asuntos.iter().filter(|(c, _)| !es_informativo(c)).collect();
+    let informativos: Vec<&(String, String)> = asuntos.iter().filter(|(c, _)| es_informativo(c)).collect();
     if json {
         println!("{}", serde_json::to_string_pretty(&asuntos).unwrap_or_else(|_| "[]".to_owned()));
     } else if bloqueantes.is_empty() && informativos.is_empty() {
         println!("OK ({} sin problemas)", raiz.display());
     } else {
         for (categoria, detalle) in &bloqueantes { println!("[{categoria}] {detalle}"); }
-        for (_, detalle) in &informativos { println!("[cargo-lock] {detalle}"); }
+        for (categoria, detalle) in &informativos { println!("[{categoria}] {detalle}"); }
         let nombre = raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if bloqueantes.is_empty() {
-            println!("OK ({nombre} sin problemas bloqueantes; {} informativos de Cargo.lock)", informativos.len());
+            println!("OK ({nombre} sin problemas bloqueantes; {} informativos)", informativos.len());
         } else {
             println!("problemas: {nombre} ({} hallazgos)", bloqueantes.len());
         }
@@ -134,8 +136,20 @@ pub fn revisar(raiz: &Path) -> Vec<(String, String)> {
     salida.extend(crate::salud::bucle::revisar_bucle_pendientes(raiz));
     salida.extend(revisar_docs(raiz));
     if let Ok(sucio) = git(raiz, &["status", "--porcelain"]) {
-        let n = sucio.lines().filter(|l| !l.trim().is_empty()).count();
-        if n > 0 { salida.push(("git".into(), format!("{n} archivos sin comitear"))); }
+        let (docs, codigo) = wip::separar(&sucio);
+        if !docs.is_empty() {
+            salida.push(("git-docs".into(),
+                format!("{} archivos de docs/roadmap sin comitear (no bloquea el cierre)", docs.len())));
+        }
+        if !codigo.is_empty() {
+            let edad = wip::edad_max_horas(raiz, &codigo);
+            let sufijo = match edad {
+                Some(h) if h > 2 => format!("; WIP de código > {h} h: listo para adoptar o rescate/"),
+                _ => String::new(),
+            };
+            salida.push(("git".into(),
+                format!("{} archivos de código sin comitear (WIP real){sufijo}", codigo.len())));
+        }
     }
     if let Ok(ramas) = git(raiz, &["branch", "--no-merged", "main"]) {
         let sueltas: Vec<&str> = ramas.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
