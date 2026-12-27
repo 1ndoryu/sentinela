@@ -102,6 +102,16 @@ fn informe_remoto(host: &str, u: &crate::config::UmbralesDisco) -> Result<Vec<Co
     Ok(interpretar(u, &txt))
 }
 
+/// V56: acorta el bloque de `colab usage` para `doctor` sin perder saldo, tarifa ni asignaciones.
+fn compactar_colab_cu(valor: &str) -> String {
+    let limpio = valor
+        .replace("Current balance: ", "")
+        .replace(" compute units", " CU")
+        .replace("Usage rate: ", "")
+        .replace("Active assignments: ", "");
+    limpio.split('|').map(str::trim).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(", ")
+}
+
 /// Traduce el informe `clave=valor` a comprobaciones. Pura y probada: el ssh no.
 fn interpretar(u: &crate::config::UmbralesDisco, texto: &str) -> Vec<Comprobacion> {
     let mut salida = Vec::new();
@@ -117,27 +127,27 @@ fn interpretar(u: &crate::config::UmbralesDisco, texto: &str) -> Vec<Comprobacio
         };
         let detalle = match clave {
             "disco" => match valor.parse::<u64>().unwrap_or(0) {
-                n if n >= u.objetivo_gb => format!("{n} GB libres (objetivo SG-65 >={} para Coolify)", u.objetivo_gb),
-                n if n >= u.aviso_gb => format!("{n} GB libres (aviso: bajo el objetivo de {} GB; recolecta cache)", u.objetivo_gb),
-                n => format!("{n} GB libres (poda progresiva activa bajo {} GB)", u.aviso_gb),
+                n if n >= u.objetivo_gb => format!("{n} GB libres (objetivo >={} GB)", u.objetivo_gb),
+                n if n >= u.aviso_gb => format!("{n} GB libres (aviso: bajo objetivo {} GB; recolecta cache)", u.objetivo_gb),
+                n => format!("{n} GB libres (poda activa bajo {} GB)", u.aviso_gb),
             },
             "ram_mb" => match valor.parse::<u64>().unwrap_or(0) {
-                n if n >= u.ram_min_mb => format!("{n} MB disponibles (cm-heavy pide {})", u.ram_min_mb),
-                n => format!("{n} MB disponibles (aviso: cm-heavy pide {}; cierra sesiones --dev ociosas)", u.ram_min_mb),
+                n if n >= u.ram_min_mb => format!("{n} MB libres (cm-heavy pide {})", u.ram_min_mb),
+                n => format!("{n} MB libres (aviso: cm-heavy pide {}; cierra sesiones --dev ociosas)", u.ram_min_mb),
             },
-            "mutagen" => format!("{valor} agentes mutagen-agent en dev66 (pausa los proyectos sin actividad)"),
-            "colab" => if valor == "ok" { "keyring OAuth presente en dev66".into() } else { "falta keyring en dev66 (`sentinela colab status`)".into() },
-            "colab_cu" => valor.replace('|', " | "),
-            "cron_precalentar" => match valor.trim() { "1" => "cron nocturno de precalentar instalado (03:17, una sola linea)".to_owned(), otro => format!("{otro} lineas de cron de precalentar (debe ser 1: reinstala con sentinela precalentar --instalar-cron)"), },
-            "precalentar_ultima" => format!("ultima corrida del precalentado: {valor}"),
+            "mutagen" => format!("{valor} agentes en dev66 (pausa inactivos)"),
+            "colab" => if valor == "ok" { "keyring OAuth ok".into() } else { "falta keyring en dev66 (`sentinela colab status`)".into() },
+            "colab_cu" => compactar_colab_cu(&valor),
+            "cron_precalentar" => match valor.trim() { "1" => "cron precalentar instalado (03:17, 1 línea)".to_owned(), otro => format!("{otro} líneas de cron de precalentar (debe ser 1: reinstala con sentinela precalentar --instalar-cron)"), },
+            "precalentar_ultima" => format!("último precalentado: {valor}"),
 
             "bucles" => match valor.parse::<u64>().unwrap_or(0) {
-                0 => "sin bucles until/while durmiendo en dev66".to_owned(),
-                n => format!("{n} bucles until/while durmiendo en dev66 (limpiar tras confirmar el pid)", ),
+                0 => "sin bucles until/while en dev66".to_owned(),
+                n => format!("{n} bucles until/while en dev66 (limpiar tras confirmar el pid)"),
             },
             "lentos" => match valor.parse::<u64>().unwrap_or(0) {
-                0 => format!("0 jobs >= {} min en los últimos {} de esperas.log", u.lentos_min_s / 60, u.lentos_ventana),
-                n => format!("{n} jobs >= {} min en los últimos {} de esperas.log (revisar causa; enrutar con `sentinela cargo`)", u.lentos_min_s / 60, u.lentos_ventana),
+                0 => format!("0 jobs >= {} min ({} esperas)", u.lentos_min_s / 60, u.lentos_ventana),
+                n => format!("{n} jobs >= {} min ({} esperas; revisar causa, usar sentinela cargo)", u.lentos_min_s / 60, u.lentos_ventana),
             },
             _ => valor.to_owned(),
         };
@@ -158,7 +168,7 @@ fn imprimir(lista: &[Comprobacion], json: bool) {
         println!("{} {:<10} {}", if c.ok { "OK  " } else { "FALLA" }, c.nombre, c.detalle);
     }
     let fallos = lista.iter().filter(|c| !c.ok).count();
-    println!("doctor: {} comprobaciones, {} fallos", lista.len(), fallos);
+    println!("doctor: {} ok, {} fallos", lista.len(), fallos);
 }
 
 /// `sentinela problemas [--proyecto <id>] [--json]`: `0` limpio, `1` problemas, `2` no se pudo mirar.
@@ -193,6 +203,16 @@ mod pruebas {
         let Ok(lock) = std::fs::read_to_string(&ruta) else { return; };
         let d = duplicados_pesados(&lock);
         assert!(d.is_empty(), "Cargo.lock con duplicados pesados: {d:?}");
+    }
+
+    #[test]
+    fn v56_colab_cu_compacto() {
+        let lista = interpretar(
+            &crate::config::UmbralesDisco::default(),
+            "colab_cu=Current balance: 188.76 compute units|Usage rate: 0.26/hr|Active assignments: 1\n",
+        );
+        assert_eq!(lista.len(), 1);
+        assert_eq!(lista[0].detalle, "188.76 CU, 0.26/hr, 1");
     }
 
     #[test]

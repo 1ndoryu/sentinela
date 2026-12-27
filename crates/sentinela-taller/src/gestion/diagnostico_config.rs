@@ -46,7 +46,7 @@ pub(crate) fn comprobar_fichas() -> Comprobacion {
         let raiz = raiz_ficha(&area, f);
         for (cat, _) in hallazgos_config(Some(f), &raiz, &ignores_de(&f.id)) { if cat.ends_with("FALLA") { fallos += 1 } else { avisos += 1 } }
     }
-    Comprobacion { nombre: "fichas".into(), ok: fallos == 0, detalle: format!("{} fichas: {fallos} fallos de config, {avisos} avisos (detalle: sentinela problemas)", registro.proyectos.len()) }
+    Comprobacion { nombre: "fichas".into(), ok: fallos == 0, detalle: format!("{} fichas: {fallos} fallos, {avisos} avisos (ver sentinela problemas)", registro.proyectos.len()) }
 }
 
 /// SG-77: `R:` montado sin RAM para usarlo es un aviso, no un fallo del taller.
@@ -54,7 +54,7 @@ pub(crate) fn comprobar_ram_local() -> Comprobacion {
     let aviso = |d: String| Comprobacion { nombre: "ram-r".into(), ok: true, detalle: d };
     let Ok(ajustes) = crate::config::ajustes() else { return aviso("sin config para mirar R:".into()) };
     let Ok(taller) = crate::taller::leer(&ajustes) else { return aviso("sin taller para mirar R:".into()) };
-    if !crate::ram::sesion_activa(&taller.local_ram) { return aviso("R: no montado (sin sesión RAM local)".into()); }
+    if !crate::ram::sesion_activa(&taller.local_ram) { return aviso("R: no montado".into()); }
     match crate::ram::ram_libre_gb() {
         Some(gb) if gb >= 4.0 => aviso(format!("R: montado, {gb} GB libres")),
         Some(gb) => aviso(format!("aviso: R: montado con solo {gb} GB libres (<4 GB no compila en RAM; desmonta o libera memoria)")),
@@ -90,7 +90,7 @@ pub(crate) fn comprobar_tuneles() -> Comprobacion {
         }
     }
     let (ok, detalle) = if caidos.is_empty() {
-        (true, if revisados == 0 { "sin túneles registrados".to_owned() } else { format!("{revisados} túneles registrados vivos") })
+        (true, if revisados == 0 { "sin túneles registrados".to_owned() } else { format!("{revisados} túneles vivos") })
     } else {
         (false, format!("túnel caído: {} (repara: sentinela status <id> --reparar o sentinela up <id> --solo-tunel)", caidos.join("; ")))
     };

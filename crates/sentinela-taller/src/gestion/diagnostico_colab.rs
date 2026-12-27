@@ -29,7 +29,7 @@ fn sesiones_faltantes(configuradas: &[String], vivas: &[String]) -> Vec<String> 
 fn detalle_sesiones(configuradas: &[String], vivas: &[String]) -> String {
     let faltan = sesiones_faltantes(configuradas, vivas);
     let n_vivas = configuradas.iter().filter(|c| vivas.contains(c)).count();
-    format!("{n_vivas}/{} sesiones vivas; sin sesión viva: {}", configuradas.len(), if faltan.is_empty() { "ninguna".to_owned() } else { faltan.join(", ") })
+    format!("{n_vivas}/{} vivas; sin sesión: {}", configuradas.len(), if faltan.is_empty() { "ninguna".to_owned() } else { faltan.join(", ") })
 }
 
 #[cfg(test)]
@@ -42,8 +42,8 @@ mod pruebas {
         assert_eq!(super::sesiones_faltantes(&cfg, &vivas), vec!["taller-cpu-3".to_owned()]);
         assert!(super::sesiones_faltantes(&cfg, &cfg).is_empty());
         let detalle = super::detalle_sesiones(&cfg, &vivas);
-        assert!(detalle.contains("2/3 sesiones vivas"), "{detalle}");
-        assert!(detalle.contains("sin sesión viva: taller-cpu-3"), "{detalle}");
+        assert!(detalle.contains("2/3 vivas"), "{detalle}");
+        assert!(detalle.contains("sin sesión: taller-cpu-3"), "{detalle}");
         assert!(!detalle.contains("faltan en config"), "{detalle}");
     }
 }

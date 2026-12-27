@@ -38,7 +38,7 @@ pub(super) fn comprobar_aceleracion() -> Vec<Comprobacion> {
         nombre: "local_ram".into(),
         ok: !lr.activo || sesion,
         detalle: format!(
-            "activo={} {} {} (guarda {} GB, libre {libre}, lld-link={})",
+            "activo={} {} {} (guarda {} GB, libre {libre}, lld={})",
             lr.activo, lr.letra, if sesion { "montado" } else { "inactivo" }, lr.min_libre_gb, if lld { "si" } else { "no" }
         ),
     });
@@ -72,7 +72,7 @@ pub(super) fn comprobar_aceleracion() -> Vec<Comprobacion> {
             nombre: "overflow".into(),
             ok: faltan.is_empty(),
             detalle: if faltan.is_empty() {
-                format!("activo, {} trabajadores con clave local ({})", ov.trabajadores.len(), resumen_overflow(&dir))
+                format!("activo, {} trabajadores ({})", ov.trabajadores.len(), resumen_overflow(&dir))
             } else {
                 format!("faltan claves: {}", faltan.join(", "))
             },
@@ -130,7 +130,7 @@ fn comprobar_snapshot(dir: &Path, hoy: i64) -> Option<Comprobacion> {
     Some(Comprobacion {
         nombre: "snapshot".into(),
         ok,
-        detalle: format!("freestyle-1: {estado} ({restantes}d restantes, ciclo 30d desde {token})"),
+        detalle: format!("freestyle-1 {estado} ({restantes}d, ciclo 30d desde {token})"),
     })
 }
 
