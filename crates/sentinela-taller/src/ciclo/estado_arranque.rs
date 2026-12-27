@@ -114,6 +114,22 @@ pub fn tunel_vivo_con(ctx: &Contexto, ficha: &Ficha, modo: Modo, vivos: &[proces
     vivos.iter().find(|p| procesos::es_tunel(p, &ctx.ajustes.host, &pares)).map(|p| p.pid)
 }
 
+/// SG-178: ¿hay un túnel con la forma exacta del modo dev entre los ssh vivos?
+pub fn tunel_dev_vivo(ficha: &Ficha, vivos: &[procesos::Proceso], host: &str) -> bool {
+    let pares = ficha.pares_tunel(Modo::Dev);
+    !pares.is_empty() && vivos.iter().any(|p| procesos::es_tunel(p, host, &pares))
+}
+
+/// SG-178: modo que manda en `status`: un túnel dev vivo se reconoce aunque la ficha declare build.
+pub fn modo_activo(ficha: &Ficha, vivos: &[procesos::Proceso], host: &str) -> Modo {
+    modo_para_tunel(ficha, ficha.modo_efectivo(None), vivos, host)
+}
+
+/// SG-178: `--solo-tunel`/`--reparar` no sustituyen un túnel dev vivo por el de build.
+pub fn modo_para_tunel(ficha: &Ficha, pedido: Modo, vivos: &[procesos::Proceso], host: &str) -> Modo {
+    if pedido == Modo::Build && tunel_dev_vivo(ficha, vivos, host) { Modo::Dev } else { pedido }
+}
+
 /// Cierra los túneles nuestros que ocupan puertos locales del proyecto con otra forma (otro modo).
 ///
 /// [por que] `ExitOnForwardFailure` hace fallar el túnel nuevo si el puerto local está tomado, y el
@@ -191,4 +207,45 @@ pub fn ajenos_tras_arrancar(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &R
         .map_err(|e| format!("no se pudo comprobar el dueño de los puertos ({e})"))?;
     let a: Vec<u16> = d.iter().filter(|x| x.quien == Quien::Ajeno).map(|x| x.puerto).collect();
     Ok(a)
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn ficha_wandori() -> Result<Ficha, String> {
+        serde_json::from_str(r#"{
+            "id": "WANDORI-OS",
+            "modo": "build",
+            "puertos": [3104, 3177],
+            "puertosLocales": [13104, 15177],
+            "puertosRemotos": [3104, 3177],
+            "build": { "puertos": [3104], "puertosLocales": [13104] }
+        }"#).map_err(|e| e.to_string())
+    }
+
+    fn ssh(pid: u32, orden: &str) -> procesos::Proceso {
+        procesos::Proceso { pid, imagen: "ssh.exe".into(), orden: orden.into() }
+    }
+
+    #[test]
+    fn sg178_modo_activo_reconoce_tunel_dev() -> Result<(), String> {
+        let ficha = ficha_wandori()?;
+        let dev = ssh(7, "ssh -N -L 127.0.0.1:13104:127.0.0.1:3104 -L 127.0.0.1:15177:127.0.0.1:3177 dev66");
+        assert_eq!(modo_activo(&ficha, &[dev], "dev66"), Modo::Dev);
+        let build = ssh(8, "ssh -N -L 127.0.0.1:13104:127.0.0.1:3104 dev66");
+        assert_eq!(modo_activo(&ficha, &[build], "dev66"), Modo::Build);
+        assert_eq!(modo_activo(&ficha, &[], "dev66"), Modo::Build);
+        Ok(())
+    }
+
+    #[test]
+    fn sg178_modo_para_tunel_no_sustituye_dev_vivo() -> Result<(), String> {
+        let ficha = ficha_wandori()?;
+        let dev = ssh(7, "ssh -N -L 127.0.0.1:13104:127.0.0.1:3104 -L 127.0.0.1:15177:127.0.0.1:3177 dev66");
+        assert_eq!(modo_para_tunel(&ficha, Modo::Build, &[dev], "dev66"), Modo::Dev);
+        assert_eq!(modo_para_tunel(&ficha, Modo::Build, &[], "dev66"), Modo::Build);
+        assert_eq!(modo_para_tunel(&ficha, Modo::Dev, &[], "dev66"), Modo::Dev);
+        Ok(())
+    }
 }

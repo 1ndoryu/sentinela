@@ -23,8 +23,11 @@ use super::estado_arranque::{self, Situacion};
 use super::{parar_sesiones, validar, Informe};
 
 /// `up --solo-tunel`: deja solo los reenvíos del portátil, sin sesiones ni preparación.
-pub fn solo_tunel(ctx: &Contexto, ficha: &Ficha, _modo: Modo) -> anyhow::Result<Informe> {
-    let pares = ficha.pares_tunel(ficha.modo_efectivo(None));
+pub fn solo_tunel(ctx: &Contexto, ficha: &Ficha, modo: Modo) -> anyhow::Result<Informe> {
+    let vivos = procesos::ssh_vivos();
+    let modo = estado_arranque::modo_para_tunel(ficha, modo, &vivos, &ctx.ajustes.host);
+    let modo = if modo == Modo::Build && sesion_dev_viva(ctx, ficha) { Modo::Dev } else { modo };
+    let pares = ficha.pares_tunel(modo);
     let inversos = ficha.pares_inversos();
     if pares.is_empty() && inversos.is_empty() {
         return Ok(Informe::mal(format!("up {} --solo-tunel: la ficha no declara ningún reenvío para el portátil", ficha.id)));
@@ -78,6 +81,18 @@ fn cerrar_en_puertos(ctx: &Contexto, pares: &[(u16, u16)], inversos: &[(u16, u16
         }
         if procesos::ocupa_puertos(&p, &ctx.ajustes.host, &locales) { tunel::matar(p.pid); }
     }
+}
+
+/// SG-178: ¿hay una sesión tmux del modo dev viva aunque el túnel no esté?
+fn sesion_dev_viva(ctx: &Contexto, ficha: &Ficha) -> bool {
+    let dev = ficha.puertos_remotos(Modo::Dev);
+    let build = ficha.puertos_remotos(Modo::Build);
+    let extra: Vec<u16> = dev.iter().copied().filter(|p| !build.contains(p)).collect();
+    if extra.is_empty() { return false; }
+    let sesiones: Vec<String> = extra.iter().map(|p| crate::comandos::sesion_tmux(&ficha.id, *p)).collect();
+    let orden = crate::comandos::orden_sesiones_vivas(&sesiones);
+    transporte::correr(&ctx.ajustes.host, &orden, &[], &ctx.ajustes)
+        .is_ok_and(|s| s.codigo == 0 && s.stdout.lines().any(|l| !l.trim().is_empty()))
 }
 
 /// `stop`: para las sesiones del proyecto y cierra los túneles que ocupen sus puertos.
@@ -145,18 +160,18 @@ fn intentar_status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool, repara
     // Un ignorado (p. ej. una herramienta retirada) no sale en el listado general; `status <id>`
     // y `--con-ignorados` lo siguen enseñando.
     let ignorados = crate::gestion::proyectos::leer_ignorados(&crate::gestion::proyectos::ruta_ignorados());
+    let censo = crate::procesos::ssh_vivos(); // SG-140: un solo censo de tuneles para todo el listado
     let mut objetivos: Vec<(&Ficha, Modo, Rutas)> = Vec::new();
     for ficha in fichas {
         // Un proyecto sin servicio no tiene nada que sondear: se dice y se sigue.
         if ficha.sin_servicio && id.is_none() && !con_ignorados { continue; }
         if id.is_none() && !con_ignorados && ignorados.contains_key(&ficha.id) { continue; }
-        let modo = ficha.modo_efectivo(None);
+        let modo = estado_arranque::modo_activo(ficha, &censo, &ctx.ajustes.host);
         let rutas = ctx.rutas(ficha, &ctx.rama(ficha));
         objetivos.push((ficha, modo, rutas));
     }
     // SG-140: 8 sondas a la vez (eran 3: el status global tardaba 26-40 s); el orden se conserva.
     let mut situaciones: Vec<Situacion> = Vec::with_capacity(objetivos.len());
-    let censo = crate::procesos::ssh_vivos(); // SG-140: un solo censo de tuneles para todo el listado
     for grupo in objetivos.chunks(8) {
         let medidos: Vec<Situacion> = std::thread::scope(|s| {
             let handles: Vec<_> = grupo.iter().map(|(ficha, modo, rutas)| s.spawn(|| estado_arranque::situacion_con(ctx, ficha, *modo, rutas, None, Some(&censo)))).collect();
