@@ -114,9 +114,7 @@ fn comando_taller(comando: Comando) -> i32 {
             let accion = match accion { ColabComando::Up => "up", ColabComando::Status => "status", ColabComando::Stop => "stop", ColabComando::Limpiar => "limpiar" };
             sentinela_taller::overflow::colab::ejecutar_cli(accion)
         }
-        Comando::Kaggle(accion) => match accion {
-            KaggleAccion::Doctor => sentinela_taller::gestion::kaggle::doctor(),
-        },
+        Comando::Kaggle(accion) => kaggle(accion),
         Comando::Alta { objetivo, area, aplicar } => {
             uno(sentinela_taller::proyectos::alta(objetivo.as_deref(), area.as_deref(), aplicar))
         }
@@ -171,6 +169,24 @@ fn comando_taller(comando: Comando) -> i32 {
             mando::cambiar_host(&alias, &modo, sin_mutagen, &area)
         }
         _ => sin_taller(),
+    }
+}
+
+
+/// Subcomandos de `sentinela kaggle` (SG-176): manuales, nunca en la cascada automática.
+#[cfg(feature = "taller")]
+fn kaggle(accion: KaggleAccion) -> i32 {
+    match accion {
+        KaggleAccion::Doctor => sentinela_taller::gestion::kaggle::doctor(),
+        KaggleAccion::Push { ruta, slug, gpu, cpu, internet, sin_internet, entrada } => {
+            sentinela_taller::gestion::kaggle_api::push(&sentinela_taller::gestion::kaggle_api::OpcionesPush {
+                ruta: &ruta, slug: slug.as_deref(), gpu, cpu, internet, sin_internet, entrada: entrada.as_deref(),
+            })
+        }
+        KaggleAccion::Status { slug } => sentinela_taller::gestion::kaggle_api::status(slug.as_deref()),
+        KaggleAccion::Output { slug, destino, verificar_sha256 } => {
+            sentinela_taller::gestion::kaggle_api::output(slug.as_deref(), &destino, verificar_sha256.as_deref())
+        }
     }
 }
 

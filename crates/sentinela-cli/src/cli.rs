@@ -5,6 +5,9 @@
 
 use clap::{Parser, Subcommand};
 
+mod kaggle;
+pub use kaggle::KaggleAccion;
+
 #[derive(Parser)]
 #[command(name = "sentinela", version)]
 #[cfg_attr(feature = "taller", command(
@@ -547,12 +550,6 @@ pub enum Comando {
     #[command(subcommand)]
     #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Taller(TallerComando),
-}
-
-#[derive(Subcommand)]
-pub enum KaggleAccion {
-    /// Comprueba token, permisos y usuario de Kaggle (nunca imprime el token).
-    Doctor,
 }
 
 #[derive(Subcommand)]
