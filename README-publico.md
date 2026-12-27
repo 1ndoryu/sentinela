@@ -9,7 +9,7 @@ sin SSH y sin servicios externos: solo necesitas el binario y un repositorio Git
 Requisitos: Rust ≥ 1.89 si compilas desde fuente, y Git.
 
 ```bash
-cargo build --release -p sentinela-cli
+cargo build --release -p sentinela-cli --no-default-features
 ./target/release/sentinela --version
 ./target/release/sentinela check
 ./target/release/sentinela reglas
@@ -18,8 +18,10 @@ cargo build --release -p sentinela-cli
 ./target/release/sentinela guardia comprobar -- git reset --hard
 ```
 
-Si ya tienes `sentinela` en el `PATH`, usa `sentinela` en lugar de
-`./target/release/sentinela`.
+Ese build compila el perfil público sin la feature `taller` (activa por defecto). Si ya tienes
+`sentinela` en el `PATH`, usa `sentinela` en lugar de `./target/release/sentinela`. Los comandos
+que necesitan el taller responden con un mensaje claro y código de salida `2` cuando el binario se
+compiló sin esa feature.
 
 ## Qué puedes hacer sin configuración
 
