@@ -19,12 +19,14 @@ license = "MIT OR Apache-2.0"
 anyhow = "1"
 blake3 = "1"
 regex = "1"
-serde = { version = "1", features = ["derive"] }
+# [por que] clap 4.6 y serde 1.0.229+ arrastran syn 3; estas versiones y el lock dejan una
+# sola copia de syn (2.0.119) y windows-sys (0.61.2) en Cargo.lock (sin duplicados en `problemas`).
+serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 toml = "0.8"
 toml_edit = "0.22"
-clap = { version = "4", features = ["derive"] }
+clap = { version = "=4.5.53", features = ["derive"] }
 sysinfo = { version = "0.33", default-features = false, features = ["system", "disk"] }
 
 # [por que] Mismo criterio que los VST: el build de desarrollo no necesita símbolos completos y

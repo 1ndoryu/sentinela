@@ -186,6 +186,15 @@ mod pruebas {
         assert!(duplicados_pesados("[[package]]\nname = \"syn\"\nversion = \"2.0.0\"\n").is_empty());
     }
 
+    /// V53: el Cargo.lock del workspace no debe reintroducir duplicados pesados.
+    #[test]
+    fn sg183_cargo_lock_sin_duplicados_pesados() {
+        let ruta = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock");
+        let Ok(lock) = std::fs::read_to_string(&ruta) else { return; };
+        let d = duplicados_pesados(&lock);
+        assert!(d.is_empty(), "Cargo.lock con duplicados pesados: {d:?}");
+    }
+
     #[test]
     fn el_informe_remoto_se_lee_y_el_disco_bajo_60_falla() {
         // SG-137: el cron debe ser exactamente una linea; la ultima corrida solo informa.
