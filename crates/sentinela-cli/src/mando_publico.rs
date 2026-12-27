@@ -56,3 +56,14 @@ pub fn guardia(accion: &str, comando: &[String]) -> i32 {
         Err(e) => { eprintln!("sentinela: {e}"); 2 }
     }
 }
+
+/// `plugin [<nombre>] [args...]`: lista o ejecuta un plugin personal de `config.toml`.
+pub fn plugin(nombre: Option<&str>, args: &[String]) -> i32 {
+    let Some(nombre) = nombre else {
+        return match sentinela_base::plugins::listar() {
+            Ok(()) => 0,
+            Err(e) => { eprintln!("sentinela: {e}"); 2 }
+        };
+    };
+    sentinela_base::plugins::ejecutar(nombre, args)
+}

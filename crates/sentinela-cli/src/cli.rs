@@ -268,6 +268,14 @@ pub enum Comando {
         #[arg(long, default_value_t = 0)]
         mantener: u64,
     },
+    /// Ejecuta un plugin personal declarado en `[plugins.<nombre>]` de config.toml.
+    Plugin {
+        /// Nombre del plugin; sin él, lista los plugins configurados.
+        nombre: Option<String>,
+        /// Argumentos extra que se añaden al comando del plugin.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Hook `pre-push` que bloquea el push sin sello verde.
     #[command(subcommand)]
     Hook(HookComando),

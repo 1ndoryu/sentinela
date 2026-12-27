@@ -37,9 +37,26 @@ compiló sin esa feature.
 | `sentinela hook install` / `--global` | Instala el hook `pre-push` que exige sello verde |
 | `sentinela leer <archivo> --tail N` | Lee las últimas líneas sin volcar archivos grandes al contexto |
 | `sentinela privacidad --staged` | Comprueba que lo preparado para commit no lleva datos personales |
+| `sentinela plugin [<nombre>]` | Lista o ejecuta plugins personales declarados en `[plugins.<nombre>]` de `config.toml` |
 
 Códigos de salida: `0` correcto, `1` hallazgos o fallo, `2` uso o configuración inválida,
 `75` bloqueo deliberado de la guardia.
+
+## Plugins personales
+
+Declara herramientas propias en `[plugins.<nombre>]` de `~/.config/sentinela/config.toml`. Cada
+plugin declara `comando` (lista argv, sin shell), `directorio` opcional y `descripcion` opcional:
+
+```toml
+[plugins.mi-plugin]
+comando = ["node", "herramientas/plugin.mjs"]
+directorio = "/ruta/a/mi-plugin"
+descripcion = "Validador personal"
+```
+
+`sentinela plugin` lista los plugins configurados; `sentinela plugin <nombre> [args...]` ejecuta
+el comando con esos argumentos y devuelve su código de salida. El núcleo no conoce ningún plugin
+concreto.
 
 ## Integración con harnesses
 

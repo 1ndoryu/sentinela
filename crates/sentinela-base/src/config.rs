@@ -130,7 +130,7 @@ pub fn umbrales_disco() -> UmbralesDisco {
 
 /// Claves de primer nivel que `sentinela` entiende en `config.toml`.
 pub const CLAVES_RAIZ: &[&str] = &[
-    "analisis", "taller", "disco", "guardia", "proyectos", "proyectos_ignorados",
+    "analisis", "taller", "disco", "guardia", "proyectos", "proyectos_ignorados", "plugins",
     // Lo que añade `config migrar --aplicar` con la config privada completa.
     "sync", "bd", "dev_publico", "registro", "taller_proyectos", "overflow", "local_ram",
 ];
@@ -174,6 +174,7 @@ mod pruebas {
     #[test]
     fn sg152_config_doctor_acepta_local_ram_y_rechaza_desconocida() {
         assert!(validar_claves_raiz("[local_ram]\nactivo = false\n").is_ok());
+        assert!(validar_claves_raiz("[plugins.uno]\ncomando = [\"node\"]\n").is_ok());
         let err = validar_claves_raiz("[inventada]\nx = 1\n").unwrap_err().to_string();
         assert!(err.contains("inventada"), "{err}");
     }

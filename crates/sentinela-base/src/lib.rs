@@ -11,6 +11,7 @@ pub mod ficha;
 pub mod guardia;
 pub mod hook;
 pub mod leer;
+pub mod plugins;
 pub mod privacidad;
 pub mod ruta;
 pub mod salud;

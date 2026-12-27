@@ -79,6 +79,7 @@ fn comando(cli: Cli) -> i32 {
             mando_publico::privacidad(staged, todo, historial, &r, &config)
         }
         Comando::Guardia { accion, comando } => mando_publico::guardia(&accion, &comando),
+        Comando::Plugin { nombre, args } => mando_publico::plugin(nombre.as_deref(), &args),
         #[cfg(feature = "taller")]
         otro => comando_taller(otro),
         #[cfg(not(feature = "taller"))]
