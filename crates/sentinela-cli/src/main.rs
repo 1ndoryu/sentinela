@@ -8,18 +8,25 @@ use std::path::PathBuf;
 mod cli;
 
 use clap::Parser;
-use cli::{Cli, ColabComando, Comando, ConfigComando, HookComando, RamComando, TallerComando};
+use cli::{Cli, Comando, HookComando};
+#[cfg(feature = "taller")]
+use cli::{ColabComando, ConfigComando, RamComando, TallerComando};
 
 mod alcance;
 mod check;
+#[cfg(feature = "taller")]
 mod check_todos;
 mod lectura;
 mod mando;
+#[cfg(feature = "taller")]
 mod prueba;
+#[cfg(feature = "taller")]
 mod remoto;
+#[cfg(feature = "taller")]
 mod remoto_docs;
 
 /// SG-87: el vigía (infra, sin config) recibe las sesiones Colab configuradas por entorno.
+#[cfg(feature = "taller")]
 fn fijar_sesiones_colab_env() {
     if let Ok(a) = sentinela_taller::config::ajustes() {
         if let Ok(t) = sentinela_taller::taller::leer(&a) {
@@ -33,6 +40,7 @@ fn main() {
     // `--reportando-estado` lo pone el envoltorio al relanzarse: se quita antes de que `clap` lo
     // vea, para no registrarlo como argumento de nadie.
     let args: Vec<String> = std::env::args().filter(|a| a != "--reportando-estado").collect();
+    #[cfg(feature = "taller")]
     if let Some(codigo) = sentinela_taller::estado_linea::envolver() {
         std::process::exit(codigo);
     }
@@ -53,25 +61,45 @@ fn comando(cli: Cli) -> i32 {
             let proyecto = proyecto.unwrap_or_else(|| mando::preparar::nombre_de_proyecto(&r));
             alcance::ejecutar(&alcance::Opciones { raiz: r, proyecto, completo, completa, motivo, nivel, salida: salida.map(PathBuf::from) })
         }
+        Comando::Reglas { json, para_agentes } => resultado(sentinela_taller::reglas(json, para_agentes)),
+        Comando::Explicar { regla, json } => resultado(sentinela_taller::explicar(&regla, json)),
+        Comando::Problemas { proyecto, json, area } => {
+            sentinela_taller::diagnostico::problemas(proyecto.as_deref(), json, area.as_deref())
+        }
+        Comando::Leer { archivo, tail, lineas, resumen, completo, max_linea } => sentinela_taller::gestion::leer::ejecutar(&archivo, &sentinela_taller::gestion::leer::OpcionesLeer { tail: tail.or(lineas), resumen, completo, max_linea }),
+        Comando::Hook(HookComando::Install { raiz: r, global }) => hook_instalar(r, global),
+        Comando::Hook(HookComando::Verificar { raiz: r, global }) => {
+            if global { sentinela_taller::hook::verificar_global() } else { sentinela_taller::hook::verificar(&ruta(r)) }
+        }
+        Comando::Sonda { registrar } => sentinela_infra::sonda::ejecutar(registrar),
+        Comando::Privacidad { staged, todo, historial, raiz: r, config } => {
+            mando::privacidad(staged, todo, historial, &r, &config)
+        }
+        Comando::Guardia { accion, comando } => mando::guardia(&accion, &comando),
+        #[cfg(feature = "taller")]
+        otro => comando_taller(otro),
+        #[cfg(not(feature = "taller"))]
+        _ => sin_taller(),
+    }
+}
+
+/// Comandos que necesitan la feature `taller` (activa por defecto).
+#[cfg(feature = "taller")]
+fn comando_taller(comando: Comando) -> i32 {
+    match comando {
         Comando::Test { filtro, alcance, raiz: r, proyecto, en_taller, completa, motivo } => {
             mando::preparar::preparar_prueba(&ruta(r), &proyecto, filtro, alcance.map(PathBuf::from), en_taller, completa, motivo)
         }
         Comando::Close { id, tarea, raiz: r } => sentinela_taller::cierre::ejecutar(
             &sentinela_taller::cierre::Opciones { id: id.as_deref(), tarea: &tarea, raiz: ruta(r) }),
-        Comando::Reglas { json, para_agentes } => resultado(sentinela_taller::reglas(json, para_agentes)),
-        Comando::Explicar { regla, json } => resultado(sentinela_taller::explicar(&regla, json)),
         Comando::SelfInstall { host, dir, rollback } => mando::instalar::instalar(host, dir, rollback),
         Comando::DocsSync { host } => mando::instalar::docs_sync(host),
         Comando::Ignore { id, motivo } => uno(sentinela_taller::proyectos::ignorar(&id, &motivo)),
         Comando::Unignore { id } => uno(sentinela_taller::proyectos::designorar(&id)),
         Comando::Doctor { json, vivo } => sentinela_taller::diagnostico::doctor(json, vivo),
-        Comando::Problemas { proyecto, json, area } => {
-            sentinela_taller::diagnostico::problemas(proyecto.as_deref(), json, area.as_deref())
-        }
         Comando::Uso { horas, motores } => sentinela_taller::uso::ejecutar(horas, motores),
         Comando::Ruta { proyecto, vivo } => sentinela_taller::gestion::pool::ruta(proyecto.as_deref(), vivo),
         Comando::Cola => cola(),
-        Comando::Leer { archivo, tail, lineas, resumen, completo, max_linea } => sentinela_taller::gestion::leer::ejecutar(&archivo, &sentinela_taller::gestion::leer::OpcionesLeer { tail: tail.or(lineas), resumen, completo, max_linea }),
         Comando::Ram(accion) => {
             let accion = match accion { RamComando::Up => "up", RamComando::Down => "down", RamComando::Status => "status", RamComando::Limpiar => "limpiar" };
             uno(sentinela_taller::ram::ejecutar(accion))
@@ -84,10 +112,6 @@ fn comando(cli: Cli) -> i32 {
             uno(sentinela_taller::proyectos::alta(objetivo.as_deref(), area.as_deref(), aplicar))
         }
         Comando::Bloqueo { id, espera, mantener } => bloquear(&id, espera, mantener),
-        Comando::Hook(HookComando::Install { raiz: r, global }) => hook_instalar(r, global),
-        Comando::Hook(HookComando::Verificar { raiz: r, global }) => {
-            if global { sentinela_taller::hook::verificar_global() } else { sentinela_taller::hook::verificar(&ruta(r)) }
-        }
         Comando::Heavy { comando } => {
             // Un `heavy` de fuera del taller es casi siempre un error de dedo: el contrato del taller
             // dice que nada compila fuera de `cm-heavy`, y aquí estamos dentro de él.
@@ -104,7 +128,6 @@ fn comando(cli: Cli) -> i32 {
             }
             sentinela_infra::sweep::ejecutar(dry_run)
         }
-        Comando::Sonda { registrar } => sentinela_infra::sonda::ejecutar(registrar),
         Comando::Vigilar => { fijar_sesiones_colab_env(); sentinela_infra::vigilante::ejecutar() }
         Comando::Up { id, bd, sin_bd, dev, build, permanente, no_permanente, solo_tunel, sin_compilar, forzar_build, area } => {
             let args = mando::UpArgs {
@@ -127,14 +150,10 @@ fn comando(cli: Cli) -> i32 {
         Comando::Puertos { json, area } => mando::puertos(json, &area),
         Comando::Cargo { args, env, prepath, proyecto, area } => comando_cargo(&args, &env, &prepath, &proyecto, &area),
         Comando::Audit { proyecto, json, fresco, area, reglas } => mando::audit(&proyecto, json, fresco, &area, reglas),
-        Comando::Privacidad { staged, todo, historial, raiz: r, config } => {
-            mando::privacidad(staged, todo, historial, &r, &config)
-        }
         Comando::PublicarHost { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area } => {
             mando::publicar_host(&mando::PublicarArgs { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area })
         }
         Comando::Run { comando, colab, colab_gpu, stall_s, out, proyecto, area } => mando::run(&comando, colab, colab_gpu, stall_s, out, &proyecto, &area),
-        Comando::Guardia { accion, comando } => mando::guardia(&accion, &comando),
         Comando::Config(ConfigComando::Doctor) => resultado(sentinela_taller::config::doctor()),
         Comando::Config(ConfigComando::Migrar { area, aplicar }) => {
             resultado(sentinela_taller::config::migrar(area.as_deref(), aplicar))
@@ -142,10 +161,18 @@ fn comando(cli: Cli) -> i32 {
         Comando::Taller(TallerComando::CambiarHost { alias, modo, sin_mutagen, area }) => {
             mando::cambiar_host(&alias, &modo, sin_mutagen, &area)
         }
+        _ => sin_taller(),
     }
 }
 
+/// Comando de taller pedido en un binario compilado sin la feature `taller`.
+fn sin_taller() -> i32 {
+    eprintln!("sentinela: este comando requiere la feature `taller` (compila con `--features taller`; activa por defecto)");
+    2
+}
+
 /// A2.1: solo serializa `Cargo.lock` (`update`/`generate-lockfile`); check/clippy/test corren en paralelo por motor.
+#[cfg(feature = "taller")]
 fn comando_cargo(args: &[String], env: &[String], prepath: &[String], proyecto: &Option<String>, area: &Option<String>) -> i32 {
     let id = proyecto.clone().unwrap_or_else(|| mando::preparar::nombre_de_proyecto(&PathBuf::from(".")));
     let muta_lock = args.iter().find(|a| !a.starts_with('-'))
@@ -188,6 +215,7 @@ fn uno(r: anyhow::Result<()>) -> i32 {
 
 /// `sentinela bloqueo`: exclusión local del proyecto, con `75` si otro agente lo tiene.
 /// SG-15: foto de la cola; en el portatil se delega en el taller, en el taller se lee local.
+#[cfg(feature = "taller")]
 fn cola() -> i32 {
     if cfg!(target_os = "linux") {
         println!("{}", sentinela_infra::heavy::foto_cola(&sentinela_infra::heavy::Config::default()));
@@ -204,6 +232,7 @@ fn cola() -> i32 {
 }
 
 /// `stop [<id>] [--ociosos]`: con id manda el bloqueo por proyecto; sin id, solo ociosos.
+#[cfg(feature = "taller")]
 fn stop_despacho(id: Option<String>, area: Option<String>, ociosos: bool) -> i32 {
     match (id, ociosos) {
         (Some(id), _) => mando::bloqueo::con_bloqueo(&id, || mando::stop(&id, &area)),
@@ -212,6 +241,7 @@ fn stop_despacho(id: Option<String>, area: Option<String>, ociosos: bool) -> i32
     }
 }
 
+#[cfg(feature = "taller")]
 fn bloquear(id: &str, espera: u64, mantener: u64) -> i32 {
     match sentinela_taller::bloqueo::tomar(id, std::time::Duration::from_secs(espera)) {
         Ok(bloqueo) => {

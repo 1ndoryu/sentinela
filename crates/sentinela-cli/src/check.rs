@@ -50,7 +50,10 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
             eprintln!("sentinela: --todos no se combina con rutas, --touched-stdin ni --alcance");
             return 2;
         }
-        return super::check_todos::ejecutar(opciones);
+        #[cfg(feature = "taller")]
+        { return super::check_todos::ejecutar(opciones); }
+        #[cfg(not(feature = "taller"))]
+        { eprintln!("sentinela: --todos requiere la feature `taller`"); return 2; }
     }
     // La réplica llega como `~/taller/x` entre comillas: se expande aquí, no en el shell.
     let mut expandidas = opciones.clone();
@@ -322,39 +325,48 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         println!("{}", plan.resumen_analisis());
         return 0;
     }
-    let ajustes = match sentinela_taller::config::ajustes() {
-        Ok(a) => a,
-        Err(_) => {
-            let mut local = opciones.clone();
-            if !manifiesto.rutas.is_empty() { local.rutas = manifiesto.rutas.clone(); }
-            return analisis_local(&local);
-        }
-    };
-    let replicas = format!("{}/{}", ajustes.dir_remoto.trim_end_matches('/'), manifiesto.proyecto);
-    let destino = crate::remoto::ruta_remota(&manifiesto.proyecto);
-    // La réplica se cita: `PROYECTO TASKS` tiene espacio y `--raiz` es un solo argumento.
-    let sub = format!(
-        "check --en-taller --alcance {destino} --raiz {}{json}{solo}",
-        sentinela_taller::cita::cita(&replicas),
-        json = if opciones.json { " --json" } else { "" },
-        solo = if opciones.solo_nuevo { " --solo-nuevo" } else { "" },
-    );
-    let orden = crate::remoto::orden_con_manifiesto(&destino, &sub);
-    // La config del portátil viaja antes de la orden (`S0-auto-sync`): si cambió, el taller la recibe
-    // ahora; si no cambió, la marca local evita la sesión de más.
-    if let Err(e) = sentinela_taller::transporte::sincronizar_config_si_cambio(&ajustes) {
-        eprintln!("sentinela: config sin sincronizar: {e}");
-    }
-    let codigo = crate::remoto::delegar_manifiesto(&ajustes.host, &orden, &manifiesto);
-    // Verde remoto = sello en el portátil también: la réplica ya lo escribió, esta copia evita el
-    // ssh de la próxima vez. Si fallara el guardado, la corrida sigue siendo válida.
-    if codigo == 0 {
-        let _ = cache::anotar(
-            &manifiesto.proyecto, &manifiesto.huella, &manifiesto.commit, &manifiesto.rama,
-            manifiesto.nivel, &[Etapa::Analisis], version,
+    #[cfg(feature = "taller")]
+    {
+        let ajustes = match sentinela_taller::config::ajustes() {
+            Ok(a) => a,
+            Err(_) => {
+                let mut local = opciones.clone();
+                if !manifiesto.rutas.is_empty() { local.rutas = manifiesto.rutas.clone(); }
+                return analisis_local(&local);
+            }
+        };
+        let replicas = format!("{}/{}", ajustes.dir_remoto.trim_end_matches('/'), manifiesto.proyecto);
+        let destino = crate::remoto::ruta_remota(&manifiesto.proyecto);
+        // La réplica se cita: `PROYECTO TASKS` tiene espacio y `--raiz` es un solo argumento.
+        let sub = format!(
+            "check --en-taller --alcance {destino} --raiz {}{json}{solo}",
+            sentinela_taller::cita::cita(&replicas),
+            json = if opciones.json { " --json" } else { "" },
+            solo = if opciones.solo_nuevo { " --solo-nuevo" } else { "" },
         );
+        let orden = crate::remoto::orden_con_manifiesto(&destino, &sub);
+        // La config del portátil viaja antes de la orden (`S0-auto-sync`): si cambió, el taller la recibe
+        // ahora; si no cambió, la marca local evita la sesión de más.
+        if let Err(e) = sentinela_taller::transporte::sincronizar_config_si_cambio(&ajustes) {
+            eprintln!("sentinela: config sin sincronizar: {e}");
+        }
+        let codigo = crate::remoto::delegar_manifiesto(&ajustes.host, &orden, &manifiesto);
+        // Verde remoto = sello en el portátil también: la réplica ya lo escribió, esta copia evita el
+        // ssh de la próxima vez. Si fallara el guardado, la corrida sigue siendo válida.
+        if codigo == 0 {
+            let _ = cache::anotar(
+                &manifiesto.proyecto, &manifiesto.huella, &manifiesto.commit, &manifiesto.rama,
+                manifiesto.nivel, &[Etapa::Analisis], version,
+            );
+        }
+        codigo
     }
-    codigo
+    #[cfg(not(feature = "taller"))]
+    {
+        let mut local = opciones.clone();
+        if !manifiesto.rutas.is_empty() { local.rutas = manifiesto.rutas.clone(); }
+        analisis_local(&local)
+    }
 }
 
 fn responder_sin_fuentes(

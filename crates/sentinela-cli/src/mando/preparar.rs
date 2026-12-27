@@ -1,11 +1,14 @@
 //! Preparación del subcomando `test`: resuelve de la config lo que la prueba necesita para
 //! llegar al taller (SG-73 REV-36: fuera de `main.rs`, que solo despacha).
 
+#[cfg(feature = "taller")]
 use std::path::PathBuf;
 
+#[cfg(feature = "taller")]
 use crate::prueba;
 
 /// Resuelve de la config lo que `test` necesita para llegar al taller.
+#[cfg(feature = "taller")]
 pub fn preparar_prueba(
     raiz: &std::path::Path,
     proyecto: &Option<String>,
@@ -51,6 +54,7 @@ pub fn preparar_prueba(
 }
 
 /// Rama del manifiesto, saneada como `rcargo`: el target es `<proyecto>_<rama-slug>`.
+#[cfg(feature = "taller")]
 fn alcance_de_rama(alcance: &Option<PathBuf>) -> String {
     let rama = alcance.as_ref()
         .and_then(|r| sentinela_alcance::Manifiesto::leer(r).ok())

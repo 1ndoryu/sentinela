@@ -12,6 +12,12 @@ publish = false
 name = "sentinela"
 path = "src/main.rs"
 
+[features]
+default = ["taller"]
+# [por que] `taller` activa los comandos de mando del taller; el perfil público compila con
+# `--no-default-features` y conserva check/reglas/problemas/guardia/hook.
+taller = []
+
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
