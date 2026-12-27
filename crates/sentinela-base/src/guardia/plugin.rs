@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 /// Plugin versionado en `scripts/guardia-opencode.js`.
-pub(super) const PLUGIN_OPENCODE: &str = include_str!("../../../../../scripts/guardia-opencode.js");
+pub(super) const PLUGIN_OPENCODE: &str = include_str!("../../../../scripts/guardia-opencode.js");
 
 /// Ruta del plugin local: `~/.config/opencode/plugins/sentinela-guardia.js`.
 fn ruta_plugin() -> Option<PathBuf> {

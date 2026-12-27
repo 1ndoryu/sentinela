@@ -115,7 +115,7 @@ pub fn ejecutar(ruta: &str, op: &OpcionesLeer) -> i32 {
         println!("bytes: {}", res.bytes);
         println!("lineas: {}", res.lineas);
         println!("linea_max: {} bytes", res.linea_max);
-        match crate::transporte::sha256_local(ruta_path) { Ok(h) => println!("sha256: {h}"), Err(e) => println!("sha256: sin calcular ({e})"), }
+        match crate::sha256::sha256_local(ruta_path) { Ok(h) => println!("sha256: {h}"), Err(e) => println!("sha256: sin calcular ({e})"), }
         println!("primeras {} lineas:", res.primeras.len());
         for l in &res.primeras { println!("{l}"); }
         println!("ultimas {} lineas:", res.ultimas.len());

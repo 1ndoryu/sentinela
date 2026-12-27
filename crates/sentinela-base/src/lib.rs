@@ -6,6 +6,18 @@
 
 pub mod catalogo;
 pub mod cita;
+pub mod config;
+pub mod ficha;
+pub mod guardia;
+pub mod hook;
+pub mod leer;
+pub mod privacidad;
 pub mod ruta;
+pub mod salud;
+pub mod soporte;
+pub mod taller;
+pub mod uso;
 
 pub use catalogo::{explicar, hoja_para_agentes, reglas};
+pub use salud::{planes, problemas};
+pub use soporte::{area, proyecto, sha256, ssh};

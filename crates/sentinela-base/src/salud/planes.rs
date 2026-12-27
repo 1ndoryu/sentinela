@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 const SECCIONES: &[&str] = &["Contexto", "Siguiente bloque", "Siguiente bloque ejecutable", "Pendientes", "Bloqueos", "Planes activos"];
 
 /// Roadmap: secciones del protocolo, líneas pendientes bien formadas y tope de 400 líneas.
-pub(super) fn revisar_roadmap(raiz: &Path) -> Vec<(String, String)> {
+pub fn revisar_roadmap(raiz: &Path) -> Vec<(String, String)> {
     let ruta = raiz.join("roadmap.md");
     let Ok(texto) = std::fs::read_to_string(&ruta) else {
         return vec![("roadmap".into(), "falta roadmap.md".into())];
@@ -37,7 +37,7 @@ fn pendiente_valida(linea: &str) -> bool {
 /// Planes activos (SG-13): checklist, enlace en el roadmap, cierre archivado y antigüedad.
 /// Sin esto, un plan sin checklist o abandonado no salía en ningún informe y el paso del
 /// tiempo lo volvía invisible. Solo se reporta; el cierre decide si bloquea (solo lo tocado).
-pub(super) fn revisar_planes(raiz: &Path) -> Vec<(String, String)> {
+pub fn revisar_planes(raiz: &Path) -> Vec<(String, String)> {
     let dir = raiz.join("Agente").join("planes");
     let Ok(entradas) = std::fs::read_dir(&dir) else { return Vec::new(); };
     let roadmap = std::fs::read_to_string(raiz.join("roadmap.md")).unwrap_or_default();
@@ -80,7 +80,7 @@ pub(super) fn revisar_planes(raiz: &Path) -> Vec<(String, String)> {
 /// Días desde la última revisión de un plan: cabecera Actualizado, fecha del nombre o mtime.
 /// Se toma el máximo: actualizar el archivo (estado nuevo) rejuvenece el plan aunque el
 /// nombre lleve la fecha de creación.
-pub(crate) fn dias_sin_actualizar(nombre: &str, texto: &str, mtime: Option<i64>, hoy: i64) -> Option<i64> {
+pub fn dias_sin_actualizar(nombre: &str, texto: &str, mtime: Option<i64>, hoy: i64) -> Option<i64> {
     let mut candidatas: Vec<i64> = Vec::new();
     if let Some(d) = fecha_de_nombre(nombre) { candidatas.push(d); }
     if let Some(d) = fecha_de_cabecera(texto) { candidatas.push(d); }
@@ -88,13 +88,13 @@ pub(crate) fn dias_sin_actualizar(nombre: &str, texto: &str, mtime: Option<i64>,
     candidatas.iter().max().map(|ultima| hoy - ultima)
 }
 
-pub(crate) fn dias_hoy() -> i64 {
+pub fn dias_hoy() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
         .map(|d| (d.as_secs() / 86_400) as i64).unwrap_or(0)
 }
 
 /// Fecha AAAA-MM-DD de un nombre plan-tema-AAAA-MM-DD.md; valida ida y vuelta a civil.
-pub(crate) fn fecha_de_nombre(nombre: &str) -> Option<i64> {
+pub fn fecha_de_nombre(nombre: &str) -> Option<i64> {
     let base = nombre.strip_suffix(".md")?;
     let mut partes = base.rsplit('-');
     let d: u32 = partes.next()?.parse().ok()?;
@@ -114,14 +114,14 @@ fn fecha_de_cabecera(texto: &str) -> Option<i64> {
     None
 }
 
-pub(crate) fn parsear_fecha(a: i64, m: u32, d: u32) -> Option<i64> {
+pub fn parsear_fecha(a: i64, m: u32, d: u32) -> Option<i64> {
     if !(1970..=2100).contains(&a) || !(1..=12).contains(&m) || !(1..=31).contains(&d) { return None; }
     let dias = dias_desde_civil(a, m, d);
     if civil(dias) == (a, m, d) { Some(dias) } else { None }
 }
 
 /// Días desde 1970-01-01 (algoritmo de Howard Hinnant).
-pub(crate) fn dias_desde_civil(a: i64, m: u32, d: u32) -> i64 {
+pub fn dias_desde_civil(a: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { a - 1 } else { a };
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = y - era * 400;

@@ -67,10 +67,4 @@ fn alcance_de_rama(alcance: &Option<PathBuf>) -> String {
     if limpio.is_empty() { "main".to_owned() } else { limpio }
 }
 
-/// Nombre del proyecto a partir de su carpeta: `MN-Inmobiliaria`, no `MN-Inmobiliaria/.`.
-pub fn nombre_de_proyecto(raiz: &std::path::Path) -> String {
-    raiz.canonicalize().ok()
-        .and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| "proyecto".to_owned())
-}
+pub use sentinela_base::proyecto::nombre_de_proyecto;

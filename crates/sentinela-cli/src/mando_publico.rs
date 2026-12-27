@@ -1,0 +1,58 @@
+/*! Subcomandos públicos que no dependen del taller: `privacidad` y `guardia`.
+
+Viven fuera de `mando` para que el binario sin la feature `taller` los conserve. */
+
+use std::path::PathBuf;
+
+/// `privacidad [--staged|--todo|--historial]`: datos personales antes de publicar.
+pub fn privacidad(staged: bool, todo: bool, historial: bool, raiz: &Option<String>, config: &Option<String>) -> i32 {
+    use sentinela_base::privacidad::{Modo, Opciones};
+    let modo = if historial { Modo::Historial } else if todo { Modo::Todo } else { Modo::Staged };
+    let _ = staged; // es el modo por defecto; la bandera existe para que la orden sea explícita
+    sentinela_base::privacidad::ejecutar(&Opciones {
+        modo,
+        raiz: raiz.as_ref().map(PathBuf::from),
+        config: config.as_ref().map(PathBuf::from),
+    })
+}
+
+/// `guardia <accion>`: estado, comprobación, modo, instaladores y hooks de los adaptadores.
+pub fn guardia(accion: &str, comando: &[String]) -> i32 {
+    if accion == "estado" { return sentinela_base::guardia::estado(); }
+    if accion == "comprobar" { return sentinela_base::guardia::comprobar(comando); }
+    if accion == "modo" {
+        return match sentinela_base::guardia::fijar_modo(comando.first().map(String::as_str)) {
+            Ok(()) => 0,
+            Err(e) => { eprintln!("sentinela: {e}"); 2 }
+        };
+    }
+    match accion {
+        "instalar-opencode" => return sentinela_base::guardia::instalar_opencode(),
+        "instalar-antigravity" => return sentinela_base::guardia::instalar_antigravity(),
+        "instalar-claude" => return sentinela_base::guardia::instalar_claude(),
+        "instalar-codex" => return sentinela_base::guardia::instalar_codex(),
+        _ => {}
+    }
+    if accion == "hook-claude" {
+        use std::io::Read as _;
+        let mut entrada = String::new();
+        if std::io::stdin().read_to_string(&mut entrada).is_err() { return 0; }
+        return sentinela_base::guardia::hook_claude(&entrada);
+    }
+    if accion == "hook-antigravity" {
+        use std::io::Read as _;
+        let mut entrada = String::new();
+        if std::io::stdin().read_to_string(&mut entrada).is_err() { return 0; }
+        return sentinela_base::guardia::hook_antigravity(&entrada);
+    }
+    if accion == "hook-codex" {
+        use std::io::Read as _;
+        let mut entrada = String::new();
+        if std::io::stdin().read_to_string(&mut entrada).is_err() { return 0; }
+        return sentinela_base::guardia::hook_codex(&entrada);
+    }
+    match sentinela_base::guardia::fijar(accion) {
+        Ok(()) => 0,
+        Err(e) => { eprintln!("sentinela: {e}"); 2 }
+    }
+}

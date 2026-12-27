@@ -186,7 +186,7 @@ pub(crate) fn auto_alcance(opciones: &Opciones) -> i32 {
 
 /// ¿La ruta ya es la réplica del taller? Entonces no hay a quién delegar.
 pub(crate) fn en_replica(raiz: &std::path::Path) -> bool {
-    let Ok(ajustes) = sentinela_taller::config::ajustes() else { return false };
+    let Ok(ajustes) = sentinela_base::config::ajustes() else { return false };
     let base = sentinela_base::ruta::con_tilde(std::path::Path::new(&ajustes.dir_remoto));
     dentro_de(&base, raiz)
 }
@@ -327,7 +327,7 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     }
     #[cfg(feature = "taller")]
     {
-        let ajustes = match sentinela_taller::config::ajustes() {
+        let ajustes = match sentinela_base::config::ajustes() {
             Ok(a) => a,
             Err(_) => {
                 let mut local = opciones.clone();

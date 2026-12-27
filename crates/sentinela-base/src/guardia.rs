@@ -324,7 +324,7 @@ fn apunta_a_produccion(tokens: &[String]) -> bool {
     static IP_PROD: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     let ip = IP_PROD.get_or_init(|| {
         let host = config::ajustes().ok()?.host;
-        let out = std::process::Command::new(crate::transporte::cliente()).args(["-G", &host]).output().ok()?;
+        let out = std::process::Command::new(crate::ssh::cliente()).args(["-G", &host]).output().ok()?;
         String::from_utf8_lossy(&out.stdout).lines()
             .find_map(|l| l.trim().strip_prefix("hostname ").map(|h| h.trim().to_owned()))
     });

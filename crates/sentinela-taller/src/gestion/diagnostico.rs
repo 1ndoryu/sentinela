@@ -7,14 +7,14 @@ excepciones). Mezclarlos obligaría a mirar el taller para revisar un roadmap.
 [por que el doctor sale con 2] Un `doctor` que no puede comprobar (sin ssh) no es lo mismo que un
 taller con un fallo: `1` es «hay algo mal», `2` es «no pude mirar». */
 
-use std::path::{Path, PathBuf};
-
 use anyhow::{bail, Result};
 use super::diagnostico_cache::{guardar_cache_doctor, leer_cache_doctor};
 use super::diagnostico_colab::comprobar_colab_sesiones;
-use super::diagnostico_config::{comprobar_config, comprobar_fichas, comprobar_ram_local, comprobar_tuneles, ficha_de, hallazgos_config, ignores_de};
-use super::diagnostico_planes::{revisar_planes, revisar_roadmap};
-pub(crate) use super::diagnostico_planes::{dias_hoy, parsear_fecha};
+use super::diagnostico_config::{comprobar_config, comprobar_fichas, comprobar_ram_local, comprobar_tuneles};
+pub use sentinela_base::salud::problemas::revisar;
+#[cfg(test)]
+pub(crate) use sentinela_base::salud::problemas::{hallazgos_config, raiz_local, revisar_docs};
+pub(crate) use sentinela_base::salud::planes::{dias_hoy, parsear_fecha};
 
 /// Una comprobación con su resultado y el detalle que se imprime.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -162,193 +162,12 @@ fn imprimir(lista: &[Comprobacion], json: bool) {
 }
 
 /// `sentinela problemas [--proyecto <id>] [--json]`: `0` limpio, `1` problemas, `2` no se pudo mirar.
-/// SG-127 (informativo): duplicados pesados en Cargo.lock y falta de [lints.clippy].
-/// Categoria `cargo-lock`: se lista en `problemas` sin contar como hallazgo bloqueante.
-fn revisar_cargo_lock(raiz: &Path) -> Vec<(String, String)> {
-    let mut salida = Vec::new();
-    if let Ok(lock) = std::fs::read_to_string(raiz.join("Cargo.lock")) {
-        for detalle in duplicados_pesados(&lock) { salida.push(("cargo-lock".into(), detalle)); }
-    }
-    if let Ok(manifiesto) = std::fs::read_to_string(raiz.join("Cargo.toml")) {
-        if !manifiesto.contains("unwrap_used") && !manifiesto.contains("expect_used") {
-            salida.push(("cargo-lock".into(),
-                "sin [lints.clippy] con unwrap_used/expect_used: los panic no se vetan al compilar".into()));
-        }
-    }
-    salida
-}
-
-/// Nombres pesados con mas de una version en el lock (duplicar el grafo cuesta minutos).
-fn duplicados_pesados(lock: &str) -> Vec<String> {
-    const PESADOS: &[&str] = &["syn", "windows-sys", "reqwest", "toml", "getrandom"];
-    let mut paquetes: Vec<(String, String)> = Vec::new();
-    let mut nombre: Option<String> = None;
-    for linea in lock.lines() {
-        let texto = linea.trim();
-        if texto == "[[package]]" { nombre = None; continue; }
-        if let Some(v) = texto.strip_prefix("name = ") {
-            nombre = Some(v.trim_matches('"').to_owned());
-        } else if let Some(v) = texto.strip_prefix("version = ") {
-            if let Some(n) = &nombre { paquetes.push((n.clone(), v.trim_matches('"').to_owned())); }
-        }
-    }
-    let mut salida = Vec::new();
-    for pesado in PESADOS {
-        let mut versiones: Vec<&str> = paquetes.iter()
-            .filter(|(n, _)| n == pesado).map(|(_, v)| v.as_str()).collect();
-        versiones.sort();
-        versiones.dedup();
-        if versiones.len() > 1 {
-            salida.push(format!("{pesado} x{} versiones en Cargo.lock ({}): unifica para reducir el grafo",
-                versiones.len(), versiones.join(", ")));
-        }
-    }
-    salida
-}
-
-pub fn problemas(proyecto: Option<&str>, json: bool, area: Option<&str>) -> i32 {
-    let raiz = match raiz_de(proyecto, area) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("sentinela: {e}");
-            return 2;
-        }
-    };
-    let asuntos = revisar(&raiz);
-    // SG-127: lo de Cargo.lock se lista como informativo: no cuenta ni bloquea la salida.
-    let bloqueantes: Vec<&(String, String)> = asuntos.iter().filter(|(c, _)| c != "cargo-lock").collect();
-    let informativos: Vec<&(String, String)> = asuntos.iter().filter(|(c, _)| c == "cargo-lock").collect();
-    if json {
-        println!("{}", serde_json::to_string_pretty(&asuntos).unwrap_or_else(|_| "[]".to_owned()));
-    } else if bloqueantes.is_empty() && informativos.is_empty() {
-        println!("OK ({} sin problemas)", raiz.display());
-    } else {
-        for (categoria, detalle) in &bloqueantes { println!("[{categoria}] {detalle}"); }
-        for (_, detalle) in &informativos { println!("[cargo-lock] {detalle}"); }
-        let nombre = raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        if bloqueantes.is_empty() {
-            println!("OK ({nombre} sin problemas bloqueantes; {} informativos de Cargo.lock)", informativos.len());
-        } else {
-            println!("problemas: {nombre} ({} hallazgos)", bloqueantes.len());
-        }
-    }
-    if bloqueantes.is_empty() { 0 } else { 1 }
-}
-
-fn raiz_de(proyecto: Option<&str>, area: Option<&str>) -> Result<PathBuf> {
-    let actual = std::env::current_dir()?;
-    let Some(id) = proyecto else { return Ok(raiz_git(&actual).unwrap_or(actual)) };
-    if let Ok(registro) = crate::ficha::Registro::leer() {
-        if let Some(ficha) = registro.por_id(id) {
-            if ficha.ruta.is_empty() { bail!("la ficha de {id} no declara ruta"); }
-            let area = match area {
-                Some(a) => PathBuf::from(a),
-                None => subir_a_area(&actual)?,
-            };
-            return Ok(crate::ruta::dentro(&area, &ficha.ruta));
-        }
-    }
-    let area_path = area.map(PathBuf::from);
-    if let Some(ruta) = raiz_local(&actual, id, area_path.as_deref()) { return Ok(ruta); }
-    bail!("{id} no está en [[registro.proyectos]] de config.toml y no se encontró la carpeta local")
-}
-
-/// P2: sin config de taller, `problemas --proyecto <id>` busca la carpeta local por nombre.
-fn raiz_local(actual: &Path, id: &str, area: Option<&Path>) -> Option<PathBuf> {
-    if let Some(a) = area { let c = crate::ruta::dentro(a, id); if c.is_dir() { return Some(c); } }
-    if actual.file_name().is_some_and(|n| n.to_string_lossy() == id) { return Some(raiz_git(actual).unwrap_or_else(|| actual.to_path_buf())); }
-    if let Ok(a) = subir_a_area(actual) { let c = crate::ruta::dentro(&a, id); if c.is_dir() { return Some(c); } }
-    None
-}
-
-fn subir_a_area(desde: &Path) -> Result<PathBuf> {
-    let mut dir = desde.to_path_buf();
-    loop {
-        if crate::contexto::es_area(&dir) { return Ok(dir); }
-        if !dir.pop() { bail!("no se encontró el área; pasa --area <carpeta>"); }
-    }
-}
-
-fn raiz_git(desde: &Path) -> Option<PathBuf> {
-    let salida = std::process::Command::new("git").arg("-C").arg(desde)
-        .args(["rev-parse", "--show-toplevel"]).output().ok()?;
-    if !salida.status.success() { return None; }
-    let ruta = PathBuf::from(String::from_utf8_lossy(&salida.stdout).trim());
-    ruta.is_dir().then_some(ruta)
-}
-
-/// Revisa el proyecto y devuelve `(categoría, detalle)` por cada problema.
-pub fn revisar(raiz: &Path) -> Vec<(String, String)> {
-    let mut salida = Vec::new();
-    salida.extend(revisar_roadmap(raiz));
-    salida.extend(revisar_planes(raiz));
-    salida.extend(revisar_docs(raiz));
-    if let Ok(sucio) = git(raiz, &["status", "--porcelain"]) {
-        let n = sucio.lines().filter(|l| !l.trim().is_empty()).count();
-        if n > 0 { salida.push(("git".into(), format!("{n} archivos sin comitear"))); }
-    }
-    if let Ok(ramas) = git(raiz, &["branch", "--no-merged", "main"]) {
-        let sueltas: Vec<&str> = ramas.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-        if !sueltas.is_empty() { salida.push(("git".into(), format!("ramas sin integrar: {}", sueltas.join(", ")))); }
-    }
-    for aviso in sentinela_core::excepciones::Excepciones::cargar(raiz).avisos {
-        salida.push(("excepciones".into(), aviso));
-    }
-    if raiz.join("target").is_dir() {
-        salida.push(("rust".into(), "`target/` dentro del árbol: usa un target fuera o ignóralo".into()));
-    }
-    { let f = ficha_de(raiz); let id = f.as_ref().map(|x| x.id.clone()).unwrap_or_default(); salida.extend(hallazgos_config(f.as_ref(), raiz, &ignores_de(&id))); }
-    salida.extend(revisar_cargo_lock(raiz));
-    salida
-}
-
-fn revisar_docs(raiz: &Path) -> Vec<(String, String)> {
-    let excepciones = sentinela_core::excepciones::Excepciones::cargar(raiz);
-    let mut archivos = Vec::new();
-    recoger_md(raiz, 0, &mut archivos);
-    archivos.sort();
-    let mut salida = Vec::new();
-    for ruta in archivos {
-        let rel = ruta.strip_prefix(raiz).unwrap_or(&ruta).to_string_lossy().replace('\\', "/");
-        if rel == "roadmap.md" { continue; }
-        let Ok(texto) = std::fs::read_to_string(&ruta) else { continue; };
-        let lineas = texto.lines().count();
-        if lineas > 600 {
-            let hallazgo = sentinela_core::hallazgo::Hallazgo::nuevo("md-largo", &rel, 1, "");
-            if !excepciones.cubre(&hallazgo) {
-                salida.push(("md-largo".into(), format!("{rel}: {lineas} líneas (tope 600); parte el archivo o registra una supresión motivada")));
-            }
-        }
-    }
-    salida
-}
-
-fn recoger_md(dir: &Path, nivel: u32, salida: &mut Vec<PathBuf>) {
-    if nivel > 10 { return; }
-    let Ok(entradas) = std::fs::read_dir(dir) else { return; };
-    for entrada in entradas.flatten() {
-        let ruta = entrada.path();
-        if ruta.is_dir() {
-            let nombre = ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            if matches!(nombre.as_str(), ".git" | "node_modules" | "target" | "dist" | "glory-target" | "completados") || nombre.starts_with("backup") {
-                continue;
-            }
-            recoger_md(&ruta, nivel + 1, salida);
-        } else if ruta.extension().map(|x| x == "md").unwrap_or(false) {
-            salida.push(ruta);
-        }
-    }
-}
-
-fn git(raiz: &Path, args: &[&str]) -> Result<String> {
-    let salida = std::process::Command::new("git").arg("-C").arg(raiz).args(args).output()?;
-    if !salida.status.success() { bail!("git {:?} falló", args); }
-    Ok(String::from_utf8_lossy(&salida.stdout).into_owned())
-}
-
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use std::path::PathBuf;
+    use sentinela_base::salud::planes::{revisar_planes, revisar_roadmap};
+    use sentinela_base::salud::problemas::duplicados_pesados;
 
     fn caja(nombre: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("sentinela-diag-{nombre}-{}", std::process::id()));
@@ -446,12 +265,12 @@ mod pruebas {
 
     #[test]
     fn la_antiguedad_mira_nombre_cabecera_y_mtime() {
-        let hoy = crate::gestion::diagnostico_planes::dias_desde_civil(2026, 12, 21);
-        assert_eq!(crate::gestion::diagnostico_planes::dias_sin_actualizar("plan-x-2026-12-01.md", "sin fecha", Some(hoy - 20), hoy), Some(20));
-        assert_eq!(crate::gestion::diagnostico_planes::dias_sin_actualizar("plan-x-2026-12-01.md", "Actualizado: 2026-12-20\n", Some(hoy - 20), hoy), Some(1));
-        assert_eq!(crate::gestion::diagnostico_planes::dias_sin_actualizar("plan-x-2026-12-01.md", "sin fecha", Some(hoy), hoy), Some(0));
-        assert_eq!(crate::gestion::diagnostico_planes::fecha_de_nombre("plan-tema-2026-02-30.md"), None);
-        assert_eq!(crate::gestion::diagnostico_planes::fecha_de_nombre("plan-tema-2026-12-21.md"), Some(hoy));
+        let hoy = sentinela_base::salud::planes::dias_desde_civil(2026, 12, 21);
+        assert_eq!(sentinela_base::salud::planes::dias_sin_actualizar("plan-x-2026-12-01.md", "sin fecha", Some(hoy - 20), hoy), Some(20));
+        assert_eq!(sentinela_base::salud::planes::dias_sin_actualizar("plan-x-2026-12-01.md", "Actualizado: 2026-12-20\n", Some(hoy - 20), hoy), Some(1));
+        assert_eq!(sentinela_base::salud::planes::dias_sin_actualizar("plan-x-2026-12-01.md", "sin fecha", Some(hoy), hoy), Some(0));
+        assert_eq!(sentinela_base::salud::planes::fecha_de_nombre("plan-tema-2026-02-30.md"), None);
+        assert_eq!(sentinela_base::salud::planes::fecha_de_nombre("plan-tema-2026-12-21.md"), Some(hoy));
     }
 
     #[test]

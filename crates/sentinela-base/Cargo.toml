@@ -8,7 +8,11 @@ publish = false
 
 [dependencies]
 anyhow.workspace = true
+regex.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+toml.workspace = true
+sentinela-alcance = { path = "../sentinela-alcance" }
 sentinela-core = { path = "../sentinela-core" }
 
 [lints]

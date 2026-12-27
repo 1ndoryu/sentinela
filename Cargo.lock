@@ -466,8 +466,12 @@ name = "sentinela-base"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "regex",
+ "sentinela-alcance",
  "sentinela-core",
+ "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

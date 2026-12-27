@@ -11,24 +11,21 @@ pub mod ciclo;
 pub mod config;
 pub mod contexto;
 pub mod escritorio;
-pub mod ficha;
 pub mod gestion;
 pub mod instalacion;
 pub mod mapa;
 pub mod overflow;
 pub mod paquete;
-pub mod privacidad;
 pub mod ram;
 pub mod sistema;
-pub mod taller;
 pub mod uso;
 
 // Rutas históricas de los módulos que viven en `gestion/`.
-pub use gestion::{bloqueo, diagnostico, hook, proyectos};
-pub use sentinela_base::{cita, explicar, hoja_para_agentes, reglas, ruta};
+pub use gestion::{bloqueo, diagnostico, proyectos};
+pub use sentinela_base::{cita, explicar, ficha, guardia, hoja_para_agentes, hook, leer, privacidad, reglas, ruta, taller};
 
 
 pub use mapa::{artefactos, duenos, puertos, sondas};
 pub use paquete::{base, bd, binario, cargo, cli_exe, comandos};
-pub use sistema::{config_migrar, entorno, estado, estado_linea, guardia, host, mutagen, procesos, rutas, transporte, tunel};
+pub use sistema::{config_migrar, entorno, estado, estado_linea, host, mutagen, procesos, rutas, transporte, tunel};
 

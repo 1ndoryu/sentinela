@@ -16,7 +16,7 @@ path = "src/main.rs"
 default = ["taller"]
 # [por que] `taller` activa los comandos de mando del taller; el perfil público compila con
 # `--no-default-features` y conserva check/reglas/problemas/guardia/hook.
-taller = []
+taller = ["dep:sentinela-taller", "dep:sha2"]
 
 [dependencies]
 anyhow.workspace = true
@@ -25,10 +25,10 @@ sentinela-core = { path = "../sentinela-core" }
 sentinela-base = { path = "../sentinela-base" }
 sentinela-alcance = { path = "../sentinela-alcance" }
 sentinela-infra = { path = "../sentinela-infra" }
-sentinela-taller = { path = "../sentinela-taller" }
+sentinela-taller = { path = "../sentinela-taller", optional = true }
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
+sha2 = { workspace = true, optional = true }
 toml.workspace = true
 
 [lints]

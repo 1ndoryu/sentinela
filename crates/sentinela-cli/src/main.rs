@@ -16,8 +16,11 @@ mod alcance;
 mod check;
 #[cfg(feature = "taller")]
 mod check_todos;
+#[cfg(feature = "taller")]
 mod lectura;
+#[cfg(feature = "taller")]
 mod mando;
+mod mando_publico;
 #[cfg(feature = "taller")]
 mod prueba;
 #[cfg(feature = "taller")]
@@ -58,24 +61,24 @@ fn comando(cli: Cli) -> i32 {
                 alcance: alcance.map(PathBuf::from), en_taller, solo_nuevo }),
         Comando::Alcance { raiz: r, proyecto, completo, completa, motivo, nivel, salida } => {
             let r = ruta(r);
-            let proyecto = proyecto.unwrap_or_else(|| mando::preparar::nombre_de_proyecto(&r));
+            let proyecto = proyecto.unwrap_or_else(|| sentinela_base::proyecto::nombre_de_proyecto(&r));
             alcance::ejecutar(&alcance::Opciones { raiz: r, proyecto, completo, completa, motivo, nivel, salida: salida.map(PathBuf::from) })
         }
         Comando::Reglas { json, para_agentes } => resultado(sentinela_base::reglas(json, para_agentes)),
         Comando::Explicar { regla, json } => resultado(sentinela_base::explicar(&regla, json)),
         Comando::Problemas { proyecto, json, area } => {
-            sentinela_taller::diagnostico::problemas(proyecto.as_deref(), json, area.as_deref())
+            sentinela_base::problemas::problemas(proyecto.as_deref(), json, area.as_deref())
         }
-        Comando::Leer { archivo, tail, lineas, resumen, completo, max_linea } => sentinela_taller::gestion::leer::ejecutar(&archivo, &sentinela_taller::gestion::leer::OpcionesLeer { tail: tail.or(lineas), resumen, completo, max_linea }),
+        Comando::Leer { archivo, tail, lineas, resumen, completo, max_linea } => sentinela_base::leer::ejecutar(&archivo, &sentinela_base::leer::OpcionesLeer { tail: tail.or(lineas), resumen, completo, max_linea }),
         Comando::Hook(HookComando::Install { raiz: r, global }) => hook_instalar(r, global),
         Comando::Hook(HookComando::Verificar { raiz: r, global }) => {
-            if global { sentinela_taller::hook::verificar_global() } else { sentinela_taller::hook::verificar(&ruta(r)) }
+            if global { sentinela_base::hook::verificar_global() } else { sentinela_base::hook::verificar(&ruta(r)) }
         }
         Comando::Sonda { registrar } => sentinela_infra::sonda::ejecutar(registrar),
         Comando::Privacidad { staged, todo, historial, raiz: r, config } => {
-            mando::privacidad(staged, todo, historial, &r, &config)
+            mando_publico::privacidad(staged, todo, historial, &r, &config)
         }
-        Comando::Guardia { accion, comando } => mando::guardia(&accion, &comando),
+        Comando::Guardia { accion, comando } => mando_publico::guardia(&accion, &comando),
         #[cfg(feature = "taller")]
         otro => comando_taller(otro),
         #[cfg(not(feature = "taller"))]
@@ -174,7 +177,7 @@ fn sin_taller() -> i32 {
 /// A2.1: solo serializa `Cargo.lock` (`update`/`generate-lockfile`); check/clippy/test corren en paralelo por motor.
 #[cfg(feature = "taller")]
 fn comando_cargo(args: &[String], env: &[String], prepath: &[String], proyecto: &Option<String>, area: &Option<String>) -> i32 {
-    let id = proyecto.clone().unwrap_or_else(|| mando::preparar::nombre_de_proyecto(&PathBuf::from(".")));
+    let id = proyecto.clone().unwrap_or_else(|| sentinela_base::proyecto::nombre_de_proyecto(&PathBuf::from(".")));
     let muta_lock = args.iter().find(|a| !a.starts_with('-'))
         .is_some_and(|s| matches!(s.as_str(), "update" | "generate-lockfile"));
     if muta_lock {
@@ -192,9 +195,9 @@ fn ruta(r: Option<String>) -> PathBuf {
 /// `sentinela hook install`: global o del repo; `2` si falla (no es hallazgo de gate).
 fn hook_instalar(raiz: Option<String>, global: bool) -> i32 {
     let resultado = if global {
-        sentinela_taller::hook::instalar_global()
+        sentinela_base::hook::instalar_global()
     } else {
-        sentinela_taller::hook::instalar(&ruta(raiz))
+        sentinela_base::hook::instalar(&ruta(raiz))
     };
     match resultado {
         Ok(()) => 0,
@@ -203,6 +206,7 @@ fn hook_instalar(raiz: Option<String>, global: bool) -> i32 {
 }
 
 /// Error de uso o de contrato con `1`; los comandos de gestión usan este código.
+#[cfg(feature = "taller")]
 fn uno(r: anyhow::Result<()>) -> i32 {
     match r {
         Ok(()) => 0,

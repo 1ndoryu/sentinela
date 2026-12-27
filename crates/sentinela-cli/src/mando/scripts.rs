@@ -3,7 +3,7 @@
 //! `sentinela cargo` (pool) o `sentinela run --colab`.
 
 use super::{binario_base, contiene_token, segmentos_shell};
-use sentinela_taller::guardia::desenvolver_prefijos;
+use sentinela_base::guardia::desenvolver_prefijos;
 
 const TRABAJO_PESADO: &[&str] = &["render", "auditar", "npm", "npm-cli", "npx", "pnpm", "yarn", "vite", "pytest"];
 const MSG_CARGO: &str = "sentinela run: no ejecutes scripts con `cargo`/`rustc` directo en la 66; usa `sentinela cargo …` (pool colab-1..2) o `sentinela run --colab -- …`";

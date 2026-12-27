@@ -21,8 +21,8 @@ pub const MARCA_IGNORAR: &str = "privacidad:ignorar";
 
 /// El detector no se audita a sí mismo: sus patrones se parecen a lo que busca.
 pub const RUTAS_EXCLUIDAS: [&str; 2] = [
-    "crates/sentinela-taller/src/privacidad/reglas.rs",
-    "crates/sentinela-taller/src/privacidad/mod.rs",
+    "crates/sentinela-base/src/privacidad/reglas.rs",
+    "crates/sentinela-base/src/privacidad/mod.rs",
 ];
 
 /// Una regla: qué texto dispara el hallazgo y qué excepciones tiene.
@@ -153,7 +153,7 @@ fn ips(linea: &str) -> Vec<String> {
         // Un número pegado a otro dígito o punto antes no empieza una IP.
         if i > 0 && (bytes[i - 1].is_ascii_digit() || bytes[i - 1] == b'.') { i += 1; continue; }
         // SG-4: una version pegada a un separador de ruta o a un prefijo (v, @) no es una IP:
-        // `...\sqlserver\19.0.1234.5\coreclr`, `v203.0.113.10`, `pkg@203.0.113.10`. // privacidad:ignorar
+        // `...\sqlserver\19.0.1234.5\coreclr`, `v203.0.113.10`, `pkg@203.0.113.10`.
         // Tambien si va pegada con guion a una palabra (`jdk-25.0.1.2`): es una version, no un host.
         if i > 0 && matches!(bytes[i - 1], b'\\' | b'/' | b'v' | b'V' | b'@') { i += 1; continue; }
         if i >= 2 && bytes[i - 1] == b'-' && bytes[i - 2].is_ascii_alphabetic() { i += 1; continue; }
@@ -235,7 +235,7 @@ mod pruebas {
 
     #[test]
     fn la_ruta_con_usuario_real_es_hallazgo_y_el_ejemplo_no() {
-        let h = hallazgos_en_texto(r#"ruta = "C:\Users\persona\x""#, "a.md", &todas()); // privacidad:ignorar
+        let h = hallazgos_en_texto(r#"ruta = "C:\Users\persona\x""#, "a.md", &todas());
         assert_eq!(h.len(), 1, "{h:?}");
         assert_eq!(h[0].regla, "ruta-usuario-windows");
         assert_eq!(h[0].fragmento, "C:…[14 car.]", "el informe no repite la cuenta");
@@ -243,24 +243,24 @@ mod pruebas {
         assert!(nada.is_empty(), "{nada:?}");
         // La cuenta del taller en el taller no es una persona; una cuenta propia sí.
         assert!(hallazgos_en_texto("/home/dev/taller/x", "a.md", &todas()).is_empty());
-        assert_eq!(hallazgos_en_texto("/home/persona/x", "a.md", &todas()).len(), 1); // privacidad:ignorar
+        assert_eq!(hallazgos_en_texto("/home/persona/x", "a.md", &todas()).len(), 1);
     }
 
     #[test]
     fn un_secreto_es_el_literal_y_no_la_expresion() {
         assert!(hallazgos_en_texto("const token = process.env.API_TOKEN;", "a.js", &todas()).is_empty());
-        let h = hallazgos_en_texto(r#"api_key = "a1b2c3d4e5f6g7h8i9j0""#, "a.toml", &todas()); // privacidad:ignorar
+        let h = hallazgos_en_texto(r#"api_key = "a1b2c3d4e5f6g7h8i9j0""#, "a.toml", &todas());
         assert_eq!(h.len(), 1);
         assert_eq!(h[0].regla, "secreto-asignado");
     }
 
     #[test]
     fn las_ips_privadas_salen_y_las_de_bucle_y_documentacion_no() {
-        let h = hallazgos_en_texto("host 1.1.1.1 y 127.0.0.1 y 192.0.2.5", "a.md", &todas()); // privacidad:ignorar
+        let h = hallazgos_en_texto("host 1.1.1.1 y 127.0.0.1 y 192.0.2.5", "a.md", &todas());
         assert_eq!(h.len(), 1, "{h:?}");
         assert_eq!(h[0].regla, "ip");
         // Un lockfile está lleno de versiones con forma de IP: no se escanea por IP.
-        assert!(hallazgos_en_texto("v = \"203.0.113.10\"", "Cargo.lock", &todas()).is_empty()); // privacidad:ignorar
+        assert!(hallazgos_en_texto("v = \"203.0.113.10\"", "Cargo.lock", &todas()).is_empty());
         // 999 no es una IP y no debe leerse como una.
         assert!(hallazgos_en_texto("v 999.1.2.3", "a.md", &todas()).is_empty());
     }
@@ -269,18 +269,18 @@ mod pruebas {
     fn una_version_en_ruta_no_es_ip_y_el_mensaje_nombra_la_alternativa() {
         let version = r#"ruta = "..\\powershell\\modules\\sqlserver\\19.0.1234.5\\coreclr""#;
         assert!(hallazgos_en_texto(version, "a.md", &todas()).is_empty());
-        assert!(hallazgos_en_texto("v203.0.113.10", "a.md", &todas()).is_empty()); // privacidad:ignorar
-        assert!(hallazgos_en_texto("pkg@203.0.113.10", "a.md", &todas()).is_empty()); // privacidad:ignorar
+        assert!(hallazgos_en_texto("v203.0.113.10", "a.md", &todas()).is_empty());
+        assert!(hallazgos_en_texto("pkg@203.0.113.10", "a.md", &todas()).is_empty());
         assert!(hallazgos_en_texto(r#"ruta = "C:\Program Files\Java\jdk-25.0.1.2\bin\java.exe""#, "a.md", &todas()).is_empty());
         // Una IP real suelta sigue siendo hallazgo.
-        assert_eq!(hallazgos_en_texto("host 1.1.1.1", "a.md", &todas()).len(), 1); // privacidad:ignorar
-        let h = hallazgos_en_texto(r#"ruta = "C:\Users\persona\x""#, "a.md", &todas()); // privacidad:ignorar
+        assert_eq!(hallazgos_en_texto("host 1.1.1.1", "a.md", &todas()).len(), 1);
+        let h = hallazgos_en_texto(r#"ruta = "C:\Users\persona\x""#, "a.md", &todas());
         assert!(h[0].como_texto().contains("%USERPROFILE%"), "{}", h[0].como_texto());
     }
 
     #[test]
     fn la_marca_de_ignorar_exime_la_linea() {
-        let con = format!("host 1.1.1.1 # {MARCA_IGNORAR}"); // privacidad:ignorar
+        let con = format!("host 1.1.1.1 # {MARCA_IGNORAR}");
         assert!(hallazgos_en_texto(&con, "a.md", &todas()).is_empty());
     }
 

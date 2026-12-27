@@ -55,7 +55,7 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
     if pedido == Nivel::Completo {
         let real = sentinela_alcance::clasificador::clasificar(&plan.huella.rutas, &sentinela_alcance::stack::Stack::detectar(&opciones.raiz), false);
         let sugerencia = sentinela_alcance::clasificador::filtro_de_modulo(&plan.huella.rutas).map(|f| format!("sentinela test {f}")).unwrap_or_else(|| "sentinela alcance y sentinela test <filtro>".to_owned());
-        if let Err(codigo) = sentinela_taller::uso::comprobar(&opciones.proyecto, plan.huella.corta(), real, pedido, opciones.completa, opciones.motivo.as_deref(), &sugerencia) { return codigo; }
+        if let Err(codigo) = sentinela_base::uso::comprobar(&opciones.proyecto, plan.huella.corta(), real, pedido, opciones.completa, opciones.motivo.as_deref(), &sugerencia) { return codigo; }
     }
     let manifiesto = Manifiesto {
         huella: plan.huella.valor.clone(),

@@ -303,22 +303,7 @@ fn planificar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<
     })
 }
 
-/// SG-88: ¿declara el `sqlx` de este `Cargo.toml` la feature `postgres`? Se sigue la
-/// declaración línea a línea (tabla inline o `[dependencies.sqlx]`): desde la línea que
-/// nombra `sqlx` hasta su cierre (`}` o `]`), buscando `"postgres"`.
-pub fn sqlx_usa_postgres(cargo_toml: &str) -> bool {
-    // SG-97: la cabecera de tabla ([dependencies.sqlx]) abre la seccion sin cerrarla en la
-    // misma linea; la forma inline (sqlx = { ... }) se cierra con la llave.
-    let mut en_sqlx = false;
-    for linea in cargo_toml.lines() {
-        let t = linea.trim();
-        if t.starts_with('[') { en_sqlx = t.contains("sqlx"); continue; }
-        if t.contains("sqlx") { en_sqlx = true; }
-        if en_sqlx && t.contains("\"postgres\"") { return true; }
-        if en_sqlx && t.contains('}') { en_sqlx = false; }
-    }
-    false
-}
+pub use sentinela_base::salud::problemas::sqlx_usa_postgres;
 
 /// SG-38 + SG-88: ¿el proyecto usa PostgreSQL de verdad? La ficha manda (`bd = false` lo niega,
 /// `basedatos`/`bd = true` lo confirma); si no hay ficha, manda la feature `postgres` de

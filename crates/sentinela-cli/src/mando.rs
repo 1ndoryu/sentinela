@@ -184,18 +184,6 @@ pub fn audit(proyecto: &Option<String>, json: bool, fresco: bool, area: &Option<
     })
 }
 
-/// `privacidad [--staged|--todo|--historial]`: datos personales antes de publicar.
-pub fn privacidad(staged: bool, todo: bool, historial: bool, raiz: &Option<String>, config: &Option<String>) -> i32 {
-    use sentinela_taller::privacidad::{Modo, Opciones};
-    let modo = if historial { Modo::Historial } else if todo { Modo::Todo } else { Modo::Staged };
-    let _ = staged; // es el modo por defecto; la bandera existe para que la orden sea explícita
-    sentinela_taller::privacidad::ejecutar(&Opciones {
-        modo,
-        raiz: raiz.as_ref().map(PathBuf::from),
-        config: config.as_ref().map(PathBuf::from),
-    })
-}
-
 /// Opciones de `publicar-host`.
 #[derive(Debug, Clone, Default)]
 pub struct PublicarArgs {
@@ -361,46 +349,6 @@ fn orden_run(cita_dir: &str, linea: &str, ligero: bool, timeout_s: Option<u64>) 
     match timeout_s {
         Some(v) => format!("cd {cita_dir} && CM_HEAVY_TIMEOUT_S={v} cm-heavy bash -lc {citada}"),
         None => format!("cd {cita_dir} && cm-heavy bash -lc {citada}"),
-    }
-}
-
-pub fn guardia(accion: &str, comando: &[String]) -> i32 {
-    if accion == "estado" { return sentinela_taller::guardia::estado(); }
-    if accion == "comprobar" { return sentinela_taller::guardia::comprobar(comando); }
-    if accion == "modo" {
-        return match sentinela_taller::guardia::fijar_modo(comando.first().map(String::as_str)) {
-            Ok(()) => 0,
-            Err(e) => { eprintln!("sentinela: {e}"); 2 }
-        };
-    }
-    match accion {
-        "instalar-opencode" => return sentinela_taller::guardia::instalar_opencode(),
-        "instalar-antigravity" => return sentinela_taller::guardia::instalar_antigravity(),
-        "instalar-claude" => return sentinela_taller::guardia::instalar_claude(),
-        "instalar-codex" => return sentinela_taller::guardia::instalar_codex(),
-        _ => {}
-    }
-    if accion == "hook-claude" {
-        use std::io::Read as _;
-        let mut entrada = String::new();
-        if std::io::stdin().read_to_string(&mut entrada).is_err() { return 0; }
-        return sentinela_taller::guardia::hook_claude(&entrada);
-    }
-    if accion == "hook-antigravity" {
-        use std::io::Read as _;
-        let mut entrada = String::new();
-        if std::io::stdin().read_to_string(&mut entrada).is_err() { return 0; }
-        return sentinela_taller::guardia::hook_antigravity(&entrada);
-    }
-    if accion == "hook-codex" {
-        use std::io::Read as _;
-        let mut entrada = String::new();
-        if std::io::stdin().read_to_string(&mut entrada).is_err() { return 0; }
-        return sentinela_taller::guardia::hook_codex(&entrada);
-    }
-    match sentinela_taller::guardia::fijar(accion) {
-        Ok(()) => 0,
-        Err(e) => { eprintln!("sentinela: {e}"); 2 }
     }
 }
 

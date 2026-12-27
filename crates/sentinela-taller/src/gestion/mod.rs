@@ -9,8 +9,5 @@ pub mod diagnostico;
 pub(crate) mod diagnostico_cache;
 pub(crate) mod diagnostico_colab;
 pub(crate) mod diagnostico_config;
-pub(super) mod diagnostico_planes;
-pub mod hook;
-pub mod leer;
 pub mod pool;
 pub mod proyectos;
