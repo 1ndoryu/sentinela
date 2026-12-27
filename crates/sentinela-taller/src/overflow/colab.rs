@@ -213,7 +213,8 @@ fn correr_run_en_colab_int(
         super::estado::anota_resultado(&colab_w.id, true, ctx.taller.overflow.cooldown_fallos, ctx.taller.overflow.cooldown_s);
     }
     // SG-95: el resultado de run --colab lleva la causa (npm infra sin texto era indiagnosticable).
-    let base_run = match &clase { Clase::Codigo(0) => "ejecutado".to_owned(), Clase::Codigo(n) => format!("error:{n}:{}", super::preparacion::causa_en_cola(&cola)), Clase::Infra => format!("infra:{}", super::preparacion::causa_en_cola(&cola)), Clase::CuotaAgotada => "cuota-agotada".to_owned() };
+    let causa = super::preparacion::causa_en_cola(&cola);
+    let base_run = match &clase { Clase::Codigo(0) => "ejecutado".to_owned(), Clase::Codigo(n) => format!("error:{n}:{causa}"), Clase::Infra => format!("infra:{causa}"), Clase::CuotaAgotada => "cuota-agotada".to_owned() };
     let resultado_run = if linea_max_salida > 1_000_000 { format!("{base_run}:aviso-salida-grande:linea_max={linea_max_salida}") } else { base_run };
     super::estado::registrar_run(&colab_w, id, comando, &resultado_run, super::estado::TelemetriaColab { total_s: dur, boot_s, bytes, upload_s, cache_s });
     // SG-131: el infra de run abre cooldown (como el despacho) y, si queda otro worker viable,
@@ -231,9 +232,9 @@ fn correr_run_en_colab_int(
     }
     let res = match clase {
         Clase::Codigo(0) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), "ok", dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 0 }
-        Clase::Codigo(n) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), &format!("error:{n}"), dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); n }
+        Clase::Codigo(n) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), &format!("error:{n}:{causa}"), dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); n }
         Clase::CuotaAgotada => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), "cuota-agotada", dur, 0, 0, 0.0); 75 }
-        Clase::Infra => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), "infra", dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 1 }
+        Clase::Infra => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), &format!("infra:{causa}"), dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 1 }
     };
     res
 }
