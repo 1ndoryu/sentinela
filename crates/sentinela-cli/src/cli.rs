@@ -99,6 +99,9 @@ pub enum Comando {
         /// Motivo registrado de esa confirmación.
         #[arg(long)]
         motivo: Option<String>,
+        /// Ejecuta `cargo test` en un worktree limpio de HEAD sin tocar el árbol sucio.
+        #[arg(long = "en-head")]
+        en_head: bool,
     },
     /// Cierra una tarea: árbol limpio, tarea fuera del roadmap y sello vigente.
     #[cfg_attr(not(feature = "taller"), command(hide = true))]
@@ -424,6 +427,9 @@ pub enum Comando {
         proyecto: Option<String>,
         #[arg(long)]
         area: Option<String>,
+        /// Ejecuta cargo en un worktree limpio de HEAD sin tocar el árbol sucio.
+        #[arg(long = "en-head")]
+        en_head: bool,
     },
     /// Vulnerabilidades conocidas en las dependencias, medidas en el taller.
     #[cfg_attr(not(feature = "taller"), command(hide = true))]

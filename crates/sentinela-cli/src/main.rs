@@ -90,8 +90,10 @@ fn comando(cli: Cli) -> i32 {
 #[cfg(feature = "taller")]
 fn comando_taller(comando: Comando) -> i32 {
     match comando {
-        Comando::Test { filtro, alcance, raiz: r, proyecto, en_taller, completa, motivo } => {
-            mando::preparar::preparar_prueba(&ruta(r), &proyecto, filtro, alcance.map(PathBuf::from), en_taller, completa, motivo)
+        Comando::Test { filtro, alcance, raiz: r, proyecto, en_taller, completa, motivo, en_head } => {
+            mando::preparar::preparar_prueba(&ruta(r), &proyecto, mando::preparar::OpcionesPrueba {
+                filtro, alcance: alcance.map(PathBuf::from), en_taller, completa, motivo, en_head,
+            })
         }
         Comando::Close { id, tarea, raiz: r } => sentinela_taller::cierre::ejecutar(
             &sentinela_taller::cierre::Opciones { id: id.as_deref(), tarea: &tarea, raiz: ruta(r) }),
@@ -151,7 +153,7 @@ fn comando_taller(comando: Comando) -> i32 {
         Comando::App { id, area } => mando::bloqueo::con_bloqueo(&id, || mando::app(&id, &area)),
         Comando::Artefactos { json, area } => mando::artefactos(json, &area),
         Comando::Puertos { json, area } => mando::puertos(json, &area),
-        Comando::Cargo { args, env, prepath, proyecto, area } => comando_cargo(&args, &env, &prepath, &proyecto, &area),
+        Comando::Cargo { args, env, prepath, proyecto, area, en_head } => comando_cargo(&args, &env, &prepath, &proyecto, &area, en_head),
         Comando::Audit { proyecto, json, fresco, area, reglas } => mando::audit(&proyecto, json, fresco, &area, reglas),
         Comando::PublicarHost { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area } => {
             mando::publicar_host(&mando::PublicarArgs { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area })
@@ -176,14 +178,15 @@ fn sin_taller() -> i32 {
 
 /// A2.1: solo serializa `Cargo.lock` (`update`/`generate-lockfile`); check/clippy/test corren en paralelo por motor.
 #[cfg(feature = "taller")]
-fn comando_cargo(args: &[String], env: &[String], prepath: &[String], proyecto: &Option<String>, area: &Option<String>) -> i32 {
+fn comando_cargo(args: &[String], env: &[String], prepath: &[String], proyecto: &Option<String>, area: &Option<String>, en_head: bool) -> i32 {
+    if en_head { return mando::cargo(args, env, prepath, proyecto, area, true); }
     let id = proyecto.clone().unwrap_or_else(|| sentinela_base::proyecto::nombre_de_proyecto(&PathBuf::from(".")));
     let muta_lock = args.iter().find(|a| !a.starts_with('-'))
         .is_some_and(|s| matches!(s.as_str(), "update" | "generate-lockfile"));
     if muta_lock {
-        mando::bloqueo::con_bloqueo(&id, || mando::cargo(args, env, prepath, proyecto, area))
+        mando::bloqueo::con_bloqueo(&id, || mando::cargo(args, env, prepath, proyecto, area, false))
     } else {
-        mando::cargo(args, env, prepath, proyecto, area)
+        mando::cargo(args, env, prepath, proyecto, area, false)
     }
 }
 

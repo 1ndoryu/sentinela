@@ -158,7 +158,9 @@ pub fn puertos(json: bool, area: &Option<String>) -> i32 {
 }
 
 /// `cargo <args…>`: compila en el taller con el entorno del taller y devuelve su código tal cual.
-pub fn cargo(args: &[String], env: &[String], prepath: &[String], proyecto: &Option<String>, area: &Option<String>) -> i32 {
+/// Con `en_head`, ejecuta cargo en un worktree limpio de HEAD sin tocar el árbol sucio.
+pub fn cargo(args: &[String], env: &[String], prepath: &[String], proyecto: &Option<String>, area: &Option<String>, en_head: bool) -> i32 {
+    if en_head { return cargo_en_head(args, env, prepath); }
     let ctx = match contexto(area) { Ok(c) => c, Err(c) => return c };
     if let Err(e) = ctx.exigir_taller() {
         eprintln!("sentinela: {e}");
@@ -172,6 +174,24 @@ pub fn cargo(args: &[String], env: &[String], prepath: &[String], proyecto: &Opt
         stall_s: None,
     };
     sentinela_taller::cargo::ejecutar(&ctx, &op, args)
+}
+
+/// `--en-head`: valida HEAD en un worktree temporal, sin tocar el árbol de trabajo sucio.
+fn cargo_en_head(args: &[String], env: &[String], prepath: &[String]) -> i32 {
+    let (_, _, args) = sentinela_taller::paquete::cargo::partir_completa(args);
+    if args.is_empty() {
+        eprintln!("sentinela cargo --en-head: falta el subcomando (p. ej. check, test, build)");
+        return 64;
+    }
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let wt = match sentinela_base::worktree::crear_en_head(&cwd) {
+        Ok(w) => w,
+        Err(e) => { eprintln!("sentinela: {e}"); return 2; }
+    };
+    match sentinela_base::worktree::ejecutar(&wt, "cargo", &args, env, prepath) {
+        Ok(codigo) => codigo,
+        Err(e) => { eprintln!("sentinela: {e}"); 2 }
+    }
 }
 
 /// `audit [--proyecto <id>] [--json] [--fresco]`: vulnerabilidades de las dependencias.

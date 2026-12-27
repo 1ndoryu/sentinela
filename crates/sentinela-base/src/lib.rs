@@ -17,6 +17,7 @@ pub mod salud;
 pub mod soporte;
 pub mod taller;
 pub mod uso;
+pub mod worktree;
 
 pub use catalogo::{explicar, hoja_para_agentes, reglas};
 pub use salud::{planes, problemas};
