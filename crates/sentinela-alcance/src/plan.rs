@@ -75,6 +75,9 @@ impl Plan {
     /// Resumen para `check`: solo cuenta las etapas de análisis. Un `rust-rapido` con el análisis
     /// verde está limpio aunque deje sin correr `cargo test`: eso es de `test`.
     pub fn resumen_analisis(&self) -> String {
+        if self.sin_etapas() {
+            return format!("OK ({} {}, nada que verificar)", self.nivel.etiqueta(), self.huella.corta());
+        }
         if self.analisis_cubierto() {
             return format!("OK (análisis al día, {} {})", self.nivel.etiqueta(), self.huella.corta());
         }

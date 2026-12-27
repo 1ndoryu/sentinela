@@ -144,39 +144,45 @@ fn cerrar(op: &Opciones) -> Result<String> {
 
     let stack = Stack::detectar(&raiz);
     let nivel = resolver_nivel_cierre(&raiz, &proyecto, &rutas, &rango, &stack, version);
-    let resumen_base = if nivel == Nivel::Docs {
-        format!("OK (close {proyecto}: {} archivos de documentación, sin sello)", rutas.len())
+    let resumen_base = if nivel == Nivel::Docs || nivel == Nivel::Scripts {
+        let tipo = if nivel == Nivel::Docs { "documentación" } else { "scripts" };
+        format!("OK (close {proyecto}: {} archivos de {tipo}, sin sello)", rutas.len())
     } else {
-        // La huella se recalcula aquí: si el código cambió después del sello, no coincide y no cubre.
-        let huella = Huella::calcular(&raiz, version).context("no se pudo calcular la huella")?;
-        let sello = cache::leer(&proyecto, &huella.valor);
-        let plan = plan::calcular(&raiz, &proyecto, version, false, Some(nivel))
-            .context("no se pudo calcular el plan")?;
-        let Some(sello) = sello else {
-            bail!(
-                "sin sello para el estado actual ({} {}): corre `sentinela check` y `sentinela test`",
-                nivel.etiqueta(),
-                huella.corta()
-            );
-        };
-        if !plan.cache_hit() {
-            bail!("sello incompleto ({}): faltan {}; corre `sentinela check` y `sentinela test`",
-                huella.corta(), plan.resumen());
-        }
-        let cubre_todo = nivel.etapas_analisis().iter().chain(nivel.etapas_prueba(&stack))
-            .all(|e| sello.cubre(*e, version));
-        if !cubre_todo {
-            bail!("el sello {} no cubre el nivel {}; vuelve a correr check y test", huella.corta(), nivel.etiqueta());
-        }
-        format!(
-            "OK (close {proyecto}: {} archivos, {} {}, sello {} de {})",
-            rutas.len(), nivel.etiqueta(), huella.corta(),
-            sello.commit.chars().take(8).collect::<String>(), sello.registrado
-        )
+        resumen_con_sello(&raiz, &proyecto, &rutas, nivel, &stack, version)?
     };
 
     let resumen_base = format!("{resumen_base}{aviso_docs}");
     Ok(anadir_auditoria(resumen_base, &supresiones, &exclusiones, &cod_sup))
+}
+
+/// Verifica el sello vigente del nivel y arma el resumen del cierre con código.
+fn resumen_con_sello(raiz: &Path, proyecto: &str, rutas: &[String], nivel: Nivel, stack: &Stack, version: &str) -> Result<String> {
+    // La huella se recalcula aquí: si el código cambió después del sello, no coincide y no cubre.
+    let huella = Huella::calcular(raiz, version).context("no se pudo calcular la huella")?;
+    let sello = cache::leer(proyecto, &huella.valor);
+    let plan = plan::calcular(raiz, proyecto, version, false, Some(nivel))
+        .context("no se pudo calcular el plan")?;
+    let Some(sello) = sello else {
+        bail!(
+            "sin sello para el estado actual ({} {}): corre `sentinela check` y `sentinela test`",
+            nivel.etiqueta(),
+            huella.corta()
+        );
+    };
+    if !plan.cache_hit() {
+        bail!("sello incompleto ({}): faltan {}; corre `sentinela check` y `sentinela test`",
+            huella.corta(), plan.resumen());
+    }
+    let cubre_todo = nivel.etapas_analisis().iter().chain(nivel.etapas_prueba(stack))
+        .all(|e| sello.cubre(*e, version));
+    if !cubre_todo {
+        bail!("el sello {} no cubre el nivel {}; vuelve a correr check y test", huella.corta(), nivel.etiqueta());
+    }
+    Ok(format!(
+        "OK (close {proyecto}: {} archivos, {} {}, sello {} de {})",
+        rutas.len(), nivel.etiqueta(), huella.corta(),
+        sello.commit.chars().take(8).collect::<String>(), sello.registrado
+    ))
 }
 
 /// SG-129b: anade al resumen del close la auditoria de supresiones/exclusiones nuevas.
@@ -416,6 +422,14 @@ mod pruebas {
         let pila = Stack { rust: true, front: false, ..Stack::default() };
         assert_eq!(clasificador::clasificar(&["README.md".into()], &pila, false), Nivel::Docs);
         assert_ne!(clasificador::clasificar(&["src/lib.rs".into()], &pila, false), Nivel::Docs);
+    }
+
+    #[test]
+    fn sg185_un_script_de_herramientas_no_exige_sello() {
+        let pila = Stack { rust: true, front: true, ..Stack::default() };
+        assert_eq!(clasificador::clasificar(&["scripts/ml/correr_bench.py".into()], &pila, false), Nivel::Scripts);
+        assert!(Nivel::Scripts.etapas_analisis().is_empty());
+        assert!(Nivel::Scripts.etapas_prueba(&pila).is_empty());
     }
 
     #[test]

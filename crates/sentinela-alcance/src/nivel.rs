@@ -15,6 +15,7 @@ use crate::stack::Stack;
 #[serde(rename_all = "kebab-case")]
 pub enum Nivel {
     Docs,
+    Scripts,
     FrontRapido,
     RustRapido,
     Completo,
@@ -24,6 +25,7 @@ impl Nivel {
     pub fn de(texto: &str) -> Option<Self> {
         match texto {
             "docs" => Some(Self::Docs),
+            "scripts" => Some(Self::Scripts),
             "front-rapido" => Some(Self::FrontRapido),
             "rust-rapido" => Some(Self::RustRapido),
             "completo" => Some(Self::Completo),
@@ -34,6 +36,7 @@ impl Nivel {
     pub fn etiqueta(self) -> &'static str {
         match self {
             Self::Docs => "docs",
+            Self::Scripts => "scripts",
             Self::FrontRapido => "front-rapido",
             Self::RustRapido => "rust-rapido",
             Self::Completo => "completo",
@@ -43,9 +46,11 @@ impl Nivel {
     /// Etapas del análisis de calidad (`sentinela check`).
     ///
     /// Un cambio de documentación no se analiza: los `.md` no son fuente para el motor.
+    /// Un script de herramientas (`.py` bajo `scripts/`, `herramientas/` o `tools/`) tampoco:
+    /// no entra en el compilador ni en el analizador del producto.
     pub fn etapas_analisis(self) -> &'static [Etapa] {
         match self {
-            Self::Docs => &[],
+            Self::Docs | Self::Scripts => &[],
             _ => &[Etapa::Analisis],
         }
     }
@@ -57,7 +62,7 @@ impl Nivel {
     /// exige lo que de verdad puede correr.
     pub fn etapas_prueba(self, stack: &Stack) -> &'static [Etapa] {
         match self {
-            Self::Docs => &[],
+            Self::Docs | Self::Scripts => &[],
             Self::FrontRapido if stack.front => &[Etapa::Tsc],
             Self::FrontRapido => &[],
             Self::RustRapido if stack.rust => &[Etapa::CargoCheck, Etapa::TestsCrate],
@@ -124,6 +129,14 @@ mod pruebas {
     fn los_docs_no_exigen_nada() {
         assert!(Nivel::Docs.etapas_analisis().is_empty());
         assert!(Nivel::Docs.etapas_prueba(&completo()).is_empty());
+    }
+
+    #[test]
+    fn sg185_los_scripts_de_herramientas_no_exigen_nada() {
+        assert!(Nivel::Scripts.etapas_analisis().is_empty());
+        assert!(Nivel::Scripts.etapas_prueba(&completo()).is_empty());
+        assert_eq!(Nivel::de("scripts"), Some(Nivel::Scripts));
+        assert_eq!(Nivel::Scripts.etiqueta(), "scripts");
     }
 
     #[test]

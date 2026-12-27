@@ -25,6 +25,9 @@ pub fn clasificar(rutas: &[String], stack: &Stack, forzar_completo: bool) -> Niv
     let codigo: Vec<&String> = rutas.iter().filter(|r| !es_documento(r)).collect();
     if codigo.is_empty() { return Nivel::Docs; }
     if codigo.iter().any(|r| es_pesado(r)) { return Nivel::Completo; }
+    // SG-185: un `.py` de herramientas no es código de producto: no lo compila Rust ni lo tipa
+    // `tsc`, así que no debe arrastrar `clippy + suite-completa + tsc` al cerrar.
+    if codigo.iter().all(|r| es_script_herramienta(r)) { return Nivel::Scripts; }
     if stack.front && codigo.iter().all(|r| es_front_local(r)) && codigo.len() <= TOPE_RAPIDO {
         return Nivel::FrontRapido;
     }
@@ -90,6 +93,15 @@ pub fn es_documento(ruta: &str) -> bool {
     let bajo_agente = ruta.split('/').any(|p| p == "Agente");
     let extension = ruta.rsplit('.').next().unwrap_or("");
     bajo_agente || matches!(extension, "md" | "txt" | "rst" | "adoc")
+}
+
+/// Script de herramientas (`.py` bajo `scripts/`, `herramientas/` o `tools/`): no es código de
+/// producto y no debe exigir la suite completa del proyecto (SG-185).
+pub fn es_script_herramienta(ruta: &str) -> bool {
+    let extension = ruta.rsplit('.').next().unwrap_or("");
+    if extension != "py" { return false; }
+    let primera = ruta.split('/').next().unwrap_or("");
+    matches!(primera, "scripts" | "herramientas" | "tools")
 }
 
 /// Cambio de front que no toca la configuración ni los tipos que comparte con el resto.
@@ -225,5 +237,17 @@ mod pruebas {
     #[test]
     fn una_ruta_desconocida_cae_en_completo() {
         assert_eq!(clasificar(&rutas(&["scripts/deploy.sh"]), &stack(true, true), false), Nivel::Completo);
+    }
+
+    #[test]
+    fn sg185_scripts_de_herramientas_no_piden_suite_completa() {
+        let pila = stack(true, true);
+        assert_eq!(clasificar(&rutas(&["scripts/ml/correr_bench.py"]), &pila, false), Nivel::Scripts);
+        assert_eq!(clasificar(&rutas(&["herramientas/ataque.py", "scripts/89/ancla.py"]), &pila, false), Nivel::Scripts);
+        assert_eq!(clasificar(&rutas(&["scripts/ml/correr_bench.py", "roadmap.md"]), &pila, false), Nivel::Scripts);
+        // Un script mezclado con código de producto sí exige el nivel completo.
+        assert_eq!(clasificar(&rutas(&["scripts/ml/correr_bench.py", "src/lib.rs"]), &pila, false), Nivel::Completo);
+        // Un shell de transporte no se trata como script de herramientas.
+        assert_eq!(clasificar(&rutas(&["scripts/colab.sh"]), &pila, false), Nivel::Completo);
     }
 }

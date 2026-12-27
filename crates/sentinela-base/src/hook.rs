@@ -161,7 +161,7 @@ pub fn verificar_global() -> i32 {
     }
 }
 
-/// `sentinela hook verificar`: `0` si el estado actual tiene sello (o solo hay docs), `1` si no.
+/// `sentinela hook verificar`: `0` si el estado actual tiene sello (o solo hay docs/scripts), `1` si no.
 pub fn verificar(raiz: &Path) -> i32 {
     let version = env!("CARGO_PKG_VERSION");
     let huella = match Huella::calcular(raiz, version) {
@@ -176,7 +176,7 @@ pub fn verificar(raiz: &Path) -> i32 {
     // [por que también la lista vacía] Tras commitear, el árbol no tiene rutas y `check` responde
     // «docs» sin sello: sin esta salida, el hook bloquearía cualquier push para siempre.
     let stack = Stack::detectar(raiz);
-    if huella.rutas.is_empty() || clasificador::clasificar(&huella.rutas, &stack, false) == Nivel::Docs {
+    if huella.rutas.is_empty() || matches!(clasificador::clasificar(&huella.rutas, &stack, false), Nivel::Docs | Nivel::Scripts) {
         return 0;
     }
     let proyecto = raiz.canonicalize().ok()
@@ -296,6 +296,20 @@ mod pruebas {
             let _ = cache::anotar(&proyecto, &h.valor, &h.commit, &h.rama, Nivel::Completo, &[Etapa::Analisis], version);
             assert_eq!(verificar(&base), 0, "con sello, el push pasa");
         }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sg185_un_script_de_herramientas_no_bloquea_el_push() {
+        let Some(base) = repo("script") else { return };
+        std::fs::write(base.join("README.md"), "base\n").ok();
+        let _ = Command::new("git").arg("-C").arg(&base)
+            .args(["-c", "user.email=t@t", "-c", "user.name=t", "add", "-A"]).status();
+        let _ = Command::new("git").arg("-C").arg(&base)
+            .args(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base"]).status();
+        let _ = std::fs::create_dir_all(base.join("scripts/ml"));
+        std::fs::write(base.join("scripts/ml/correr_bench.py"), "print('ok')\n").ok();
+        assert_eq!(verificar(&base), 0, "un script de herramientas no exige sello");
         let _ = std::fs::remove_dir_all(&base);
     }
 }
