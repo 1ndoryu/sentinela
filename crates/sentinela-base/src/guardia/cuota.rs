@@ -93,11 +93,12 @@ fn guardar_eventos(ruta: &Path, eventos: &[u64]) -> anyhow::Result<()> {
 }
 
 fn registrar_auditoria(ruta_log: &Path, ahora: u64, resultado: &str, comando: &str) {
+    let proyecto = std::env::current_dir().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_else(|| "-".to_owned());
     use std::io::Write;
     if let Some(p) = ruta_log.parent() { let _ = std::fs::create_dir_all(p); } // auditoria best-effort: sin carpeta no se registra, pero no bloquea
     let limpio: String = comando.chars().map(|c| if matches!(c, '\n' | '\r' | '\t') { ' ' } else { c }).collect();
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(ruta_log) {
-        let _ = writeln!(f, "{ahora}\t{resultado}\t{limpio}"); // log best-effort: un fallo de escritura no cambia la decision
+        let _ = writeln!(f, "{ahora}\t{resultado}\t{proyecto}\t{limpio}"); // log best-effort: un fallo de escritura no cambia la decision
     }
 }
 
