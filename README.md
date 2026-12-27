@@ -73,6 +73,20 @@ El escape humano es `SENTINELA_PASAR=1` y queda auditado. La guía completa —c
 entrada/salida, rutas de configuración, verificación y desinstalación— está en
 [Agente/documentacion/operacion/integracion-harnesses-externos-2026-12-26.md](Agente/documentacion/operacion/integracion-harnesses-externos-2026-12-26.md).
 
+## Guardia en shells de login (Capy)
+
+Capy ejecuta `tools.capy.bash` con `bash -lc`, que no lee `~/.bashrc`. Para que la guardia
+actúe también ahí y en cualquier shell de login:
+
+```bash
+scripts/guardia-capy.sh instalar    # añade el bloque a ~/.bash_profile y ~/bin/git
+scripts/guardia-capy.sh verificar   # prueba bloqueos (75), inocuos (0) y SENTINELA_PASAR=1
+scripts/guardia-capy.sh desinstalar # quita el bloque y el wrapper; deja backup
+```
+
+El wrapper `~/bin/git` es necesario porque Capy define su propio `git()` después del perfil
+(para la coautoría); el wrapper aplica la guardia por `PATH` sin pisar ese `git()`.
+
 ## Hooks de Git
 
 ```bash
