@@ -20,7 +20,8 @@ $global:_sentinelaGit = (Get-Command git -CommandType Application -ErrorAction S
 
 function global:_Sentinela-Despachar {
   $Nombre = $args[0]
-  $Resto = if ($args.Count -gt 1) { $args[1..($args.Count - 1)] } else { @() }
+  [string[]]$Resto = @()
+  if ($args.Count -gt 1) { $Resto = [string[]]$args[1..($args.Count - 1)] }
   & $global:_sentinelaBin guardia comprobar -- $Nombre @Resto
   if ($LASTEXITCODE -ne 0) { $global:LASTEXITCODE = 75; return }
   $exe = $global:_sentinelaReales[$Nombre]
