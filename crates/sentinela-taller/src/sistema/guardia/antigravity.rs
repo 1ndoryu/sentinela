@@ -17,33 +17,44 @@ pub(super) fn comando_antigravity(json: &str) -> Option<(String, Option<String>)
 /// Antigravity exige salir 0 y escribir la decisión en stdout; `deny` bloquea.
 pub fn hook(entrada_json: &str) -> i32 {
     let Some((comando, cwd)) = comando_antigravity(entrada_json) else {
-        println!("{{}}");
+        println!("{}", respuesta(None, "aviso"));
         return 0;
     };
     if std::env::var_os("SENTINELA_PASAR").is_some_and(|v| v == "1") {
-        println!("{{}}");
+        println!("{}", respuesta(None, "aviso"));
         return 0;
     }
     let estado = super::leer();
     if !estado.activo {
-        println!("{{}}");
+        println!("{}", respuesta(None, &estado.modo));
         return 0;
     }
     let mut bloqueos = Vec::new();
     super::hook::recolectar_bloqueos(&comando, 0, &mut bloqueos, cwd.as_deref().map(Path::new));
     let Some(b) = bloqueos.first() else {
-        println!("{{}}");
+        println!("{}", respuesta(None, &estado.modo));
         return 0;
     };
     if estado.modo == "bloqueo" {
         super::registrar_bloqueo(&b.motivo, &b.sugerencia);
-        let reason = format!("guardia: {}. Usa: {} (o SENTINELA_PASAR=1 fuera de inline)", b.motivo, b.sugerencia);
-        println!("{}", serde_json::json!({"decision": "deny", "reason": reason}));
+        println!("{}", respuesta(Some(b), "bloqueo"));
     } else {
         eprintln!("guardia: aviso: {}. Usa: {}", b.motivo, b.sugerencia);
-        println!("{{}}");
+        println!("{}", respuesta(Some(b), &estado.modo));
     }
     0
+}
+
+/// SG-177: Antigravity exige `{"decision":"allow"}` explícito; `{}` deniega.
+pub(super) fn respuesta(bloqueo: Option<&super::Bloqueo>, modo: &str) -> String {
+    match bloqueo {
+        None => r#"{"decision":"allow"}"#.to_owned(),
+        Some(b) if modo == "bloqueo" => {
+            let reason = format!("guardia: {}. Usa: {} (o SENTINELA_PASAR=1 fuera de inline)", b.motivo, b.sugerencia);
+            serde_json::json!({"decision": "deny", "reason": reason}).to_string()
+        }
+        Some(_) => r#"{"decision":"allow"}"#.to_owned(),
+    }
 }
 
 fn ruta_hooks() -> Option<PathBuf> {

@@ -549,3 +549,15 @@ fn sg170_hook_antigravity_extrae_comando_e_instala() {
     assert_eq!(v.pointer("/sentinela-guardia/PreToolUse/0/hooks/0/command").and_then(|x| x.as_str()), Some("sentinela guardia hook-antigravity"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn sg177_hook_antigravity_responde_allow_y_deny() {
+    let permitir: serde_json::Value = serde_json::from_str(&super::antigravity::respuesta(None, "bloqueo")).unwrap_or_default();
+    assert_eq!(permitir.get("decision").and_then(|x| x.as_str()), Some("allow"));
+    let bloqueo = super::Bloqueo { motivo: "prueba".to_owned(), sugerencia: "sentinela run".to_owned() };
+    let denegar: serde_json::Value = serde_json::from_str(&super::antigravity::respuesta(Some(&bloqueo), "bloqueo")).unwrap_or_default();
+    assert_eq!(denegar.get("decision").and_then(|x| x.as_str()), Some("deny"));
+    assert!(denegar.get("reason").and_then(|x| x.as_str()).is_some_and(|r| r.contains("prueba")));
+    let aviso: serde_json::Value = serde_json::from_str(&super::antigravity::respuesta(Some(&bloqueo), "aviso")).unwrap_or_default();
+    assert_eq!(aviso.get("decision").and_then(|x| x.as_str()), Some("allow"));
+}
