@@ -136,6 +136,17 @@ fn comprobar_snapshot(dir: &Path, hoy: i64) -> Option<Comprobacion> {
 
 /// G3/K5: `sentinela ruta [proyecto] [--vivo]` — orden de motores, saldo/capacidad y enrutado.
 pub fn ruta(proyecto: Option<&str>, vivo: bool) -> i32 {
+    let id = proyecto.map(str::to_owned).unwrap_or_else(|| {
+        std::env::current_dir().ok()
+            .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "proyecto".into())
+    });
+    if !crate::config::ruta_config().is_file() {
+        println!("proyecto: {id}");
+        println!("motores: sin config.toml (perfil público): solo análisis local; sin taller 66 ni pool");
+        println!("enrutado: check|clippy|test -> local | check|test|close -> local | release/--ignored -> local | xwin -> local | app/build-exe -> local | deploy -> local | saldos -> uso --motores|ruta --vivo");
+        return 0;
+    }
     let ajustes = match crate::config::ajustes() {
         Ok(a) => a,
         Err(e) => { eprintln!("sentinela ruta: {e}"); return 2; }
@@ -146,11 +157,6 @@ pub fn ruta(proyecto: Option<&str>, vivo: bool) -> i32 {
     };
     let ov = &taller.overflow;
     if vivo { crate::overflow::creditos::refrescar_vivo(&ajustes, &ov.trabajadores); }
-    let id = proyecto.map(str::to_owned).unwrap_or_else(|| {
-        std::env::current_dir().ok()
-            .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
-            .unwrap_or_else(|| "proyecto".into())
-    });
     let con_bd = taller.proyectos.get(&id).and_then(|p| p.basedatos.as_ref()).is_some();
     let lr = &taller.local_ram;
     let sesion = crate::ram::sesion_activa(lr);
