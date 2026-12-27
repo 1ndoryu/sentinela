@@ -165,7 +165,8 @@ def main():
         if encontrado:
             semgrep = Path(encontrado)
     if semgrep and semgrep.exists():
-        sm = medir([str(semgrep), "scan", "--json", "--config", "auto", str(trabajo)], raiz)
+        comando_semgrep = [str(semgrep)] if semgrep.suffix.lower() != ".py" else [sys.executable, str(semgrep)]
+        sm = medir([*comando_semgrep, "scan", "--json", "--config", "auto", str(trabajo)], raiz)
         resultados["C1_semgrep"] = {k: sm[k] for k in ("ms", "rc", "bytes")}
         resultados["C3_semgrep_bytes"] = sm["bytes"]
         try:
