@@ -21,6 +21,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::ciclo::estado_arranque::modo_activo;
 use crate::contexto::Contexto;
 use crate::ficha::{Ficha, Modo, Registro};
 use crate::{procesos, sondas, transporte};
@@ -90,11 +91,19 @@ fn activas<'a>(registro: &'a Registro, ignorados: &BTreeSet<String>) -> Vec<&'a 
     registro.proyectos.iter().filter(|f| !f.sin_escanear && !ignorados.contains(&f.id)).collect()
 }
 
-/// Reclamos del registro por puerto y máquina, en el modo efectivo de cada ficha.
-fn reclamos(registro: &Registro, host: &str, ignorados: &BTreeSet<String>) -> BTreeMap<(String, u16), BTreeSet<String>> {
+/// Reclamos del registro por puerto y máquina, en el modo activo de cada ficha.
+///
+/// SG-186: un túnel dev vivo manda aunque la ficha declare `build` (igual que `status` con
+/// `modo_activo`); si no, `puertos` marcaba como ajeno el túnel dev de `WANDORI-OS`.
+fn reclamos(
+    registro: &Registro,
+    host: &str,
+    ignorados: &BTreeSet<String>,
+    vivos: &[procesos::Proceso],
+) -> BTreeMap<(String, u16), BTreeSet<String>> {
     let mut mapa: BTreeMap<(String, u16), BTreeSet<String>> = BTreeMap::new();
     for ficha in activas(registro, ignorados) {
-        let modo = ficha.modo_efectivo(None);
+        let modo = modo_activo(ficha, vivos, host);
         for p in ficha.puertos_remotos(modo) {
             mapa.entry((host.to_owned(), p)).or_default().insert(ficha.id.clone());
         }
@@ -205,19 +214,26 @@ fn deriva_de_ficha(ficha: &Ficha, raiz: &Path, declarados: &BTreeSet<u16>, recla
 }
 
 /// Un túnel del taller vivo: `ssh` hacia el host con al menos un `-L`.
-fn es_tunel_del_taller(ctx: &Contexto, ficha: &Ficha, p: &procesos::Proceso) -> bool {
-    let pares = ficha.pares_tunel(ficha.modo_efectivo(None));
-    !pares.is_empty() && procesos::es_tunel(p, &ctx.ajustes.host, &pares)
+fn es_tunel_del_taller(
+    ficha: &Ficha,
+    p: &procesos::Proceso,
+    vivos: &[procesos::Proceso],
+    host: &str,
+) -> bool {
+    let pares = ficha.pares_tunel(modo_activo(ficha, vivos, host));
+    !pares.is_empty() && procesos::es_tunel(p, host, &pares)
 }
 
 /// Levanta el mapa completo. Ninguna máquina caída impide ver la otra: se anota y se sigue.
 pub fn revisar(ctx: &Contexto) -> Informe {
     let mut informe = Informe::default();
     let ignorados = crate::gestion::proyectos::ids_ignorados();
-    let mapa = reclamos(&ctx.registro, &ctx.ajustes.host, &ignorados);
+    let vivos = procesos::ssh_vivos();
+    let mapa = reclamos(&ctx.registro, &ctx.ajustes.host, &ignorados, &vivos);
     informe.colisiones = colisiones(&mapa);
     for ficha in activas(&ctx.registro, &ignorados) {
-        for p in protegidos_de(ficha, ficha.modo_efectivo(None)) {
+        let modo = modo_activo(ficha, &vivos, &ctx.ajustes.host);
+        for p in protegidos_de(ficha, modo) {
             informe.errores.push(format!("{}: declara el puerto protegido {p}; no se reenvía ni se le cede", ficha.id));
         }
     }
@@ -225,7 +241,7 @@ pub fn revisar(ctx: &Contexto) -> Informe {
     // Deriva de `.env`: el árbol editable vive en el portátil, donde está el `.env`.
     let mut reclamo: BTreeMap<u16, Vec<String>> = BTreeMap::new();
     for ficha in activas(&ctx.registro, &ignorados) {
-        let modo = ficha.modo_efectivo(None);
+        let modo = modo_activo(ficha, &vivos, &ctx.ajustes.host);
         let mut declarados: BTreeSet<u16> = ficha.puertos_remotos(modo).into_iter().collect();
         declarados.extend(ficha.puertos_locales(modo));
         for p in &declarados { reclamo.entry(*p).or_default().push(ficha.id.clone()); }
@@ -251,8 +267,10 @@ pub fn revisar(ctx: &Contexto) -> Informe {
     // Qué proceso es túnel de qué ficha, por PID: un `ssh` con exactamente los reenvíos de su modo.
     let mut tunel_por_pid: BTreeMap<u32, String> = BTreeMap::new();
     for ficha in activas(&ctx.registro, &ignorados) {
-        for p in &procesos::ssh_vivos() {
-            if es_tunel_del_taller(ctx, ficha, p) { tunel_por_pid.insert(p.pid, ficha.id.clone()); }
+        for p in &vivos {
+            if es_tunel_del_taller(ficha, p, &vivos, &ctx.ajustes.host) {
+                tunel_por_pid.insert(p.pid, ficha.id.clone());
+            }
         }
     }
     let escuchas = ocupantes_laptop(&procesos::netstat());
@@ -425,5 +443,41 @@ mod pruebas {
         let Some(con_env) = serde_json::from_str::<Ficha>(r#"{"id":"app","ruta":"app","env":{"PORT":"3110"}}"#).ok() else { return; };
         assert!(deriva_de_ficha(&con_env, &dir, &BTreeSet::from([3110]), &reclamo).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn ficha_wandori_build() -> Ficha {
+        serde_json::from_str(r#"{"id":"WANDORI-OS","modo":"build","puertos":[3104,3177],"puertosLocales":[13104,15177],"puertosRemotos":[3104,3177],"build":{"puertos":[3104],"puertosLocales":[13104]}}"#)
+            .expect("ficha WANDORI-OS")
+    }
+
+    fn tunel_wandori_dev() -> procesos::Proceso {
+        procesos::Proceso {
+            pid: 24580,
+            imagen: "ssh.exe".into(),
+            orden: "ssh -N -L 127.0.0.1:13104:127.0.0.1:3104 -L 127.0.0.1:15177:127.0.0.1:3177 dev66".into(),
+        }
+    }
+
+    #[test]
+    fn sg186_puertos_reconoce_tunel_dev_aunque_la_ficha_declare_build() {
+        let ficha = ficha_wandori_build();
+        let p = tunel_wandori_dev();
+        let vivos = vec![p.clone()];
+        assert_eq!(modo_activo(&ficha, &vivos, "dev66"), Modo::Dev);
+        assert!(es_tunel_del_taller(&ficha, &p, &vivos, "dev66"));
+        assert!(!es_tunel_del_taller(&ficha, &p, &[], "dev66"));
+    }
+
+    #[test]
+    fn sg186_reclamos_usa_el_modo_activo() {
+        let registro = Registro { proyectos: vec![ficha_wandori_build()] };
+        let p = tunel_wandori_dev();
+        let con_dev = reclamos(&registro, "dev66", &BTreeSet::new(), &[p]);
+        assert!(con_dev.get(&("laptop".to_owned(), 15177)).is_some_and(|ids| ids.contains("WANDORI-OS")));
+        assert!(con_dev.get(&("dev66".to_owned(), 3177)).is_some_and(|ids| ids.contains("WANDORI-OS")));
+        let sin_dev = reclamos(&registro, "dev66", &BTreeSet::new(), &[]);
+        assert!(!sin_dev.contains_key(&("laptop".to_owned(), 15177)));
+        assert!(sin_dev.get(&("laptop".to_owned(), 13104)).is_some_and(|ids| ids.contains("WANDORI-OS")));
+        assert!(sin_dev.get(&("dev66".to_owned(), 3104)).is_some_and(|ids| ids.contains("WANDORI-OS")));
     }
 }
