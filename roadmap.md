@@ -73,6 +73,7 @@
 ## Pendientes
 
 - [ ] `SG-176` — **Añadir soporte explícito a Kaggle GPU solo para entrenamientos y lotes largos estables.** Subcomando manual `sentinela kaggle doctor|push|status|output` en capa `[taller]` opt-in usando `~/.kaggle/access_token` (nunca en la cascada automática de `sentinela cargo`/`test`), registro en `motores.log` y nota clara en `AGENTS*.md`/`sentinela ruta`/`--help` para que los agentes lo elijan a mano en entrenamientos ML o corridas largas desatendidas (9–12 h sin cortes). Criterio de hecho: `canario-v1` (taller + perfil público) en verde y prueba real `push → status → output` con SHA-256 verificado. · prioridad: media · urgencia: normal · plan: `Agente/planes/plan-soporte-kaggle-gpu-2026-12-26.md`
+- [ ] `SG-185` — **Corregir el alcance `completo` que imponen los `scripts/ml/*.py` en proyectos con Python (fricción de `sentinela close`).** En `replica-sonido`, tocar `scripts/ml/*.py` hace que `sentinela close` exija `clippy + suite-completa + tsc` aunque el cambio sea de un script; `V1` y `V3` quedaron cerradas en código pero sin `sentinela close` por ese sello. Hecho cuando el alcance distinga scripts de herramientas de código de producto y `sentinela close` no pida suite completa por un `.py` aislado. · prioridad: media · urgencia: normal
 
 ## Bloqueos
 
