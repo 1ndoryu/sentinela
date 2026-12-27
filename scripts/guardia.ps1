@@ -8,7 +8,8 @@ if (-not $global:_sentinelaBin) { return }
 
 $global:_sentinelaReales = @{}
 $global:_sentinelaLista = @(
-  'cargo','rustc','npm','npx','pnpm','yarn','bun','deno','vitest','tsc','eslint','vite',
+  'cargo','rustc','python','python3','py','pip','pip3','uv','poetry','conda','mamba',
+  'npm','npx','pnpm','yarn','bun','deno','vitest','tsc','eslint','vite',
   'ssh','scp','sftp','colab','freestyle','docker','docker-compose','podman','pkill','taskkill','pytest','cmake','msbuild'
 )
 foreach ($_sntNombre in $global:_sentinelaLista) {
