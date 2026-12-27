@@ -68,9 +68,11 @@ fn git_destructivo_se_bloquea_con_alternativa() {
     let c = |v: &[&str]| clasificar(&vec_tokens(v));
     for malo in [
         vec!["git", "push", "--force"], vec!["git", "push", "-f"], vec!["git", "push", "--force-with-lease"],
-        vec!["git", "reset", "--hard"], vec!["git", "clean", "-fd"], vec!["git", "add", "."],
+        vec!["git", "reset", "--hard"], vec!["git", "clean", "-fd"], vec!["git", "clean", "-f"],
+        vec!["git", "clean", "--force"], vec!["git", "add", "."],
         vec!["git", "add", "-A"], vec!["git", "push", "--no-verify"], vec!["git", "commit", "--no-verify", "-m", "x"],
         vec!["git", "add", "-u"], vec!["git", "restore", "."], vec!["git", "stash"], vec!["git", "branch", "-D", "x"],
+        vec!["git", "branch", "--delete", "--force", "x"],
     ] {
         assert!(c(&malo).is_some(), "{malo:?}");
     }
@@ -339,6 +341,37 @@ fn sg83_payload_run_colab_permite_npm_ci() {
     assert!(es_colab);
 }
 
+
+#[test]
+fn v39_guardia_bloquea_borrado_critico_windows() {
+    let perfil = format!("C:{}Users{}persona", '\\', '\\');
+    let proyecto = format!("{perfil}{}project", '\\');
+    let c = |v: &[&str]| clasificar(&vec_tokens(v));
+    for malo in [
+        vec!["rm", "-rf", "C:\\"],
+        vec!["rm", "-rf", "C:\\Windows"],
+        vec!["rm", "-rf", "C:\\Users\\"],
+        vec!["Remove-Item", "-Recurse", "-Force", "C:\\"],
+        vec!["rd", "/s", "/q", "C:\\"],
+        vec!["cmd", "/c", "rd", "/s", "/q", "C:\\"],
+    ] {
+        assert!(c(&malo).is_some(), "{malo:?}");
+    }
+    for bueno in [
+        vec!["rm", "-rf", "C:\\Windows\\Temp\\foo"],
+        vec!["Remove-Item", "-Recurse", "-Force", "C:\\Windows\\Temp\\foo"],
+        vec!["rd", "/s", "/q", "C:\\Windows\\Temp\\foo"],
+        vec!["Remove-Item", "C:\\Windows"],
+    ] {
+        assert!(c(&bueno).is_none(), "{bueno:?}");
+    }
+    assert!(c(&["rm", "-rf", perfil.as_str()]).is_some());
+    assert!(c(&["Remove-Item", "-Recurse", "-Force", perfil.as_str()]).is_some());
+    assert!(c(&["rd", "/s", "/q", perfil.as_str()]).is_some());
+    assert!(c(&["rm", "-rf", proyecto.as_str()]).is_none());
+    assert!(c(&["Remove-Item", "-Recurse", "-Force", proyecto.as_str()]).is_none());
+    assert!(c(&["rd", "/s", "/q", proyecto.as_str()]).is_none());
+}
 
 #[test]
 fn sg85_run_bloquea_find_curl_sh_y_rutas_sensibles() {
