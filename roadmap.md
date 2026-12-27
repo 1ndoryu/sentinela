@@ -37,9 +37,9 @@
 
 ## Siguiente bloque
 
-- **V26 cerrada (`SG-177`):** `hook-antigravity` responde `{"decision":"allow"}` explícito en las ramas de permiso; test `sg177_hook_antigravity_responde_allow_y_deny`; `self-install` `52030550652` (125 s, sha `a1eb8363…`); `sentinela close` OK.
-- **Obligatorio en `V27` — Hito de contraste (vencido desde `V9`, hace 15 vueltas):** correr `bench-v1` + `bench-competidores` (`C1..C4` completando `oxlint`/`biome`/`opengrep`/`CC Safety Net` + `C5` A/B ON/OFF en `glory-harness` sobre `bench-v2` tras sincronizar `vendor/sentinela-core`), `auditar-flujo-taller` post-`V22`, muestreo real de AI slop y actualizar §3 de la bitácora.
-- **Después del hito (`V28+`):** `SG-171` (residual operativo), `SG-176` (Kaggle GPU manual) y resto de `P2`/`P5` (adaptador CLI/hooks universal para harnesses externos).
+- **V27 cerrada (hito de contraste, medición base):** `bench-v1` `L1 22,7 ms`, `L2 58,7 ms`, `L3 vivo 6388,4 ms`/`caché 2869,1 ms`, `L4 197,9 ms`, `L5 292,7 ms`, `L6 2222,5 ms`; `bench-competidores` `C1 48,7 ms` vs `ast-grep 23,8`/`ruff 32,5`, `C2 8` vs `5`/`1`, `C3 2499 B` vs `8029`/`794`, `C4 19,4 ms`; `check --all` OK, `docs-sync` OK, `doctor 21/0`; faltan `oxlint`/`biome`/`opengrep`/`CC Safety Net`, `C5` A/B y auditoría de flujo completa.
+- **V28 — completar hito de contraste:** instalar/medir competidores ausentes, correr `auditar-flujo-taller` post-`V22`, muestreo de AI slop y `C5` A/B en `glory-harness` sobre `bench-v2` (sincronizando `vendor/sentinela-core`).
+- **Después (`V29+`):** `SG-171` (residual operativo), `SG-176` (Kaggle GPU manual) y resto de `P2`/`P5` (adaptador CLI/hooks universal para harnesses externos).
 
 ## Pendientes
 
