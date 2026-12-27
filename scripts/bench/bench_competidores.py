@@ -14,7 +14,7 @@ from pathlib import Path
 
 def correr(comando, cwd, env=None, timeout=120):
     inicio = time.perf_counter()
-    proceso = subprocess.run(comando, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
+    proceso = subprocess.run(comando, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     ms = (time.perf_counter() - inicio) * 1000
     return {"ms": round(ms, 1), "rc": proceso.returncode, "bytes": len(proceso.stdout.encode("utf-8")), "stdout": proceso.stdout, "stderr": proceso.stderr}
 
@@ -34,6 +34,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bin", default="sentinela")
     parser.add_argument("--tools", default="C:/tmp/bench-tools/bin")
+    parser.add_argument("--node-tools", default="C:/tmp/bench-tools")
     parser.add_argument("--ruff", default="C:/tmp/bench-tools-ruff/bin/ruff.exe")
     parser.add_argument("--raiz", default=str(Path(__file__).resolve().parents[2]))
     parser.add_argument("--out")
@@ -42,6 +43,7 @@ def main():
     corpus = raiz / "scripts" / "bench" / "fixtures" / "corpus"
     reglas = raiz / "scripts" / "bench" / "fixtures" / "sg-rules.yml"
     tools = Path(args.tools)
+    node_tools = Path(args.node_tools)
     temp = Path(tempfile.mkdtemp(prefix="sentinela-bench-"))
     shutil.copytree(corpus, temp / "corpus")
     trabajo = temp / "corpus"
@@ -80,7 +82,29 @@ def main():
             resultados["C2_ruff_hallazgos"] = None
     else:
         resultados["C1_ruff"] = {"ausente": str(ruff)}
-    for nombre in ("oxlint", "biome", "opengrep", "semgrep"):
+    oxlint = node_tools / "node_modules" / ".bin" / "oxlint.cmd"
+    if oxlint.exists():
+        ox = medir([str(oxlint), "--format", "json", str(trabajo)], raiz)
+        resultados["C1_oxlint"] = {k: ox[k] for k in ("ms", "rc", "bytes")}
+        resultados["C3_oxlint_bytes"] = ox["bytes"]
+        try:
+            resultados["C2_oxlint_hallazgos"] = len(json.loads(ox["stdout"]).get("diagnostics", []))
+        except (ValueError, json.JSONDecodeError):
+            resultados["C2_oxlint_hallazgos"] = None
+    else:
+        resultados["C1_oxlint"] = {"ausente": str(oxlint)}
+    biome = node_tools / "node_modules" / ".bin" / "biome.cmd"
+    if biome.exists():
+        bi = medir([str(biome), "check", "--reporter=json", str(trabajo)], raiz)
+        resultados["C1_biome"] = {k: bi[k] for k in ("ms", "rc", "bytes")}
+        resultados["C3_biome_bytes"] = bi["bytes"]
+        try:
+            resultados["C2_biome_hallazgos"] = len(json.loads(bi["stdout"]).get("diagnostics", []))
+        except (ValueError, json.JSONDecodeError):
+            resultados["C2_biome_hallazgos"] = None
+    else:
+        resultados["C1_biome"] = {"ausente": str(biome)}
+    for nombre in ("opengrep", "semgrep"):
         resultados[f"C1_{nombre}"] = {"ausente": nombre}
     guardia = medir([args.bin, "guardia", "comprobar", "cargo build"], raiz, repeticiones=10)
     resultados["C4_guardia"] = {"ms": guardia["ms"], "rc": guardia["rc"], "bytes": guardia["bytes"]}
