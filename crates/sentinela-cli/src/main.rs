@@ -10,7 +10,7 @@ mod cli;
 use clap::Parser;
 use cli::{Cli, Comando, HookComando};
 #[cfg(feature = "taller")]
-use cli::{ColabComando, ConfigComando, RamComando, TallerComando};
+use cli::{ColabComando, ConfigComando, KaggleAccion, RamComando, TallerComando};
 
 mod alcance;
 mod check;
@@ -114,6 +114,9 @@ fn comando_taller(comando: Comando) -> i32 {
             let accion = match accion { ColabComando::Up => "up", ColabComando::Status => "status", ColabComando::Stop => "stop", ColabComando::Limpiar => "limpiar" };
             sentinela_taller::overflow::colab::ejecutar_cli(accion)
         }
+        Comando::Kaggle(accion) => match accion {
+            KaggleAccion::Doctor => sentinela_taller::gestion::kaggle::doctor(),
+        },
         Comando::Alta { objetivo, area, aplicar } => {
             uno(sentinela_taller::proyectos::alta(objetivo.as_deref(), area.as_deref(), aplicar))
         }

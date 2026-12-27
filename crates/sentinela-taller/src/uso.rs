@@ -152,6 +152,7 @@ fn ejecutar_motores(horas: Option<u64>) -> i32 {
             println!("  {dur:>4}s  {proy:<18} {m:<12} {cmd}");
         }
     }
+    println!("\n{}", crate::gestion::kaggle::linea_uso());
     println!("\n{}", crate::overflow::creditos::linea_pool_desde_config());
     0
 }

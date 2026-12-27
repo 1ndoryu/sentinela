@@ -9,5 +9,6 @@ pub mod diagnostico;
 pub(crate) mod diagnostico_cache;
 pub(crate) mod diagnostico_colab;
 pub(crate) mod diagnostico_config;
+pub mod kaggle;
 pub mod pool;
 pub mod proyectos;

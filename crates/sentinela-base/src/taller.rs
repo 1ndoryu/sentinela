@@ -60,6 +60,28 @@ pub struct Taller {
     pub cm_heavy: CmHeavyCfg,
     /// SG-98: umbrales del vigia de Colab ([colab_vigia]); None = defecto (2700/1200/600).
     pub colab_vigia: ColabVigiaCfg,
+    /// SG-176: Kaggle GPU manual (entrenamientos y lotes largos); nunca en cascada automática.
+    pub kaggle: KaggleCfg,
+}
+
+/// `[kaggle]` de la config: motor manual opt-in; sin tabla queda inactivo.
+#[derive(Debug, Clone)]
+pub struct KaggleCfg {
+    pub activo: bool,
+    pub slug_prefijo: String,
+    pub gpu_por_defecto: bool,
+    pub token_path: String,
+}
+
+impl Default for KaggleCfg {
+    fn default() -> Self {
+        Self {
+            activo: false,
+            slug_prefijo: "sentinela".to_owned(),
+            gpu_por_defecto: true,
+            token_path: "~/.kaggle/access_token".to_owned(),
+        }
+    }
 }
 
 /// SG-98: [cm_heavy] de la config, tal cual (sin rellenar: el motor aplica su defecto).
@@ -140,6 +162,16 @@ struct Crudo {
     cm_heavy: CrudoCmHeavy,
     #[serde(default, rename = "colab_vigia")]
     colab_vigia: CrudoColabVigia,
+    #[serde(default)]
+    kaggle: Option<CrudoKaggle>,
+}
+
+#[derive(Deserialize, Default)]
+struct CrudoKaggle {
+    activo: Option<bool>,
+    slug_prefijo: Option<String>,
+    gpu_por_defecto: Option<bool>,
+    token_path: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -295,6 +327,18 @@ fn local_ram_desde(c: CrudoLocalRam) -> LocalRamCfg {
     }
 }
 
+/// `[kaggle]` crudo -> tipado: sin tabla queda inactivo; con tabla, activo salvo `activo = false`.
+fn kaggle_cfg_desde(c: Option<CrudoKaggle>) -> KaggleCfg {
+    let d = KaggleCfg::default();
+    let Some(c) = c else { return d; };
+    KaggleCfg {
+        activo: c.activo.unwrap_or(true),
+        slug_prefijo: c.slug_prefijo.unwrap_or(d.slug_prefijo),
+        gpu_por_defecto: c.gpu_por_defecto.unwrap_or(d.gpu_por_defecto),
+        token_path: c.token_path.unwrap_or(d.token_path),
+    }
+}
+
 /// Parsea el texto de la config. Puro: las pruebas no necesitan archivos.
 pub fn desde_texto(texto: &str, ajustes: &Ajustes) -> anyhow::Result<Taller> {
     let crudo: Crudo = toml::from_str(texto)?;
@@ -321,6 +365,7 @@ pub fn desde_texto(texto: &str, ajustes: &Ajustes) -> anyhow::Result<Taller> {
         local_ram: local_ram_desde(crudo.local_ram),
         cm_heavy: CmHeavyCfg { techo_pct: crudo.cm_heavy.techo_pct, libre_mb: crudo.cm_heavy.libre_mb, suelo_mb: crudo.cm_heavy.suelo_mb },
         colab_vigia: ColabVigiaCfg { inactividad_s: crudo.colab_vigia.inactividad_s, secundaria_s: crudo.colab_vigia.secundaria_s, auditoria_s: crudo.colab_vigia.auditoria_s },
+        kaggle: kaggle_cfg_desde(crudo.kaggle),
     })
 }
 
@@ -407,6 +452,26 @@ activo = true
         assert_eq!(t2.local_ram.min_libre_gb, 8);
         assert_eq!(t2.local_ram.letra, "S:");
         assert_eq!(t2.local_ram.min_disco_gb, 2);
+    }
+
+    #[test]
+    fn sg176_kaggle_nace_inactivo_sin_tabla() {
+        let Ok(t) = desde_texto("[taller]\nhost = \"dev66\"\n", &ajustes()) else { return };
+        assert!(!t.kaggle.activo);
+        assert_eq!(t.kaggle.slug_prefijo, "sentinela");
+        assert!(t.kaggle.gpu_por_defecto);
+        assert_eq!(t.kaggle.token_path, "~/.kaggle/access_token");
+    }
+
+    #[test]
+    fn sg176_kaggle_se_activa_con_la_tabla() {
+        let Ok(t) = desde_texto("[kaggle]\nslug_prefijo = \"pulso\"\ngpu_por_defecto = false\ntoken_path = \"C:/tmp/token\"\n", &ajustes()) else { return };
+        assert!(t.kaggle.activo);
+        assert_eq!(t.kaggle.slug_prefijo, "pulso");
+        assert!(!t.kaggle.gpu_por_defecto);
+        assert_eq!(t.kaggle.token_path, "C:/tmp/token");
+        let Ok(t2) = desde_texto("[kaggle]\nactivo = false\n", &ajustes()) else { return };
+        assert!(!t2.kaggle.activo);
     }
 
     #[test]

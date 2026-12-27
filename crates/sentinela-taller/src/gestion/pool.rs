@@ -188,6 +188,7 @@ pub fn ruta(proyecto: Option<&str>, vivo: bool) -> i32 {
         let cd_txt = crate::overflow::estado::cooldown_restante_s(&w.id).map(|r| format!(" | cooldown {r}s")).unwrap_or_default();
         println!("  {}. {:<10}: {res}{slot_txt}{ultimo_txt}{cd_txt} | para {}", idx + 3, w.id, rol_de(&w.tipo));
     }
+    println!("  +. {}", super::kaggle::linea_ruta(&taller.kaggle));
     println!("  +. Sengi CI  : runner GitHub Actions | para .exe (`build-exe.yml`) y deploy (`coolify-manager`)");
     let motor_check = if local_ok { format!("{} local", lr.letra) } else if ov.activo && !con_bd { format!("66 -> overflow ({primero_ov})") } else { "66".into() };
     println!("enrutado: cargo check|clippy|test -> {motor_check} | check|test|close -> 66 | release/--ignored -> {primero_ov}->Freestyle->Instabox->66 | xwin -> {primero_ov}->66 | app/build-exe -> Sengi | deploy -> Sengi+GHCR | saldos -> uso --motores|ruta --vivo");

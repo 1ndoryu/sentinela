@@ -86,7 +86,7 @@
 - **V74 cerrada (`SG-187` F4 parcial: documentación de cuota/disco/restauración, `guardia-y-anti-slop`):** `README.md` añade «Cuota de pesados locales y protección de disco»; `config/config.global.ejemplo.toml` documenta el guard de disco duro; `crates/sentinela-cli/src/cli.rs` actualiza el doc de `Guardia` para `--help`; `AGENTS.md` y `~/.agents/skills/sentinela/SKILL.md` actualizan guardia, cuota/disco y restauración/desinstalación; `sentinela check` OK; `sentinela test --completa --motivo "cierre V74"` OK (suite completa 42 s, 105 pruebas en `sentinela-base`); `sentinela close --tarea V74` OK (3 archivos, completo `f14933462a08`, sello `69aecaf0`); `self-install` `52173980194` (85 s, sha256 verificado); `sentinela guardia --help` muestra la nota; `cargo build` → 75 y `cargo --version` → 0. Faltan prueba en vivo con `R:` montado, canario-v1 y cierre formal de `SG-187`.
 - **V75 cerrada (`SG-187` F4 parcial: canario-v1 local y público, `guardia-y-anti-slop`):** informe `Agente/documentacion/auditorias/canario-sg187-2026-12-27.md`; batería `guardia comprobar` 8/8; `doctor` 23 ok/0 fallos; `ruta` con `R:` no montado (~1 GB libre, guarda 4.0 GB, montar exige 5 GB); `config doctor` OK; `problemas` OK con `[git-docs] 3`; perfil público cero-config OK (`check` 0, `reglas` 0, `guardia comprobar -- git reset --hard` 75); `sentinela cargo test sg187` agotó timeout de herramienta dos veces (301 s y 181 s) sin salida con cola libre; `sentinela check` OK (docs); `sentinela privacidad --todo` OK; `sentinela close --tarea V75` OK (2 archivos, completo `f14933462a08`, sello `69aecaf0`); `self-install` no aplica (solo docs). `SG-187` sigue abierta por `R:` no montado y cierre formal.
 - **SG-187 cerrada (V76, `guardia-y-anti-slop`):** F0–F4 completas con excepción documentada; inventario (V69), cuota configurable (V70), guard de disco hardcodeado e integración local/Python (V71–V72), restauración de Rust/Python y verificación del bloqueo (V73), documentación/`--help`/config/AGENTS/skill (V74), canario local y público (V75), cierre formal y archivo del plan (V76); la prueba en vivo de primer pesado permitido queda como excepción por `R:` no montado (~1 GB de RAM libre < 5 GB) y cubierta por pruebas unitarias con `EntornoDisco` inyectado; plan archivado en `Agente/planes/completados/plan-limite-pesados-locales-y-restauracion-2026-12-27.md`.
-- **Después (`V77+`):** `SG-176` sigue bloqueado por plan de otra sesión; `SG-186` cerrada en V68 (F0–F4; plan archivado en `Agente/planes/completados/plan-capy-guardia-y-huerfanos-2026-12-27.md`); `SG-187` cerrada en V76 (F0–F4 con excepción documentada; plan archivado en `Agente/planes/completados/plan-limite-pesados-locales-y-restauracion-2026-12-27.md`). Sin otros candidatos desbloqueados en el roadmap; siguiente vuelta a la espera de desbloqueo de `SG-176` o de nuevo alcance.
+- **Después (`V77+`):** `SG-176` absorbido (plan commiteado en `3a3a058`) y en ejecución desde V77; `SG-186` cerrada en V68 (F0–F4; plan archivado en `Agente/planes/completados/plan-capy-guardia-y-huerfanos-2026-12-27.md`); `SG-187` cerrada en V76 (F0–F4 con excepción documentada; plan archivado en `Agente/planes/completados/plan-limite-pesados-locales-y-restauracion-2026-12-27.md`).
 
 ## Pendientes
 
@@ -94,10 +94,7 @@
 
 ## Bloqueos
 
-- `SG-175` — Bug externo de Capy en operaciones `execution: background` (reporte demorado decenas de minutos aunque el comando termine en segundos, visto 2026-12-26); mitigación local ya aplicada en `AGENTS.md` §0 (primer plano con timeout acotado). Desbloqueo: corrección en Capy.
-- La VPS 89 está fuera de servicio desde el 2026-12-14; no se reabre sin decisión de la usuaria.
-- `SG-142` P2 (ensamblar el build web en remoto) pendiente de decisión de la usuaria; el commit `a70f070` de `plugin-base` sigue local por WIP ajeno.
-- `SG-130` residual P3: quedan WANDORI-OS, PROYECTO TASKS, templates glory y perfiles/duplicados; desbloqueo por cada sesión dueña.
+- Sin bloqueos activos. (Descartados por indicación de Wan el 2026-12-27: `SG-175`, `SG-142` P2, `SG-130` residual y VPS 89; no se retoman salvo nuevo alcance.)
 
 ## Planes activos
 

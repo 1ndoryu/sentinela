@@ -243,6 +243,10 @@ pub enum Comando {
     #[command(subcommand)]
     #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Ram(RamComando),
+    /// Kaggle GPU manual para entrenamientos y lotes largos (nunca en cascada automática; SG-176).
+    #[command(subcommand)]
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
+    Kaggle(KaggleAccion),
     /// Sesion Colab Pro CPU High-RAM en dev66: `colab up|status|stop|limpiar` (SG-23/K3, SG-41).
     #[command(
         subcommand,
@@ -543,6 +547,12 @@ pub enum Comando {
     #[command(subcommand)]
     #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Taller(TallerComando),
+}
+
+#[derive(Subcommand)]
+pub enum KaggleAccion {
+    /// Comprueba token, permisos y usuario de Kaggle (nunca imprime el token).
+    Doctor,
 }
 
 #[derive(Subcommand)]

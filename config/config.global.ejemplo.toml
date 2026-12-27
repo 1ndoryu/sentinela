@@ -40,6 +40,14 @@ tamano_gb = 3
 letra = "R:"
 min_disco_gb = 1
 
+# Kaggle GPU manual (SG-176): solo entrenamientos ML/IA y lotes largos; nunca en cascada.
+# Sin esta tabla Kaggle queda inactivo. El token se lee de token_path (nunca se imprime).
+# [kaggle]
+# activo = true
+# slug_prefijo = "sentinela"
+# gpu_por_defecto = true
+# token_path = "~/.kaggle/access_token"
+
 
 # Trabajadores efímeros de overflow (SG-23): cuando la 66 esta ocupada, sentinela cargo
 # desborda check/clippy/test con filtro a una caja Clase A. Sin secretos aqui (la config se

@@ -42,6 +42,11 @@ pub fn doctor(json: bool, vivo: bool) -> i32 {
     lista.push(comprobar_fichas());
     lista.push(comprobar_huerfanos());
     lista.push(comprobar_ram_local());
+    if let Some(ajustes) = &ajustes {
+        if let Ok(taller) = crate::taller::leer(ajustes) {
+            lista.push(super::kaggle::comprobar(&taller.kaggle));
+        }
+    }
     let host = ajustes.as_ref().map(|a| a.host.clone()).unwrap_or_default();
     lista.push(comprobar_tuneles(&host));
     lista.push(comprobar_mutagen_sesiones());

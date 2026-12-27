@@ -130,7 +130,7 @@ pub fn umbrales_disco() -> UmbralesDisco {
 
 /// Claves de primer nivel que `sentinela` entiende en `config.toml`.
 pub const CLAVES_RAIZ: &[&str] = &[
-    "analisis", "taller", "disco", "guardia", "proyectos", "proyectos_ignorados", "plugins",
+    "analisis", "taller", "disco", "guardia", "kaggle", "proyectos", "proyectos_ignorados", "plugins",
     // Lo que añade `config migrar --aplicar` con la config privada completa.
     "sync", "bd", "dev_publico", "registro", "taller_proyectos", "overflow", "local_ram",
 ];
@@ -147,6 +147,32 @@ pub fn validar_claves_raiz(texto: &str) -> anyhow::Result<()> {
         }
     }
     validar_guardia(&valor)?;
+    validar_kaggle(&valor)?;
+    Ok(())
+}
+
+/// SG-176 F1: valida `[kaggle]` (motor manual para entrenamientos y lotes largos).
+fn validar_kaggle(valor: &toml::Value) -> anyhow::Result<()> {
+    let Some(tabla) = valor.get("kaggle") else { return Ok(()); };
+    let Some(tabla) = tabla.as_table() else { anyhow::bail!("[kaggle] debe ser una tabla"); };
+    let conocidas = ["activo", "slug_prefijo", "gpu_por_defecto", "token_path"];
+    for clave in tabla.keys() {
+        if !conocidas.contains(&clave.as_str()) {
+            anyhow::bail!("clave desconocida en [kaggle]: '{clave}' (válidas: {conocidas:?})");
+        }
+    }
+    if let Some(v) = tabla.get("activo") {
+        if !v.is_bool() { anyhow::bail!("[kaggle] activo debe ser booleano"); }
+    }
+    if let Some(v) = tabla.get("gpu_por_defecto") {
+        if !v.is_bool() { anyhow::bail!("[kaggle] gpu_por_defecto debe ser booleano"); }
+    }
+    for clave in ["slug_prefijo", "token_path"] {
+        if let Some(v) = tabla.get(clave) {
+            let s = v.as_str().ok_or_else(|| anyhow::anyhow!("[kaggle] {clave} debe ser texto"))?;
+            if s.trim().is_empty() { anyhow::bail!("[kaggle] {clave} no puede estar vacío"); }
+        }
+    }
     Ok(())
 }
 
@@ -222,6 +248,20 @@ mod pruebas {
             "[guardia]\ncuota_modo = \"raro\"\n",
             "[guardia]\ncuota_activa = \"si\"\n",
             "[guardia]\ninventada = 1\n",
+        ] {
+            assert!(validar_claves_raiz(malo).is_err(), "debió rechazar: {malo}");
+        }
+    }
+
+    #[test]
+    fn sg176_config_doctor_valida_kaggle() {
+        assert!(validar_claves_raiz("[kaggle]\nactivo = true\nslug_prefijo = \"sentinela\"\ngpu_por_defecto = true\ntoken_path = \"~/.kaggle/access_token\"\n").is_ok());
+        for malo in [
+            "[kaggle]\nactivo = \"si\"\n",
+            "[kaggle]\ngpu_por_defecto = 1\n",
+            "[kaggle]\nslug_prefijo = \"\"\n",
+            "[kaggle]\ntoken_path = \"\"\n",
+            "[kaggle]\ninventada = 1\n",
         ] {
             assert!(validar_claves_raiz(malo).is_err(), "debió rechazar: {malo}");
         }
