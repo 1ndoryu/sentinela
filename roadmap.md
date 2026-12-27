@@ -47,7 +47,8 @@
 - **V34 cerrada (`ruta` sin config, `P2` parcial):** `sentinela ruta` sin `config.toml` muestra perfil público local (`rc=0`, sin pedir taller) y con config conserva el enrutado completo; `publico_sin_config_no_exige_taller` cubre `ruta`; `sentinela test --completa` OK (349 pruebas, 109 s de suite); `self-install` `52050026176` (138 s); `sentinela close` OK.
 - **V35 cerrada (`cola` y `doctor` sin config, `P2` parcial):** `sentinela cola` sin `config.toml` responde en perfil público (`rc=0`); `sentinela doctor` sin config corre comprobaciones locales y marca `config`/`remoto` como fallos claros (`rc=1`, sin `BLOQUEADO(2)`); `publico_sin_config_no_exige_taller` cubre ambos; `sentinela test --completa` OK (349 pruebas, 37 s de suite); `self-install` `52050928073` (91 s); `sentinela close` OK.
 - **V36 cerrada (mensaje claro de `config.toml` faltante, `P2` parcial):** `status`/`logs`/`app`/`up`/`puertos` sin config ya no muestran el error crudo de lectura: indican que falta `config.toml` del taller, cómo copiarlo y qué comandos públicos siguen disponibles; `publico_sin_config_no_exige_taller` cubre los cinco; `sentinela test --completa` OK (349 pruebas, 108 s de suite); `self-install` `52052102820` (135 s); `sentinela close` OK.
-- **Después (`V37+`):** `SG-171` (residual operativo), `SG-176` (Kaggle GPU manual), resto de `P2` y `P5` (A/B `C5` sobre `bench-v2`).
+- **V37 cerrada (`README-publico.md` y guía de harnesses externos, `P6` parcial):** README público de inicio en 30 s sin infraestructura privada, tabla de adaptadores Claude Code/Codex/OpenCode/Antigravity, hooks Git y variables; guía de integración con contrato `PreToolUse`, verificación y desinstalación; `README.md` enlaza ambos; `sentinela check` OK; `sentinela close` OK. Falta feature `taller` opt-in.
+- **Después (`V38+`):** `SG-171` (residual operativo), `SG-176` (Kaggle GPU manual), feature `taller` opt-in (`P6`) y `P5` (A/B `C5` sobre `bench-v2`).
 
 ## Pendientes
 
