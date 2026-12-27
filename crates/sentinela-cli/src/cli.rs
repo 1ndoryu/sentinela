@@ -178,6 +178,9 @@ pub enum Comando {
         json: bool,
         #[arg(long)]
         area: Option<String>,
+        /// Barrido local de todos los proyectos del área: WIP >= 2 h y ramas/worktrees >= 12 h.
+        #[arg(long)]
+        todos: bool,
     },
     /// Suites completas pedidas y telemetría unificada por motor (`--motores`).
     #[cfg_attr(not(feature = "taller"), command(hide = true))]

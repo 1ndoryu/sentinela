@@ -10,7 +10,7 @@ taller con un fallo: `1` es «hay algo mal», `2` es «no pude mirar». */
 use anyhow::{bail, Result};
 use super::diagnostico_cache::{guardar_cache_doctor, leer_cache_doctor};
 use super::diagnostico_colab::comprobar_colab_sesiones;
-use super::diagnostico_config::{comprobar_config, comprobar_fichas, comprobar_ram_local, comprobar_tuneles};
+use super::diagnostico_config::{comprobar_config, comprobar_fichas, comprobar_huerfanos, comprobar_ram_local, comprobar_tuneles};
 pub use sentinela_base::salud::problemas::revisar;
 #[cfg(test)]
 pub(crate) use sentinela_base::salud::problemas::{hallazgos_config, raiz_local, revisar_docs};
@@ -40,6 +40,7 @@ pub fn doctor(json: bool, vivo: bool) -> i32 {
     let mut lista = vec![comprobar_config()];
     lista.extend(super::pool::comprobar_aceleracion());
     lista.push(comprobar_fichas());
+    lista.push(comprobar_huerfanos());
     lista.push(comprobar_ram_local());
     lista.push(comprobar_tuneles());
     if let Some(ajustes) = ajustes {

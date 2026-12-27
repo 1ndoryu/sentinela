@@ -29,7 +29,7 @@ compiló sin esa feature.
 |---|---|
 | `sentinela check [--all]` | Analiza el repo (o todos los proyectos activos) y devuelve `0` si está limpio, `1` si hay hallazgos |
 | `sentinela reglas` / `sentinela explicar <regla>` | Lista las reglas y explica una con ejemplos |
-| `sentinela problemas [--proyecto <id>]` | Revisa roadmap, Git, excepciones y deuda de un proyecto |
+| `sentinela problemas [--proyecto <id>] [--todos]` | Revisa roadmap, Git, excepciones y deuda; `--todos` resume WIP >= 2 h y ramas/worktrees >= 12 h |
 | `sentinela alcance` | Calcula el alcance de un cambio por `git diff` y su huella |
 | `sentinela guardia comprobar -- <cmd>` | Evalúa un comando antes de ejecutarlo (`0` permitido, `75` bloqueado) |
 | `sentinela guardia on\|off\|estado\|modo <aviso\|bloqueo>` | Activa, desactiva o consulta la guardia local |

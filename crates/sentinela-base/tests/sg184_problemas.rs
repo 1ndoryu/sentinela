@@ -1,0 +1,79 @@
+use sentinela_base::salud::problemas::{raices_de_area, resumen_todos};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+fn ahora_s() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn git(dir: &Path, args: &[&str], fecha: Option<u64>) -> bool {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(dir).args(args);
+    if let Some(ts) = fecha {
+        let fecha = format!("@{ts} +0000");
+        cmd.env("GIT_AUTHOR_DATE", &fecha).env("GIT_COMMITTER_DATE", &fecha);
+    }
+    cmd.status().is_ok_and(|s| s.success())
+}
+
+fn repo(nombre: &str) -> Option<PathBuf> {
+    let dir = std::env::temp_dir().join(format!("sentinela-problemas-{nombre}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    if std::fs::create_dir_all(&dir).is_err() { return None; }
+    if !git(&dir, &["init", "-q", "-b", "main"], None) { return None; }
+    if !git(&dir, &["config", "user.email", "t@t"], None) || !git(&dir, &["config", "user.name", "t"], None) { return None; }
+    if std::fs::write(dir.join("a.txt"), "base").is_err() || !git(&dir, &["add", "a.txt"], None) { return None; }
+    if !git(&dir, &["commit", "-q", "-m", "base"], Some(ahora_s().saturating_sub(60))) { return None; }
+    Some(dir)
+}
+
+fn fijar_edad(ruta: &Path, segundos: u64) -> bool {
+    let Ok(archivo) = std::fs::OpenOptions::new().write(true).open(ruta) else { return false; };
+    let Ok(ahora) = SystemTime::now().duration_since(UNIX_EPOCH) else { return false; };
+    let tiempo = UNIX_EPOCH + Duration::from_secs(ahora.as_secs().saturating_sub(segundos));
+    archivo.set_modified(tiempo).is_ok()
+}
+
+#[test]
+fn sg184_resumen_todos_detecta_wip_y_rama_huerfana() {
+    let Some(dir) = repo("todos") else { return; };
+    if !git(&dir, &["checkout", "-q", "-b", "huerfana"], None) { let _ = std::fs::remove_dir_all(&dir); return; }
+    if std::fs::write(dir.join("h.txt"), "h").is_err() || !git(&dir, &["add", "h.txt"], None) { let _ = std::fs::remove_dir_all(&dir); return; }
+    if !git(&dir, &["commit", "-q", "-m", "huerfana"], Some(ahora_s().saturating_sub(13 * 3600))) { let _ = std::fs::remove_dir_all(&dir); return; }
+    if !git(&dir, &["checkout", "-q", "main"], None) { let _ = std::fs::remove_dir_all(&dir); return; }
+    let sucio = dir.join("sucio.rs");
+    if std::fs::write(&sucio, "fn x() {}").is_err() || !fijar_edad(&sucio, 3 * 3600) { let _ = std::fs::remove_dir_all(&dir); return; }
+    let proyectos = resumen_todos(&[("demo".to_owned(), dir.clone())], SystemTime::now());
+    assert_eq!(proyectos.len(), 1, "{proyectos:?}");
+    let detalles: Vec<&str> = proyectos[0].hallazgos.iter().map(|h| h.detalle.as_str()).collect();
+    assert!(detalles.iter().any(|d| d.contains("WIP de código >= 2 h")), "{detalles:?}");
+    assert!(detalles.iter().any(|d| d.contains("ramas huérfanas")), "{detalles:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sg184_resumen_todos_ignora_wip_y_rama_activos() {
+    let Some(dir) = repo("activo") else { return; };
+    if !git(&dir, &["checkout", "-q", "-b", "activa"], None) { let _ = std::fs::remove_dir_all(&dir); return; }
+    if std::fs::write(dir.join("a2.txt"), "a").is_err() || !git(&dir, &["add", "a2.txt"], None) { let _ = std::fs::remove_dir_all(&dir); return; }
+    if !git(&dir, &["commit", "-q", "-m", "activa"], Some(ahora_s().saturating_sub(3600))) { let _ = std::fs::remove_dir_all(&dir); return; }
+    if !git(&dir, &["checkout", "-q", "main"], None) { let _ = std::fs::remove_dir_all(&dir); return; }
+    let sucio = dir.join("reciente.rs");
+    if std::fs::write(&sucio, "fn x() {}").is_err() || !fijar_edad(&sucio, 5 * 60) { let _ = std::fs::remove_dir_all(&dir); return; }
+    let proyectos = resumen_todos(&[("activo".to_owned(), dir.clone())], SystemTime::now());
+    assert!(proyectos.is_empty(), "{proyectos:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sg184_raices_de_area_encuentra_repos_sin_registro() {
+    let area = std::env::temp_dir().join(format!("sentinela-problemas-area-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&area);
+    if std::fs::create_dir_all(area.join("uno")).is_err() || std::fs::create_dir_all(area.join("dos")).is_err() { return; }
+    if !git(&area.join("uno"), &["init", "-q", "-b", "main"], None) || !git(&area.join("dos"), &["init", "-q", "-b", "main"], None) { let _ = std::fs::remove_dir_all(&area); return; }
+    let raices = raices_de_area(&area);
+    let ids: Vec<&str> = raices.iter().map(|(id, _)| id.as_str()).collect();
+    assert!(ids.contains(&"uno") && ids.contains(&"dos"), "{ids:?}");
+    let _ = std::fs::remove_dir_all(&area);
+}

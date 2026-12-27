@@ -49,6 +49,20 @@ pub(crate) fn comprobar_fichas() -> Comprobacion {
     Comprobacion { nombre: "fichas".into(), ok: fallos == 0, detalle: format!("{} fichas: {fallos} fallos, {avisos} avisos (ver sentinela problemas)", registro.proyectos.len()) }
 }
 
+/// SG-184: WIP de código `>= 2 h` y ramas/worktrees `>= 12 h` en los proyectos del área.
+pub(crate) fn comprobar_huerfanos() -> Comprobacion {
+    let area = crate::contexto::area_por_defecto().unwrap_or_default();
+    let raices = sentinela_base::salud::problemas::raices_de_proyectos(&area);
+    let proyectos = sentinela_base::salud::problemas::resumen_todos(&raices, std::time::SystemTime::now());
+    let total: usize = proyectos.iter().map(|p| p.hallazgos.len()).sum();
+    let detalle = if total == 0 {
+        format!("{} proyectos sin WIP >= 2 h ni ramas/worktrees >= 12 h", raices.len())
+    } else {
+        format!("aviso: {total} hallazgos en {} proyectos (ver sentinela problemas --todos)", proyectos.len())
+    };
+    Comprobacion { nombre: "huerfanos".into(), ok: true, detalle }
+}
+
 /// SG-77: `R:` montado sin RAM para usarlo es un aviso, no un fallo del taller.
 pub(crate) fn comprobar_ram_local() -> Comprobacion {
     let aviso = |d: String| Comprobacion { nombre: "ram-r".into(), ok: true, detalle: d };

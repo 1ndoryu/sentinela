@@ -71,6 +71,10 @@ fn publico_sin_config_no_exige_taller() -> Result<(), Box<dyn Error>> {
     let problemas = correr(&["problemas"])?;
     let texto = String::from_utf8_lossy(&problemas.stdout);
     assert!(texto.contains("roadmap"), "problemas: {texto}");
+    let todos = correr(&["problemas", "--todos"])?;
+    let texto = format!("{}{}", String::from_utf8_lossy(&todos.stdout), String::from_utf8_lossy(&todos.stderr));
+    assert!(todos.status.success(), "problemas --todos: {texto}");
+    assert!(texto.contains("sin WIP"), "problemas --todos: {texto}");
     let nombre = dir.file_name().ok_or("sin nombre de carpeta")?.to_string_lossy().to_string();
     let proyecto = correr(&["problemas", "--proyecto", &nombre])?;
     let texto = format!("{}{}", String::from_utf8_lossy(&proyecto.stdout), String::from_utf8_lossy(&proyecto.stderr));

@@ -66,8 +66,8 @@ fn comando(cli: Cli) -> i32 {
         }
         Comando::Reglas { json, para_agentes } => resultado(sentinela_base::reglas(json, para_agentes)),
         Comando::Explicar { regla, json } => resultado(sentinela_base::explicar(&regla, json)),
-        Comando::Problemas { proyecto, json, area } => {
-            sentinela_base::problemas::problemas(proyecto.as_deref(), json, area.as_deref())
+        Comando::Problemas { proyecto, json, area, todos } => {
+            sentinela_base::problemas::problemas(proyecto.as_deref(), json, area.as_deref(), todos)
         }
         Comando::Leer { archivo, tail, lineas, resumen, completo, max_linea } => sentinela_base::leer::ejecutar(&archivo, &sentinela_base::leer::OpcionesLeer { tail: tail.or(lineas), resumen, completo, max_linea }),
         Comando::Hook(HookComando::Install { raiz: r, global }) => hook_instalar(r, global),
