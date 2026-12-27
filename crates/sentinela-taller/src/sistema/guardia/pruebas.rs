@@ -609,3 +609,24 @@ fn sg179_instalar_claude_anade_hook_sin_duplicar() {
     assert_eq!(n.pointer("/hooks/PreToolUse").and_then(|x| x.as_array()).map(Vec::len), Some(1));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn sg180_guardia_sin_config_usa_la_marca() {
+    let dir = std::env::temp_dir().join(format!("sentinela-sg180-guardia-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    let cfg = dir.join("config.toml");
+    let marca = dir.join("guardia.estado");
+    assert!(guardar_en(&cfg, &marca, false, "aviso").is_ok());
+    assert!(!cfg.exists());
+    let apagado = leer_marca_en(&marca).unwrap_or(Estado { activo: true, modo: "aviso".into() });
+    assert!(!apagado.activo);
+    assert!(std::fs::write(&cfg, "[taller]\nhost = \"dev66\"\n").is_ok());
+    assert!(guardar_en(&cfg, &marca, true, "bloqueo").is_ok());
+    let texto = std::fs::read_to_string(&cfg).unwrap_or_default();
+    assert!(texto.contains("[guardia]") && texto.contains("host = \"dev66\""), "{texto}");
+    let bloqueo = leer_marca_en(&marca).unwrap_or(Estado { activo: true, modo: "aviso".into() });
+    assert!(bloqueo.activo && bloqueo.modo == "bloqueo");
+    assert!(estado_de_marca("raro").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}

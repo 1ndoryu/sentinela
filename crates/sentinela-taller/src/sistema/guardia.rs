@@ -12,7 +12,7 @@ no debería parsear TOML: lee un archivo de una línea.
 lanzarse. Este verbo solo clasifica y responde en una línea con el comando exacto a usar; quien
 lanza sigue siendo la shell, y con `SENTINELA_PASAR=1` el humano pasa sin tocar el guard. */
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::config;
 
@@ -42,10 +42,10 @@ pub fn marca() -> PathBuf {
     base.join("sentinela").join("guardia.estado")
 }
 
-/// Lee el estado de la config; sin `[guardia]`, el guard está encendido en `aviso`.
+/// Lee el estado de la config; sin config, cae a la marca; sin `[guardia]`, `aviso`.
 pub fn leer() -> Estado {
     let Ok(texto) = std::fs::read_to_string(config::ruta_config()) else {
-        return Estado { activo: true, modo: "aviso".to_owned() };
+        return leer_marca_en(&marca()).unwrap_or(Estado { activo: true, modo: "aviso".to_owned() });
     };
     let Ok(valor) = toml::from_str::<toml::Value>(&texto) else {
         return Estado { activo: true, modo: "aviso".to_owned() };
@@ -59,6 +59,20 @@ pub fn leer() -> Estado {
             .unwrap_or("aviso")
             .to_owned(),
     }
+}
+
+/// Estado guardado en la marca de una línea (`off`, `aviso` o `bloqueo`).
+fn estado_de_marca(texto: &str) -> Option<Estado> {
+    match texto.trim() {
+        "off" => Some(Estado { activo: false, modo: "aviso".to_owned() }),
+        "aviso" => Some(Estado { activo: true, modo: "aviso".to_owned() }),
+        "bloqueo" => Some(Estado { activo: true, modo: "bloqueo".to_owned() }),
+        _ => None,
+    }
+}
+
+fn leer_marca_en(ruta: &Path) -> Option<Estado> {
+    estado_de_marca(&std::fs::read_to_string(ruta).ok()?)
 }
 
 /// Quita la sección `[guardia]` de un TOML escrito a mano, sin tocar el resto del archivo.
@@ -79,16 +93,21 @@ fn sin_seccion(texto: &str) -> String {
     salida
 }
 
-/// Escribe `[guardia]` en la config y deja la marca de una línea.
+/// Escribe `[guardia]` en la config si existe y deja la marca de una línea.
 fn guardar(activo: bool, modo: &str) -> anyhow::Result<()> {
-    let ruta = config::ruta_config();
-    let texto = std::fs::read_to_string(&ruta)
-        .map_err(|e| anyhow::anyhow!("no se pudo leer {}: {e}", ruta.display()))?;
-    let mut nuevo = sin_seccion(&texto);
-    nuevo.push_str(&format!("\n[guardia]\nactivo = {activo}\nmodo = \"{modo}\"\n"));
-    std::fs::write(&ruta, nuevo.as_bytes())
-        .map_err(|e| anyhow::anyhow!("no se pudo escribir {}: {e}", ruta.display()))?;
-    dejar_marca(&Estado { activo, modo: modo.to_owned() });
+    guardar_en(&config::ruta_config(), &marca(), activo, modo)
+}
+
+fn guardar_en(ruta: &Path, marca: &Path, activo: bool, modo: &str) -> anyhow::Result<()> {
+    if ruta.exists() {
+        let texto = std::fs::read_to_string(ruta)
+            .map_err(|e| anyhow::anyhow!("no se pudo leer {}: {e}", ruta.display()))?;
+        let mut nuevo = sin_seccion(&texto);
+        nuevo.push_str(&format!("\n[guardia]\nactivo = {activo}\nmodo = \"{modo}\"\n"));
+        std::fs::write(ruta, nuevo.as_bytes())
+            .map_err(|e| anyhow::anyhow!("no se pudo escribir {}: {e}", ruta.display()))?;
+    }
+    escribir_marca(marca, &Estado { activo, modo: modo.to_owned() });
     Ok(())
 }
 
@@ -119,9 +138,12 @@ pub fn fijar_modo(modo: Option<&str>) -> anyhow::Result<()> {
 
 /// Escribe la marca de una línea para los wrappers; si falla, no se rompe el comando.
 fn dejar_marca(estado: &Estado) {
-    let ruta = marca();
+    escribir_marca(&marca(), estado);
+}
+
+fn escribir_marca(ruta: &Path, estado: &Estado) {
     if let Some(padre) = ruta.parent() { let _ = std::fs::create_dir_all(padre); } // si no se puede crear, la marca no se escribe y la guardia sigue sin estado
-    let _ = std::fs::write(&ruta, format!("{}\n", estado.etiqueta())); // marca de estado best-effort: leer() vuelve al defecto si falta
+    let _ = std::fs::write(ruta, format!("{}\n", estado.etiqueta())); // marca de estado best-effort: leer() vuelve al defecto si falta
 }
 
 /// Estado legible y el comando siguiente exacto.

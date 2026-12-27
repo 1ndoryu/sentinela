@@ -60,7 +60,8 @@ fn auto_alcance(opciones: &Opciones, raiz: &Path) -> i32 {
     let proyecto = raiz.canonicalize().ok()
         .and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "proyecto".to_owned());
-    let mut plan = match plan::calcular(raiz, &proyecto, version, false, None) {
+    // `--completa` fuerza el nivel completo aunque el clasificador vea un cambio pequeño.
+    let mut plan = match plan::calcular(raiz, &proyecto, version, opciones.completa, None) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("sentinela: {e}");
