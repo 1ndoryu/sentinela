@@ -73,14 +73,20 @@ fn git_destructivo_se_bloquea_con_alternativa() {
         vec!["git", "add", "-A"], vec!["git", "push", "--no-verify"], vec!["git", "commit", "--no-verify", "-m", "x"],
         vec!["git", "add", "-u"], vec!["git", "restore", "."], vec!["git", "stash"], vec!["git", "branch", "-D", "x"],
         vec!["git", "branch", "--delete", "--force", "x"],
+        vec!["git", "checkout", "-f"], vec!["git", "checkout", "--force"],
+        vec!["git", "switch", "-f", "main"], vec!["git", "switch", "--force", "main"],
     ] {
         assert!(c(&malo).is_some(), "{malo:?}");
     }
     assert!(c(&["git", "stash", "list"]).is_none());
     assert_eq!(c(&["git", "add", "."]).map(|b| b.sugerencia).as_deref(), Some("git add <archivo1> <archivo2>"));
+    assert_eq!(c(&["git", "checkout", "-f"]).map(|b| b.sugerencia).as_deref(), Some("git checkout -- <archivo>"));
+    assert_eq!(c(&["git", "switch", "--force", "main"]).map(|b| b.sugerencia).as_deref(), Some("git switch <rama>"));
     assert!(c(&["git", "status"]).is_none());
     assert!(c(&["git", "add", "archivo.rs"]).is_none());
     assert!(c(&["git", "push", "origin", "main"]).is_none());
+    assert!(c(&["git", "checkout", "--", "src/main.rs"]).is_none());
+    assert!(c(&["git", "switch", "-c", "rama"]).is_none());
 }
 
 #[test]

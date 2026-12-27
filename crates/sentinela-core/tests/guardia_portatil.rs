@@ -33,6 +33,35 @@ fn v12_bloquea_git_destructivo_y_deja_pasar_el_resto() {
 }
 
 #[test]
+fn v57_bloquea_checkout_y_switch_forzados_sin_bloquear_archivo() {
+    for comando in [
+        "git checkout -f",
+        "git checkout --force",
+        "git checkout -f main",
+        "git checkout -fq",
+        "git -C repo checkout --force main",
+        "git switch -f main",
+        "git switch --force main",
+        "git switch --discard-changes main",
+        "git switch -fq main",
+    ] {
+        assert!(evaluar_comando_portatil(comando).is_some(), "debió bloquear: {comando}");
+    }
+    for comando in [
+        "git checkout -- src/main.rs",
+        "git checkout main",
+        "git checkout -b rama",
+        "git checkout -- --force",
+        "git switch main",
+        "git switch -c rama",
+        "git restore --staged archivo",
+        "git restore archivo",
+    ] {
+        assert!(evaluar_comando_portatil(comando).is_none(), "no debió bloquear: {comando}");
+    }
+}
+
+#[test]
 fn v12_bloquea_rm_recursivo_critico_y_respeta_subcarpetas() {
     let perfil = format!("C:{}Users{}persona", '\\', '\\');
     let proyecto = format!("{perfil}{}project", '\\');

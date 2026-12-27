@@ -192,15 +192,22 @@ fn comando_interno(tokens: &[String]) -> Option<String> {
     None
 }
 
-/// ¿Algún token es la bandera `-f`/`--force` de un push (sin mirar otras banderas)?
-fn fuerza_push(tokens: &[&String]) -> bool {
-    tokens.iter().any(|t| {
+/// ¿Algún token antes de `--` es una bandera de fuerza (`-f`, `--force`, `--discard-changes`)?
+fn bandera_fuerza(tokens: &[&String]) -> bool {
+    tokens.iter().take_while(|t| t.as_str() != "--").any(|t| {
         let s = t.as_str();
         s == "--force"
-            || s.starts_with("--force-with-lease")
-            || s == "--force-if-includes"
+            || s == "--discard-changes"
             || (s.starts_with('-') && !s.starts_with("--") && s.contains('f'))
     })
+}
+
+/// ¿Algún token es la bandera `-f`/`--force` de un push (sin mirar otras banderas)?
+fn fuerza_push(tokens: &[&String]) -> bool {
+    tokens.iter().take_while(|t| t.as_str() != "--").any(|t| {
+        let s = t.as_str();
+        s.starts_with("--force-with-lease") || s == "--force-if-includes"
+    }) || bandera_fuerza(tokens)
 }
 
 fn subcomando_git(tokens: &[String]) -> Option<(String, Vec<&String>)> {
@@ -249,6 +256,10 @@ pub fn bloqueo_git_portatil(tokens: &[String]) -> Option<BloqueoPortatil> {
         }
         "add" if args.iter().any(|t| matches!(t.as_str(), "." | "-A" | "--all" | "-u" | "--update" | "*")) => {
             bloqueo("git add global (. / -A / -u / *) está prohibido", "git add <archivo1> <archivo2>")
+        }
+        "checkout" | "switch" if bandera_fuerza(&args) => {
+            let sugerencia = if sub == "switch" { "git switch <rama>" } else { "git checkout -- <archivo>" };
+            bloqueo("git checkout/switch con force descarta cambios locales", sugerencia)
         }
         "restore" | "checkout" if args.iter().any(|t| t.as_str() == ".") => {
             Some(BloqueoPortatil {
