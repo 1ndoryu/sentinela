@@ -1,0 +1,82 @@
+//! P5: instalador del hook `PreToolUse` para Claude Code (`~/.claude/settings.json`).
+
+use std::path::{Path, PathBuf};
+
+fn ruta_settings() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(dir).join("settings.json"));
+    }
+    let casa = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
+    Some(PathBuf::from(casa).join(".claude").join("settings.json"))
+}
+
+fn es_hook_claude(comando: &str) -> bool {
+    let partes: Vec<&str> = comando.split_whitespace().collect();
+    partes.windows(2).any(|w| w == ["guardia", "hook-claude"])
+}
+
+fn grupo_tiene_hook_claude(grupo: &serde_json::Value) -> bool {
+    grupo
+        .get("hooks")
+        .and_then(|h| h.as_array())
+        .is_some_and(|hs| {
+            hs.iter()
+                .any(|h| h.get("command").and_then(|c| c.as_str()).is_some_and(es_hook_claude))
+        })
+}
+
+pub(super) fn instalar_en(ruta: &Path) -> anyhow::Result<()> {
+    let mut raiz: serde_json::Value = if ruta.exists() {
+        let texto = std::fs::read_to_string(ruta)
+            .map_err(|e| anyhow::anyhow!("no se pudo leer {}: {e}", ruta.display()))?;
+        if texto.trim().is_empty() {
+            serde_json::json!({})
+        } else {
+            serde_json::from_str(&texto)
+                .map_err(|e| anyhow::anyhow!("{} no es JSON válido: {e}", ruta.display()))?
+        }
+    } else {
+        serde_json::json!({})
+    };
+    let obj = raiz
+        .as_object_mut()
+        .ok_or_else(|| anyhow::anyhow!("{} debe ser un objeto JSON", ruta.display()))?;
+    let hooks = obj.entry("hooks").or_insert_with(|| serde_json::json!({}));
+    let hooks_obj = hooks
+        .as_object_mut()
+        .ok_or_else(|| anyhow::anyhow!("{}: hooks debe ser un objeto", ruta.display()))?;
+    let pre = hooks_obj.entry("PreToolUse").or_insert_with(|| serde_json::json!([]));
+    let arr = pre
+        .as_array_mut()
+        .ok_or_else(|| anyhow::anyhow!("{}: PreToolUse debe ser una lista", ruta.display()))?;
+    if arr.iter().any(grupo_tiene_hook_claude) {
+        return Ok(());
+    }
+    arr.push(serde_json::json!({
+        "matcher": "Bash",
+        "hooks": [{"type": "command", "command": "sentinela guardia hook-claude", "timeout": 10}]
+    }));
+    if let Some(padre) = ruta.parent() {
+        std::fs::create_dir_all(padre)
+            .map_err(|e| anyhow::anyhow!("no se pudo crear {}: {e}", padre.display()))?;
+    }
+    let texto = serde_json::to_string_pretty(&raiz)
+        .map_err(|e| anyhow::anyhow!("no se pudo serializar {}: {e}", ruta.display()))?;
+    std::fs::write(ruta, format!("{texto}\n"))
+        .map_err(|e| anyhow::anyhow!("no se pudo escribir {}: {e}", ruta.display()))?;
+    Ok(())
+}
+
+pub fn instalar() -> i32 {
+    let Some(ruta) = ruta_settings() else {
+        eprintln!("guardia: no se pudo resolver la carpeta de config de Claude Code");
+        return 2;
+    };
+    if let Err(e) = instalar_en(&ruta) {
+        eprintln!("guardia: {e}");
+        return 2;
+    }
+    println!("guardia: hook PreToolUse de Claude Code instalado en {}", ruta.display());
+    println!("siguiente: abre una sesión nueva de Claude Code o revisa /hooks");
+    0
+}

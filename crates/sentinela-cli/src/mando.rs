@@ -372,14 +372,12 @@ pub fn guardia(accion: &str, comando: &[String]) -> i32 {
             Err(e) => { eprintln!("sentinela: {e}"); 2 }
         };
     }
-    if accion == "instalar-opencode" {
-        return sentinela_taller::guardia::instalar_opencode();
-    }
-    if accion == "instalar-antigravity" {
-        return sentinela_taller::guardia::instalar_antigravity();
-    }
-    if accion == "instalar-codex" {
-        return sentinela_taller::guardia::instalar_codex();
+    match accion {
+        "instalar-opencode" => return sentinela_taller::guardia::instalar_opencode(),
+        "instalar-antigravity" => return sentinela_taller::guardia::instalar_antigravity(),
+        "instalar-claude" => return sentinela_taller::guardia::instalar_claude(),
+        "instalar-codex" => return sentinela_taller::guardia::instalar_codex(),
+        _ => {}
     }
     if accion == "hook-claude" {
         use std::io::Read as _;

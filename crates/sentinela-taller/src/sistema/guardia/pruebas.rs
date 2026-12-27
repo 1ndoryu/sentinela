@@ -588,3 +588,24 @@ fn sg178_hook_codex_extrae_comando_responde_y_instala() {
     assert_eq!(v.pointer("/hooks/PreToolUse").and_then(|x| x.as_array()).map(Vec::len), Some(1));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn sg179_instalar_claude_anade_hook_sin_duplicar() {
+    let dir = std::env::temp_dir().join(format!("sentinela-sg179-claude-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    let ruta = dir.join("settings.json");
+    assert!(std::fs::write(&ruta, "{\"otro\":1,\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/usr/local/bin/sentinela\\\" guardia hook-claude\"}]}]}}").is_ok());
+    assert!(super::claude::instalar_en(&ruta).is_ok());
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&ruta).unwrap_or_default()).unwrap_or_default();
+    assert_eq!(v.get("otro").and_then(|x| x.as_i64()), Some(1));
+    assert_eq!(v.pointer("/hooks/PreToolUse").and_then(|x| x.as_array()).map(Vec::len), Some(1));
+    let nueva = dir.join("nueva.json");
+    assert!(super::claude::instalar_en(&nueva).is_ok());
+    assert!(super::claude::instalar_en(&nueva).is_ok());
+    let n: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&nueva).unwrap_or_default()).unwrap_or_default();
+    assert_eq!(n.pointer("/hooks/PreToolUse/0/matcher").and_then(|x| x.as_str()), Some("Bash"));
+    assert_eq!(n.pointer("/hooks/PreToolUse/0/hooks/0/command").and_then(|x| x.as_str()), Some("sentinela guardia hook-claude"));
+    assert_eq!(n.pointer("/hooks/PreToolUse").and_then(|x| x.as_array()).map(Vec::len), Some(1));
+    let _ = std::fs::remove_dir_all(&dir);
+}

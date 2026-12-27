@@ -474,6 +474,7 @@ pub fn comprobar(comando: &[String]) -> i32 {
 }
 
 mod antigravity;
+mod claude;
 mod codex;
 mod espera;
 mod hook;
@@ -482,6 +483,7 @@ mod payload;
 mod plugin;
 
 pub use antigravity::{hook as hook_antigravity, instalar as instalar_antigravity};
+pub use claude::instalar as instalar_claude;
 pub use codex::{hook as hook_codex, instalar as instalar_codex};
 pub use hook::{bloqueo_en_run, desenvolver_prefijos, hook_claude};
 
