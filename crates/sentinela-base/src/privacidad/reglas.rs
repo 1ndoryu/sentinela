@@ -238,7 +238,7 @@ mod pruebas {
         let h = hallazgos_en_texto(r#"ruta = "C:\Users\persona\x""#, "a.md", &todas());
         assert_eq!(h.len(), 1, "{h:?}");
         assert_eq!(h[0].regla, "ruta-usuario-windows");
-        assert_eq!(h[0].fragmento, "C:…[14 car.]", "el informe no repite la cuenta");
+        assert_eq!(h[0].fragmento, "C:…[16 car.]", "el informe no repite la cuenta");
         let nada = hallazgos_en_texto("/home/usuario/proyecto", "a.md", &todas());
         assert!(nada.is_empty(), "{nada:?}");
         // La cuenta del taller en el taller no es una persona; una cuenta propia sí.
