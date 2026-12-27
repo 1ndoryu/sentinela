@@ -137,7 +137,7 @@ fn interpretar(u: &crate::config::UmbralesDisco, texto: &str) -> Vec<Comprobacio
             },
             "mutagen" => format!("{valor} agentes en dev66 (pausa inactivos)"),
             "colab" => if valor == "ok" { "keyring OAuth ok".into() } else { "falta keyring en dev66 (`sentinela colab status`)".into() },
-            "colab_cu" => compactar_colab_cu(&valor),
+            "colab_cu" => compactar_colab_cu(valor),
             "cron_precalentar" => match valor.trim() { "1" => "cron precalentar instalado (03:17, 1 línea)".to_owned(), otro => format!("{otro} líneas de cron de precalentar (debe ser 1: reinstala con sentinela precalentar --instalar-cron)"), },
             "precalentar_ultima" => format!("último precalentado: {valor}"),
 
