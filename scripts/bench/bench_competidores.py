@@ -7,6 +7,7 @@ import os
 import shutil
 import statistics
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -50,6 +51,23 @@ def medir_stdin(comando, cwd, entrada, repeticiones=10):
     }
 
 
+def version_git(ruta):
+    actual = ruta if ruta.is_dir() else ruta.parent
+    for padre in [actual, *actual.parents]:
+        if (padre / ".git").exists():
+            try:
+                proceso = subprocess.run(
+                    ["git", "-C", str(padre), "rev-parse", "--short", "HEAD"],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+                )
+                if proceso.returncode == 0:
+                    return proceso.stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                pass
+            break
+    return "presente"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bin", default="sentinela")
@@ -57,6 +75,11 @@ def main():
     parser.add_argument("--node-tools", default="C:/tmp/bench-tools")
     parser.add_argument("--glory-json", default="../glory-harness/scripts/bench/datos/glory_harness.json")
     parser.add_argument("--ruff", default="C:/tmp/bench-tools-ruff/bin/ruff.exe")
+    parser.add_argument("--semgrep", default="")
+    parser.add_argument(
+        "--agent-damage-control",
+        default="C:/tmp/agent-damage-control/claude/damage-control/bash-tool-damage-control.py",
+    )
     parser.add_argument("--raiz", default=str(Path(__file__).resolve().parents[2]))
     parser.add_argument("--out")
     args = parser.parse_args()
@@ -136,17 +159,42 @@ def main():
             resultados["C2_opengrep_hallazgos"] = None
     else:
         resultados["C1_opengrep"] = {"ausente": str(opengrep)}
-    resultados["C1_semgrep"] = {"ausente": "semgrep"}
+    semgrep = Path(args.semgrep) if args.semgrep else None
+    if semgrep is None:
+        encontrado = shutil.which("semgrep")
+        if encontrado:
+            semgrep = Path(encontrado)
+    if semgrep and semgrep.exists():
+        sm = medir([str(semgrep), "scan", "--json", "--config", "auto", str(trabajo)], raiz)
+        resultados["C1_semgrep"] = {k: sm[k] for k in ("ms", "rc", "bytes")}
+        resultados["C3_semgrep_bytes"] = sm["bytes"]
+        try:
+            resultados["C2_semgrep_hallazgos"] = len(json.loads(sm["stdout"]).get("results", []))
+        except (ValueError, json.JSONDecodeError):
+            resultados["C2_semgrep_hallazgos"] = None
+    else:
+        resultados["C1_semgrep"] = {"ausente": str(semgrep) if semgrep else "semgrep"}
     guardia = medir([args.bin, "guardia", "comprobar", "cargo build"], raiz, repeticiones=10)
     resultados["C4_guardia"] = {"ms": guardia["ms"], "rc": guardia["rc"], "bytes": guardia["bytes"]}
+    competidores = {}
     ccsn = node_tools / "node_modules" / ".bin" / "cc-safety-net.cmd"
     if ccsn.exists():
         entrada = '{"toolCall":{"name":"run_command","args":{"CommandLine":"cargo build"}},"cwd":"C:/tmp"}'
         c4 = medir_stdin([str(ccsn), "hook", "-ac"], raiz, entrada, repeticiones=10)
         resultados["C4_cc_safety_net"] = c4
-        resultados["C4_competidores"] = {"cc_safety_net": "2.12.1", "agent_damage_control": "ausente"}
+        competidores["cc_safety_net"] = "2.12.1"
     else:
-        resultados["C4_competidores"] = {"ausente": "CC Safety Net / agent-damage-control"}
+        competidores["cc_safety_net"] = "ausente"
+    adc = Path(args.agent_damage_control)
+    if adc.exists():
+        entrada_adc = '{"tool_name":"Bash","tool_input":{"command":"cargo build"}}'
+        resultados["C4_agent_damage_control"] = medir_stdin(
+            [sys.executable, str(adc)], raiz, entrada_adc, repeticiones=10
+        )
+        competidores["agent_damage_control"] = version_git(adc)
+    else:
+        competidores["agent_damage_control"] = "ausente"
+    resultados["C4_competidores"] = competidores
     glory = Path(args.glory_json)
     if glory.exists():
         try:
