@@ -498,6 +498,7 @@ pub fn comprobar(comando: &[String]) -> i32 {
 mod antigravity;
 mod claude;
 mod codex;
+mod cuota;
 mod espera;
 mod hook;
 mod lectura_pura;
@@ -507,6 +508,7 @@ mod plugin;
 pub use antigravity::{hook as hook_antigravity, instalar as instalar_antigravity};
 pub use claude::instalar as instalar_claude;
 pub use codex::{hook as hook_codex, instalar as instalar_codex};
+pub use cuota::{es_pesado_local, leer_cuota, permitir, permitir_en, ruta_estado, BloqueoCuota, CuotaConfig};
 pub use hook::{bloqueo_en_run, desenvolver_prefijos, hook_claude};
 
 /// `sentinela guardia instalar-opencode`: instala el plugin local y deja el siguiente paso.

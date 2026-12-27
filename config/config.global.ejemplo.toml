@@ -17,6 +17,12 @@ dir_remoto = "/home/dev/taller"
 # En `bloqueo`, un comando pesado fuera de `sentinela run` se rechaza con el comando exacto.
 activo = true
 modo = "aviso"
+# SG-187: cuota configurable de pesados locales (cargo/rustc, npm pesado, python/pip/pytest...).
+# Defaults seguros si se omiten: activa=true, 1 por ventana de 60 min, modo bloqueo.
+# cuota_activa = true
+# cuota_por_ventana = 1
+# cuota_ventana_min = 60
+# cuota_modo = "bloqueo"
 
 [disco]
 # Techo y suelo de `/var/tmp/glory-target` en el taller (GB). El build se rechaza por debajo del suelo.

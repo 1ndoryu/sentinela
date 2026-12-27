@@ -146,6 +146,40 @@ pub fn validar_claves_raiz(texto: &str) -> anyhow::Result<()> {
             anyhow::bail!("clave desconocida en la raíz: '{clave}' (válidas: {CLAVES_RAIZ:?})");
         }
     }
+    validar_guardia(&valor)?;
+    Ok(())
+}
+
+/// SG-187 F1: valida `[guardia]` y sus claves de cuota de pesados locales.
+fn validar_guardia(valor: &toml::Value) -> anyhow::Result<()> {
+    let Some(tabla) = valor.get("guardia") else { return Ok(()); };
+    let Some(tabla) = tabla.as_table() else { anyhow::bail!("[guardia] debe ser una tabla"); };
+    let conocidas = ["activo", "modo", "cuota_activa", "cuota_por_ventana", "cuota_ventana_min", "cuota_modo"];
+    for clave in tabla.keys() {
+        if !conocidas.contains(&clave.as_str()) {
+            anyhow::bail!("clave desconocida en [guardia]: '{clave}' (válidas: {conocidas:?})");
+        }
+    }
+    if let Some(v) = tabla.get("activo") {
+        if !v.is_bool() { anyhow::bail!("[guardia] activo debe ser booleano"); }
+    }
+    if let Some(v) = tabla.get("modo") {
+        let s = v.as_str().ok_or_else(|| anyhow::anyhow!("[guardia] modo debe ser texto"))?;
+        if !matches!(s, "aviso" | "bloqueo") { anyhow::bail!("[guardia] modo inválido: '{s}' (aviso|bloqueo)"); }
+    }
+    if let Some(v) = tabla.get("cuota_activa") {
+        if !v.is_bool() { anyhow::bail!("[guardia] cuota_activa debe ser booleano"); }
+    }
+    if let Some(v) = tabla.get("cuota_por_ventana") {
+        if !v.as_integer().is_some_and(|n| n >= 1) { anyhow::bail!("[guardia] cuota_por_ventana debe ser entero >= 1"); }
+    }
+    if let Some(v) = tabla.get("cuota_ventana_min") {
+        if !v.as_integer().is_some_and(|n| n >= 1) { anyhow::bail!("[guardia] cuota_ventana_min debe ser entero >= 1"); }
+    }
+    if let Some(v) = tabla.get("cuota_modo") {
+        let s = v.as_str().ok_or_else(|| anyhow::anyhow!("[guardia] cuota_modo debe ser texto"))?;
+        if !matches!(s, "aviso" | "bloqueo") { anyhow::bail!("[guardia] cuota_modo inválido: '{s}' (aviso|bloqueo)"); }
+    }
     Ok(())
 }
 
@@ -177,5 +211,19 @@ mod pruebas {
         assert!(validar_claves_raiz("[plugins.uno]\ncomando = [\"node\"]\n").is_ok());
         let err = validar_claves_raiz("[inventada]\nx = 1\n").unwrap_err().to_string();
         assert!(err.contains("inventada"), "{err}");
+    }
+
+    #[test]
+    fn sg187_config_doctor_valida_cuota_de_guardia() {
+        assert!(validar_claves_raiz("[guardia]\nactivo = true\nmodo = \"bloqueo\"\ncuota_activa = true\ncuota_por_ventana = 2\ncuota_ventana_min = 30\ncuota_modo = \"aviso\"\n").is_ok());
+        for malo in [
+            "[guardia]\ncuota_por_ventana = 0\n",
+            "[guardia]\ncuota_ventana_min = 0\n",
+            "[guardia]\ncuota_modo = \"raro\"\n",
+            "[guardia]\ncuota_activa = \"si\"\n",
+            "[guardia]\ninventada = 1\n",
+        ] {
+            assert!(validar_claves_raiz(malo).is_err(), "debió rechazar: {malo}");
+        }
     }
 }
