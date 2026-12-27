@@ -68,6 +68,34 @@ def version_git(ruta):
     return "presente"
 
 
+def comparar(resultados, base):
+    comparacion = {}
+    for clave, valor in base.items():
+        if clave not in resultados:
+            continue
+        actual = resultados[clave]
+        if isinstance(valor, dict) and isinstance(actual, dict):
+            if "ms" in valor and "ms" in actual:
+                delta = round(actual["ms"] - valor["ms"], 1)
+                pct = round(delta / valor["ms"] * 100, 1) if valor["ms"] else None
+                comparacion[clave] = {
+                    "ms_base": valor["ms"],
+                    "ms_actual": actual["ms"],
+                    "delta_ms": delta,
+                    "pct": pct,
+                }
+            elif "on" in valor and "on" in actual and isinstance(valor["on"], dict):
+                comparacion[clave] = {
+                    "on_pasan_base": valor["on"].get("pasan"),
+                    "on_pasan_actual": actual["on"].get("pasan"),
+                    "off_pasan_base": valor.get("off", {}).get("pasan"),
+                    "off_pasan_actual": actual.get("off", {}).get("pasan"),
+                }
+        elif isinstance(valor, (int, float)) and isinstance(actual, (int, float)):
+            comparacion[clave] = {"base": valor, "actual": actual, "delta": actual - valor}
+    return comparacion
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bin", default="sentinela")
@@ -80,6 +108,7 @@ def main():
         "--agent-damage-control",
         default="C:/tmp/agent-damage-control/claude/damage-control/bash-tool-damage-control.py",
     )
+    parser.add_argument("--baseline", default=str(Path(__file__).with_name("baseline_competidores.json")))
     parser.add_argument("--raiz", default=str(Path(__file__).resolve().parents[2]))
     parser.add_argument("--out")
     args = parser.parse_args()
@@ -215,6 +244,13 @@ def main():
             resultados["C5_glory_harness"] = {"error": str(e)}
     else:
         resultados["C5_glory_harness"] = {"pendiente": f"no existe {glory}"}
+    base = Path(args.baseline) if args.baseline else None
+    if base and base.exists():
+        try:
+            datos_base = json.loads(base.read_text(encoding="utf-8"))
+            resultados["comparacion_baseline"] = comparar(resultados, datos_base)
+        except (OSError, ValueError, json.JSONDecodeError) as e:
+            resultados["comparacion_baseline"] = {"error": str(e)}
     texto = json.dumps(resultados, indent=2, ensure_ascii=False)
     print(texto)
     if args.out:
