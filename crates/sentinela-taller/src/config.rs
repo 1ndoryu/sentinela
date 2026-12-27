@@ -24,6 +24,18 @@ fn base_config() -> PathBuf {
     }
 }
 
+/// Error de lectura de `config.toml`: si falta, dice qué copiar y qué comandos públicos siguen disponibles.
+fn error_lectura(ruta: &std::path::Path, e: &std::io::Error) -> anyhow::Error {
+    if e.kind() == std::io::ErrorKind::NotFound {
+        anyhow::anyhow!(
+            "falta config.toml del taller en {}: copia config/config.global.ejemplo.toml o usa los comandos del perfil público (check, problemas, guardia)",
+            ruta.display()
+        )
+    } else {
+        anyhow::anyhow!("no se pudo leer {}: {e}", ruta.display())
+    }
+}
+
 /// Lo que la CLI necesita saber del taller, ya resuelto desde el TOML.
 #[derive(Debug, Clone)]
 pub struct Ajustes {
@@ -45,8 +57,7 @@ pub struct Ajustes {
 /// taller real (`/var/tmp/glory-target`, `cm-heavy`), no invenciones.
 pub fn ajustes() -> anyhow::Result<Ajustes> {
     let ruta = ruta_config();
-    let texto = std::fs::read_to_string(&ruta)
-        .map_err(|e| anyhow::anyhow!("no se pudo leer {}: {e}", ruta.display()))?;
+    let texto = std::fs::read_to_string(&ruta).map_err(|e| error_lectura(&ruta, &e))?;
     let valor: toml::Value = toml::from_str(&texto)?;
     let texto_de = |tabla: &str, clave: &str| {
         valor.get(tabla).and_then(|t| t.get(clave)).and_then(|v| v.as_str()).map(str::to_owned)
@@ -142,12 +153,7 @@ pub fn validar_claves_raiz(texto: &str) -> anyhow::Result<()> {
 pub fn doctor() -> anyhow::Result<()> {
     let ruta = ruta_config();
     println!("config: {}", ruta.display());
-    let texto = std::fs::read_to_string(&ruta).map_err(|e| {
-        anyhow::anyhow!(
-            "no se pudo leer {}: {e}\nCópiala desde config/config.global.ejemplo.toml",
-            ruta.display()
-        )
-    })?;
+    let texto = std::fs::read_to_string(&ruta).map_err(|e| error_lectura(&ruta, &e))?;
     validar_claves_raiz(&texto)?;
     #[cfg(unix)]
     {

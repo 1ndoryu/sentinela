@@ -51,7 +51,7 @@ fn publico_sin_config_no_exige_taller() -> Result<(), Box<dyn Error>> {
     let sin_config = dir.join("no-existe.toml");
     let correr = |args: &[&str]| -> Result<std::process::Output, Box<dyn Error>> {
         let mut c = bin()?;
-        c.args(args).current_dir(&dir).env("SENTINELA_CONFIG", &sin_config);
+        c.args(args).current_dir(&dir).env("SENTINELA_CONFIG", &sin_config).env("SENTINELA_AREA", &dir);
         Ok(c.output()?)
     };
     assert!(correr(&["reglas"])?.status.success());
@@ -90,6 +90,12 @@ fn publico_sin_config_no_exige_taller() -> Result<(), Box<dyn Error>> {
     assert_ne!(doctor.status.code(), Some(2), "doctor pidio config: {texto}");
     assert!(!texto.contains("no se pudo leer"), "doctor pidio config: {texto}");
     assert!(texto.contains("sin config.toml"), "doctor: {texto}");
+    for args in [&["status"][..], &["logs", "sentinela"][..], &["app", "sentinela"][..], &["up", "sentinela", "--sin-bd"][..], &["puertos"][..]] {
+        let salida = correr(args)?;
+        let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));
+        assert!(!texto.contains("no se pudo leer"), "{args:?} pidio config: {texto}");
+        assert!(texto.contains("falta config.toml"), "{args:?}: {texto}");
+    }
     let guardia = correr(&["guardia", "comprobar", "sentinela run -- bash -c \"sleep 5\""])?;
     let texto = format!("{}{}", String::from_utf8_lossy(&guardia.stdout), String::from_utf8_lossy(&guardia.stderr));
     assert!(texto.contains("no se duerme"), "guardia: {texto}");
