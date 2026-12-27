@@ -561,3 +561,30 @@ fn sg177_hook_antigravity_responde_allow_y_deny() {
     let aviso: serde_json::Value = serde_json::from_str(&super::antigravity::respuesta(Some(&bloqueo), "aviso")).unwrap_or_default();
     assert_eq!(aviso.get("decision").and_then(|x| x.as_str()), Some("allow"));
 }
+
+#[test]
+fn sg178_hook_codex_extrae_comando_responde_y_instala() {
+    let entrada = r#"{"tool_name":"Bash","tool_input":{"command":"cargo build"},"cwd":"C:/tmp"}"#;
+    let (cmd, cwd) = super::codex::comando_codex(entrada).unwrap_or_default();
+    assert_eq!(cmd, "cargo build");
+    assert_eq!(cwd.as_deref(), Some("C:/tmp"));
+    let permitir: serde_json::Value = serde_json::from_str(&super::codex::respuesta(None, "bloqueo")).unwrap_or_default();
+    assert_eq!(permitir.pointer("/hookSpecificOutput/permissionDecision").and_then(|x| x.as_str()), Some("allow"));
+    let bloqueo = super::Bloqueo { motivo: "prueba".to_owned(), sugerencia: "sentinela run".to_owned() };
+    let denegar: serde_json::Value = serde_json::from_str(&super::codex::respuesta(Some(&bloqueo), "bloqueo")).unwrap_or_default();
+    assert_eq!(denegar.pointer("/hookSpecificOutput/permissionDecision").and_then(|x| x.as_str()), Some("deny"));
+    assert!(denegar.pointer("/hookSpecificOutput/permissionDecisionReason").and_then(|x| x.as_str()).is_some_and(|r| r.contains("prueba")));
+    let dir = std::env::temp_dir().join(format!("sentinela-sg178-codex-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    let ruta = dir.join("hooks.json");
+    assert!(std::fs::write(&ruta, "{\"hooks\":{\"Stop\":[{\"hooks\":[]}]}}").is_ok());
+    assert!(super::codex::instalar_en(&ruta).is_ok());
+    assert!(super::codex::instalar_en(&ruta).is_ok());
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&ruta).unwrap_or_default()).unwrap_or_default();
+    assert!(v.pointer("/hooks/Stop").is_some());
+    assert_eq!(v.pointer("/hooks/PreToolUse/0/matcher").and_then(|x| x.as_str()), Some("Bash"));
+    assert_eq!(v.pointer("/hooks/PreToolUse/0/hooks/0/command").and_then(|x| x.as_str()), Some("sentinela guardia hook-codex"));
+    assert_eq!(v.pointer("/hooks/PreToolUse").and_then(|x| x.as_array()).map(Vec::len), Some(1));
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -378,6 +378,9 @@ pub fn guardia(accion: &str, comando: &[String]) -> i32 {
     if accion == "instalar-antigravity" {
         return sentinela_taller::guardia::instalar_antigravity();
     }
+    if accion == "instalar-codex" {
+        return sentinela_taller::guardia::instalar_codex();
+    }
     if accion == "hook-claude" {
         use std::io::Read as _;
         let mut entrada = String::new();
@@ -389,6 +392,12 @@ pub fn guardia(accion: &str, comando: &[String]) -> i32 {
         let mut entrada = String::new();
         if std::io::stdin().read_to_string(&mut entrada).is_err() { return 0; }
         return sentinela_taller::guardia::hook_antigravity(&entrada);
+    }
+    if accion == "hook-codex" {
+        use std::io::Read as _;
+        let mut entrada = String::new();
+        if std::io::stdin().read_to_string(&mut entrada).is_err() { return 0; }
+        return sentinela_taller::guardia::hook_codex(&entrada);
     }
     match sentinela_taller::guardia::fijar(accion) {
         Ok(()) => 0,

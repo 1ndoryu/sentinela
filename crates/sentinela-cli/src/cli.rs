@@ -476,7 +476,7 @@ pub enum Comando {
     },
         /// Enciende, apaga o consulta el guard global de comandos pesados (§3.13).
     Guardia {
-        /// `on`, `off`, `estado`, `modo`, `comprobar`, `hook-claude`, `hook-antigravity`, `instalar-opencode` o `instalar-antigravity`.
+        /// `on`, `off`, `estado`, `modo`, `comprobar`, `hook-claude`, `hook-antigravity`, `hook-codex`, `instalar-opencode`, `instalar-antigravity` o `instalar-codex`.
         #[arg(default_value = "estado")]
         accion: String,
         /// Comando a comprobar (solo con `comprobar`); todo lo que va tras `--`.
