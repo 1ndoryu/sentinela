@@ -340,7 +340,7 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         // La réplica se cita: `PROYECTO TASKS` tiene espacio y `--raiz` es un solo argumento.
         let sub = format!(
             "check --en-taller --alcance {destino} --raiz {}{json}{solo}",
-            sentinela_taller::cita::cita(&replicas),
+            sentinela_base::cita::cita(&replicas),
             json = if opciones.json { " --json" } else { "" },
             solo = if opciones.solo_nuevo { " --solo-nuevo" } else { "" },
         );

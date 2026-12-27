@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use sentinela_alcance::cache;
 use sentinela_alcance::nivel::{Etapa, Nivel};
-use sentinela_taller::cita::cita;
+use sentinela_base::cita::cita;
 use sentinela_alcance::plan::{self, Plan};
 use sentinela_alcance::Manifiesto;
 
@@ -88,7 +88,7 @@ fn auto_alcance(opciones: &Opciones, raiz: &Path) -> i32 {
     if plan.pruebas_pendientes().is_empty() { return sin_pruebas(&plan); }
     if plan.nivel == Nivel::Completo {
         let sugerencia = sentinela_alcance::clasificador::filtro_de_modulo(&plan.huella.rutas).map(|f| format!("sentinela test {f}")).unwrap_or_else(|| "sentinela test <filtro>".to_owned());
-        if let Err(codigo) = sentinela_taller::uso::comprobar(&proyecto, plan.huella.corta(), plan.nivel, Nivel::Completo, opciones.completa, opciones.motivo.as_deref(), &sugerencia) { return codigo; }
+        if let Err(codigo) = sentinela_base::uso::comprobar(&proyecto, plan.huella.corta(), plan.nivel, Nivel::Completo, opciones.completa, opciones.motivo.as_deref(), &sugerencia) { return codigo; }
     }
     let manifiesto = Manifiesto {
         huella: plan.huella.valor.clone(),
@@ -136,7 +136,7 @@ fn delegar_con(opciones: &Opciones, manifiesto: &Manifiesto, comprobar_uso: bool
         let real = sentinela_alcance::clasificador::clasificar(&manifiesto.rutas, &sentinela_alcance::stack::Stack::detectar(&opciones.raiz), false);
         let sugerencia = sentinela_alcance::clasificador::filtro_de_modulo(&manifiesto.rutas).map(|f| format!("sentinela test {f}")).unwrap_or_else(|| "sentinela test <filtro>".to_owned());
         let corta: String = manifiesto.huella.chars().take(12).collect();
-        if let Err(codigo) = sentinela_taller::uso::comprobar(&manifiesto.proyecto, &corta, real, Nivel::Completo, opciones.completa, opciones.motivo.as_deref(), &sugerencia) { return codigo; }
+        if let Err(codigo) = sentinela_base::uso::comprobar(&manifiesto.proyecto, &corta, real, Nivel::Completo, opciones.completa, opciones.motivo.as_deref(), &sugerencia) { return codigo; }
     }
     if plan.sin_etapas() {
         println!("{}", plan.resumen());
@@ -190,7 +190,7 @@ fn local(opciones: &Opciones) -> i32 {
         let real = sentinela_alcance::clasificador::clasificar(&plan.huella.rutas, &sentinela_alcance::stack::Stack::detectar(&opciones.raiz), false);
         let sugerencia = sentinela_alcance::clasificador::filtro_de_modulo(&plan.huella.rutas).map(|f| format!("sentinela test {f}")).unwrap_or_else(|| "sentinela test <filtro>".to_owned());
         let proyecto_local = opciones.proyecto.clone().unwrap_or_else(|| "proyecto".to_owned());
-        if let Err(codigo) = sentinela_taller::uso::comprobar(&proyecto_local, plan.huella.corta(), real, Nivel::Completo, opciones.completa, opciones.motivo.as_deref(), &sugerencia) { return codigo; }
+        if let Err(codigo) = sentinela_base::uso::comprobar(&proyecto_local, plan.huella.corta(), real, Nivel::Completo, opciones.completa, opciones.motivo.as_deref(), &sugerencia) { return codigo; }
     }
     // SG-8: si la ficha declara comandos.gate, manda ese comando (target/features del proyecto)
     // en vez de las etapas fijas, que en Tauri/VST no compilan en Linux.
@@ -260,7 +260,7 @@ fn sin_pruebas(plan: &Plan) -> i32 {
 /// El `comandos.gate` de la ficha del proyecto, si lo declara (SG-8).
 fn gate_de(opciones: &Opciones) -> Option<String> {
     let id = opciones.proyecto.clone().unwrap_or_else(|| "proyecto".to_owned());
-    let registro = sentinela_taller::ficha::Registro::leer().ok()?;
+    let registro = sentinela_base::ficha::Registro::leer().ok()?;
     let ficha = registro.por_id(&id)?;
     let gate = ficha.comandos.get("gate")?;
     let gate = gate.trim();

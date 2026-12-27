@@ -6,12 +6,15 @@
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(
-    name = "sentinela",
-    version,
+#[command(name = "sentinela", version)]
+#[cfg_attr(feature = "taller", command(
     about = "Gate y mando del taller en un solo binario",
     after_help = "GUÍA RÁPIDA POR INTENCIÓN (no elijas máquinas a mano):\n  sentinela cargo check | test <filtro>  -> enruta solo (R: 0,7s -> 66 -> Colab 8vCPU -> Freestyle)\n  sentinela cargo test <f> -- --ignored  -> inyecta --profile release-rapido y corre en Colab (8 vCPU)\n  sentinela check | sentinela test       -> análisis/pruebas oficiales en la 66 (emite sello)\n  sentinela colab up | status | stop     -> gestiona sesión Colab Pro (auto-apagado 45 min)\n  sentinela run --colab-gpu -- <cmd>      -> ejecuta en Colab Pro GPU T4 (taller-gpu)\n  sentinela ruta | doctor | uso --motores -> foto del pool, salud/CU y top comandos lentos"
-)]
+))]
+#[cfg_attr(not(feature = "taller"), command(
+    about = "Gate y analisis de codigo en un solo binario (perfil publico)",
+    after_help = "GUÍA RÁPIDA DEL PERFIL PÚBLICO:\n  sentinela check | sentinela problemas  -> analiza el árbol o la salud del proyecto\n  sentinela reglas | sentinela explicar <regla>  -> catálogo de reglas\n  sentinela guardia estado | sentinela privacidad --staged  -> guardia y datos personales\n  sentinela hook install | sentinela leer <archivo>  -> hook pre-push y lector seguro"
+))]
 pub struct Cli {
     #[command(subcommand)]
     pub comando: Comando,
@@ -25,6 +28,7 @@ pub enum Comando {
         #[arg(long)]
         all: bool,
         /// Barrido global de todos los proyectos activos en 1 sola sesión SSH.
+        #[cfg_attr(not(feature = "taller"), arg(hide = true))]
         #[arg(long)]
         todos: bool,
         /// Lee las rutas tocadas de la entrada estándar, una por línea.
@@ -48,7 +52,7 @@ pub enum Comando {
         #[arg(long = "en-taller")]
         en_taller: bool,
     },
-    /// Calcula el alcance del cambio y deja el manifiesto paral taller (solo portátil).
+    /// Calcula el alcance del cambio y deja el manifiesto de alcance (solo portátil).
     Alcance {
         /// Raíz del proyecto; por defecto, el directorio actual.
         #[arg(long)]
@@ -73,6 +77,7 @@ pub enum Comando {
         salida: Option<String>,
     },
     /// Compila y prueba en el taller solo lo que el alcance exige, sin repetir lo ya verde.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Test {
         /// Filtro de `cargo test`.
         filtro: Option<String>,
@@ -96,6 +101,7 @@ pub enum Comando {
         motivo: Option<String>,
     },
     /// Cierra una tarea: árbol limpio, tarea fuera del roadmap y sello vigente.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Close {
         /// Id del proyecto; sin él, el de la carpeta actual.
         id: Option<String>,
@@ -122,6 +128,7 @@ pub enum Comando {
         json: bool,
     },
     /// Instala el binario en el taller desde la réplica (deja `.prev` para volver atrás).
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     SelfInstall {
         /// Host del taller; por defecto, el de la config.
         #[arg(long)]
@@ -134,12 +141,14 @@ pub enum Comando {
         rollback: bool,
     },
     /// Copia `AGENTS*.md` del área y la skill `sentinela` a la 66, verificando sha256 (SG-55).
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     DocsSync {
         /// Host del taller; por defecto, el de la config.
         #[arg(long)]
         host: Option<String>,
     },
     /// Ignora un proyecto: no lo analiza ni lo gestiona hasta `unignore`.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Ignore {
         id: String,
         /// Por qué se ignora (10 caracteres o más).
@@ -147,8 +156,10 @@ pub enum Comando {
         motivo: String,
     },
     /// Saca un proyecto de la lista de ignorados.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Unignore { id: String },
     /// Salud del taller: config, ssh, cola, réplicas y disco.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Doctor {
         #[arg(long)]
         json: bool,
@@ -166,6 +177,7 @@ pub enum Comando {
         area: Option<String>,
     },
     /// Suites completas pedidas y telemetría unificada por motor (`--motores`).
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Uso {
         /// Solo los registros de las últimas N horas.
         #[arg(long)]
@@ -175,6 +187,7 @@ pub enum Comando {
         motores: bool,
     },
     /// Foto viva del pool, creditos/consumo y motor para cada accion (`--vivo` consulta APIs).
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Ruta {
         /// Proyecto del taller; por defecto, la carpeta actual.
         proyecto: Option<String>,
@@ -183,6 +196,7 @@ pub enum Comando {
         vivo: bool,
     },
     /// Foto rapida de la cola pesada: titular, esperas y expiraciones (SG-15).
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Cola,
     /// Lector seguro de archivos grandes: ultimas N lineas truncadas (SG-114; nunca Get-Content -Tail).
     Leer {
@@ -205,6 +219,7 @@ pub enum Comando {
         max_linea: Option<usize>,
     },
     /// Deja proyectos listos sin arrancar sus servicios (SG-65: _bin, target y dist al dia).
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Precalentar {
         /// Proyecto concreto; sin el y sin --todos no hace nada.
         proyecto: Option<String>,
@@ -220,14 +235,17 @@ pub enum Comando {
     },
     /// Sesion RAM local del portatil: `ram up|down|status|limpiar` (SG-22/L1, SG-30).
     #[command(subcommand)]
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Ram(RamComando),
     /// Sesion Colab Pro CPU High-RAM en dev66: `colab up|status|stop|limpiar` (SG-23/K3, SG-41).
     #[command(
         subcommand,
         after_help = "Pool de sesiones `taller-cpu`..`taller-cpu-6` (--high-mem, 8 vCPU / 50 GiB, 0,26 CU/h) y `taller-gpu` (--gpu T4, auto-apagado 20 min). `limpiar` libera asignaciones huérfanas `[?]`."
     )]
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Colab(ColabComando),
     /// Da de alta un proyecto en `[[registro.proyectos]]` de `config.toml` (plan; escribe con `--aplicar`).
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Alta {
         /// Carpeta o id del proyecto; por defecto, el directorio actual.
         objetivo: Option<String>,
@@ -237,6 +255,7 @@ pub enum Comando {
         aplicar: bool,
     },
     /// Toma el lock local de un proyecto: sirve para ver quién lo tiene y para esperar turno.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Bloqueo {
         id: String,
         /// Segundos que espera si otro agente lo tiene (0 = no espera).
@@ -250,26 +269,30 @@ pub enum Comando {
     #[command(subcommand)]
     Hook(HookComando),
     /// Corre un comando bajo la cola del taller (candado, techo de memoria y preflight).
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Heavy {
         /// Comando y argumentos; todo lo que va detrás.
         #[arg(trailing_var_arg = true, required = true)]
         comando: Vec<String>,
     },
     /// Barrido de limpieza del taller (siempre como `dev`, nunca como `root`).
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     SweepDev {
         /// Solo dice qué borraría; no borra nada.
         #[arg(long = "dry-run")]
         dry_run: bool,
     },
-    /// Foto del taller en el JSON del panel (contrato v1).
+    /// Foto del estado en el JSON del panel (contrato v1).
     Sonda {
         /// Añade la foto a `~/taller/_datos/estado.jsonl`.
         #[arg(long)]
         registrar: bool,
     },
     /// Recrea las sesiones `tmux` caídas de los proyectos supervisados.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Vigilar,
     /// Arranca (o repara) un proyecto en el taller y lo deja visible desde el portátil.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Up {
         /// Id del proyecto en el registro.
         id: String,
@@ -305,6 +328,7 @@ pub enum Comando {
         area: Option<String>,
     },
     /// Para las sesiones del proyecto y cierra sus túneles.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Stop {
         /// Proyecto a parar; omitible solo con --ociosos.
         id: Option<String>,
@@ -315,6 +339,7 @@ pub enum Comando {
         area: Option<String>,
     },
     /// Estado real (sesiones, dueños, sondas y túnel) de uno o todos los proyectos.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Status {
         id: Option<String>,
         /// Incluye los proyectos sin servicio.
@@ -327,6 +352,7 @@ pub enum Comando {
         area: Option<String>,
     },
     /// Últimas líneas de los logs de cada puerto del proyecto.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Logs {
         id: String,
         /// Líneas por puerto.
@@ -336,12 +362,14 @@ pub enum Comando {
         area: Option<String>,
     },
     /// URLs que el navegador del portátil alcanza.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Open {
         id: String,
         #[arg(long)]
         area: Option<String>,
     },
     /// Lee o fija la bandera `permanente` del proyecto en el registro.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Permanente {
         id: String,
         /// Sin bandera, solo dice cómo está.
@@ -353,6 +381,7 @@ pub enum Comando {
         area: Option<String>,
     },
     /// Compila el `.exe` de Windows de una app de escritorio y lo instala en el portátil.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     App {
         /// Id del proyecto en el registro.
         id: String,
@@ -360,6 +389,7 @@ pub enum Comando {
         area: Option<String>,
     },
     /// Artefactos que un proyecto consume de otro y si están al día.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Artefactos {
         /// Salida JSON completa.
         #[arg(long)]
@@ -368,6 +398,7 @@ pub enum Comando {
         area: Option<String>,
     },
     /// Mapa de puertos del área: colisiones, deriva de `.env` y quién ocupa cada uno.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Puertos {
         /// Salida JSON completa.
         #[arg(long)]
@@ -377,6 +408,7 @@ pub enum Comando {
     },
     /// Corre cargo con enrutado automático (R: -> 66 -> Colab Pro 8vCPU -> Freestyle -> Instabox).
     #[command(after_help = "EJEMPLOS:\n  sentinela cargo check -p mi-crate\n  sentinela cargo test mi_modulo\n  sentinela cargo test rd_e3 -- --ignored    (usa release-rapido en Colab 8vCPU)\n  sentinela cargo xwin build --release       (compila .exe fuera de la 66)")]
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Cargo {
         /// Subcomando y argumentos de cargo; todo lo que va detrás.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -394,6 +426,7 @@ pub enum Comando {
         area: Option<String>,
     },
     /// Vulnerabilidades conocidas en las dependencias, medidas en el taller.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Audit {
         /// Sobre un proyecto del registro; sin él, todos los activos.
         #[arg(long)]
@@ -429,6 +462,7 @@ pub enum Comando {
         config: Option<String>,
     },
     /// Publica un dev del taller en `<nombre>-dev.<zona>` por el túnel de Cloudflare.
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     PublicarHost {
         /// Host completo, por ejemplo `mn-dev.wandori.us`.
         host: String,
@@ -451,6 +485,7 @@ pub enum Comando {
         area: Option<String>,
     },
     /// Corre un comando pesado puntual en el taller, bajo `cm-heavy`, con la réplica al día (`--colab` va a Colab Pro 8 vCPU).
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Run {
         /// Comando y argumentos; todo lo que va detrás de `--`.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -485,9 +520,11 @@ pub enum Comando {
     },
     /// Gestiona la configuración global de sentinela.
     #[command(subcommand)]
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Config(ConfigComando),
     /// Gestiona el taller (host remoto y modo) sin editar la config a mano.
     #[command(subcommand)]
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Taller(TallerComando),
 }
 

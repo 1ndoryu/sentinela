@@ -18,7 +18,7 @@ pub fn preparar_prueba(
     completa: bool,
     motivo: Option<String>,
 ) -> i32 {
-    let ajustes = match sentinela_taller::config::ajustes() {
+    let ajustes = match sentinela_base::config::ajustes() {
         Ok(a) => a,
         Err(e) => {
             eprintln!("sentinela: {e}");
@@ -37,7 +37,7 @@ pub fn preparar_prueba(
     prueba::ejecutar(&prueba::Opciones {
         alcance,
         // En el taller la réplica ya es la raíz; llega con `~` y se expande aquí.
-        raiz: sentinela_taller::ruta::con_tilde(raiz),
+        raiz: sentinela_base::ruta::con_tilde(raiz),
         proyecto: Some(nombre.clone()),
         filtro,
         completa,
@@ -48,7 +48,7 @@ pub fn preparar_prueba(
         target_base: ajustes.target_base.clone(),
         // `cm-heavy` vive en `/usr/local/bin`, que el PATH no interactivo de ssh puede no traer
         // (y el `preludio` del taller mete el node por delante). Ruta absoluta, sin adivinar.
-        lock: sentinela_taller::config::ruta_lock(&ajustes.lock),
+        lock: sentinela_base::config::ruta_lock(&ajustes.lock),
         en_taller,
     })
 }

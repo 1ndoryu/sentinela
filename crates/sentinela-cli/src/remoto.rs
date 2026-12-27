@@ -28,7 +28,7 @@ pub fn orden_con_manifiesto(destino: &str, sub: &str) -> String {
 /// se reencola el mismo comando cuando el titular libere). Sin techo, delega tal cual.
 fn delegar_con_techo(host: &str, orden: &str, entrada: &[u8], techo: Option<std::time::Duration>) -> i32 {
     let Some(techo) = techo else { return delegar(host, orden, entrada) };
-    let mut hijo = match std::process::Command::new(sentinela_taller::transporte::cliente())
+    let mut hijo = match std::process::Command::new(sentinela_base::ssh::cliente())
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", host, orden])
         .stdin(std::process::Stdio::piped())
         .spawn()
@@ -52,7 +52,7 @@ fn delegar_con_techo(host: &str, orden: &str, entrada: &[u8], techo: Option<std:
 }
 
 pub fn delegar(host: &str, orden: &str, entrada: &[u8]) -> i32 {
-    let mut hijo = match std::process::Command::new(sentinela_taller::transporte::cliente())
+    let mut hijo = match std::process::Command::new(sentinela_base::ssh::cliente())
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", host, orden])
         .stdin(std::process::Stdio::piped())
         .spawn()
@@ -114,7 +114,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 
 /// Como `delegar` pero capturando la salida (para comprobar el sha256 que devuelve el taller).
 fn delegar_captura(host: &str, orden: &str, entrada: &[u8]) -> Option<std::process::Output> {
-    let mut hijo = std::process::Command::new(sentinela_taller::transporte::cliente())
+    let mut hijo = std::process::Command::new(sentinela_base::ssh::cliente())
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", host, orden])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -162,13 +162,13 @@ fn instalar_exe_portatil(run_id: &str) -> bool {
     if !cfg!(windows) { return true; }
     let Some(casa) = std::env::var_os("USERPROFILE") else { return false };
     let destino = std::path::PathBuf::from(casa).join("bin").join("sentinela.exe");
-    let base = sentinela_taller::config::dir_temporal_local();
+    let base = sentinela_base::config::dir_temporal_local();
     let base = base.canonicalize().unwrap_or(base);
     let dir = base.join(format!("sentinela-exe-{run_id}"));
     let _ = std::fs::remove_dir_all(&dir); // limpieza del temporal: si no existe, mejor
     if std::fs::create_dir_all(&dir).is_err() { return false; }
     let descarga = std::process::Command::new("gh")
-        .args(["run", "download", run_id, "-R", sentinela_taller::config::repo_gh().as_str(), "-n", "sentinela-exe-windows", "-D", &dir.to_string_lossy()])
+        .args(["run", "download", run_id, "-R", sentinela_base::config::repo_gh().as_str(), "-n", "sentinela-exe-windows", "-D", &dir.to_string_lossy()])
         .status();
     if !descarga.is_ok_and(|s| s.success()) {
         let _ = std::fs::remove_dir_all(&dir); // limpieza del temporal: si no existe, mejor
@@ -183,7 +183,7 @@ fn instalar_exe_portatil(run_id: &str) -> bool {
         return false;
     };
     let res = sentinela_taller::instalacion::instalar(&exe, &destino, |p| {
-        sentinela_taller::transporte::sha256_local(p).ok().is_some_and(|h| h == sha)
+        sentinela_base::sha256::sha256_local(p).ok().is_some_and(|h| h == sha)
     });
     let _ = std::fs::remove_dir_all(&dir); // limpieza del temporal: si no existe, mejor
     match res {
@@ -251,7 +251,7 @@ fn git_salida(args: &[&str]) -> Option<String> {
 /// Último run en verde de `build-exe.yml` en `main`: `(databaseId, headSha)`. `None` sin `gh`.
 fn ultimo_run_verde() -> Option<(String, String)> {
     let salida = std::process::Command::new("gh")
-        .args(["run", "list", "-R", sentinela_taller::config::repo_gh().as_str(), "--workflow", "build-exe.yml", "--branch", "main", "--status", "success", "--limit", "1", "--json", "databaseId,headSha"])
+        .args(["run", "list", "-R", sentinela_base::config::repo_gh().as_str(), "--workflow", "build-exe.yml", "--branch", "main", "--status", "success", "--limit", "1", "--json", "databaseId,headSha"])
         .output().ok()?;
     if !salida.status.success() { return None; }
     Some(parsear_run_saliente(&String::from_utf8_lossy(&salida.stdout)))
@@ -264,7 +264,7 @@ enum EstadoRun { Verde(String), Fallido(String, String), EnCurso, SinRuns }
 
 fn ultimo_run_de_head(sha: &str) -> EstadoRun {
     let salida = std::process::Command::new("gh")
-        .args(["run", "list", "-R", sentinela_taller::config::repo_gh().as_str(), "--workflow", "build-exe.yml", "--branch", "main", "--limit", "5", "--json", "databaseId,headSha,status,conclusion"])
+        .args(["run", "list", "-R", sentinela_base::config::repo_gh().as_str(), "--workflow", "build-exe.yml", "--branch", "main", "--limit", "5", "--json", "databaseId,headSha,status,conclusion"])
         .output();
     let texto = salida.ok().filter(|s| s.status.success()).map(|s| String::from_utf8_lossy(&s.stdout).into_owned());
     texto.as_deref().map(|t| parsear_estado_run(t, sha)).unwrap_or(EstadoRun::SinRuns)
@@ -303,7 +303,7 @@ fn sondear_hasta_verde(head_local: &str, es_vigente: &impl Fn(&str) -> bool) -> 
 
 fn disparar_workflow() -> bool {
     let salida = std::process::Command::new("gh")
-        .args(["workflow", "run", "build-exe.yml", "-R", sentinela_taller::config::repo_gh().as_str(), "--ref", "main"])
+        .args(["workflow", "run", "build-exe.yml", "-R", sentinela_base::config::repo_gh().as_str(), "--ref", "main"])
         .status();
     salida.is_ok_and(|s| s.success())
 }
@@ -338,13 +338,13 @@ fn artefacto_linux_reciente() -> Option<(Vec<u8>, String, String)> {
         eprintln!("sentinela: el último workflow verde no es este árbol (HEAD {}; {}); compilo en el taller", head_local.get(..7).unwrap_or(&head_local), if limpio { "commit distinto" } else { "árbol sucio" });
         return None;
     }
-    let base_tmp = sentinela_taller::config::dir_temporal_local();
+    let base_tmp = sentinela_base::config::dir_temporal_local();
     let base = base_tmp.canonicalize().unwrap_or_else(|_| base_tmp.to_path_buf());
     let dir = base.join(format!("sentinela-self-{id}"));
     let _ = std::fs::remove_dir_all(&dir); // limpieza del temporal: si no existe, mejor
     std::fs::create_dir_all(&dir).ok()?;
     let descarga = std::process::Command::new("gh")
-        .args(["run", "download", &id, "-R", sentinela_taller::config::repo_gh().as_str(), "-n", "sentinela-linux", "-D", &dir.to_string_lossy()])
+        .args(["run", "download", &id, "-R", sentinela_base::config::repo_gh().as_str(), "-n", "sentinela-linux", "-D", &dir.to_string_lossy()])
         .status().ok()?;
     if !descarga.success() { let _ = std::fs::remove_dir_all(&dir); return None; } // temporal sin artefacto: se limpia y se rinde // temporal sin artefacto: se limpia y se rinde
     let bytes = std::fs::read(dir.join("sentinela-linux")).ok()?;
@@ -393,13 +393,13 @@ pub fn self_install(host: &str, dir: &str, rollback: bool) -> i32 {
         eprintln!("sentinela: el artefacto de GitHub no instaló (código {codigo}); compilo en el taller");
     }
     eprintln!("[sentinela -> 66 | self-install] compilando con cm-heavy...");
-    let compilar = sentinela_taller::cita::cita(
+    let compilar = sentinela_base::cita::cita(
         "cargo build --release --target-dir /var/tmp/glory-target/sentinela_self",
     );
     // El binario nuevo se prueba ANTES de pisar el que corre; si no arranca, no se toca nada.
     // La cadena va toda con `&&` (un `;` después del `if` hacía el `mv` aunque el build fallara) y
     // el log del build se imprime si algo se rompe.
-    let log_self = sentinela_taller::config::texto_taller("log_self").unwrap_or_else(|| "/tmp/sentinela-self.log".to_owned());
+    let log_self = sentinela_base::config::texto_taller("log_self").unwrap_or_else(|| "/tmp/sentinela-self.log".to_owned());
     let orden = format!(
         "set -e; cd {} && \
          if ! cm-heavy bash -lc {} >{log_self} 2>&1; then echo 'sentinela: falló el build'; tail -5 {log_self}; exit 1; fi && \
@@ -439,8 +439,8 @@ pub fn self_install(host: &str, dir: &str, rollback: bool) -> i32 {
 /// dentro de comillas. `"$HOME"/'taller/x'` sí se expande y aguanta espacios en el id.
 fn ruta_remota_citada(dir: &str) -> String {
     match dir.strip_prefix("~/") {
-        Some(resto) => format!("\"$HOME\"/{}", sentinela_taller::cita::cita(resto)),
-        None => sentinela_taller::cita::cita(dir),
+        Some(resto) => format!("\"$HOME\"/{}", sentinela_base::cita::cita(resto)),
+        None => sentinela_base::cita::cita(dir),
     }
 }
 

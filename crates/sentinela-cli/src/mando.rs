@@ -229,7 +229,7 @@ pub fn run(comando: &[String], colab: bool, colab_gpu: bool, stall_s: Option<u64
             eprintln!("{msg}");
             return 75;
         }
-        if let Some(msg) = sentinela_taller::guardia::bloqueo_en_run(comando) {
+        if let Some(msg) = sentinela_base::guardia::bloqueo_en_run(comando) {
             eprintln!("{msg}");
             return 75;
         }
@@ -242,7 +242,7 @@ pub fn run(comando: &[String], colab: bool, colab_gpu: bool, stall_s: Option<u64
                 return 75;
             }
         }
-        if let Some(canon) = sentinela_taller::guardia::bloqueo_node_envuelto(comando) {
+        if let Some(canon) = sentinela_base::guardia::bloqueo_node_envuelto(comando) {
             eprintln!("sentinela run --colab: no envuelvas npm/vite con `node …`; usa `sentinela run --colab -- {canon}`");
             return 75;
         }
@@ -287,9 +287,9 @@ pub fn run(comando: &[String], colab: bool, colab_gpu: bool, stall_s: Option<u64
     }
     let dir = format!("{}/{id}", ctx.ajustes.dir_remoto.trim_end_matches('/'));
     let dir = dir.strip_prefix("~/").map_or_else(|| dir.clone(), |resto| format!("$HOME/{resto}"));
-    let cita_dir = sentinela_taller::cita::cita_remota(&dir)
-        .unwrap_or_else(|_| sentinela_taller::cita::cita(&dir));
-    let linea = sentinela_taller::cita::unir(comando);
+    let cita_dir = sentinela_base::cita::cita_remota(&dir)
+        .unwrap_or_else(|_| sentinela_base::cita::cita(&dir));
+    let linea = sentinela_base::cita::unir(comando);
     let timeout_env = std::env::var("CM_HEAVY_TIMEOUT_S").ok().and_then(|v| v.parse::<u64>().ok()).filter(|v| *v > 0);
     let orden = orden_run(&cita_dir, &linea, ligero, timeout_env);
     if let Some(ruta_out) = &salida {
@@ -324,7 +324,7 @@ fn bloqueo_lectura_pura_colab(comando: &[String], texto: &str, colab_gpu: bool) 
 /// SG-115 (66): salida remota a fichero en streaming con resumen y registro en motores.
 fn correr_run_66_con_salida(ctx: &Contexto, orden: &str, ruta_out: &str, id: &str, comando: &[String], ligero: bool) -> i32 {
     let ruta = std::path::Path::new(ruta_out);
-    let mut cmd = std::process::Command::new(sentinela_taller::transporte::cliente());
+    let mut cmd = std::process::Command::new(sentinela_base::ssh::cliente());
     cmd.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", &ctx.ajustes.host, orden]);
     let inicio = std::time::Instant::now();
     let (codigo, stats) = match sentinela_taller::overflow::transmitir_a_fichero(cmd, ruta, false) {
@@ -344,7 +344,7 @@ fn correr_run_66_con_salida(ctx: &Contexto, orden: &str, ruta_out: &str, id: &st
 /// Orden remota de `sentinela run` (SG-68 REV-09): sin `timeout` externo fijo; si
 /// `CM_HEAVY_TIMEOUT_S` viene del entorno se pasa a `cm-heavy`, que aplica su propio techo.
 fn orden_run(cita_dir: &str, linea: &str, ligero: bool, timeout_s: Option<u64>) -> String {
-    let citada = sentinela_taller::cita::cita(linea);
+    let citada = sentinela_base::cita::cita(linea);
     if ligero { return format!("cd {cita_dir} && bash -lc {citada}"); }
     match timeout_s {
         Some(v) => format!("cd {cita_dir} && CM_HEAVY_TIMEOUT_S={v} cm-heavy bash -lc {citada}"),
@@ -475,7 +475,7 @@ mod pruebas {
 
     #[test]
     fn los_prefijos_no_esquivan_el_bloqueo_en_run() {
-        let c = |v: &[&str]| sentinela_taller::guardia::bloqueo_en_run(&vecs(v));
+        let c = |v: &[&str]| sentinela_base::guardia::bloqueo_en_run(&vecs(v));
         assert!(c(&["bash", "-c", "timeout 5 sleep 5"]).is_some());
         assert!(c(&["bash", "-c", "nice -n 5 cargo test"]).is_some());
         assert!(c(&["env", "X=1", "ssh", "dev66", "ls"]).is_some());

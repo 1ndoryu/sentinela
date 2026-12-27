@@ -46,7 +46,7 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
 
 /// Portátil: sincroniza lo que cambió y lanza el barrido en el taller con una sola conexión.
 fn delegar(opciones: &Opciones) -> i32 {
-    let ajustes = match sentinela_taller::config::ajustes() {
+    let ajustes = match sentinela_base::config::ajustes() {
         Ok(a) => a,
         Err(e) => {
             eprintln!("sentinela: {e}");
@@ -82,19 +82,19 @@ fn en_taller(opciones: &Opciones) -> i32 {
             return 2;
         }
     };
-    let ajustes = match sentinela_taller::config::ajustes() {
+    let ajustes = match sentinela_base::config::ajustes() {
         Ok(a) => a,
         Err(e) => {
             eprintln!("sentinela: {e}");
             return 2;
         }
     };
-    let base = sentinela_taller::ruta::con_tilde(Path::new(&ajustes.dir_remoto));
+    let base = sentinela_base::ruta::con_tilde(Path::new(&ajustes.dir_remoto));
     let mut resultados: Vec<ResultadoProyecto> = Vec::with_capacity(ids.len());
     for grupo in ids.chunks(2) {
         let medidos: Vec<ResultadoProyecto> = std::thread::scope(|s| {
             let handles: Vec<_> = grupo.iter().map(|id| {
-                let raiz = sentinela_taller::ruta::dentro(&base, id);
+                let raiz = sentinela_base::ruta::dentro(&base, id);
                 (id.clone(), s.spawn(move || analizar(id, &raiz)))
             }).collect();
             handles.into_iter().map(|(id, h)| h.join().unwrap_or_else(|_| ResultadoProyecto {

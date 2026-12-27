@@ -31,8 +31,8 @@ mod remoto_docs;
 /// SG-87: el vigía (infra, sin config) recibe las sesiones Colab configuradas por entorno.
 #[cfg(feature = "taller")]
 fn fijar_sesiones_colab_env() {
-    if let Ok(a) = sentinela_taller::config::ajustes() {
-        if let Ok(t) = sentinela_taller::taller::leer(&a) {
+    if let Ok(a) = sentinela_base::config::ajustes() {
+        if let Ok(t) = sentinela_base::taller::leer(&a) {
             let sesiones = sentinela_taller::overflow::colab::sesiones_desde(&t.overflow.trabajadores);
             if !sesiones.is_empty() { std::env::set_var("SENTINELA_COLAB_SESIONES", sesiones.join(",")); }
         }
@@ -157,7 +157,7 @@ fn comando_taller(comando: Comando) -> i32 {
             mando::publicar_host(&mando::PublicarArgs { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area })
         }
         Comando::Run { comando, colab, colab_gpu, stall_s, out, proyecto, area } => mando::run(&comando, colab, colab_gpu, stall_s, out, &proyecto, &area),
-        Comando::Config(ConfigComando::Doctor) => resultado(sentinela_taller::config::doctor()),
+        Comando::Config(ConfigComando::Doctor) => resultado(sentinela_base::config::doctor()),
         Comando::Config(ConfigComando::Migrar { area, aplicar }) => {
             resultado(sentinela_taller::config::migrar(area.as_deref(), aplicar))
         }
@@ -225,9 +225,9 @@ fn cola() -> i32 {
         println!("{}", sentinela_infra::heavy::foto_cola(&sentinela_infra::heavy::Config::default()));
         return 0;
     }
-    match sentinela_taller::config::ajustes() {
+    match sentinela_base::config::ajustes() {
         Ok(a) => remoto::delegar(&a.host, &format!("{} cola", remoto::SENTINELA_REMOTO), &[]),
-        Err(_) if !sentinela_taller::config::ruta_config().is_file() => {
+        Err(_) if !sentinela_base::config::ruta_config().is_file() => {
             println!("sin config.toml (perfil público): sin taller que consultar");
             0
         }

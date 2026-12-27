@@ -5,12 +5,12 @@ use crate::remoto;
 
 /// `self-install`: host y carpeta por defecto salen de la config del taller.
 pub fn docs_sync(host: Option<String>) -> i32 {
-    let ajustes = match sentinela_taller::config::ajustes() {
+    let ajustes = match sentinela_base::config::ajustes() {
         Ok(a) => a,
         Err(e) => { eprintln!("sentinela: {e}"); return 2; }
     };
     let host = host.unwrap_or_else(|| ajustes.host.clone());
-    let area = match sentinela_taller::contexto::area_por_defecto() {
+    let area = match sentinela_base::area::area_por_defecto() {
         Ok(a) => a,
         Err(e) => { eprintln!("sentinela: {e}"); return 2; }
     };
@@ -20,7 +20,7 @@ pub fn docs_sync(host: Option<String>) -> i32 {
 }
 
 pub fn instalar(host: Option<String>, dir: Option<String>, rollback: bool) -> i32 {
-    let ajustes = match sentinela_taller::config::ajustes() {
+    let ajustes = match sentinela_base::config::ajustes() {
         Ok(a) => a,
         Err(e) => {
             eprintln!("sentinela: {e}");
