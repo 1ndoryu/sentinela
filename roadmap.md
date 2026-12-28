@@ -37,7 +37,7 @@
 
 ## Siguiente bloque
 
-- **Después** V90 (skill genérica en `skills/sentinela/SKILL.md` y README al día: enlace a la skill, `reglas --para-agentes`, topes `md-largo`, `[kaggle]`, `--esperar-gpu`, `guardia-bypass.log`, dependencias de `sentinela-core`). Próximos candidatos en §4 o nuevo alcance de Wan.
+- **Después** V91 (plan de lanzamiento `v1.0.0` en `Agente/planes/plan-lanzamiento-v1-2026-12-28.md` y tareas `SG-189`..`SG-198` en `## Pendientes`). Próximo: `SG-189` (CI pública en `ubuntu-latest`, metadatos y badge).
 
 ## Pendientes
 
