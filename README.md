@@ -39,6 +39,7 @@ Ese build compila el perfil público sin la feature `taller` (activa por defecto
 |---|---|
 | `sentinela check [--all]` | Analiza el repo (o todos los proyectos activos) y devuelve `0` si está limpio, `1` si hay hallazgos |
 | `sentinela reglas` / `sentinela explicar <regla>` | Lista las reglas y explica una con ejemplos |
+| `sentinela reglas --para-agentes` | Hoja compacta (≤3k tokens) con todas las reglas para el contexto de un agente |
 | `sentinela problemas [--proyecto <id>] [--todos]` | Revisa roadmap, Git, excepciones y deuda; `--todos` resume trabajo en curso y ramas/worktrees viejos |
 | `sentinela alcance` | Calcula el alcance de un cambio por `git diff` y su huella |
 | `sentinela guardia comprobar -- <cmd>` | Evalúa un comando antes de ejecutarlo (`0` permitido, `75` bloqueado) |
@@ -146,7 +147,7 @@ La guardia limita los comandos pesados locales (`cargo`/`rustc`, `npm` pesado, `
 
 ## Guardia: el cinturón de seguridad del agente
 
-`sentinela guardia` intercepta en el portátil `ssh` directo, pesados locales, `git` destructivo y herramientas legacy. El escape humano es `SENTINELA_PASAR=1` y queda registrado en `guardia-bloqueos.log`.
+`sentinela guardia` intercepta en el portátil `ssh` directo, pesados locales, `git` destructivo y herramientas legacy. El escape humano es `SENTINELA_PASAR=1` y queda registrado en `guardia-bypass.log`; los bloqueos se anotan en `guardia-bloqueos.log`.
 
 | Harness | Instalación | Hook que ejecuta |
 |---|---|---|
@@ -178,6 +179,7 @@ El wrapper `~/bin/git` es necesario cuando el harness define su propio `git()` d
 - **Bases de interfaz compartidas:** `css-clase-huerfana` no marca como huérfana una clase que usan los proyectos hermanos que apuntan a la base en su propia configuración (`tsconfig.json`, `vite.config.*`, `package.json` con `"file:…"`). Se leen esos manifiestos en el padre directo de la raíz.
 - **Primitivas UI por autodescubrimiento:** `ui-primitiva-cruda` y `ui-primitiva-duplicada` exigen siempre las 8 primitivas estándar (`boton`, `dialogo`, `selector`, `entrada`, `area-texto`, `casilla`, `tabla`, `menu`) fuera de su componente centralizado; sin bypass inline.
 - **Sello y cierre:** `sentinela check` y `sentinela test` emiten un sello por huella del cambio; `sentinela close <id> --tarea <ID>` exige árbol limpio, tarea fuera del roadmap y sello vigente de la misma huella; el hook `pre-push` bloquea el push sin sello verde.
+- **Topes de `.md`:** `md-largo` mide caracteres, no líneas: roadmap ≤ 14.000 y planes/documentación ≤ 18.000. Un documento histórico que los supere necesita una excepción motivada en `sentinela.toml`.
 - **Modos de `check`:** `--all` (cero hallazgos en todo el árbol), `--todos` (barrido global en una sola sesión remota), `--solo-nuevo` (solo bloquean hallazgos en líneas añadidas o modificadas), `--alcance <manifiesto>`, `--json`, `--en-taller`.
 
 ## Referencia de comandos
@@ -208,7 +210,7 @@ El wrapper `~/bin/git` es necesario cuando el harness define su propio `git()` d
 | `sentinela docs-sync` | Copia `AGENTS*.md` del área y la skill `sentinela` al taller, verificando sha256 |
 | `sentinela colab up\|status\|stop\|limpiar` | Sesiones del pool efímero, estado y saldo |
 | `sentinela ram up\|down\|status\|limpiar` | Sesión de RAM local del portátil |
-| `sentinela kaggle doctor\|push\|status\|output` | GPU manual para entrenamientos y lotes largos (nunca en cascada) |
+| `sentinela kaggle doctor\|push\|status\|output` | GPU manual para entrenamientos y lotes largos (nunca en cascada); `push` acepta `--cpu`, `--sin-internet` y `--esperar-gpu` (máximo 5 min) |
 | `sentinela sweep-dev` | Barrido de limpieza del taller (siempre como `dev`, nunca como `root`) |
 
 ### Proyectos y operación
@@ -265,6 +267,7 @@ No hace falta `config.toml` para los comandos del perfil público. El taller usa
 - `[bd]` — conexión de base de datos del taller (opcional).
 - `[registro]` y `[proyectos.<id>]` — proyectos activos/ignorados/legacy, puertos, `permanente`.
 - `[dev_publico]` — túnel para ver la UI sin SSH.
+- `[kaggle]` — motor GPU manual: `activo`, `slug_prefijo`, `gpu_por_defecto` y `token_path` (`~/.kaggle/access_token`).
 - `[plugins.<nombre>]` — plugins personales.
 
 Variables de entorno útiles:
@@ -281,7 +284,7 @@ Variables de entorno útiles:
 - `motores.log` — duración y motor de cada etapa pesada (la verdad de los tiempos está aquí, no en la shell del agente).
 - `uso.log` — uso de comandos; `esperas.log` — esperas en la cola pesada (titular, ventana, expiraciones).
 - `overflow.log` / `overflow-estado.tsv` / `creditos.tsv` — desbordes al pool, estado y créditos.
-- `guardia-bloqueos.log` — cada bloqueo de la guardia (fecha y motivo, sin el comando).
+- `guardia-bloqueos.log` — cada bloqueo de la guardia (fecha y motivo, sin el comando); `guardia-bypass.log` — cada uso de `SENTINELA_PASAR=1`.
 - `taller-vigilante.log` — pasadas del vigilante y sesiones ociosas apagadas.
 - Lectura: `sentinela uso --motores`, `sentinela cola`, `sentinela ruta`, `sentinela doctor`.
 
@@ -291,7 +294,7 @@ Un solo binario Rust (`sentinela`) en un workspace de seis crates:
 
 | Crate | Papel |
 |---|---|
-| `sentinela-core` | Reglas léxicas, excepciones, hallazgos y guardia portátil. **Sin dependencias externas**, `MIT OR Apache-2.0`, embebible en otros harnesses |
+| `sentinela-core` | Reglas léxicas, excepciones, hallazgos y guardia portátil. **Sin dependencias del taller** (solo crates de crates.io), `MIT OR Apache-2.0`, embebible en otros harnesses |
 | `sentinela-alcance` | Alcance por `git diff`, huella y manifiesto del cambio |
 | `sentinela-base` | Configuración, salud, problemas de protocolo y utilidades compartidas |
 | `sentinela-infra` | Transporte, sincronización, pool y protección de disco |
@@ -302,7 +305,11 @@ La feature `taller` (activa por defecto) añade los comandos de mando; `--no-def
 
 ## Como biblioteca
 
-`sentinela-core` es un crate Rust `MIT OR Apache-2.0` sin dependencias externas. Puedes vendorizarlo en tu repo para usar las reglas y la guardia portátil desde tu propio harness: [consumo de `sentinela-core`](Agente/documentacion/operacion/consumo-sentinela-core-2026-12-26.md).
+`sentinela-core` es un crate Rust `MIT OR Apache-2.0` sin dependencias del taller (solo crates de crates.io: `ignore`, `rayon`, `regex`, `serde`, `serde_json`, `toml`). Puedes vendorizarlo en tu repo para usar las reglas y la guardia portátil desde tu propio harness: [consumo de `sentinela-core`](Agente/documentacion/operacion/consumo-sentinela-core-2026-12-26.md).
+
+## Skill para agentes
+
+El repositorio incluye una skill genérica en [`skills/sentinela/SKILL.md`](skills/sentinela/SKILL.md): cubre el perfil público, la guardia, el taller opcional y el flujo de cierre sin rutas ni hosts de ningún taller concreto. Cópiala a tu carpeta de skills (por ejemplo `~/.agents/skills/sentinela/SKILL.md`) o pásala como contexto a tu harness.
 
 ## Desarrollo
 
