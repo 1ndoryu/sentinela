@@ -38,11 +38,10 @@
 
 ## Siguiente bloque
 
-- **Después** V107 (SG-201). Próximo: `SG-196` (README y skill en inglés) y `SG-197` (comparativa).
+- **Después** V108 (SG-196). Próximo: `SG-197` (comparativa) y `SG-198` (lanzamiento `v1.0.0`).
 
 ## Pendientes
 
-- [ ] `SG-196` — **README en inglés y skill en inglés.** `README.en.md` concisa (~8-10k chars) enlazada desde `README.md`; `skills/sentinela/SKILL.en.md` enlazada desde la skill ES; `sentinela check` docs OK. · prioridad: media · F6.
 - [ ] `SG-197` — **Hito de contraste y comparativa pública.** Instalar en `dev66` las herramientas del bench que falten (o montar `R:`), correr `bench_v1.py` + `bench_competidores.py` (`C1..C5`, con `--baseline`), registrar versiones/hardware, actualizar `baseline_competidores.json` si cambia, publicar `docs/comparativa.md` (tabla honesta gana/pierde) enlazada desde README; no afirmar superioridad fuera de lo medido; metodología `SG-201`. · prioridad: alta · F6.
 - [ ] `SG-198` — **Lanzamiento `v1.0.0`.** Bump `Cargo.toml` `0.1.0` → `1.0.0`, `sentinela test --completa`, `self-install`, tag `v1.0.0`, release con binarios Linux/Windows, verificar descarga + `--version` = `1.0.0` + `check`, badge release y checklist final (CI verde, sin `Agente/` en públicos, respaldo, regla, comparativa, docs ES/EN); `sentinela close` y `goal.record`. · prioridad: alta · F7.
 - [ ] `SG-199` — **Gate en `finish` (Stop hook) para Claude Code/Codex/OpenCode.** `sentinela hook stop-claude`/`stop-codex`/`stop-opencode`: si hay cambios sin sello vigente o `check --solo-nuevo` falla sobre la revisión actual, rechazar el finish con el motivo y el comando exacto; reutiliza `Huella`/`cache::leer`/`hook verificar`; pruebas y docs. · prioridad: media · post-v1.0.0 · investigación.
