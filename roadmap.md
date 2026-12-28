@@ -37,11 +37,10 @@
 
 ## Siguiente bloque
 
-- **Después** V92 (SG-189 cerrada: CI pública verde en `ubuntu-latest` con perfiles público y taller, metadatos del repo y badge). Próximo: `SG-190` (release `v0.1.0` con binarios Linux/Windows y checksums).
+- **Después** V93 (SG-190 cerrada: release `v0.1.0` con binarios Linux/Windows, checksums, badge release y sección «Descargar»). Próximo: `SG-191` (`docs/` público y limpieza de referencias internas).
 
 ## Pendientes
 
-- [ ] `SG-190` — **Release `v0.1.0` con binarios Linux/Windows y checksums.** `release.yml` en tag `v*` (build público en `ubuntu-latest` y `windows-latest`, `.tar.gz`/`.zip` + `.sha256`, `gh release create`), tag `v0.1.0`, verificar descarga + sha256 + `--version` + `check`, badge release y sección «Descargar» en README. · prioridad: alta · F1.
 - [ ] `SG-191` — **`docs/` público y limpieza de referencias internas.** Mover `Agente/documentacion/operacion/*.md` a `docs/` y actualizar enlaces; corregir la frase de `sentinela-base` en README; `host = "taller"` en `config/config.global.ejemplo.toml`; nota de perfil público en `CONTRIBUTING-AGENTES.md`; nota sobre `Agente/` local; revisar `sentinela.toml`; `privacidad --todo` y `sentinela check` OK. · prioridad: alta · F2.
 - [ ] `SG-192` — **Respaldo verificado de `Agente/` de los repos públicos.** Inventario final (9 con `Agente/` en HEAD + 5 solo en historial), repo privado `1ndoryu/agentes-respaldo` con `<repo>/Agente/` + README + script, copia local en `%USERPROFILE%\respaldos\agentes-2026-12-28\` + `git bundle --all` por repo, escaneo de secretos y restauración probada. · prioridad: alta · F3.
 - [ ] `SG-193` — **Regla `carpeta-agente` contra `Agente/` rastreado en repos públicos.** En `sentinela-base` (`problemas.rs`, como `md-largo`): `git ls-files Agente` → hallazgo `carpeta-agente`; excepción motivada en `sentinela.toml` para repos privados; `close` bloquea si el diff toca `Agente/`; pruebas, catálogo, docs y `self-install`. · prioridad: alta · F4.
