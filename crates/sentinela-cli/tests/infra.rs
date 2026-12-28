@@ -10,6 +10,12 @@
 //!
 //! [por que se saltan fuera de Linux] Aquí no hay `flock` de `std`, ni `/proc`, ni `systemd-run`. En
 //! Windows la prueba dice «omitida» en vez de dar un falso verde.
+//!
+//! [por que solo con `taller`] Estas pruebas mandan en `heavy` y `sweep-dev`, comandos que en el
+//! perfil público (`--no-default-features`) responden que requieren la feature `taller`: sin este
+//! gate fallarían cinco de seis y la sexta daría un verde falso.
+
+#![cfg(feature = "taller")]
 
 use std::error::Error;
 use std::fs;
@@ -215,17 +221,21 @@ fn heavy_y_sweep_a_la_vez_no_se_bloquean() -> Result<(), Box<dyn Error>> {
     let mut heavy = caja.sentinela()?.arg("heavy").args(["sh", "-c", "sleep 0.5"]).spawn()?;
     let mut sweep = caja.sentinela()?.arg("sweep-dev").stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
     let limite = Instant::now() + Duration::from_secs(30);
-    let mut finished_heavy = false;
-    let mut finished_sweep = false;
-    while Instant::now() < limite && !(finished_heavy && finished_sweep) {
-        if !finished_heavy && heavy.try_wait()?.is_some() { finished_heavy = true; }
-        if !finished_sweep && sweep.try_wait()?.is_some() { finished_sweep = true; }
+    let mut estado_heavy = None;
+    let mut estado_sweep = None;
+    while Instant::now() < limite && !(estado_heavy.is_some() && estado_sweep.is_some()) {
+        if estado_heavy.is_none() { estado_heavy = heavy.try_wait()?; }
+        if estado_sweep.is_none() { estado_sweep = sweep.try_wait()?; }
         std::thread::sleep(Duration::from_millis(50));
     }
-    if !(finished_heavy && finished_sweep) {
+    let (Some(estado_heavy), Some(estado_sweep)) = (estado_heavy, estado_sweep) else {
         let _ = heavy.kill();
         let _ = sweep.kill();
         return Err("heavy y sweep se bloquearon: seis antes de heavy o espera cruzada".into());
-    }
+    };
+    // V89: además de no bloquearse, los dos tienen que terminar bien: con la feature apagada
+    // salían 2 y la prueba daba un verde falso.
+    assert!(estado_heavy.success(), "heavy salió {estado_heavy:?}");
+    assert!(estado_sweep.success(), "sweep salió {estado_sweep:?}");
     Ok(())
 }
