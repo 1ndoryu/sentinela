@@ -108,7 +108,7 @@ fn rehacer_mutagen(area: &Path) -> Vec<String> {
         let id = proyecto.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if id.is_empty() { continue; }
         let sesion = crate::mutagen::nombre_sesion(&id);
-        let _ = std::process::Command::new(&binario)
+        let _ = std::process::Command::new(&binario) // si la sesión ya no existe, mutagen devuelve error y se ignora a propósito
             .args(["sync", "terminate", &sesion])
             .output();
         if let Err(e) = crate::mutagen::asegurar(&binario, &id, &proyecto, &taller.ignores_sync(&id), &ajustes) {

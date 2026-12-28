@@ -66,7 +66,7 @@ pub fn volver_al_previo(destino: &Path) -> anyhow::Result<()> {
     let previo = hermano(destino, "prev");
     if !previo.is_file() { anyhow::bail!("no hay {} para volver atrás", previo.display()); }
     let malo = hermano(destino, "bad");
-    let _ = std::fs::remove_file(&malo);
+    let _ = std::fs::remove_file(&malo); // limpieza best-effort: si no existe, el rename de abajo es el que decide
     if destino.exists() { std::fs::rename(destino, &malo)?; }
     std::fs::rename(&previo, destino)?;
     Ok(())
@@ -94,7 +94,7 @@ fn reemplazar(junto: &Path, destino: &Path) -> anyhow::Result<Reemplazo> {
 /// Devuelve el anterior a su sitio.
 pub fn volver_atras(reemplazo: &Reemplazo) -> anyhow::Result<()> {
     let malo = hermano(&reemplazo.destino, "bad");
-    let _ = std::fs::remove_file(&malo);
+    let _ = std::fs::remove_file(&malo); // limpieza best-effort: si no existe, el rename de abajo es el que decide
     if reemplazo.destino.exists() {
         std::fs::rename(&reemplazo.destino, &malo)
             .map_err(|e| anyhow::anyhow!("no se pudo apartar el binario malo: {e}"))?;

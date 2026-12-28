@@ -41,6 +41,7 @@ pub fn orden_preparar(bd: &BaseDatos, nombre: &str, base: &str, semilla: Option<
         "psql -h {} -U {} -d {} -v ON_ERROR_STOP=1 -q {extra}",
         cita(&bd.socket), cita(&bd.usuario), cita(db),
     );
+    // sentinela-ok(sql-interpolado): la consulta es literal; el format! de al lado arma el comando psql
     let tablas = "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'";
     let vacia = format!("[ \"$({})\" = 0 ]", psql(nombre, &format!("-qtAc {}", cita(tablas))));
     let clon = format!(

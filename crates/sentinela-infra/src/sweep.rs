@@ -227,12 +227,12 @@ impl<'a> Barrido<'a> {
         let libre = self.libre();
         let estado = if libre < self.config.suelo_gb { "BLOQUEADO" } else { "OK" };
         if !self.simular {
-            if let Some(padre) = self.config.estado.parent() { let _ = std::fs::create_dir_all(padre); }
+            if let Some(padre) = self.config.estado.parent() { let _ = std::fs::create_dir_all(padre); } // el estado es informativo: si no se puede crear la carpeta, el barrido sigue
             // `self.liberado` son bytes (como los suma `borrar`); el estado y el log hablan en GB.
             let liberado_gb = self.liberado as f64 / 1_073_741_824.0;
             let linea = format!("{estado} libre={libre}GB {} nivel={} liberadoGb={:.2} borrados={}\n",
                 crate::ahora(), self.nivel_como_numero(), liberado_gb, self.borrados);
-            let _ = std::fs::write(&self.config.estado, linea);
+            let _ = std::fs::write(&self.config.estado, linea); // el estado es informativo: un fallo de escritura no cambia lo borrado
         }
         self.log(&format!(
             "estado={estado} nivel={} libre={libre} GB; liberado {:.2} GB en {} elementos",
@@ -252,11 +252,11 @@ impl<'a> Barrido<'a> {
 
     fn log(&self, mensaje: &str) {
         use std::io::Write;
-        if let Some(padre) = self.config.log.parent() { let _ = std::fs::create_dir_all(padre); }
+        if let Some(padre) = self.config.log.parent() { let _ = std::fs::create_dir_all(padre); } // el log es best-effort: si no se puede crear la carpeta, se pierde la línea
         let linea = format!("[{:?}] {mensaje}", crate::ahora());
         println!("{mensaje}");
         if let Ok(mut archivo) = std::fs::OpenOptions::new().create(true).append(true).open(&self.config.log) {
-            let _ = writeln!(archivo, "{linea}");
+            let _ = writeln!(archivo, "{linea}"); // el log es best-effort: un fallo de escritura no detiene el barrido
         }
     }
 

@@ -48,7 +48,7 @@ fn limpiar_huerfanos(base: &std::path::Path) {
         if !nombre.starts_with("sentinela-envoltorio-") { continue; }
         let vieja = entrada.metadata().and_then(|m| m.modified())
             .map(|m| m.elapsed().is_ok_and(|d| d.as_secs() > 3600)).unwrap_or(false);
-        if vieja { let _ = std::fs::remove_file(entrada.path()); }
+        if vieja { let _ = std::fs::remove_file(entrada.path()); } // limpieza best-effort de restos viejos: si no se puede borrar, se reintenta luego
     }
 }
 
@@ -78,7 +78,7 @@ pub fn envolver() -> Option<i32> {
     let err_path = base.join(format!("sentinela-envoltorio-{}.err", std::process::id()));
     let Ok(out_f) = std::fs::File::create(&out_path) else { return None };
     let Ok(err_f) = std::fs::File::create(&err_path) else {
-        let _ = std::fs::remove_file(&out_path);
+        let _ = std::fs::remove_file(&out_path); // limpieza best-effort: el error de crear err ya se devuelve como None
         return None;
     };
     let estado = std::process::Command::new(ejecutable)
@@ -92,10 +92,10 @@ pub fn envolver() -> Option<i32> {
     let codigo = estado.ok().and_then(|s| s.code()).unwrap_or(1).clamp(0, 254);
     println!("{}", linea(codigo));
     use std::io::Write as _;
-    let _ = std::io::stdout().write_all(&std::fs::read(&out_path).unwrap_or_default());
-    let _ = std::io::stderr().write_all(&std::fs::read(&err_path).unwrap_or_default());
-    let _ = std::fs::remove_file(&out_path);
-    let _ = std::fs::remove_file(&err_path);
+    let _ = std::io::stdout().write_all(&std::fs::read(&out_path).unwrap_or_default()); // la salida del hijo se reenvía tal cual: si stdout está cerrado, no hay nada que hacer
+    let _ = std::io::stderr().write_all(&std::fs::read(&err_path).unwrap_or_default()); // la salida del hijo se reenvía tal cual: si stderr está cerrado, no hay nada que hacer
+    let _ = std::fs::remove_file(&out_path); // limpieza best-effort de los temporales del hijo: si falla, se limpian luego
+    let _ = std::fs::remove_file(&err_path); // limpieza best-effort de los temporales del hijo: si falla, se limpian luego
     Some(codigo)
 }
 

@@ -220,11 +220,9 @@ fn revisar(ruta: &str, texto: &str) -> Vec<Hallazgo> {
         }
         // `path` que sale del repo: ata el repo a una carpeta de una máquina. Un path relativo
         // dentro del repo (p. ej. un workspace anidado que usa un crate hermano) es legítimo.
-        if limpia.contains("path =") {
-            if let Some(dep) = valor_de_path(limpia) {
-                if sale_del_repo(ruta, &dep) {
-                    salida.push(Hallazgo::nuevo(NOMBRE, ruta, ln, "`path` sale del repo; declara la dependencia arriba"));
-                }
+        if let Some(dep) = valor_de_path(limpia) {
+            if sale_del_repo(ruta, &dep) {
+                salida.push(Hallazgo::nuevo(NOMBRE, ruta, ln, "`path` sale del repo; declara la dependencia arriba"));
             }
         }
     }

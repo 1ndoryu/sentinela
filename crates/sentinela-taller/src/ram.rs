@@ -344,10 +344,13 @@ fn elevar(contenido: &str, nombre: &str) -> anyhow::Result<()> {
     std::fs::write(&ruta, contenido)?;
     // `canonicalize` en Windows deja el prefijo verbatim `\\?\`, que `pwsh -File` puede no abrir.
     let ruta_txt = ruta.to_string_lossy().strip_prefix(r"\\?\").unwrap_or(&ruta.to_string_lossy()).to_owned();
+    // sentinela-ok(shell-interpolado): -ExecutionPolicy Bypass es para el .ps1 propio; los argumentos van citados con cita()
     let lista = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &ruta_txt]
         .iter().map(|a| crate::cita::cita(a)).collect::<Vec<_>>().join(", ");
     // Ventana oculta: sin consola visible no hay modo seleccion que pause el script (visto en L3); el transcript deja el detalle.
+    // sentinela-ok(shell-interpolado): la lista ya va citada con cita() y la ruta se validó dentro del dir de config
     let orden = format!("Start-Process pwsh -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList {lista}");
+    // sentinela-ok(shell-interpolado): pwsh recibe la orden ya citada; -Command es el verbo de PowerShell
     let estado = Command::new("pwsh").args(["-NoProfile", "-Command", &orden])
         .stdin(Stdio::null()).status();
     match estado {

@@ -153,7 +153,7 @@ pub(crate) fn auto_alcance(opciones: &Opciones) -> i32 {
     };
     // Con `--all` no vale la caché: la pregunta es «¿está limpio el árbol entero?», y una firma
     // vieja del mismo cambio no responde eso.
-    if plan.sin_etapas() || (plan.analisis_cubierto() && !opciones.todo) {
+    if se_responde_sin_analizar(&plan, opciones.solo_nuevo, opciones.todo) {
         println!("{}", plan.resumen_analisis());
         return 0;
     }
@@ -246,7 +246,9 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     let plan = sentinela_alcance::plan::desde_manifiesto(&manifiesto, &opciones.raiz, version);
     // `check` solo posee la etapa de análisis; las de prueba son de `test`.
     // SG-129: con --solo-nuevo el sello completo no vale: hay que analizar y filtrar.
-    if plan.sin_etapas() || (plan.analisis_cubierto() && !opciones.solo_nuevo) {
+    // V106: con el arbol entero (--all, manifiesto sin rutas) tampoco: el sello es del cambio.
+    let completa = manifiesto.rutas.is_empty();
+    if se_responde_sin_analizar(&plan, opciones.solo_nuevo, completa) {
         println!("{}", plan.resumen_analisis());
         return 0;
     }
@@ -258,7 +260,6 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         return 2;
     }
     // Alcance sin rutas es el árbol entero (`--all`): la pasada completa.
-    let completa = manifiesto.rutas.is_empty();
     let archivos = if completa {
         descubrir::descubrir(&opciones.raiz)
     } else {
@@ -266,7 +267,7 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     };
     if archivos.is_empty() {
         if !completa && descubrir::alguna_existe_en_raiz(&opciones.raiz, manifiesto.rutas.iter().map(String::as_str)) {
-            return responder_sin_fuentes(opciones, &plan, &manifiesto, version);
+            return responder_sin_fuentes(opciones);
         }
         eprintln!(
             "sentinela: ninguna de las {} rutas del alcance está en {}: réplica incompleta o desincronizada",
@@ -321,7 +322,9 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     // huella se responde aquí y no abre conexión. Es lo que hace el cache hit de verdad instantáneo.
     let version = env!("CARGO_PKG_VERSION");
     let plan = sentinela_alcance::plan::desde_manifiesto(&manifiesto, &opciones.raiz, version);
-    if plan.sin_etapas() || (plan.analisis_cubierto() && !opciones.solo_nuevo) {
+    // --all o un manifiesto sin rutas es el arbol entero: el sello del cambio no lo contesta.
+    let completa = opciones.todo || manifiesto.rutas.is_empty();
+    if se_responde_sin_analizar(&plan, opciones.solo_nuevo, completa) {
         println!("{}", plan.resumen_analisis());
         return 0;
     }
@@ -369,12 +372,17 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     }
 }
 
-fn responder_sin_fuentes(
-    opciones: &Opciones,
-    plan: &sentinela_alcance::plan::Plan,
-    manifiesto: &Manifiesto,
-    version: &str,
-) -> i32 {
+/// ¿La pasada se contesta sin analizar? Un nivel sin etapas, si. Un sello que cubre el analisis,
+/// solo si la pasada no es `--solo-nuevo` ni completa: con `--all` (o un manifiesto sin rutas) la
+/// pregunta es por el arbol entero y una firma vieja del mismo cambio no la contesta.
+fn se_responde_sin_analizar(plan: &sentinela_alcance::plan::Plan, solo_nuevo: bool, completa: bool) -> bool {
+    plan.sin_etapas() || (plan.analisis_cubierto() && !solo_nuevo && !completa)
+}
+
+/// El alcance no trae fuentes (solo `.gitignore`, config o docs sueltos): no hay nada que analizar
+/// en este cambio, pero tampoco se firma el sello. La huella es la del arbol de codigo entero y
+/// esa pasada no lo miro; firmarla daria un verde que nadie comprobo (lo destapo V106).
+fn responder_sin_fuentes(opciones: &Opciones) -> i32 {
     if opciones.json {
         println!(
             "{}",
@@ -382,12 +390,6 @@ fn responder_sin_fuentes(
         );
     } else {
         println!("OK (sin archivos fuente que analizar en el alcance)");
-    }
-    if let Err(e) = cache::anotar(
-        &manifiesto.proyecto, &plan.huella.valor, &plan.huella.commit, &plan.huella.rama,
-        plan.nivel, &[Etapa::Analisis], version,
-    ) {
-        eprintln!("sentinela: sello no guardado: {e}");
     }
     0
 }
@@ -487,5 +489,26 @@ mod pruebas {
         assert!(dentro_de(&casa.join("taller"), &dentro));
         assert!(!dentro_de(&casa.join("taller"), &casa));
         let _ = std::fs::remove_dir_all(&casa);
+    }
+
+    fn plan_con(cubiertas: Vec<sentinela_alcance::nivel::Etapa>) -> sentinela_alcance::plan::Plan {
+        let huella = sentinela_alcance::huella::Huella {
+            valor: "a".repeat(64), commit: "c".into(), rama: "main".into(),
+            rutas: vec![], raiz: std::path::PathBuf::from("."),
+        };
+        sentinela_alcance::plan::Plan {
+            huella, nivel: sentinela_alcance::nivel::Nivel::Completo,
+            stack: sentinela_alcance::stack::Stack::default(), pendientes: vec![], cubiertas,
+        }
+    }
+
+    /// V106: con --all o --solo-nuevo un sello que cubre el analisis no contesta la pasada.
+    #[test]
+    fn v106_el_sello_no_contesta_all_ni_solo_nuevo() {
+        let cubierto = plan_con(vec![sentinela_alcance::nivel::Etapa::Analisis]);
+        assert!(super::se_responde_sin_analizar(&cubierto, false, false));
+        assert!(!super::se_responde_sin_analizar(&cubierto, false, true), "con --all hay que analizar");
+        assert!(!super::se_responde_sin_analizar(&cubierto, true, false), "con --solo-nuevo hay que analizar");
+        assert!(!super::se_responde_sin_analizar(&plan_con(vec![]), false, false));
     }
 }

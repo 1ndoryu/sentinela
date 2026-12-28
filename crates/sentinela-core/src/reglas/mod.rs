@@ -11,6 +11,8 @@ pub mod apoyo;
 pub mod css;
 pub mod rust;
 pub mod seguridad;
+pub mod snippets;
+pub mod sugerencias;
 pub mod ts;
 pub mod ui;
 pub mod universal;
@@ -34,8 +36,8 @@ pub const TODAS: &[&dyn Regla] = &[
     &universal::estructura::fan_out_excesivo::FanOutExcesivo,
     &universal::estructura::cast_doble_inseguro::CastDobleInseguro,
     // Seguridad
-    &seguridad::secreto_hardcodeado::SecretoHardcodeado,
-    &seguridad::secreto_en_log::SecretoEnLog,
+    &seguridad::secreto::secreto_hardcodeado::SecretoHardcodeado,
+    &seguridad::secreto::secreto_en_log::SecretoEnLog,
     &seguridad::sql_interpolado::SqlInterpolado,
     &seguridad::eval_en_codigo::EvalEnCodigo,
     &seguridad::n_plus_1::NPlus1Query,
@@ -51,13 +53,13 @@ pub const TODAS: &[&dyn Regla] = &[
     &rust::block_en_async::BlockEnAsync,
     &rust::rusqlite_en_async::RusqliteEnAsync,
     &rust::clone_bajo_lock::CloneBajoLock,
-    &rust::path_join_sin_canonicalize::PathJoinSinCanonicalize,
+    &rust::seguridad::path_join_sin_canonicalize::PathJoinSinCanonicalize,
     &rust::handler_accede_bd::HandlerAccedeBd,
     &rust::ruta_post_sin_rate_limit::RutaPostSinRateLimit,
     &rust::sqlx_sin_macro::SqlxSinMacro,
-    &rust::unsafe_sin_justificacion::UnsafeSinJustificacion,
-    &rust::panico_en_produccion::PanicoEnProduccion,
-    &rust::resultado_ignorado::ResultadoIgnorado,
+    &rust::seguridad::unsafe_sin_justificacion::UnsafeSinJustificacion,
+    &rust::seguridad::panico_en_produccion::PanicoEnProduccion,
+    &rust::seguridad::resultado_ignorado::ResultadoIgnorado,
     &rust::cliente_http_por_llamada::ClienteHttpPorLlamada,
     // TypeScript / React
     &ts::estilo::any_explicito::AnyExplicito,

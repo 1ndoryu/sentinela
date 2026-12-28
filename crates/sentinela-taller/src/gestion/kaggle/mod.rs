@@ -7,6 +7,9 @@ elige `sentinela kaggle …`.
 [por que aquí] La capa pública no debe conocer Kaggle; todo vive en `sentinela-taller` y la
 config se lee de `[kaggle]`. El token se lee de `~/.kaggle/access_token` y nunca se imprime. */
 
+pub mod api;
+pub mod espera;
+
 use std::path::{Path, PathBuf};
 
 use super::diagnostico::Comprobacion;

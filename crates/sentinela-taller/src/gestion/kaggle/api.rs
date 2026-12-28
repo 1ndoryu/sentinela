@@ -13,8 +13,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 
-use super::kaggle::{leer_token, ruta_token, usuario};
-use super::kaggle_espera::{esperar_gpu_con, ESPERA_GPU_MAX_S};
+use super::{leer_token, ruta_token, usuario};
+use super::espera::{esperar_gpu_con, ESPERA_GPU_MAX_S};
 use crate::taller::KaggleCfg;
 
 const API: &str = "https://api.kaggle.com/v1/kernels.KernelsApiService";
@@ -469,5 +469,5 @@ fn truncar(texto: &str, max: usize) -> String {
 
 
 #[cfg(test)]
-#[path = "kaggle_api_pruebas.rs"]
+#[path = "api_pruebas.rs"]
 mod pruebas;

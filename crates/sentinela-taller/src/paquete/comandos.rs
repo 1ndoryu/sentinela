@@ -238,6 +238,7 @@ pub fn orden_up(
     );
     let interno = if supervisar { bucle_supervisado(&base, &log) } else { format!("{base} >> {} 2>&1", cita(&log)) };
     let sesion = sesion_tmux(proyecto, puerto);
+    // sentinela-ok(shell-interpolado): cita() entrecomilla el comando entero; los datos del botón ya van citados uno a uno
     let argumento = format!("bash -lc {}", cita(&interno));
     let mut partes = vec![
         format!("mkdir -p {}", cita(dir_logs)),

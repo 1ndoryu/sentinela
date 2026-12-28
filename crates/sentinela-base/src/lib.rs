@@ -10,7 +10,6 @@ pub mod config;
 pub mod ficha;
 pub mod guardia;
 pub mod hook;
-pub mod leer;
 pub mod plugins;
 pub mod privacidad;
 pub mod ruta;
@@ -22,4 +21,4 @@ pub mod worktree;
 
 pub use catalogo::{explicar, hoja_para_agentes, reglas};
 pub use salud::{planes, problemas};
-pub use soporte::{area, proyecto, sha256, ssh};
+pub use soporte::{area, leer, proyecto, sha256, ssh};

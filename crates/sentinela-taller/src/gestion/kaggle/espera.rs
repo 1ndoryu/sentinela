@@ -54,5 +54,5 @@ where
 }
 
 #[cfg(test)]
-#[path = "kaggle_espera_pruebas.rs"]
+#[path = "espera_pruebas.rs"]
 mod pruebas;

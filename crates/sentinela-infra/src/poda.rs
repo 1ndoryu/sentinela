@@ -54,13 +54,13 @@ pub(super) fn podar_incremental(raiz: &Path, simular: bool, log: &mut dyn FnMut(
         // Sesiones dentro de cada configuración: sobra todo menos las 2 más nuevas.
         if let Ok(configs) = std::fs::read_dir(&inc) {
             for config in configs.flatten().map(|e| e.path()) {
-                for viejo in proteccion::mas_nuevos_sobran(&config, 2) { let _ = std::fs::remove_dir_all(viejo); }
+                for viejo in proteccion::mas_nuevos_sobran(&config, 2) { let _ = std::fs::remove_dir_all(viejo); } // poda best-effort: si no se puede borrar, se reintenta en la próxima pasada
             }
         }
         // Configuraciones por crate: `<crate>-<hash>`, se quedan las 2 más nuevas de cada crate.
         for crate_ in proteccion::crates_de_configuracion(&inc) {
             for viejo in proteccion::mas_nuevos_sobran_filtrado(&inc, &crate_, 2) {
-                let _ = std::fs::remove_dir_all(viejo);
+                let _ = std::fs::remove_dir_all(viejo); // poda best-effort: un fallo de borrado no detiene la limpieza
             }
         }
         let despues = disco::tamano(&inc);

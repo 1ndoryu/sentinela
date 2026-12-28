@@ -69,7 +69,7 @@ pub fn pedir(token: &str, metodo: &str, ruta: &str, cuerpo: Option<&str>) -> any
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().map_err(|e| anyhow::anyhow!("no se pudo lanzar curl: {e}"))?;
     if let Some(mut entrada) = hijo.stdin.take() {
-        let _ = entrada.write_all(config.as_bytes());
+        let _ = entrada.write_all(config.as_bytes()); // si curl cierra stdin antes de leer, el error lo da su salida y el código de salida
     }
     let salida = hijo.wait_with_output().map_err(|e| anyhow::anyhow!("curl terminó mal: {e}"))?;
     if !salida.status.success() {

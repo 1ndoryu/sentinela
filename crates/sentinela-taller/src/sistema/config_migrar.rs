@@ -198,7 +198,7 @@ pub fn migrar_archivo(raiz: &Path, aplicar: bool) -> Result<(bool, String)> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)); // el archivo ya se creó con 0600; si el chmod falla, el umask sigue protegiendo
     }
     std::fs::rename(&tmp, &ruta)
         .with_context(|| format!("no se pudo mover {} a {}", tmp.display(), ruta.display()))?;

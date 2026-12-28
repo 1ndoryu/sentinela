@@ -179,13 +179,13 @@ fn kaggle(accion: KaggleAccion) -> i32 {
     match accion {
         KaggleAccion::Doctor => sentinela_taller::gestion::kaggle::doctor(),
         KaggleAccion::Push { ruta, slug, gpu, cpu, internet, sin_internet, entrada, esperar_gpu } => {
-            sentinela_taller::gestion::kaggle_api::push(&sentinela_taller::gestion::kaggle_api::OpcionesPush {
+            sentinela_taller::gestion::kaggle::api::push(&sentinela_taller::gestion::kaggle::api::OpcionesPush {
                 ruta: &ruta, slug: slug.as_deref(), gpu, cpu, internet, sin_internet, entrada: entrada.as_deref(), esperar_gpu,
             })
         }
-        KaggleAccion::Status { slug } => sentinela_taller::gestion::kaggle_api::status(slug.as_deref()),
+        KaggleAccion::Status { slug } => sentinela_taller::gestion::kaggle::api::status(slug.as_deref()),
         KaggleAccion::Output { slug, destino, verificar_sha256 } => {
-            sentinela_taller::gestion::kaggle_api::output(slug.as_deref(), &destino, verificar_sha256.as_deref())
+            sentinela_taller::gestion::kaggle::api::output(slug.as_deref(), &destino, verificar_sha256.as_deref())
         }
     }
 }

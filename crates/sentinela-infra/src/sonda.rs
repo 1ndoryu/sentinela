@@ -136,11 +136,11 @@ fn registrar_historial(linea: &str) {
     if std::fs::create_dir_all(&dir).is_err() { return; }
     let archivo = dir.join("estado.jsonl");
     if std::fs::metadata(&archivo).is_ok_and(|m| m.len() > LIMITE_HISTORIAL) {
-        let _ = std::fs::rename(&archivo, archivo.with_extension("jsonl.1"));
+        let _ = std::fs::rename(&archivo, archivo.with_extension("jsonl.1")); // rotación best-effort: si falla, el historial sigue creciendo y se reintenta
     }
     use std::io::Write;
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&archivo) {
-        let _ = writeln!(f, "{linea}");
+        let _ = writeln!(f, "{linea}"); // la sonda no puede fallar por un log: si el disco está lleno, se pierde la línea
     }
 }
 

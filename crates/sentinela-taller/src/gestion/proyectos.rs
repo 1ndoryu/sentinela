@@ -213,7 +213,7 @@ pub fn alta(entrada: Option<&str>, area: Option<&str>, aplicar: bool) -> Result<
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)); // el archivo ya se creó con 0600; si el chmod falla, el umask sigue protegiendo
     }
     std::fs::rename(&tmp, &config)?;
     println!("OK (alta {} en {}, respaldo {})", plan.id, config.display(), respaldo.display());

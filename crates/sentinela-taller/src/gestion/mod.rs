@@ -10,7 +10,5 @@ pub(crate) mod diagnostico_cache;
 pub(crate) mod diagnostico_colab;
 pub(crate) mod diagnostico_config;
 pub mod kaggle;
-pub mod kaggle_api;
-pub mod kaggle_espera;
 pub mod pool;
 pub mod proyectos;

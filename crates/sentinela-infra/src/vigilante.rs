@@ -126,13 +126,13 @@ pub fn ejecutar() -> i32 {
     let registros = std::env::var_os("SENTINELA_DIR_SUPERVISAR").map(PathBuf::from).unwrap_or_else(|| casa.join(".local/share/taller/supervisar"));
     if std::fs::create_dir_all(&registros).is_err() { return 1; }
     let log = casa.join("taller/_logs/taller-vigilante.log");
-    if let Some(padre) = log.parent() { let _ = std::fs::create_dir_all(padre); }
+    if let Some(padre) = log.parent() { let _ = std::fs::create_dir_all(padre); } // el log del vigilante es best-effort: si no hay carpeta, se pierde la línea
     rotar(&log, 10 * 1024 * 1024);
     let mut anotar = |mensaje: &str| {
         use std::io::Write;
         println!("{mensaje}");
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log) {
-            let _ = writeln!(f, "[{}] {mensaje}", crate::ahora());
+            let _ = writeln!(f, "[{}] {mensaje}", crate::ahora()); // el log del vigilante es best-effort: un fallo de escritura no lo detiene
         }
     };
     let pasada = pasada(&registros, &mut anotar);
@@ -180,7 +180,7 @@ fn apagar_dev_ociosas(dir_registros: &Path, log: &mut dyn FnMut(&str)) -> usize 
 
 fn rotar(log: &Path, limite: u64) {
     if std::fs::metadata(log).is_ok_and(|m| m.len() > limite) {
-        let _ = std::fs::rename(log, log.with_extension("log.1"));
+        let _ = std::fs::rename(log, log.with_extension("log.1")); // rotación best-effort: si falla, el log sigue creciendo hasta la próxima
     }
 }
 
