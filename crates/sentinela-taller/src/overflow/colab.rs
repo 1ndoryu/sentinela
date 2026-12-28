@@ -10,7 +10,7 @@ use crate::cita::cita;
 use crate::contexto::Contexto;
 use crate::paquete::cargo::Plan;
 use crate::sistema::transporte;
-use crate::taller::TrabajadorOverflow;
+use crate::taller::{OverflowCfg, TrabajadorOverflow};
 
 use super::Clase;
 use super::colab_cli::ssh_taller;
@@ -160,6 +160,88 @@ fn linea_solo_subir() -> String {
     "echo __SENTINELA_COLAB_SUBIDO__=$(pwd)".to_owned()
 }
 
+/// SG-204: registra el motor Colab y devuelve el RC de `run --colab`.
+fn registrar_motor_run(w: &TrabajadorOverflow, id: &str, cmd: &str, clase: Clase, causa: &str, dur: u64) -> i32 {
+    let cu = (dur as f64) * CU_POR_HORA / 3600.0;
+    match clase {
+        Clase::Codigo(0) => { crate::uso::registrar_motor(&w.id, id, cmd, "ok", dur, 0, 0, cu); 0 }
+        Clase::Codigo(n) => { crate::uso::registrar_motor(&w.id, id, cmd, &format!("error:{n}:{causa}"), dur, 0, 0, cu); n }
+        Clase::CuotaAgotada => { crate::uso::registrar_motor(&w.id, id, cmd, "cuota-agotada", dur, 0, 0, 0.0); 75 }
+        Clase::Infra => { crate::uso::registrar_motor(&w.id, id, cmd, &format!("infra:{causa}"), dur, 0, 0, cu); 1 }
+    }
+}
+
+/// SG-204: `run --colab` cae a cajas solo sin `--colab-gpu` ni `--solo-subir`.
+fn cae_a_cajas(gpu: bool, solo_subir: bool) -> bool { !gpu && !solo_subir }
+
+/// SG-204: cajas candidatas para `run --colab` (freestyle/instabox por prioridad; la selección
+/// no consulta cooldown: `run --colab` es explícito y el slot libre manda).
+fn cajas_candidatas(trabajadores: &[TrabajadorOverflow]) -> Vec<TrabajadorOverflow> {
+    let mut cajas: Vec<TrabajadorOverflow> = trabajadores.iter()
+        .filter(|w| matches!(w.tipo.as_str(), "freestyle" | "instabox"))
+        .cloned().collect();
+    cajas.sort_by_key(|w| w.prioridad);
+    cajas
+}
+
+/// SG-204: registra el resultado de una caja en `run --colab`; `Some(rc)` si corrió el comando.
+fn registrar_caja_run(cfg: &OverflowCfg, w: &TrabajadorOverflow, id: &str, comando: &[String], r: super::cajas_run::ResultadoRunCaja) -> Option<i32> {
+    let base_run = match &r.clase {
+        Clase::Codigo(0) => "ejecutado".to_owned(),
+        Clase::Codigo(n) => format!("error:{n}:{}", r.causa),
+        Clase::Infra => format!("infra:{}", r.causa),
+        Clase::CuotaAgotada => "cuota-agotada".to_owned(),
+    };
+    let resultado_run = if r.linea_max > 1_000_000 { format!("{base_run}:aviso-salida-grande:linea_max={}", r.linea_max) } else { base_run };
+    super::estado::registrar_run(w, id, comando, &resultado_run, super::estado::TelemetriaColab { total_s: r.dur_s, boot_s: r.boot_s, bytes: r.bytes, upload_s: 0, cache_s: 0 });
+    let cmd_txt = comando.join(" ");
+    match r.clase {
+        Clase::Codigo(n) => {
+            super::estado::anota_resultado(&w.id, true, cfg.cooldown_fallos, cfg.cooldown_s);
+            let res = if n == 0 { "ok".to_owned() } else { format!("error:{n}") };
+            crate::uso::registrar_motor(&w.id, id, &cmd_txt, &res, r.dur_s, 0, 0, 0.0);
+            Some(n)
+        }
+        Clase::CuotaAgotada => {
+            super::estado::anota_cuota_agotada(&w.id, cfg.cooldown_fallos, cfg.cooldown_s);
+            crate::uso::registrar_motor(&w.id, id, &cmd_txt, "cuota-agotada", r.dur_s, 0, 0, 0.0);
+            eprintln!("sentinela run --colab: {} sin cuota; siguiente", w.id);
+            None
+        }
+        Clase::Infra => {
+            super::estado::anota_resultado(&w.id, false, cfg.cooldown_fallos, cfg.cooldown_s);
+            crate::uso::registrar_motor(&w.id, id, &cmd_txt, "infra", r.dur_s, 0, 0, 0.0);
+            eprintln!("sentinela run --colab: {} falló por infraestructura; siguiente", w.id);
+            None
+        }
+    }
+}
+
+/// SG-204: registra una caja que no pudo correr (despertar/preflight/transfer) y abre cooldown.
+fn registrar_caja_infra(cfg: &OverflowCfg, w: &TrabajadorOverflow, id: &str, comando: &[String], msg: &str, dur: u64) {
+    if super::es_cuota_agotada(msg) { super::estado::anota_cuota_agotada(&w.id, cfg.cooldown_fallos, cfg.cooldown_s); } else { super::estado::anota_resultado(&w.id, false, cfg.cooldown_fallos, cfg.cooldown_s); }
+    super::estado::registrar_run(w, id, comando, &format!("infra:{msg}"), super::estado::TelemetriaColab::de(dur));
+    crate::uso::registrar_motor(&w.id, id, &comando.join(" "), "infra", dur, 0, 0, 0.0);
+    eprintln!("sentinela run --colab: caja {} no disponible ({msg}); siguiente", w.id);
+}
+
+/// SG-204: corre `run --colab` en la primera caja con slot libre; `Some(rc)` si una caja ejecutó
+/// el comando, `None` si ninguna pudo (se sigue esperando un hueco Colab).
+fn correr_run_en_cajas(ctx: &Contexto, id: &str, raiz: &std::path::Path, comando: &[String], salida: Option<&std::path::Path>) -> Option<i32> {
+    let cfg = &ctx.taller.overflow;
+    for w in cajas_candidatas(&cfg.trabajadores) {
+        let Some(_slot) = super::estado::Slot::tomar_con_dueno(&w.id, id, "run --colab") else { continue; };
+        eprintln!("[sentinela -> {} (caja) | run --colab | 0 bytes SSD]", w.id);
+        let run = super::cajas_run::RunCaja { id, raiz, comando, salida };
+        let inicio = Instant::now();
+        match super::cajas_run::ejecutar_run_en_caja(ctx, &run, &w, cfg) {
+            Ok(r) => if let Some(rc) = registrar_caja_run(cfg, &w, id, comando, r) { return Some(rc); },
+            Err(e) => registrar_caja_infra(cfg, &w, id, comando, &format!("{e}"), inicio.elapsed().as_secs()),
+        }
+    }
+    None
+}
+
 /// SG-131: un intento de `run --colab` en un worker; ante infra y con otro viable, reintenta ahi.
 #[allow(clippy::too_many_arguments)]
 fn correr_run_en_colab_int(
@@ -202,10 +284,18 @@ fn correr_run_en_colab_int(
     let limite = Instant::now() + Duration::from_secs(espera_s);
     let mut elegido = None;
     let mut ultimo_aviso: Option<Instant> = None;
+    let mut cajas_probadas = false;
     while elegido.is_none() {
         for w in &colab_ws {
             if probados.iter().any(|p| p == &w.id) || (!gpu && !super::colab_cli::sesion_viva_ok(w, vivas)) { continue; }
             if let Some(slot) = super::estado::Slot::tomar_con_dueno(&w.id, id, etiqueta_slot(gpu)) { elegido = Some((w.clone(), slot)); break; }
+        }
+        // SG-204: sin hueco Colab, `run --colab` cae a cajas (freestyle/instabox) antes de esperar.
+        if elegido.is_none() && !cajas_probadas {
+            cajas_probadas = true;
+            if cae_a_cajas(gpu, solo_subir) {
+                if let Some(rc) = correr_run_en_cajas(ctx, id, raiz, comando, salida) { return rc; }
+            }
         }
         if elegido.is_none() {
             if Instant::now() >= limite { break; }
@@ -272,13 +362,7 @@ fn correr_run_en_colab_int(
             return correr_run_en_colab_int(ctx, id, raiz, comando, salida, gpu, vivas, probados, solo_subir);
         }
     }
-    let res = match clase {
-        Clase::Codigo(0) => { crate::uso::registrar_motor(&colab_w.id, id, &cmd_ref.join(" "), "ok", dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 0 }
-        Clase::Codigo(n) => { crate::uso::registrar_motor(&colab_w.id, id, &cmd_ref.join(" "), &format!("error:{n}:{causa}"), dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); n }
-        Clase::CuotaAgotada => { crate::uso::registrar_motor(&colab_w.id, id, &cmd_ref.join(" "), "cuota-agotada", dur, 0, 0, 0.0); 75 }
-        Clase::Infra => { crate::uso::registrar_motor(&colab_w.id, id, &cmd_ref.join(" "), &format!("infra:{causa}"), dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 1 }
-    };
-    res
+    registrar_motor_run(&colab_w, id, &cmd_ref.join(" "), clase, &causa, dur)
 }
 
 

@@ -364,3 +364,33 @@ __SENTINELA_COLAB_RC__=124
         assert_eq!(contenido.trim(), "ok");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn sg204_cajas_por_prioridad_sin_cooldown() {
+        let fs = TrabajadorOverflow { id: "freestyle-1".into(), tipo: "freestyle".into(), prioridad: 6, ..Default::default() };
+        let ib = TrabajadorOverflow { id: "instabox-1".into(), tipo: "instabox".into(), prioridad: 7, ..Default::default() };
+        let colab = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), prioridad: 0, ..Default::default() };
+        let gpu = TrabajadorOverflow { id: "colab-gpu".into(), tipo: "colab-gpu".into(), prioridad: 1, ..Default::default() };
+        let cajas = super::cajas_candidatas(&[ib.clone(), colab, fs.clone(), gpu]);
+        assert_eq!(cajas.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), vec!["freestyle-1", "instabox-1"]);
+        let mut fs_tarde = fs;
+        fs_tarde.prioridad = 9;
+        let cajas = super::cajas_candidatas(&[fs_tarde, ib]);
+        assert_eq!(cajas.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), vec!["instabox-1", "freestyle-1"]);
+        assert!(super::cajas_candidatas(&[]).is_empty());
+    }
+
+    #[test]
+    fn sg204_run_colab_cae_a_caja() {
+        assert!(super::cae_a_cajas(false, false), "run --colab sin hueco cae a cajas");
+        assert!(!super::cae_a_cajas(true, false), "--colab-gpu no cae a cajas");
+        assert!(!super::cae_a_cajas(false, true), "--solo-subir no cae a cajas");
+        let ws = vec![
+            TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), prioridad: 0, ..Default::default() },
+            TrabajadorOverflow { id: "instabox-1".into(), tipo: "instabox".into(), prioridad: 7, ..Default::default() },
+            TrabajadorOverflow { id: "freestyle-1".into(), tipo: "freestyle".into(), prioridad: 6, ..Default::default() },
+        ];
+        let cajas = super::cajas_candidatas(&ws);
+        assert_eq!(cajas.first().map(|w| w.id.as_str()), Some("freestyle-1"), "la primera caja es la de menor prioridad");
+        assert!(cajas.iter().all(|w| w.tipo == "freestyle" || w.tipo == "instabox"), "las Colab no entran como cajas");
+    }

@@ -28,7 +28,7 @@ pub(super) fn ejecutar_en_caja(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverfl
             libre_gb = preflight(w, &env)?;
             if libre_gb < w.min_libre_gb { anyhow::bail!("disco en {}: {libre_gb} GB tras podar", w.id); }
         }
-        let tar = empaquetar(ctx, plan, &w.id)?;
+        let tar = empaquetar(ctx, &plan.id, &plan.raiz, &w.id)?;
         let bytes = std::fs::metadata(&tar).map(|m| m.len()).unwrap_or(0);
         let subido = transferir(w, &env, &tar, w.timeout_s.unwrap_or(cfg.timeout_s));
         let _ = std::fs::remove_file(&tar); // el tar temporal ya se intento subir: si no se borra, queda en tmp y se barre solo
@@ -42,7 +42,7 @@ pub(super) fn ejecutar_en_caja(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverfl
     resultado
 }
 
-fn despertar(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::Result<()> {
+pub(super) fn despertar(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::Result<()> {
     match w.tipo.as_str() {
         "freestyle" => despertar_freestyle(w, env),
         "instabox" => despertar_instabox(w, env),
@@ -169,7 +169,7 @@ fn idempotency_key(accion: &str) -> String {
     format!("sentinela-{accion}-{ns}")
 }
 
-fn pausar_despues(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) {
+pub(super) fn pausar_despues(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) {
     if w.tipo == "instabox" {
         if let Some(clave) = env.get("INSTABOX_API_KEY") {
             let url = format!("https://api.instabox.sh/v1/machines/{}/suspend", instabox_id(w, env));
@@ -211,7 +211,7 @@ fn lanzar_pausa_diferida(orden_win: &str, orden_unix: &str, env_k: &str, env_v: 
     let _ = cmd.env(env_k, env_v).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }
 
-fn preflight(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::Result<u64> {
+pub(super) fn preflight(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::Result<u64> {
     let script = format!(
         "mkdir -p {} {}; find {} -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {{}} + 2>/dev/null; df -BG --output=avail {} | tail -1",
         cita(&w.workspace_dir), cita(&w.target_dir), cita(&w.target_dir), cita(&w.tmp_dir));
@@ -225,7 +225,7 @@ pub(super) fn extraer_disponible(salida: &str) -> Option<u64> {
     salida.split_whitespace().rev().find_map(|t| t.trim_end_matches(|c: char| !c.is_ascii_digit()).parse().ok())
 }
 
-fn transferir(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, tar: &std::path::Path, timeout_s: u64) -> anyhow::Result<()> {
+pub(super) fn transferir(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, tar: &std::path::Path, timeout_s: u64) -> anyhow::Result<()> {
     match w.tipo.as_str() {
         "freestyle" => {
             let (mut cmd, _) = freestyle_cmd(env);
@@ -287,21 +287,31 @@ fn correr_script(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, script:
     correr_script_largo(w, env, script, 120)
 }
 
-fn correr_script_largo(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, script: &str, timeout_s: u64) -> anyhow::Result<(i32, String)> {
+/// SG-204: comando local que ejecuta `script` en la caja (freestyle `vm exec` / instabox `ssh`).
+fn comando_script(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, script: &str, timeout_s: u64) -> anyhow::Result<Command> {
     match w.tipo.as_str() {
         "freestyle" => {
             let (mut cmd, _) = freestyle_cmd(env);
             cmd.args(["vm", "exec", &w.maquina, "--timeout-ms", &(timeout_s * 1000).to_string(), "--", "bash", "-lc", script]);
-            transmitir(cmd)
+            Ok(cmd)
         }
         "instabox" => {
             let remota = format!("timeout -k 10 {timeout_s} bash -lc {}", cita(script));
             let mut cmd = ssh_cmd(env);
             cmd.arg(format!("bash -lc {}", cita(&remota)));
-            transmitir(cmd)
+            Ok(cmd)
         }
         otro => anyhow::bail!("tipo desconocido: {otro}"),
     }
+}
+
+pub(super) fn correr_script_largo(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, script: &str, timeout_s: u64) -> anyhow::Result<(i32, String)> {
+    transmitir(comando_script(w, env, script, timeout_s)?)
+}
+
+/// SG-204: como `correr_script_largo` pero con la salida completa en `ruta` (`--out`).
+pub(super) fn correr_script_largo_a_fichero(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, script: &str, timeout_s: u64, ruta: &std::path::Path) -> anyhow::Result<(i32, super::StatsSalida, String)> {
+    super::transmitir_a_fichero(comando_script(w, env, script, timeout_s)?, ruta, false)
 }
 
 enum BinFreestyle { Ruta(PathBuf), Npx }

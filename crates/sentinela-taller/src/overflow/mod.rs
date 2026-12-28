@@ -11,6 +11,7 @@ use crate::taller::{OverflowCfg, TrabajadorOverflow};
 use crate::transporte;
 
 mod cajas;
+mod cajas_run;
 pub mod colab;
 pub mod colab_cli;
 pub mod creditos;
@@ -357,13 +358,14 @@ pub(super) fn clasificar(codigo: i32, cola: &str) -> Clase {
     }
 }
 
-pub(super) fn empaquetar(ctx: &Contexto, plan: &Plan, trabajador: &str) -> anyhow::Result<PathBuf> {
-    let nombre = sanitiza_segmento(&format!("sentinela-overflow-{trabajador}-{}.tar.gz", plan.id));
+/// SG-204: empaqueta el árbol de `raiz` (cargo y `run --colab` en caja comparten el tar).
+pub(super) fn empaquetar(ctx: &Contexto, id: &str, raiz: &std::path::Path, trabajador: &str) -> anyhow::Result<PathBuf> {
+    let nombre = sanitiza_segmento(&format!("sentinela-overflow-{trabajador}-{id}.tar.gz"));
     let destino = ruta_tar_temporal(ctx, &nombre);
-    let dir_proy = plan.raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| plan.id.clone());
-    let padre = plan.raiz.parent().ok_or_else(|| anyhow::anyhow!("el proyecto no tiene carpeta padre"))?;
-    let hermanas = hermanas_con_origen(&plan.raiz, Some(&ctx.area));
-    let args = argumentos_tar(&destino, &dir_proy, padre, &hermanas, &exclusiones_de(ctx, &plan.id));
+    let dir_proy = raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| id.to_owned());
+    let padre = raiz.parent().ok_or_else(|| anyhow::anyhow!("el proyecto no tiene carpeta padre"))?;
+    let hermanas = hermanas_con_origen(raiz, Some(&ctx.area));
+    let args = argumentos_tar(&destino, &dir_proy, padre, &hermanas, &exclusiones_de(ctx, id));
     let out = Command::new("tar").args(&args).output().map_err(|e| anyhow::anyhow!("no se pudo abrir tar: {e}"))?;
     if !out.status.success() {
         anyhow::bail!("tar del árbol salió {}: {}", out.status, String::from_utf8_lossy(&out.stderr).trim());

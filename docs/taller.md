@@ -70,6 +70,11 @@ flowchart LR
   así que dentro de la misma sesión el binario compilado por uno lo reutiliza el otro; recrear la
   sesión pierde `/content/target`. `sentinela cargo` avisa si `--release` pide `lto = "fat"`
   existiendo `[profile.release-rapido]`.
+- **`run --colab` cae a cajas:** sin hueco Colab (sesiones ocupadas o sin sesión viva) corre en
+  `freestyle-1`/`instabox-1` por prioridad antes de esperar `--espera-s`; reescribe las rutas
+  `/content/target/<id>`, `/content/ws/<dir>`, `/content/cargo` y `/content/rustup` a las de la
+  caja (`/content/node22/bin` se deja: la caja usa su node). `--colab-gpu` y `--solo-subir` no
+  caen a cajas; el aviso `[sentinela -> <caja> (caja) | run --colab | 0 bytes SSD]` nombra la caja.
 - **`cm-heavy`** serializa el trabajo pesado en la máquina del taller (un solo build a la vez,
   `taller.slice`): al encolar muestra titular y ventana; `exit 75` es bloqueo deliberado, no un
   fallo.
