@@ -169,6 +169,35 @@ fn dependencias_peligrosas(ruta: &str, texto: &str) -> Vec<Hallazgo> {
     salida
 }
 
+/// Valor entre comillas de `path = "..."` en una línea de manifiesto.
+fn valor_de_path(linea: &str) -> Option<String> {
+    let i = linea.find("path =")? + "path =".len();
+    let resto = linea.get(i..)?.trim_start();
+    let quote = resto.chars().next()?;
+    if quote != '"' && quote != '\'' { return None; }
+    let cuerpo = resto.get(1..)?;
+    let fin = cuerpo.find(quote)?;
+    cuerpo.get(..fin).map(|s| s.to_owned())
+}
+
+/// ¿El `path` de una dependencia sale de la raíz del repo (el directorio de `raiz`)?
+/// `ruta` es el `Cargo.toml` relativo al repo; `dep` es el path declarado.
+fn sale_del_repo(ruta_manifiesto: &str, dep: &str) -> bool {
+    let normalizada = ruta_manifiesto.replace('\\', "/");
+    let dir = normalizada.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+    let mut profundidad: isize = dir.split('/').filter(|s| !s.is_empty() && *s != ".").count() as isize;
+    for parte in dep.replace('\\', "/").split('/') {
+        match parte {
+            "" | "." => {}
+            ".." => {
+                profundidad -= 1;
+                if profundidad < 0 { return true; }
+            }
+            _ => profundidad += 1,
+        }
+    }
+    false
+}
 /// Los hallazgos de un manifiesto concreto, en el formato común.
 fn revisar(ruta: &str, texto: &str) -> Vec<Hallazgo> {
     let mut salida = Vec::new();
@@ -189,9 +218,14 @@ fn revisar(ruta: &str, texto: &str) -> Vec<Hallazgo> {
             salida.push(Hallazgo::nuevo(NOMBRE, ruta, ln, "dependencia git sin `rev`/`tag`/`branch`: no es reproducible"));
             continue;
         }
-        // `path` que sale del directorio del paquete: ata el repo a una carpeta de una máquina.
-        if limpia.contains("path =") && limpia.contains("../..") {
-            salida.push(Hallazgo::nuevo(NOMBRE, ruta, ln, "`path` sale del workspace; declara la dependencia arriba"));
+        // `path` que sale del repo: ata el repo a una carpeta de una máquina. Un path relativo
+        // dentro del repo (p. ej. un workspace anidado que usa un crate hermano) es legítimo.
+        if limpia.contains("path =") {
+            if let Some(dep) = valor_de_path(limpia) {
+                if sale_del_repo(ruta, &dep) {
+                    salida.push(Hallazgo::nuevo(NOMBRE, ruta, ln, "`path` sale del repo; declara la dependencia arriba"));
+                }
+            }
         }
     }
     salida.extend(dependencias_peligrosas(ruta, texto));
@@ -224,6 +258,20 @@ mod pruebas {
         assert!(h.iter().all(|x| x.linea >= 2 && x.linea <= 4));
     }
 
+    /// Un crate hermano dentro del repo (workspace anidado) no es un path externo; solo sale
+    /// del repo si los `..` superan la profundidad del manifiesto.
+    #[test]
+    fn path_de_crate_hermano_no_avisa_pero_salir_del_repo_si() {
+        let hermano = "[dependencies]\nlowan-core = { path = \"../../crates/lowan-core\" }\n";
+        assert!(revisar("escritorio/src-tauri/Cargo.toml", hermano).is_empty(), "hermano dentro del repo");
+        let fuera = "[dependencies]\nlowan-core = { path = \"../../../fuera\" }\n";
+        let h = revisar("escritorio/src-tauri/Cargo.toml", fuera);
+        assert_eq!(h.len(), 1, "{h:?}");
+        assert!(h[0].mensaje.contains("sale del repo"), "{}", h[0].mensaje);
+        assert!(revisar("crates/a/Cargo.toml", "[dependencies]\nb = { path = \"../b\" }\n").is_empty(), "hermano en raíz");
+        assert!(revisar("crates/a/Cargo.toml", "[dependencies]\nb = { path = \"../../fuera\" }\n").is_empty(), "a dos niveles queda en la raíz del repo");
+        assert_eq!(revisar("crates/a/Cargo.toml", "[dependencies]\nb = { path = \"../../../fuera\" }\n").len(), 1, "escapa de la raíz");
+    }
     fn temporal(nombre: &str, contenido: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("sentinela-cargo-{nombre}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
