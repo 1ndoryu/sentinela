@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
-"""bench-competidores: C1..C4 sobre corpus congelado (herramientas ausentes se informan)."""
+"""bench-competidores: C1..C4 sobre corpus congelado y C5 (A/B de glory-harness) por perfil de modelo.
+
+Las herramientas ausentes se informan como `ausente`; las mejoras, los empates y las regresiones
+se publican igual (metodología en `docs/comparativa.md`).
+"""
+
 
 import argparse
 import json
 import os
+import platform
+import re
 import shutil
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
+from datetime import date
 from pathlib import Path
 
 
@@ -94,6 +102,155 @@ def comparar(resultados, base):
         elif isinstance(valor, (int, float)) and isinstance(actual, (int, float)):
             comparacion[clave] = {"base": valor, "actual": actual, "delta": actual - valor}
     return comparacion
+
+
+CAMPOS_C5 = (
+    "pasan", "total", "pass@1", "tokens_prompt", "tokens_complecion",
+    "tokens_cache", "cache_ratio", "llamadas", "tools", "tiempo_s",
+)
+
+
+def partir_modelo(texto):
+    """`deepseek-v4-flash (deepseek)` -> (`deepseek-v4-flash`, `deepseek`)."""
+    if not isinstance(texto, str) or not texto.strip():
+        return "desconocido", "desconocido"
+    limpio = texto.strip()
+    if limpio.endswith(")") and "(" in limpio:
+        corte = limpio.rindex("(")
+        return limpio[:corte].strip() or "desconocido", limpio[corte + 1:-1].strip() or "desconocido"
+    return limpio, "desconocido"
+
+
+def razonamiento_de_nota(nota):
+    """Nivel de razonamiento que declara la nota del A/B (`razonamiento medium`, `--razonamiento none`)."""
+    if not isinstance(nota, str):
+        return "desconocido"
+    coincide = re.search(r"razonamiento\s+([a-z]+)", nota)
+    return coincide.group(1) if coincide else "desconocido"
+
+
+def normalizar_por_tarea(detalle):
+    """Acepta `{tarea: {off, on}}` o `[{tarea, off, on}]`; devuelve `(off, on)` o `(None, None)`."""
+    off, on = {}, {}
+    if isinstance(detalle, dict):
+        for tarea, par in detalle.items():
+            if isinstance(par, dict) and "off" in par and "on" in par:
+                off[str(tarea)] = bool(par["off"])
+                on[str(tarea)] = bool(par["on"])
+    elif isinstance(detalle, list):
+        for fila in detalle:
+            if isinstance(fila, dict) and {"tarea", "off", "on"} <= set(fila):
+                off[str(fila["tarea"])] = bool(fila["off"])
+                on[str(fila["tarea"])] = bool(fila["on"])
+    return (off, on) if off else (None, None)
+
+
+def ganancias_perdidas(off, on):
+    """Por tarea: ganancia = off falla y on pasa; pérdida = off pasa y on falla; neto = ganancias - pérdidas."""
+    if not isinstance(off, dict) or not isinstance(on, dict):
+        return None
+    ganancias, perdidas, empates = [], [], []
+    for tarea in sorted(set(off) & set(on)):
+        if not off[tarea] and on[tarea]:
+            ganancias.append(tarea)
+        elif off[tarea] and not on[tarea]:
+            perdidas.append(tarea)
+        else:
+            empates.append(tarea)
+    return {
+        "ganancias": ganancias,
+        "perdidas": perdidas,
+        "empates": empates,
+        "neto": len(ganancias) - len(perdidas),
+        "comparadas": len(ganancias) + len(perdidas) + len(empates),
+    }
+
+
+def delta_campo(off, on, clave):
+    """Delta y ratio on/off de un campo numérico; `None` si falta en alguno de los dos lados."""
+    a, b = off.get(clave), on.get(clave)
+    if not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
+        return None
+    return {"off": a, "on": b, "delta": round(b - a, 4), "ratio": round(b / a, 4) if a else None}
+
+
+def coste_tokens(off, on):
+    """Coste del A/B en tokens, llamadas, tiempo y pass@1 (delta y ratio on/off)."""
+    claves = ("pass@1", "tokens_prompt", "tokens_complecion", "tokens_cache", "llamadas", "tiempo_s")
+    return {clave: delta_campo(off, on, clave) for clave in claves}
+
+
+def veredicto(off, on, gp):
+    """`mejora`, `regresion`, `empate` o `sin-datos` según el neto de pass@1 (por tarea si hay detalle)."""
+    if gp is not None:
+        neto = gp["neto"]
+    else:
+        a, b = off.get("pasan"), on.get("pasan")
+        if not isinstance(a, int) or not isinstance(b, int):
+            return "sin-datos"
+        neto = b - a
+    if neto > 0:
+        return "mejora"
+    if neto < 0:
+        return "regresion"
+    return "empate"
+
+
+def resumen_ab(clave, ab):
+    """Un perfil A/B de glory-harness: agregados, ganancias/pérdidas por tarea, coste y veredicto."""
+    off = ab.get("off") if isinstance(ab.get("off"), dict) else {}
+    on = ab.get("on") if isinstance(ab.get("on"), dict) else {}
+    detalle = ab.get("por_tarea") or ab.get("detalle") or ab.get("tareas_detalle")
+    off_tarea, on_tarea = normalizar_por_tarea(detalle)
+    gp = ganancias_perdidas(off_tarea, on_tarea) if off_tarea else None
+    modelo, proveedor = partir_modelo(ab.get("modelo"))
+    pasan_off, pasan_on = off.get("pasan"), on.get("pasan")
+    if gp:
+        neto = gp["neto"]
+    elif isinstance(pasan_off, int) and isinstance(pasan_on, int):
+        neto = pasan_on - pasan_off
+    else:
+        neto = None
+    return {
+        "clave": clave,
+        "fecha": ab.get("fecha"),
+        "modelo": modelo,
+        "proveedor": proveedor,
+        "razonamiento": razonamiento_de_nota(ab.get("nota")),
+        "tareas": ab.get("tareas"),
+        "off": {k: off.get(k) for k in CAMPOS_C5},
+        "on": {k: on.get(k) for k in CAMPOS_C5},
+        "ganancias_perdidas": gp,
+        "neto": neto,
+        "veredicto": veredicto(off, on, gp),
+        "coste": coste_tokens(off, on),
+    }
+
+
+def version_sentinela(binario, cwd):
+    """Primera línea de `sentinela --version`, o `desconocida`."""
+    try:
+        proceso = subprocess.run(
+            [binario, "--version"], cwd=cwd, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=30,
+        )
+        if proceso.returncode == 0 and proceso.stdout.strip():
+            return proceso.stdout.strip().splitlines()[0]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return "desconocida"
+
+
+def perfil_corrida(binario, raiz):
+    """Hardware, fecha, commit y versión del binario con que se midió (para publicar el perfil)."""
+    return {
+        "fecha": date.today().isoformat(),
+        "host": platform.node() or "desconocido",
+        "plataforma": platform.platform(),
+        "cpu": os.cpu_count(),
+        "sentinela": version_sentinela(binario, raiz),
+        "commit": version_git(raiz),
+    }
 
 
 def main():
@@ -229,21 +386,20 @@ def main():
     if glory.exists():
         try:
             datos = json.loads(glory.read_text(encoding="utf-8"))
-            ab = datos.get("bench_v2", {}).get("ab_sentinela")
-            if ab:
-                resultados["C5_glory_harness"] = {
-                    "fecha": ab.get("fecha"),
-                    "modelo": ab.get("modelo"),
-                    "tareas": ab.get("tareas"),
-                    "off": {k: ab.get("off", {}).get(k) for k in ("pasan", "total", "tokens_prompt", "llamadas", "tiempo_s")},
-                    "on": {k: ab.get("on", {}).get(k) for k in ("pasan", "total", "tokens_prompt", "llamadas", "tiempo_s")},
-                }
+            bench_v2 = datos.get("bench_v2")
+            perfiles = bench_v2 if isinstance(bench_v2, dict) else {}
+            perfiles = {k: v for k, v in perfiles.items() if k.startswith("ab_sentinela") and isinstance(v, dict)}
+            if perfiles:
+                resumenes = {k: resumen_ab(k, v) for k, v in sorted(perfiles.items())}
+                resultados["C5_glory_harness"] = resumenes.get("ab_sentinela") or next(iter(resumenes.values()))
+                resultados["C5_perfiles"] = resumenes
             else:
                 resultados["C5_glory_harness"] = {"pendiente": "sin ab_sentinela en glory_harness.json"}
         except (OSError, ValueError, json.JSONDecodeError) as e:
             resultados["C5_glory_harness"] = {"error": str(e)}
     else:
         resultados["C5_glory_harness"] = {"pendiente": f"no existe {glory}"}
+    resultados["perfil_corrida"] = perfil_corrida(args.bin, raiz)
     base = Path(args.baseline) if args.baseline else None
     if base and base.exists():
         try:
