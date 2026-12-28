@@ -93,6 +93,24 @@ fn git_destructivo_se_bloquea_con_alternativa() {
 }
 
 #[test]
+fn sg194_force_with_lease_con_sha_explicito_se_permite() {
+    let c = |v: &[&str]| clasificar(&vec_tokens(v));
+    let lease = "--force-with-lease=refs/heads/main:0123456789abcdef0123456789abcdef01234567";
+    assert!(c(&["git", "push", lease, "origin", "main"]).is_none());
+    assert!(c(&["git", "push", "origin", "main", lease]).is_none());
+    for malo in [
+        vec!["git", "push", "--force-with-lease", "origin", "main"],
+        vec!["git", "push", "--force-with-lease=main", "origin", "main"],
+        vec!["git", "push", "--force-with-lease=main:abc", "origin", "main"],
+        vec!["git", "push", "--force-if-includes", "origin", "main"],
+        vec!["git", "push", "--force", lease, "origin", "main"],
+        vec!["git", "push", "-f", lease, "origin", "main"],
+    ] {
+        assert!(c(&malo).is_some(), "{malo:?}");
+    }
+}
+
+#[test]
 fn legacy_se_redirige_a_sentinela() {
     let c = |v: &[&str]| clasificar(&vec_tokens(v));
     assert_eq!(c(&["workspace-manager", "status"]).map(|b| b.sugerencia).as_deref(), Some("sentinela status"));
