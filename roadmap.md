@@ -38,7 +38,7 @@
 
 ## Siguiente bloque
 
-- **Después** V108 (SG-196). Próximo: `SG-197` (comparativa) y `SG-198` (lanzamiento `v1.0.0`).
+- **Después** V109 (guardia: scripts `.py` ligeros). Próximo: `SG-197` (comparativa) y `SG-198` (lanzamiento `v1.0.0`).
 
 ## Pendientes
 
