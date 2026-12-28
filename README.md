@@ -1,6 +1,7 @@
 # sentinela
 
 [![CI](https://github.com/1ndoryu/sentinela/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/1ndoryu/sentinela/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/1ndoryu/sentinela)](https://github.com/1ndoryu/sentinela/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 
 **Gate de calidad, guardia de comandos y mando de un taller de compilación en un solo binario Rust.**
@@ -19,6 +20,25 @@ Un agente de IA escribe mucho código muy rápido. Sin un gate, el repositorio s
 1. **Gate:** reglas léxicas con ejemplos y fixtures, sello por huella del cambio y cierre de tarea que exige árbol limpio y sello vigente.
 2. **Guardia:** evalúa un comando antes de ejecutarlo (`0` permitido, `75` bloqueado) y se instala como hook `PreToolUse` en los harnesses.
 3. **Taller:** réplica del proyecto en una máquina caliente, cola pesada serializada, flota caliente y cascada de compilación con desborde automático al pool.
+
+## Descargar
+
+Binarios del perfil público (sin la feature `taller`) para Linux x86_64 y Windows x86_64 en [Releases](https://github.com/1ndoryu/sentinela/releases/latest):
+
+| Plataforma | Archivo | Verificación |
+|---|---|---|
+| Linux x86_64 | `sentinela-linux-x86_64.tar.gz` | `sha256sum -c sentinela-linux-x86_64.tar.gz.sha256` |
+| Windows x86_64 | `sentinela-windows-x86_64.zip` | `Get-FileHash -Algorithm SHA256 sentinela-windows-x86_64.zip` |
+
+```bash
+curl -LO https://github.com/1ndoryu/sentinela/releases/latest/download/sentinela-linux-x86_64.tar.gz
+curl -LO https://github.com/1ndoryu/sentinela/releases/latest/download/sentinela-linux-x86_64.tar.gz.sha256
+sha256sum -c sentinela-linux-x86_64.tar.gz.sha256
+tar -xzf sentinela-linux-x86_64.tar.gz
+./sentinela --version
+```
+
+Cada archivo incluye el binario, `README.md` y las licencias `LICENSE-MIT` y `LICENSE-APACHE`. Para compilar desde fuente, ver [Inicio en 30 segundos](#inicio-en-30-segundos).
 
 ## Inicio en 30 segundos
 

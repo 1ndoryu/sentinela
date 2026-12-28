@@ -1,0 +1,81 @@
+name: release
+
+# Release pública en tag v*: binarios del perfil público para Linux y Windows x86_64
+# con checksums SHA-256. Los tags con guion (v0.1.0-rc.1) se publican como prerelease.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    name: linux x86_64
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release publico
+        run: cargo build --release -p sentinela-cli --no-default-features --locked
+      - name: Empaquetar
+        run: |
+          mkdir -p pkg dist
+          cp target/release/sentinela pkg/
+          cp README.md LICENSE-MIT LICENSE-APACHE pkg/
+          tar -czf dist/sentinela-linux-x86_64.tar.gz -C pkg sentinela README.md LICENSE-MIT LICENSE-APACHE
+          cd dist && sha256sum sentinela-linux-x86_64.tar.gz > sentinela-linux-x86_64.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    name: windows x86_64
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release publico
+        run: cargo build --release -p sentinela-cli --no-default-features --locked
+      - name: Empaquetar
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path pkg, dist | Out-Null
+          Copy-Item target/release/sentinela.exe pkg/
+          Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE pkg/
+          Compress-Archive -Path pkg/* -DestinationPath dist/sentinela-windows-x86_64.zip -Force
+          $hash = (Get-FileHash -Algorithm SHA256 dist/sentinela-windows-x86_64.zip).Hash.ToLower()
+          $line = "$hash  sentinela-windows-x86_64.zip`n"
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "dist/sentinela-windows-x86_64.zip.sha256"), $line)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: publicar release
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            gh release create "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" --generate-notes --title "sentinela ${GITHUB_REF_NAME}" --prerelease
+          else
+            gh release create "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" --generate-notes --title "sentinela ${GITHUB_REF_NAME}"
+          fi
