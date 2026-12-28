@@ -38,11 +38,10 @@
 
 ## Siguiente bloque
 
-- **Después** V104 (SG-204). Próximo: `SG-194` (resto de públicos sin `Agente/`) y `SG-195`..`SG-198`.
+- **Después** V105 (SG-194). Próximo: `SG-195` (`sentinela` sin `Agente/` + historial) y `SG-196`..`SG-198`.
 
 ## Pendientes
 
-- [ ] `SG-194` — **Quitar `Agente/` y reescribir historial en el resto de repos públicos.** 8 con `Agente/` en HEAD (`wandori-os`, `kamples`, `gestor-restaurante`, `wandori-us`, `task`, `ong-agape`, `glory-rs-template`, `glory-rs`) y 5 solo en historial (`glory-harness`, `coolify-manager-rs`, `glory-agent`, `glory-laminal`, `mn-inmobiliaria`): backup, `git rm -r --cached Agente` + `.gitignore` + commit, reescritura, force-push `--force-with-lease=<ref>:<sha>`, verificar y sincronizar clones. · prioridad: alta · F5.
 - [ ] `SG-195` — **Quitar `Agente/` de `sentinela` (repo del bucle, al final) y reescribir su historial.** `git rm -r --cached Agente` + `.gitignore`, commit; backup verificado (SG-192), reescritura (`filter-repo`/`filter-branch`), `git log --all -- Agente` vacío, `git fsck` OK, force-push `--force-with-lease`, resetear `main` local y réplicas; `problemas --proyecto sentinela` OK. · prioridad: alta · F5.
 - [ ] `SG-196` — **README en inglés y skill en inglés.** `README.en.md` concisa (~8-10k chars) enlazada desde `README.md`; `skills/sentinela/SKILL.en.md` enlazada desde la skill ES; `sentinela check` docs OK. · prioridad: media · F6.
 - [ ] `SG-201` — **Metodología de comparativa para `SG-197` (de `investigacion/modulator-2026-12-28.md`).** Añadir a `bench_competidores.py` ganancias/pérdidas y perfiles por modelo, y el esqueleto de `docs/comparativa.md`: publicar nulos y regresiones, coste/tokens y ganancias/pérdidas por tarea (no solo medias). · prioridad: alta · F6.
