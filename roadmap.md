@@ -37,11 +37,10 @@
 
 ## Siguiente bloque
 
-- **Después** V94 (SG-191 cerrada: `docs/` público con taller, integración y consumo de `sentinela-core`; README, config ejemplo y `CONTRIBUTING-AGENTES.md` sin referencias internas). Próximo: `SG-192` (respaldo verificado de `Agente/` de los repos públicos).
+- **Después** V95 (SG-192 cerrada: respaldo verificado de `Agente/` de los repos públicos). Próximo: `SG-193` (regla `carpeta-agente`).
 
 ## Pendientes
 
-- [ ] `SG-192` — **Respaldo verificado de `Agente/` de los repos públicos.** Inventario final (9 con `Agente/` en HEAD + 5 solo en historial), repo privado `1ndoryu/agentes-respaldo` con `<repo>/Agente/` + README + script, copia local en `%USERPROFILE%\respaldos\agentes-2026-12-28\` + `git bundle --all` por repo, escaneo de secretos y restauración probada. · prioridad: alta · F3.
 - [ ] `SG-193` — **Regla `carpeta-agente` contra `Agente/` rastreado en repos públicos.** En `sentinela-base` (`problemas.rs`, como `md-largo`): `git ls-files Agente` → hallazgo `carpeta-agente`; excepción motivada en `sentinela.toml` para repos privados; `close` bloquea si el diff toca `Agente/`; pruebas, catálogo, docs y `self-install`. · prioridad: alta · F4.
 - [ ] `SG-194` — **Quitar `Agente/` y reescribir historial en el resto de repos públicos.** 8 con `Agente/` en HEAD (`wandori-os`, `kamples`, `gestor-restaurante`, `wandori-us`, `task`, `ong-agape`, `glory-rs-template`, `glory-rs`) y 5 solo en historial (`glory-harness`, `coolify-manager-rs`, `glory-agent`, `glory-laminal`, `mn-inmobiliaria`): backup, `git rm -r --cached Agente` + `.gitignore` + commit, reescritura, force-push `--force-with-lease`, verificar y sincronizar clones/réplicas. · prioridad: alta · F5.
 - [ ] `SG-195` — **Quitar `Agente/` de `sentinela` (repo del bucle, al final) y reescribir su historial.** `git rm -r --cached Agente` + `.gitignore`, commit; backup verificado (SG-192), reescritura (`filter-repo`/`filter-branch`), `git log --all -- Agente` vacío, `git fsck` OK, force-push `--force-with-lease`, resetear `main` local y réplicas; `sentinela problemas --proyecto sentinela` OK. · prioridad: alta · F5.
