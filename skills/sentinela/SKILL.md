@@ -6,6 +6,8 @@ argument-hint: "sentinela <subcomando>"
 
 # sentinela
 
+[English](SKILL.en.md)
+
 `sentinela` es un binario Rust único con tres funciones: **gate de calidad** (reglas léxicas, excepciones motivadas, sello por huella del cambio y cierre de tarea), **guardia de comandos** (evalúa una orden antes de ejecutarla y devuelve `0` permitido o `75` bloqueado) y **mando de un taller de compilación y pruebas** (capa opcional `taller`, activa por defecto).
 
 - **Perfil público cero-config:** `check`, `reglas`, `explicar`, `problemas`, `alcance`, `guardia`, `hook`, `leer`, `privacidad` y `plugin` funcionan solo con el binario y un repositorio Git; no leen `config.toml`.

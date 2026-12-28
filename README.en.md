@@ -1,0 +1,194 @@
+# sentinela
+
+[![CI](https://github.com/1ndoryu/sentinela/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/1ndoryu/sentinela/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/1ndoryu/sentinela)](https://github.com/1ndoryu/sentinela/releases/latest)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
+
+**Quality gate, command guard and build-workshop control in a single Rust binary.** · [Español](README.md)
+
+`sentinela` analyzes code with lexical rules, protects the agent from destructive commands and
+operates a build-and-test workshop: a warm machine with the project replica, an optional local
+RAM session on the laptop and a pool of ephemeral machines used when more CPU or GPU is needed.
+One binary, no external services for the public profile, `MIT OR Apache-2.0`.
+
+An AI agent writes a lot of code very fast: without a gate the repo fills with duplicates, dead
+code and empty tests; without a guard one shell command can delete work; and without a workshop
+every Rust build pins the laptop for minutes. `sentinela` covers all three with the same tool:
+
+- **Anti-slop gate:** rules with examples (`sentinela explicar`), motivated exceptions with an
+  owner and an expiry date, and a green seal per change fingerprint.
+- **Guard:** intercepts `git reset --hard`, direct `ssh`, heavy local builds and legacy tools
+  before they run; the human escape hatch is audited.
+- **Workshop:** `sentinela cargo` routes every Rust build to the fastest available engine —
+  local RAM, warm workshop machine, ephemeral pool — without the agent choosing a machine.
+- **Zero-config public profile:** `check`, `reglas`, `explicar`, `problemas`, `alcance`,
+  `guardia`, `hook`, `leer`, `privacidad` and `plugin` work with only the binary and a Git repo.
+
+## Download
+
+Public-profile binaries (without the `taller` feature) for Linux x86_64 and Windows x86_64 in
+[Releases](https://github.com/1ndoryu/sentinela/releases/latest):
+
+| Platform | File | Verification |
+|---|---|---|
+| Linux x86_64 | `sentinela-linux-x86_64.tar.gz` | `sha256sum -c sentinela-linux-x86_64.tar.gz.sha256` |
+| Windows x86_64 | `sentinela-windows-x86_64.zip` | `Get-FileHash -Algorithm SHA256 sentinela-windows-x86_64.zip` |
+
+Each archive contains the binary, `README.md` and the `LICENSE-MIT` and `LICENSE-APACHE` files.
+
+## Quick start
+
+Requirements: Rust ≥ 1.89 if you build from source, and Git.
+
+```bash
+cargo build --release -p sentinela-cli --no-default-features
+./target/release/sentinela --version
+./target/release/sentinela check
+./target/release/sentinela reglas
+./target/release/sentinela explicar archivo-enorme
+./target/release/sentinela problemas
+./target/release/sentinela guardia comprobar -- git reset --hard
+```
+
+That build compiles the public profile without the `taller` feature (on by default). If you
+already have `sentinela` on your `PATH`, use `sentinela` instead of
+`./target/release/sentinela`. Commands that need the workshop answer with a clear message and
+exit code `2` when the binary was built without that feature.
+
+## What you can do without configuration
+
+| Command | What it is for |
+|---|---|
+| `sentinela check [--all]` | Analyzes the repo (or every active project); `0` if clean, `1` if there are findings |
+| `sentinela reglas` / `sentinela explicar <rule>` | Lists the rules and explains one with examples |
+| `sentinela reglas --para-agentes` | Compact sheet (≤3k tokens) with every rule for an agent's context |
+| `sentinela problemas [--proyecto <id>] [--todos]` | Checks roadmap, Git, exceptions and debt; `--todos` adds work in progress and old branches/worktrees |
+| `sentinela alcance` | Computes the scope of a change from `git diff` and its fingerprint |
+| `sentinela guardia comprobar -- <cmd>` | Evaluates a command before running it (`0` allowed, `75` blocked) |
+| `sentinela guardia on\|off\|estado\|modo <aviso\|bloqueo>` | Enables, disables or queries the local guard |
+| `sentinela guardia instalar-<harness>` | Installs the `PreToolUse` hook in Claude Code, Codex, OpenCode or Antigravity |
+| `sentinela hook install` / `--global` | Installs the `pre-push` hook that requires a green seal |
+| `sentinela leer <file> --tail N` | Reads the last lines without dumping large files into the context |
+| `sentinela privacidad --staged` | Checks that what is staged for commit carries no personal data |
+| `sentinela plugin [<name>]` | Lists or runs personal plugins declared in `[plugins.<name>]` of `config.toml` |
+
+Exit codes: `0` success, `1` findings or failure, `2` invalid usage or configuration, `75`
+deliberate block by the guard or the queue, `76` overflow (routing already moved to the next
+engine).
+
+## The workshop: Rust at the speed of the fastest engine
+
+The workshop is the optional layer of `sentinela` (feature `taller`, on by default) that turns
+the binary into a build and test accelerator. It is configured in
+`~/.config/sentinela/config.toml`; `config/config.global.ejemplo.toml` carries every key,
+commented. Full guide: [docs/taller.md](docs/taller.md). Three pieces: the **warm machine** (the
+workshop: project replica, build cache and a heavy queue that serializes work; the seal is signed
+there), the **local RAM session** (optional RAM disk on the laptop for fast `check`/`clippy`/`test`)
+and the **ephemeral pool** (CPU and GPU machines for `--release`, `--ignored`, cold target,
+cross-compilation and long batches).
+
+`sentinela cargo <args>` never asks which machine to build on: it decides on its own, in this
+order:
+
+1. **Local RAM** — if the session is active and there is free RAM; for fast `check`/`clippy`/`test`.
+2. **Warm workshop machine** — under the heavy queue; no quota; the seal is signed there.
+3. **Ephemeral CPU pool** — `--release`, `--ignored`, cold target and cross-compilation.
+4. **Backup pool** — if the workshop and the main pool are unavailable.
+5. **Workshop queue** — if everything is busy, `exit 76` overflows to the next engine; `exit 75`
+   is a deliberate block (re-queue as is, do not look for a parallel route).
+
+One heavy build at a time (`sentinela cola` says who holds the turn); a warm cache (`sentinela
+precalentar`); `sentinela test` by scope (only what the `git diff` requires; `--completa --motivo`
+for the whole suite); `sentinela run --out <file> -- <cmd>` for a one-off heavy command with the
+replica up to date; `sentinela close <id> --tarea <ID>` closes a task only with a clean tree, the
+task out of the roadmap and a current seal; and the laptop does not compile: the disk guard is
+hard (not bypassed by `SENTINELA_PASAR=1`) and rejects a local heavy command with `75` unless
+target/cache go to the RAM session.
+
+Observability: `sentinela ruta` (pool snapshot, balance and engine per action; `--vivo` queries
+the APIs), `sentinela cola` (heavy queue holder, waits and expirations), `sentinela doctor`
+(workshop health), `sentinela uso --motores` (runs, errors, median and p95 per engine),
+`sentinela audit` (known vulnerabilities and rule telemetry), `sentinela colab up|status|stop|limpiar`
+(ephemeral pool sessions and balance) and `sentinela ram up|down|status|limpiar` (local RAM).
+
+## Guard: the agent's seat belt
+
+`sentinela guardia` intercepts direct `ssh`, heavy local builds, destructive `git` and legacy
+tools on the laptop. The human escape hatch is `SENTINELA_PASAR=1` and is logged in
+`guardia-bypass.log`; blocks are logged in `guardia-bloqueos.log`.
+
+- **Hooks:** `sentinela guardia instalar-claude|instalar-codex|instalar-opencode|instalar-antigravity`
+  installs the `PreToolUse` hook for that harness (Claude Code, Codex, OpenCode, Antigravity); the
+  adapters are idempotent and need no `config.toml`. Contract, paths, verification and uninstall:
+  [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md).
+- **Login shells:** `bash -lc` does not read `~/.bashrc`; `scripts/guardia-capy.sh
+  instalar|verificar|desinstalar` adds the block to `~/.bash_profile` and the `~/bin/git` wrapper;
+  `scripts/guardia.ps1` does the same interception in PowerShell.
+
+## Rules: the anti-slop gate
+
+- `sentinela reglas` lists the rules with their family and what they detect; `sentinela explicar
+  <rule>` explains one with examples and how to fix it.
+- **One rule = one file** in `crates/sentinela-core/src/reglas/` plus `bueno.<ext>` (no finding)
+  and `malo.<ext>` (finding) fixtures in `crates/sentinela-core/tests/fixtures/<rule>/`.
+- **Motivated exceptions:** `[[excepcion]]` in the repo's `sentinela.toml`, with `ruta`, `regla`,
+  `motivo`, `duenio` and `hasta` (`YYYY-MM-DD`); without a rule, owner or expiry it is rejected,
+  and security rules admit no exception. **`.sentinelaignore`** (`.gitignore` syntax) excludes
+  foreign or legacy folders.
+- **Seal and close:** `sentinela check` and `sentinela test` emit a seal per change fingerprint;
+  `sentinela close <id> --tarea <ID>` requires a clean tree, the task out of the roadmap and a
+  current seal for the same fingerprint; the `pre-push` hook blocks a push without a green seal.
+- **`.md` limits:** `md-largo` measures characters, not lines: roadmap ≤ 14,000 and
+  plans/documentation ≤ 18,000; a historical document that exceeds them needs a motivated
+  exception in `sentinela.toml`.
+- **`Agente/` out of public repos:** `carpeta-agente` warns if `Agente/` is tracked in Git (local
+  protocol documentation is not published); ignored locally it does not fire, a private repo that
+  tracks it registers a motivated exception, and `sentinela close` blocks if the diff touches it.
+- **`check` modes:** `--all` (zero findings in the whole tree), `--todos` (global sweep in one
+  remote session), `--solo-nuevo` (only findings on added or modified lines), `--alcance
+  <manifest>`, `--json`, `--en-taller`.
+
+## Configuration and environment
+
+No `config.toml` is needed for the public profile. The workshop uses
+`~/.config/sentinela/config.toml` (permissions `0600`, never in the repo); the versioned example
+is `config/config.global.ejemplo.toml`, `sentinela config migrar` generates it from the workshop
+and `sentinela config doctor` validates the keys. Main sections: `[analisis]`, `[taller]`,
+`[disco]`, `[guardia]`, `[local_ram]`, `[overflow]` and `[[overflow.trabajadores]]`, `[sync]`,
+`[bd]`, `[registro]` and `[proyectos.<id>]`, `[dev_publico]`, `[kaggle]` (manual GPU engine:
+`activo`, `slug_prefijo`, `gpu_por_defecto`, `token_path`) and `[plugins.<nombre>]`.
+
+Environment variables: `SENTINELA_CONFIG` (alternative config path), `SENTINELA_AREA` (workspace
+root), `SENTINELA_PASAR=1` (audited human escape hatch of the guard), `SENTINELA_ESTADO` (state
+directory), `SENTINELA_USO_LOG` (usage/engine log) and `SENTINELA_BIN` (binary on reinstalls).
+
+## Skill for agents
+
+The repository ships a generic skill in [`skills/sentinela/SKILL.md`](skills/sentinela/SKILL.md)
+(Spanish) and [`skills/sentinela/SKILL.en.md`](skills/sentinela/SKILL.en.md) (English): it covers
+the public profile, the guard, the optional workshop and the close flow without paths or hosts of
+any particular workshop. Copy it to your skills folder (for example
+`~/.agents/skills/sentinela/SKILL.md`) or pass it as context to your harness.
+
+## Documentation
+
+- [docs/taller.md](docs/taller.md) — the workshop: install, cascade, projects, pool and GPU.
+- [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md) — `PreToolUse`
+  hook contract for external harnesses.
+- [docs/consumo-sentinela-core.md](docs/consumo-sentinela-core.md) — using `sentinela-core` as a
+  library from another repository.
+
+## Development
+
+- See `CONTRIBUTING-AGENTES.md`: one rule per file with `bueno.*`/`malo.*` fixtures, `sentinela
+  check --all` at 0 before every commit, small commits per block on `main` (no `git add .`).
+- Never `cargo` directly: **building** is `sentinela cargo check|clippy|test`;
+  `scripts/build-release.mjs` builds Linux and `sentinela.exe` (with `cargo xwin`).
+- `unwrap`, `expect`, `panic!`, `todo!()` and `dbg!` are denied by the workspace: return an error
+  in production; in tests use `assert!` or a local `#[allow]` with a reason.
+- Status and roadmap: `roadmap.md`; public guides in `docs/`; the internal development record
+  (`Agente/`) is not part of the public documentation.
+
+## License
+
+`MIT OR Apache-2.0`.
