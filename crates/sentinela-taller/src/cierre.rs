@@ -395,9 +395,9 @@ mod pruebas {
     #[test]
     fn solo_bloquea_lo_tocado() {
         let asuntos = vec![
-            ("roadmap".to_owned(), "401 líneas (tope 400)".to_owned()),
+            ("roadmap".to_owned(), "14001 caracteres (tope 14000)".to_owned()),
             ("planes".to_owned(), "plan sin checklist: Agente/planes/plan-x.md".to_owned()),
-            ("md-largo".to_owned(), "doc.md: 601 líneas (tope 600)".to_owned()),
+            ("md-largo".to_owned(), "doc.md: 18001 caracteres (tope 18000)".to_owned()),
             ("git".to_owned(), "3 archivos sin commitear".to_owned()),
         ];
         assert!(asuntos_que_bloquean(&asuntos, &["src/main.rs".to_owned()]).is_empty(), "heredado sin tocar no bloquea");

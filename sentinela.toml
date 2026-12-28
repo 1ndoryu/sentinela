@@ -1,0 +1,66 @@
+# Excepciones motivadas del repo `sentinela` (ver crates/sentinela-core/src/excepciones.rs).
+# Los informes históricos de auditoría se conservan completos como evidencia; el tope de
+# 18.000 caracteres para .md (V87) aplica a planes y documentación viva.
+
+[[excepcion]]
+ruta = "Agente/documentacion/auditorias/auditoria-flujo-2026-12-22.md"
+regla = "md-largo"
+motivo = "informe histórico de auditoría; se conserva completo como evidencia de la línea base"
+duenio = "equipo sentinela"
+hasta = "2027-12-31"
+
+[[excepcion]]
+ruta = "Agente/documentacion/auditorias/propuestas-reglas-era-ia-2026-12-23.md"
+regla = "md-largo"
+motivo = "informe histórico de auditoría; se conserva completo como evidencia de la línea base"
+duenio = "equipo sentinela"
+hasta = "2027-12-31"
+
+[[excepcion]]
+ruta = "Agente/documentacion/auditorias/revision-planes-y-auditoria-2026-12-23-tarde.md"
+regla = "md-largo"
+motivo = "informe histórico de auditoría; se conserva completo como evidencia de la línea base"
+duenio = "equipo sentinela"
+hasta = "2027-12-31"
+
+[[excepcion]]
+ruta = "Agente/documentacion/auditorias/revision-planes-y-auditoria-2026-12-23.md"
+regla = "md-largo"
+motivo = "informe histórico de auditoría; se conserva completo como evidencia de la línea base"
+duenio = "equipo sentinela"
+hasta = "2027-12-31"
+
+[[excepcion]]
+ruta = "Agente/documentacion/auditorias/revision-general-2026-12-23.md"
+regla = "md-largo"
+motivo = "informe histórico de auditoría; se conserva completo como evidencia de la línea base"
+duenio = "equipo sentinela"
+hasta = "2027-12-31"
+
+[[excepcion]]
+ruta = "Agente/documentacion/auditorias/auditoria-flujo-2026-12-23.md"
+regla = "md-largo"
+motivo = "informe histórico de auditoría; se conserva completo como evidencia de la línea base"
+duenio = "equipo sentinela"
+hasta = "2027-12-31"
+
+[[excepcion]]
+ruta = "Agente/documentacion/auditorias/auditoria-taller-2026-12-24.md"
+regla = "md-largo"
+motivo = "informe histórico de auditoría; se conserva completo como evidencia de la línea base"
+duenio = "equipo sentinela"
+hasta = "2027-12-31"
+
+[[excepcion]]
+ruta = "Agente/documentacion/auditorias/auditoria-flujo-2026-12-25-noche.md"
+regla = "md-largo"
+motivo = "informe histórico de auditoría; se conserva completo como evidencia de la línea base"
+duenio = "equipo sentinela"
+hasta = "2027-12-31"
+
+[[excepcion]]
+ruta = "Agente/documentacion/auditorias/auditoria-taller-2026-12-24-b.md"
+regla = "md-largo"
+motivo = "informe histórico de auditoría; se conserva completo como evidencia de la línea base"
+duenio = "equipo sentinela"
+hasta = "2027-12-31"

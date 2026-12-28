@@ -12,6 +12,9 @@ use crate::salud::planes::{revisar_planes, revisar_roadmap};
 use crate::salud::wip;
 use crate::taller;
 
+/// Tope de los `.md` (planes y documentación) por caracteres (V87); el roadmap tiene el suyo.
+pub const MD_MAX_CARACTERES: usize = 18_000;
+
 /// SG-127 (informativo): duplicados pesados en Cargo.lock y falta de [lints.clippy].
 /// Categoria `cargo-lock`: se lista en `problemas` sin contar como hallazgo bloqueante.
 fn revisar_cargo_lock(raiz: &Path) -> Vec<(String, String)> {
@@ -330,11 +333,11 @@ pub fn revisar_docs(raiz: &Path) -> Vec<(String, String)> {
         let rel = ruta.strip_prefix(raiz).unwrap_or(&ruta).to_string_lossy().replace('\\', "/");
         if rel == "roadmap.md" { continue; }
         let Ok(texto) = std::fs::read_to_string(&ruta) else { continue; };
-        let lineas = texto.lines().count();
-        if lineas > 600 {
+        let caracteres = texto.chars().count();
+        if caracteres > MD_MAX_CARACTERES {
             let hallazgo = sentinela_core::hallazgo::Hallazgo::nuevo("md-largo", &rel, 1, "");
             if !excepciones.cubre(&hallazgo) {
-                salida.push(("md-largo".into(), format!("{rel}: {lineas} líneas (tope 600); parte el archivo o registra una supresión motivada")));
+                salida.push(("md-largo".into(), format!("{rel}: {caracteres} caracteres (tope {MD_MAX_CARACTERES}); compacta eliminando redundancias sin quitar lo importante o registra una supresión motivada")));
             }
         }
     }

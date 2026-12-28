@@ -336,18 +336,33 @@ mod pruebas {
     #[test]
     fn el_tope_de_md_respeta_supresion_y_archivo() {
         let dir = caja("md-largo");
-        std::fs::write(dir.join("grande.md"), "x\n".repeat(601)).ok();
-        std::fs::write(dir.join("justo.md"), "x\n".repeat(600)).ok();
+        std::fs::write(dir.join("grande.md"), "x".repeat(18_001)).ok();
+        std::fs::write(dir.join("justo.md"), "x".repeat(18_000)).ok();
+        std::fs::write(dir.join("muchas_lineas.md"), "x\n".repeat(700)).ok();
         let comp = dir.join("Agente").join("completados");
         std::fs::create_dir_all(&comp).ok();
-        std::fs::write(comp.join("viejo.md"), "x\n".repeat(5000)).ok();
+        std::fs::write(comp.join("viejo.md"), "x".repeat(50_000)).ok();
         let problemas = revisar_docs(&dir);
-        assert!(problemas.iter().any(|(_, d)| d.contains("grande.md") && d.contains("601")), "{problemas:?}");
+        assert!(problemas.iter().any(|(_, d)| d.contains("grande.md") && d.contains("18001")), "{problemas:?}");
         assert!(!problemas.iter().any(|(_, d)| d.contains("justo.md")), "{problemas:?}");
+        assert!(!problemas.iter().any(|(_, d)| d.contains("muchas_lineas.md")), "{problemas:?}");
         assert!(!problemas.iter().any(|(_, d)| d.contains("viejo.md")), "{problemas:?}");
         std::fs::write(dir.join("sentinela.toml"), "[[excepcion]]\nruta = \"grande.md\"\nregla = \"md-largo\"\nmotivo = \"manual largo a propósito, se parte en dos en la próxima limpieza\"\nduenio = \"equipo taller\"\nhasta = \"2999-01-01\"\n").ok();
         let con_supresion = revisar_docs(&dir);
         assert!(!con_supresion.iter().any(|(_, d)| d.contains("grande.md")), "{con_supresion:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn el_tope_del_roadmap_es_por_caracteres() {
+        let dir = caja("roadmap-caracteres");
+        std::fs::write(dir.join("roadmap.md"), "x".repeat(14_000)).ok();
+        assert!(revisar_roadmap(&dir).is_empty(), "{:?}", revisar_roadmap(&dir));
+        std::fs::write(dir.join("roadmap.md"), "x".repeat(14_001)).ok();
+        let problemas = revisar_roadmap(&dir);
+        assert!(problemas.iter().any(|(_, d)| d.contains("14001") && d.contains("14000")), "{problemas:?}");
+        std::fs::write(dir.join("roadmap.md"), "x\n".repeat(500)).ok();
+        assert!(revisar_roadmap(&dir).is_empty(), "muchas líneas y pocos caracteres no deben marcar: {:?}", revisar_roadmap(&dir));
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]

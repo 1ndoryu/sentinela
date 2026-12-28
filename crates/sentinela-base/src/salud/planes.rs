@@ -4,15 +4,18 @@ use std::path::{Path, PathBuf};
 
 const SECCIONES: &[&str] = &["Contexto", "Siguiente bloque", "Siguiente bloque ejecutable", "Pendientes", "Bloqueos", "Planes activos"];
 
-/// Roadmap: secciones del protocolo, líneas pendientes bien formadas y tope de 400 líneas.
+/// Tope del roadmap por caracteres (V87): el conteo por líneas dejaba pasar bitácoras enormes.
+pub const ROADMAP_MAX_CARACTERES: usize = 14_000;
+
+/// Roadmap: secciones del protocolo, líneas pendientes bien formadas y tope de 14.000 caracteres.
 pub fn revisar_roadmap(raiz: &Path) -> Vec<(String, String)> {
     let ruta = raiz.join("roadmap.md");
     let Ok(texto) = std::fs::read_to_string(&ruta) else {
         return vec![("roadmap".into(), "falta roadmap.md".into())];
     };
     let mut salida = Vec::new();
-    let lineas = texto.lines().count();
-    if lineas > 400 { salida.push(("roadmap".into(), format!("{lineas} líneas (tope 400)"))); }
+    let caracteres = texto.chars().count();
+    if caracteres > ROADMAP_MAX_CARACTERES { salida.push(("roadmap".into(), format!("{caracteres} caracteres (tope {ROADMAP_MAX_CARACTERES}); compacta eliminando redundancias sin quitar lo importante"))); }
     for linea in texto.lines() {
         if let Some(titulo) = linea.strip_prefix("## ") {
             if !SECCIONES.contains(&titulo.trim()) {
