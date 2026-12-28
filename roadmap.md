@@ -38,7 +38,8 @@
 
 ## Siguiente bloque
 
-- **Después** V97 (frente de investigación: `investigacion/` + `modulator-2026-12-28.md`, tareas `SG-199`..`SG-201`). Próximo: `SG-194` (resto de repos públicos sin `Agente/` + historial).
+- [ ] `SG-202` — **URGENTE (prioridad alta, primera): subida a Colab sin hermanos, sin «solo subir» y con esperas de pool que pierden el paso hecho.** Detalle y evidencia en [`Agente/documentacion/operacion/friccion-colab-workspace-y-filtros-2026-12-28.md`](Agente/documentacion/operacion/friccion-colab-workspace-y-filtros-2026-12-28.md): P1 subir hermanos por ruta (`../../plugin-base`) aunque el worktree esté fuera del área; P2 subida sin ejecutar comando; P3 espera de pool que reanude el paso y nombre titulares en vez de 300 s mudos y fallo total; P4 que `sentinela cargo test <filtro>` llegue a los tests `--lib` o lo avise. Hecho cuando una sesión fría + worktree limpio compile un VST consumidor sin subidas manuales y el filtro ejecute un test de librería por nombre.
+- **Después** V97 (frente de investigación: `investigacion/` + `modulator-2026-12-28.md`, tareas `SG-199`..`SG-201`). Próximo: `SG-202` (urgente, primero) y después `SG-194` (resto de repos públicos sin `Agente/` + historial).
 
 ## Pendientes
 
