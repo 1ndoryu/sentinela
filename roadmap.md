@@ -37,7 +37,7 @@
 
 ## Siguiente bloque
 
-- **Después** V89 (suite pública `--no-default-features --workspace` verde: `tests/infra.rs` solo con feature `taller` y `heavy_y_sweep_a_la_vez_no_se_bloquean` exige salida 0). Próximos candidatos en §4 o nuevo alcance de Wan.
+- **Después** V90 (skill genérica en `skills/sentinela/SKILL.md` y README al día: enlace a la skill, `reglas --para-agentes`, topes `md-largo`, `[kaggle]`, `--esperar-gpu`, `guardia-bypass.log`, dependencias de `sentinela-core`). Próximos candidatos en §4 o nuevo alcance de Wan.
 
 ## Pendientes
 
