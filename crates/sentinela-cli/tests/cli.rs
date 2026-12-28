@@ -54,6 +54,20 @@ fn publico_sin_config_no_exige_taller() -> Result<(), Box<dyn Error>> {
         c.args(args).current_dir(&dir).env("SENTINELA_CONFIG", &sin_config).env("SENTINELA_AREA", &dir);
         Ok(c.output()?)
     };
+    let help = correr(&["--help"])?;
+    let texto = String::from_utf8_lossy(&help.stdout).to_lowercase();
+    if cfg!(feature = "taller") {
+        assert!(texto.contains("kaggle"), "help taller: {texto}");
+    } else {
+        assert!(!texto.contains("kaggle"), "help publico: {texto}");
+    }
+    let hoja = correr(&["reglas", "--para-agentes"])?;
+    let texto = String::from_utf8_lossy(&hoja.stdout).to_lowercase();
+    if cfg!(feature = "taller") {
+        assert!(texto.contains("kaggle gpu manual"), "hoja taller: {texto}");
+    } else {
+        assert!(!texto.contains("kaggle"), "hoja publica: {texto}");
+    }
     assert!(correr(&["reglas"])?.status.success());
     assert!(correr(&["explicar", "archivo-enorme"])?.status.success());
     let check = correr(&["check"])?;
@@ -80,25 +94,34 @@ fn publico_sin_config_no_exige_taller() -> Result<(), Box<dyn Error>> {
     let texto = format!("{}{}", String::from_utf8_lossy(&proyecto.stdout), String::from_utf8_lossy(&proyecto.stderr));
     assert!(!texto.contains("no está en [[registro.proyectos]]"), "problemas --proyecto pidio config: {texto}");
     assert_ne!(proyecto.status.code(), Some(2), "problemas --proyecto fallo: {texto}");
-    let ruta_cmd = correr(&["ruta"])?;
-    let texto = format!("{}{}", String::from_utf8_lossy(&ruta_cmd.stdout), String::from_utf8_lossy(&ruta_cmd.stderr));
-    assert!(ruta_cmd.status.success(), "ruta: {texto}");
-    assert!(texto.contains("sin config.toml"), "ruta: {texto}");
-    assert!(!texto.contains("no se pudo leer"), "ruta pidio config: {texto}");
-    let cola = correr(&["cola"])?;
-    let texto = format!("{}{}", String::from_utf8_lossy(&cola.stdout), String::from_utf8_lossy(&cola.stderr));
-    assert!(cola.status.success(), "cola: {texto}");
-    assert!(!texto.contains("no se pudo leer"), "cola pidio config: {texto}");
-    let doctor = correr(&["doctor"])?;
-    let texto = format!("{}{}", String::from_utf8_lossy(&doctor.stdout), String::from_utf8_lossy(&doctor.stderr));
-    assert_ne!(doctor.status.code(), Some(2), "doctor pidio config: {texto}");
-    assert!(!texto.contains("no se pudo leer"), "doctor pidio config: {texto}");
-    assert!(texto.contains("sin config.toml"), "doctor: {texto}");
-    for args in [&["status"][..], &["logs", "sentinela"][..], &["app", "sentinela"][..], &["up", "sentinela", "--sin-bd"][..], &["puertos"][..]] {
-        let salida = correr(args)?;
-        let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));
-        assert!(!texto.contains("no se pudo leer"), "{args:?} pidio config: {texto}");
-        assert!(texto.contains("falta config.toml"), "{args:?}: {texto}");
+    if cfg!(feature = "taller") {
+        let ruta_cmd = correr(&["ruta"])?;
+        let texto = format!("{}{}", String::from_utf8_lossy(&ruta_cmd.stdout), String::from_utf8_lossy(&ruta_cmd.stderr));
+        assert!(ruta_cmd.status.success(), "ruta: {texto}");
+        assert!(texto.contains("sin config.toml"), "ruta: {texto}");
+        assert!(!texto.contains("no se pudo leer"), "ruta pidio config: {texto}");
+        let cola = correr(&["cola"])?;
+        let texto = format!("{}{}", String::from_utf8_lossy(&cola.stdout), String::from_utf8_lossy(&cola.stderr));
+        assert!(cola.status.success(), "cola: {texto}");
+        assert!(!texto.contains("no se pudo leer"), "cola pidio config: {texto}");
+        let doctor = correr(&["doctor"])?;
+        let texto = format!("{}{}", String::from_utf8_lossy(&doctor.stdout), String::from_utf8_lossy(&doctor.stderr));
+        assert_ne!(doctor.status.code(), Some(2), "doctor pidio config: {texto}");
+        assert!(!texto.contains("no se pudo leer"), "doctor pidio config: {texto}");
+        assert!(texto.contains("sin config.toml"), "doctor: {texto}");
+        for args in [&["status"][..], &["logs", "sentinela"][..], &["app", "sentinela"][..], &["up", "sentinela", "--sin-bd"][..], &["puertos"][..]] {
+            let salida = correr(args)?;
+            let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));
+            assert!(!texto.contains("no se pudo leer"), "{args:?} pidio config: {texto}");
+            assert!(texto.contains("falta config.toml"), "{args:?}: {texto}");
+        }
+    } else {
+        for args in [&["ruta"][..], &["cola"][..], &["doctor"][..], &["status"][..], &["logs", "sentinela"][..], &["app", "sentinela"][..], &["up", "sentinela", "--sin-bd"][..], &["puertos"][..]] {
+            let salida = correr(args)?;
+            let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));
+            assert_eq!(salida.status.code(), Some(2), "{args:?}: {texto}");
+            assert!(texto.contains("requiere la feature `taller`"), "{args:?}: {texto}");
+        }
     }
     let guardia = correr(&["guardia", "comprobar", "sentinela run -- bash -c \"sleep 5\""])?;
     let texto = format!("{}{}", String::from_utf8_lossy(&guardia.stdout), String::from_utf8_lossy(&guardia.stderr));

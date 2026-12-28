@@ -12,7 +12,7 @@ pub use kaggle::KaggleAccion;
 #[command(name = "sentinela", version)]
 #[cfg_attr(feature = "taller", command(
     about = "Gate y mando del taller en un solo binario",
-    after_help = "GUÍA RÁPIDA POR INTENCIÓN (no elijas máquinas a mano):\n  sentinela cargo check | test <filtro>  -> enruta solo (R: 0,7s -> 66 -> Colab 8vCPU -> Freestyle)\n  sentinela cargo test <f> -- --ignored  -> inyecta --profile release-rapido y corre en Colab (8 vCPU)\n  sentinela check | sentinela test       -> análisis/pruebas oficiales en la 66 (emite sello)\n  sentinela colab up | status | stop     -> gestiona sesión Colab Pro (auto-apagado 45 min)\n  sentinela run --colab-gpu -- <cmd>      -> ejecuta en Colab Pro GPU T4 (taller-gpu)\n  sentinela ruta | doctor | uso --motores -> foto del pool, salud/CU y top comandos lentos"
+    after_help = "GUÍA RÁPIDA POR INTENCIÓN (no elijas máquinas a mano):\n  sentinela cargo check | test <filtro>  -> enruta solo (R: 0,7s -> 66 -> Colab 8vCPU -> Freestyle)\n  sentinela cargo test <f> -- --ignored  -> inyecta --profile release-rapido y corre en Colab (8 vCPU)\n  sentinela check | sentinela test       -> análisis/pruebas oficiales en la 66 (emite sello)\n  sentinela colab up | status | stop     -> gestiona sesión Colab Pro (auto-apagado 45 min)\n  sentinela run --colab-gpu -- <cmd>      -> ejecuta en Colab Pro GPU T4 (taller-gpu)\n  sentinela kaggle doctor|push|status|output -> Kaggle GPU manual (entrenamientos/lotes largos; nunca en cascada)\n  sentinela ruta | doctor | uso --motores -> foto del pool, salud/CU y top comandos lentos"
 ))]
 #[cfg_attr(not(feature = "taller"), command(
     about = "Gate y analisis de codigo en un solo binario (perfil publico)",

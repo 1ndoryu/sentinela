@@ -64,7 +64,7 @@ fn comando(cli: Cli) -> i32 {
             let proyecto = proyecto.unwrap_or_else(|| sentinela_base::proyecto::nombre_de_proyecto(&r));
             alcance::ejecutar(&alcance::Opciones { raiz: r, proyecto, completo, completa, motivo, nivel, salida: salida.map(PathBuf::from) })
         }
-        Comando::Reglas { json, para_agentes } => resultado(sentinela_base::reglas(json, para_agentes)),
+        Comando::Reglas { json, para_agentes } => reglas(json, para_agentes),
         Comando::Explicar { regla, json } => resultado(sentinela_base::explicar(&regla, json)),
         Comando::Problemas { proyecto, json, area, todos } => {
             sentinela_base::problemas::problemas(proyecto.as_deref(), json, area.as_deref(), todos)
@@ -188,6 +188,18 @@ fn kaggle(accion: KaggleAccion) -> i32 {
             sentinela_taller::gestion::kaggle_api::output(slug.as_deref(), &destino, verificar_sha256.as_deref())
         }
     }
+}
+
+/// `sentinela reglas`: la hoja para agentes del perfil taller añade la nota manual de Kaggle.
+fn reglas(json: bool, para_agentes: bool) -> i32 {
+    #[cfg(feature = "taller")]
+    if para_agentes {
+        let mut hoja = sentinela_base::hoja_para_agentes();
+        hoja.push_str(sentinela_taller::gestion::kaggle::nota_para_agentes());
+        println!("{hoja}");
+        return 0;
+    }
+    resultado(sentinela_base::reglas(json, para_agentes))
 }
 
 /// Comando de taller pedido en un binario compilado sin la feature `taller`.
