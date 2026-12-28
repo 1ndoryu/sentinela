@@ -157,7 +157,7 @@ pub fn linea_uso() -> &'static str {
 
 /// Nota para `sentinela reglas --para-agentes` (solo perfil taller).
 pub fn nota_para_agentes() -> &'static str {
-    "\n# Kaggle GPU manual (SG-176)\n- `sentinela kaggle doctor|push|status|output`: solo entrenamientos ML/IA largos o procesos GPU que requieran estabilidad hasta 9–12 h sin cortes; nunca para `cargo` ni tests cortos; requiere `[kaggle]` activo y token `~/.kaggle/access_token` (nunca se imprime).\n"
+    "\n# Kaggle GPU manual (SG-176)\n- `sentinela kaggle doctor|push|status|output`: solo entrenamientos ML/IA largos o procesos GPU que requieran estabilidad hasta 9–12 h sin cortes; nunca para `cargo` ni tests cortos; requiere `[kaggle]` activo y token `~/.kaggle/access_token` (nunca se imprime).\n- `push --esperar-gpu`: espera como máximo 5 min a que Kaggle asigne GPU; si no, intenta otra cosa u otro medio (Colab GPU, CPU, reintentar más tarde).\n"
 }
 
 #[cfg(test)]

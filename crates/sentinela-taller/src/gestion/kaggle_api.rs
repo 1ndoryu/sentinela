@@ -14,6 +14,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 
 use super::kaggle::{leer_token, ruta_token, usuario};
+use super::kaggle_espera::{esperar_gpu_con, ESPERA_GPU_MAX_S};
 use crate::taller::KaggleCfg;
 
 const API: &str = "https://api.kaggle.com/v1/kernels.KernelsApiService";
@@ -27,6 +28,7 @@ pub struct OpcionesPush<'a> {
     pub internet: bool,
     pub sin_internet: bool,
     pub entrada: Option<&'a str>,
+    pub esperar_gpu: bool,
 }
 
 /// `sentinela kaggle push`: empaqueta, crea kernel privado y devuelve el ref sin esperar.
@@ -34,9 +36,10 @@ pub fn push(op: &OpcionesPush<'_>) -> i32 {
     let inicio = Instant::now();
     let proyecto = proyecto_actual();
     match intentar_push(op) {
-        Ok((ref_kernel, version)) => {
+        Ok((ref_kernel, version, espera)) => {
             registrar(&proyecto, &format!("kaggle push {ref_kernel}"), "ok", inicio, 0);
-            println!("kaggle: lanzado {ref_kernel} (version {version})");
+            let sufijo = espera.map(|e| format!("; GPU {e}")).unwrap_or_default();
+            println!("kaggle: lanzado {ref_kernel} (version {version}{sufijo})");
             0
         }
         Err(e) => {
@@ -89,7 +92,7 @@ pub fn output(slug: Option<&str>, destino: &str, manifiesto: Option<&str>) -> i3
     }
 }
 
-fn intentar_push(op: &OpcionesPush<'_>) -> Result<(String, u64)> {
+fn intentar_push(op: &OpcionesPush<'_>) -> Result<(String, u64, Option<String>)> {
     let cfg = cargar_cfg()?;
     exigir_activo(&cfg)?;
     let ruta_token = ruta_token(&cfg);
@@ -97,6 +100,7 @@ fn intentar_push(op: &OpcionesPush<'_>) -> Result<(String, u64)> {
     let usuario = usuario(&ruta_token)?;
     let (owner, slug) = resolver_ref(&cfg, &usuario, op.slug, op.ruta)?;
     let gpu = elegir_gpu(&cfg, op.gpu, op.cpu)?;
+    if op.esperar_gpu && !gpu { bail!("--esperar-gpu requiere GPU (no uses --cpu)"); }
     let internet = elegir_internet(op.internet, op.sin_internet)?;
     let (texto, code_file) = empaquetar(Path::new(op.ruta), op.entrada)?;
     let title = titulo_de_slug(&slug);
@@ -135,7 +139,15 @@ fn intentar_push(op: &OpcionesPush<'_>) -> Result<(String, u64)> {
     let ref_resp = valor.get("ref").and_then(Value::as_str).unwrap_or(ref_kernel.as_str());
     let ref_resp = limpiar_ref(ref_resp);
     let version = valor.get("versionNumber").and_then(Value::as_u64).unwrap_or(0);
-    Ok((ref_resp, version))
+    let espera = op.esperar_gpu.then(|| {
+        let (owner, slug) = ref_resp.split_once('/').ok_or_else(|| anyhow!("ref de Kaggle inválido: {ref_resp}"))?;
+        esperar_gpu_con(|| {
+            let cuerpo = json!({ "userName": owner, "kernelSlug": slug });
+            let valor = api_kaggle(&token, "GetKernelSessionStatus", &cuerpo)?;
+            Ok(valor.get("status").and_then(Value::as_str).unwrap_or("UNKNOWN").to_owned())
+        }, ESPERA_GPU_MAX_S, |s| std::thread::sleep(std::time::Duration::from_secs(s)))
+    }).transpose()?;
+    Ok((ref_resp, version, espera))
 }
 
 fn intentar_status(slug: Option<&str>) -> Result<(String, String, String)> {

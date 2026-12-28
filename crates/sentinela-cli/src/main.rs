@@ -178,9 +178,9 @@ fn comando_taller(comando: Comando) -> i32 {
 fn kaggle(accion: KaggleAccion) -> i32 {
     match accion {
         KaggleAccion::Doctor => sentinela_taller::gestion::kaggle::doctor(),
-        KaggleAccion::Push { ruta, slug, gpu, cpu, internet, sin_internet, entrada } => {
+        KaggleAccion::Push { ruta, slug, gpu, cpu, internet, sin_internet, entrada, esperar_gpu } => {
             sentinela_taller::gestion::kaggle_api::push(&sentinela_taller::gestion::kaggle_api::OpcionesPush {
-                ruta: &ruta, slug: slug.as_deref(), gpu, cpu, internet, sin_internet, entrada: entrada.as_deref(),
+                ruta: &ruta, slug: slug.as_deref(), gpu, cpu, internet, sin_internet, entrada: entrada.as_deref(), esperar_gpu,
             })
         }
         KaggleAccion::Status { slug } => sentinela_taller::gestion::kaggle_api::status(slug.as_deref()),

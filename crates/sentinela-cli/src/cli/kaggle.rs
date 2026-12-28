@@ -28,6 +28,9 @@ pub enum KaggleAccion {
         /// Archivo de entrada dentro de la carpeta (por defecto kernel.py o main.py).
         #[arg(long)]
         entrada: Option<String>,
+        /// Espera hasta 5 min a que Kaggle asigne GPU; si no, sugiere otro medio.
+        #[arg(long = "esperar-gpu")]
+        esperar_gpu: bool,
     },
     /// Consulta puntual del estado del kernel (sin polling).
     Status {
