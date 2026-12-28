@@ -65,6 +65,11 @@ flowchart LR
 - **`sentinela cargo` enruta solo** (nunca eliges máquina): `R:` en RAM local (con guarda de
   RAM libre) → taller caliente → pool Colab (máx. 2 sesiones simultáneas por cuenta; el código
   soporta hasta 6) → Freestyle → Instabox → cola del taller con `exit 76`.
+- **Target compartido en Colab:** `sentinela cargo` y `sentinela run --colab` usan
+  `CARGO_TARGET_DIR=/content/target/<proyecto>` (con `release-rapido` y `release` en el `PATH`),
+  así que dentro de la misma sesión el binario compilado por uno lo reutiliza el otro; recrear la
+  sesión pierde `/content/target`. `sentinela cargo` avisa si `--release` pide `lto = "fat"`
+  existiendo `[profile.release-rapido]`.
 - **`cm-heavy`** serializa el trabajo pesado en la máquina del taller (un solo build a la vez,
   `taller.slice`): al encolar muestra titular y ventana; `exit 75` es bloqueo deliberado, no un
   fallo.
@@ -84,12 +89,12 @@ flowchart LR
 | Gate | `sentinela check [--all] [--alcance]` | sello con 0 hallazgos; `--all` audita todo en 1 SSH |
 | Probar | `sentinela test [filtro]` / `sentinela cargo test [filtro]` | filtrado al iterar; suite completa solo en cambios transversales |
 | Cerrar | `sentinela close <id> --tarea <ID>` | exige sello vigente de la misma huella |
-| Compilar | `sentinela cargo <args>` | enruta solo; `--release` y fríos van al pool |
+| Compilar | `sentinela cargo <args>` | enruta solo; `--release` y fríos van al pool; avisa si `--release` pide `lto = "fat"` y existe `[profile.release-rapido]` |
 | Levantar | `sentinela up <id> [--sin-bd] [--sin-compilar] [--forzar-build]` | modo `build` por defecto en el taller |
 | Calentar | `sentinela precalentar [proyecto\|--todos] [--instalar-cron]` | deja `_bin`, target y `dist` al día sin arrancar servicios |
 | Parar | `sentinela stop <id>` / `sentinela stop --ociosos` | `--ociosos` baja `--dev` no permanentes sin actividad >6 h |
 | Estado | `sentinela status [id]` / `sentinela doctor` / `sentinela cola` | RAM por proyecto, disco, titular de la cola |
-| Ejecutar | `sentinela run [--colab] [--colab-gpu] [--out <archivo>] [--espera-s N] -- <cmd>` | lecturas puras sin `cm-heavy`; con `--out` la salida completa va al archivo y stdout solo lleva el resumen; pesados CPU a Colab y GPU a `taller-gpu` (T4); `--colab --solo-subir` sube el proyecto y sus hermanas sin ejecutar comando; `--espera-s` ajusta la espera de pool (300 s por defecto) y muestra quién ocupa cada sesión |
+| Ejecutar | `sentinela run [--colab] [--colab-gpu] [--out <archivo>] [--espera-s N] -- <cmd>` | lecturas puras sin `cm-heavy`; con `--out` la salida completa va al archivo y stdout solo lleva el resumen; pesados CPU a Colab y GPU a `taller-gpu` (T4); `--colab --solo-subir` sube el proyecto y sus hermanas sin ejecutar comando; `--espera-s` ajusta la espera de pool (300 s por defecto) y muestra quién ocupa cada sesión; en `--colab` comparte `CARGO_TARGET_DIR=/content/target/<proyecto>` con `sentinela cargo` (reutiliza el binario en la misma sesión) y un `.sh` con `cargo` directo no se bloquea pero avisa de que no hereda `--profile release-rapido` |
 | Leer | `sentinela leer <archivo> [--tail N] [--resumen] [--max-linea N] [--completo]` | últimas líneas sin volcar archivos grandes al contexto; trunca líneas gigantes a 4096 B por defecto; `--completo` carga la línea entera solo si se pide |
 | App de escritorio | `sentinela app <id>` | `.exe` xwin; si el taller está ocupado, desborda a Colab |
 | Pool | `sentinela colab up\|status\|stop\|limpiar`, `sentinela ruta`, `sentinela uso --motores` | sesiones y telemetría del pool |

@@ -233,6 +233,8 @@ fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i3
     eprintln!("{}", crate::overflow::creditos::linea_pool_con_ram(&ctx.taller, ram_libre));
     let mut plan = planificar(ctx, op, args)?;
     plan.args = crate::uso::con_perfil_rapido_si_ignored(&plan.raiz, plan.args);
+    // SG-203: aviso si `--release` paga LTO gordo (~7 min en Colab) existiendo `release-rapido`.
+    if let Some(aviso) = crate::uso::aviso_release_lento(&plan.raiz, &plan.args) { eprintln!("{aviso}"); }
     // SG-202 P4: aviso previo si el filtro solo toca el paquete raíz de un workspace con miembros.
     if let Some(aviso) = filtro::aviso_workspace(&plan.raiz, &plan.args) { eprintln!("{aviso}"); }
     let log_test = filtro::log_remoto(&plan.id, &plan.args);

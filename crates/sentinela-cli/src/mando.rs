@@ -14,7 +14,7 @@ pub mod bloqueo;
 #[cfg(feature = "taller")]
 pub mod instalar;
 pub mod preparar;
-use scripts::{bloqueo_script, bloqueos_colab};
+use scripts::{aviso_script_cargo_colab, bloqueo_script, bloqueos_colab};
 
 use sentinela_taller::ciclo::{self, arranque, Informe};
 use sentinela_taller::contexto::Contexto;
@@ -298,6 +298,8 @@ pub fn run(a: &RunArgs) -> i32 {
                 eprintln!("{msg}");
                 return 75;
             }
+            // SG-203: un script con `cargo` directo en --colab no se bloquea, pero se avisa.
+            if let Some(aviso) = aviso_script_cargo_colab(comando, &a.proyecto, &a.area) { eprintln!("{aviso}"); }
         }
     }
     let ligero = !solo_subir && es_ligero(comando);

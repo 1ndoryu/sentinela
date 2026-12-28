@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use sentinela_base::uso::{ahora, resumir};
 
 pub use sentinela_base::uso::{
-    comprobar, con_perfil_rapido_si_ignored, decidir, registrar_en, ruta_log, Decision, DENEGADA,
-    PERMITIDA,
+    aviso_release_lento, comprobar, con_perfil_rapido_si_ignored, decidir, registrar_en, ruta_log, Decision,
+    DENEGADA, PERMITIDA,
 };
 
 /// `sentinela uso [--horas N] [--motores]`: auditoría de suites completas y telemetría por motor.

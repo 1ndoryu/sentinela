@@ -194,6 +194,25 @@ pub(super) fn bloqueos_colab(comando: &[String], sin_out: bool, proyecto: &Optio
     None
 }
 
+/// SG-203: en `--colab` un script con `cargo` directo no se bloquea (corre en Colab, no en la 66),
+/// pero no hereda `--profile release-rapido` ni el aviso de `--release`; se avisa sin bloquear.
+pub(super) fn aviso_script_cargo_colab(comando: &[String], proyecto: &Option<String>, area: &Option<String>) -> Option<String> {
+    for ruta in scripts_del_comando(comando, 0) {
+        let p = std::path::Path::new(&ruta);
+        let candidato = if p.is_absolute() {
+            p.canonicalize().ok()
+        } else {
+            bases_script(proyecto, area).iter().filter_map(|base| base.join(p).canonicalize().ok()).next()
+        };
+        let Some(candidato) = candidato else { continue };
+        let Ok(texto) = std::fs::read_to_string(candidato) else { continue };
+        if texto_invoca_cargo(&texto) {
+            return Some("sentinela run --colab: el script invoca `cargo` directo; comparte /content/target/<proyecto> con `sentinela cargo`, pero no hereda `--profile release-rapido`: para builds usa `sentinela cargo …` o añade `--profile release-rapido` al script".to_owned());
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 fn bloqueo_salida_en(cwd: &std::path::Path, comando: &[String]) -> Option<&'static str> {
     bloqueo_salida_en_bases(&[cwd.to_path_buf()], comando)
@@ -304,6 +323,25 @@ mod pruebas {
         assert!(texto_vuelca_binario("base64 -w0 \"x.wav\""));
         assert!(!texto_vuelca_binario("base64 -w0 x.wav > x.b64"));
         assert!(!texto_vuelca_binario("base64 --decode x.b64"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sg203_script_con_cargo_en_colab_no_se_bloquea_pero_avisa() {
+        let dir = std::env::temp_dir().join(format!("sentinela-run-sg203-{}", std::process::id()));
+        let proy = dir.join("mi-proy");
+        assert!(std::fs::create_dir_all(&proy).is_ok());
+        assert!(std::fs::write(proy.join("build.sh"), "#!/usr/bin/env bash\ncargo build --release\n").is_ok());
+        let cmd = vecs(&["bash", "build.sh"]);
+        let proyecto = Some("mi-proy".to_owned());
+        let area = Some(dir.display().to_string());
+        // En la 66 el script con cargo directo se bloquea y se redirige a `sentinela cargo`/`--colab`.
+        assert!(bloqueo_script(&cmd, &proyecto, &area).is_some_and(|m| m.contains("sentinela cargo")));
+        // En --colab corre en la sesión Colab: no se bloquea, pero se avisa de que no hereda el perfil rápido.
+        assert!(bloqueos_colab(&cmd, true, &proyecto, &area, false).is_none());
+        let aviso = aviso_script_cargo_colab(&cmd, &proyecto, &area);
+        assert!(aviso.as_deref().is_some_and(|m| m.contains("release-rapido")), "{aviso:?}");
+        assert!(aviso_script_cargo_colab(&vecs(&["bash", "-c", "echo hola"]), &proyecto, &area).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

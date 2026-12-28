@@ -84,6 +84,21 @@
     }
 
     #[test]
+    fn sg203_target_compartido_entre_cargo_y_run_colab() {
+        let p = plan_demo(&["build", "--profile", "release-rapido"]);
+        let cargo = script_colab_remoto("replica-sonido", "replica-sonido", 8, &p);
+        let run = super::script_colab_shell("replica-sonido", "replica-sonido", 8, "", "", "cargo build --profile release-rapido");
+        for s in [&cargo, &run] {
+            assert!(s.contains("CARGO_TARGET_DIR=/content/target/replica-sonido"), "{s}");
+            assert!(s.contains("PATH=/content/target/replica-sonido/release-rapido:/content/target/replica-sonido/release:"), "{s}");
+        }
+        let raro = super::script_colab_shell("mi proy", "mi proy", 8, "", "", "cargo build");
+        let raro_cargo = script_colab_remoto("mi proy", "mi proy", 8, &plan_demo(&["build"]));
+        assert!(raro.contains("CARGO_TARGET_DIR=/content/target/mi-proy"), "{raro}");
+        assert!(raro_cargo.contains("CARGO_TARGET_DIR=/content/target/mi-proy"), "{raro_cargo}");
+    }
+
+    #[test]
     fn colab_gpu_crea_sesion_con_gpu_y_no_high_mem() {
         let w = TrabajadorOverflow { id: "colab-gpu".into(), tipo: "colab-gpu".into(), maquina: "taller-gpu".into(), gpu: Some("T4".into()), jobs: 4, ..Default::default() };
         let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };

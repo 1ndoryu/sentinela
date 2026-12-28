@@ -126,6 +126,51 @@ pub fn con_perfil_rapido_si_ignored(raiz: &Path, args: Vec<String>) -> Vec<Strin
     salida
 }
 
+/// SG-203: ¿los args piden el perfil `release` (el que paga LTO gordo si `Cargo.toml` lo pide)?
+fn pide_release(args: &[String]) -> bool {
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--release" { return true; }
+        if a == "--profile" {
+            if args.get(i + 1).is_some_and(|p| p == "release") { return true; }
+            i += 2;
+            continue;
+        }
+        if a.strip_prefix("--profile=").is_some_and(|p| p == "release") { return true; }
+        i += 1;
+    }
+    false
+}
+
+/// SG-203: ¿`[profile.release]` pide LTO gordo (`lto = "fat"` o `lto = true`)?
+fn release_con_lto_fat(toml: &str) -> bool {
+    let mut en_release = false;
+    for linea in toml.lines() {
+        let limpia = linea.split('#').next().unwrap_or("").trim();
+        if limpia.starts_with('[') && limpia.ends_with(']') {
+            en_release = limpia.trim_matches(|c| c == '[' || c == ']').trim() == "profile.release";
+            continue;
+        }
+        if !en_release { continue; }
+        let Some((clave, valor)) = limpia.split_once('=') else { continue; };
+        if clave.trim() != "lto" { continue; }
+        let v = valor.trim().trim_matches('"').trim_matches('\'').to_ascii_lowercase();
+        if matches!(v.as_str(), "fat" | "true") { return true; }
+    }
+    false
+}
+
+/// SG-203: aviso cuando `cargo … --release` va a pagar LTO gordo (~7 min en Colab) existiendo
+/// `[profile.release-rapido]`; sugiere el perfil rápido para reutilizar el target de Colab.
+pub fn aviso_release_lento(raiz: &Path, args: &[String]) -> Option<String> {
+    if !pide_release(args) { return None; }
+    let toml = std::fs::read_to_string(raiz.join("Cargo.toml")).unwrap_or_default();
+    if !toml.contains("[profile.release-rapido]") { return None; }
+    if !release_con_lto_fat(&toml) { return None; }
+    Some("sentinela cargo: `--release` con `lto = \"fat\"` cuesta ~7 min en Colab; usa `--profile release-rapido` (ya definido en Cargo.toml)".to_owned())
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -170,6 +215,30 @@ mod pruebas {
         assert_eq!(&res[..4], &["test", "--profile", "release-rapido", "rd_e3"]);
         let ya_con: Vec<String> = ["test", "--profile", "release", "rd_e3", "--", "--ignored"].iter().map(|s| (*s).to_owned()).collect();
         assert_eq!(con_perfil_rapido_si_ignored(&dir, ya_con.clone()), ya_con);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sg203_aviso_release_lento_con_lto_fat_y_perfil_rapido() {
+        let dir = std::env::temp_dir().join(format!("sentinela-sg203-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).ok();
+        let toml = "[package]\nname = \"x\"\n[profile.release]\nlto = \"fat\"\ncodegen-units = 1\n[profile.release-rapido]\ninherits = \"release\"\nlto = false\nopt-level = 3\n";
+        std::fs::write(dir.join("Cargo.toml"), toml).ok();
+        let v = |s: &[&str]| s.iter().map(|x| (*x).to_owned()).collect::<Vec<String>>();
+        let aviso = aviso_release_lento(&dir, &v(&["build", "--release"]));
+        assert!(aviso.as_deref().is_some_and(|m| m.contains("release-rapido")), "{aviso:?}");
+        assert!(aviso_release_lento(&dir, &v(&["build", "--profile", "release"])).is_some());
+        assert!(aviso_release_lento(&dir, &v(&["build", "--profile=release"])).is_some());
+        assert!(aviso_release_lento(&dir, &v(&["build", "--profile", "release-rapido"])).is_none());
+        assert!(aviso_release_lento(&dir, &v(&["build"])).is_none());
+        assert!(aviso_release_lento(&dir, &v(&["test", "--release", "filtro"])).is_some());
+        std::fs::write(dir.join("Cargo.toml"), "[profile.release]\nlto = true\n[profile.release-rapido]\ninherits = \"release\"\n").ok();
+        assert!(aviso_release_lento(&dir, &v(&["build", "--release"])).is_some(), "lto = true también es fat");
+        std::fs::write(dir.join("Cargo.toml"), "[profile.release]\nlto = \"thin\"\n[profile.release-rapido]\ninherits = \"release\"\n").ok();
+        assert!(aviso_release_lento(&dir, &v(&["build", "--release"])).is_none(), "thin no es fat");
+        std::fs::write(dir.join("Cargo.toml"), "[profile.release]\nlto = \"fat\"\n").ok();
+        assert!(aviso_release_lento(&dir, &v(&["build", "--release"])).is_none(), "sin release-rapido no hay aviso");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
