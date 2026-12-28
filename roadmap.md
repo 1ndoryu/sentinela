@@ -38,11 +38,10 @@
 
 ## Siguiente bloque
 
-- **Después** V102 (SG-202 P3). Próximo: `SG-203` (alta), `SG-194` (resto de públicos sin `Agente/`) y `SG-195`..`SG-198`.
+- **Después** V103 (SG-203). Próximo: `SG-194` (resto de públicos sin `Agente/`) y `SG-195`..`SG-198`.
 
 ## Pendientes
 
-- [ ] `SG-203` — **Reuso de binarios `release-rapido` en Colab y aviso de `--release` con `lto = "fat"` (`~7 min`).** En bench en Colab (`replica-sonido`), `--release` cuesta `~7 min` pese a existir `profile.release-rapido`, y recrear la sesión pierde `/content/target`. Añadir: (1) aviso en `sentinela cargo` si `--release` detecta `lto = "fat"` y existe `[profile.release-rapido]`; (2) `CARGO_TARGET_DIR` compartido y documentado entre `sentinela cargo` y `sentinela run --colab` para reutilizar el binario en una sesión CPU (`0,26 CU/h`); (3) verificar bloqueo/redirección de scripts `.sh` con `cargo build` directo en `run --colab`. Hecho cuando dos corridas seguidas en Colab reutilicen `release-rapido` en `< 5 s` y `sentinela cargo` avise del perfil rápido. · prioridad: alta.
 - [ ] `SG-194` — **Quitar `Agente/` y reescribir historial en el resto de repos públicos.** 8 con `Agente/` en HEAD (`wandori-os`, `kamples`, `gestor-restaurante`, `wandori-us`, `task`, `ong-agape`, `glory-rs-template`, `glory-rs`) y 5 solo en historial (`glory-harness`, `coolify-manager-rs`, `glory-agent`, `glory-laminal`, `mn-inmobiliaria`): backup, `git rm -r --cached Agente` + `.gitignore` + commit, reescritura, force-push `--force-with-lease=<ref>:<sha>`, verificar y sincronizar clones. · prioridad: alta · F5.
 - [ ] `SG-195` — **Quitar `Agente/` de `sentinela` (repo del bucle, al final) y reescribir su historial.** `git rm -r --cached Agente` + `.gitignore`, commit; backup verificado (SG-192), reescritura (`filter-repo`/`filter-branch`), `git log --all -- Agente` vacío, `git fsck` OK, force-push `--force-with-lease`, resetear `main` local y réplicas; `problemas --proyecto sentinela` OK. · prioridad: alta · F5.
 - [ ] `SG-196` — **README en inglés y skill en inglés.** `README.en.md` concisa (~8-10k chars) enlazada desde `README.md`; `skills/sentinela/SKILL.en.md` enlazada desde la skill ES; `sentinela check` docs OK. · prioridad: media · F6.
@@ -51,6 +50,7 @@
 - [ ] `SG-198` — **Lanzamiento `v1.0.0`.** Bump `Cargo.toml` `0.1.0` → `1.0.0`, `sentinela test --completa`, `self-install`, tag `v1.0.0`, release con binarios Linux/Windows, verificar descarga + `--version` = `1.0.0` + `check`, badge release y checklist final (CI verde, sin `Agente/` en públicos, respaldo, regla, comparativa, docs ES/EN); `sentinela close` y `goal.record`. · prioridad: alta · F7.
 - [ ] `SG-199` — **Gate en `finish` (Stop hook) para Claude Code/Codex/OpenCode.** `sentinela hook stop-claude`/`stop-codex`/`stop-opencode`: si hay cambios sin sello vigente o `check --solo-nuevo` falla sobre la revisión actual, rechazar el finish con el motivo y el comando exacto; reutiliza `Huella`/`cache::leer`/`hook verificar`; pruebas y docs. · prioridad: media · post-v1.0.0 · investigación.
 - [ ] `SG-200` — **`archivo-truncado` + `edit-mismatch`/`missing-path` (de Modulator).** Regla estática `archivo-truncado` en `sentinela-core` (JSON inválido; llaves/cadenas/comentarios abiertos en Rust/TS/JS/Python/Go; excluir `.jsx/.tsx/CSS/YAML/TOML`; >256 KiB no) y hook PostToolUse que, si un edit falla, devuelva las líneas numeradas alrededor del objetivo (≤2 KiB) o las cercanas si falta la ruta; pruebas y docs. · prioridad: media · post-v1.0.0 · investigación.
+- [ ] `SG-204` — **`run --colab` cae a cajas (freestyle/instabox) cuando no hay hueco Colab (`~45 min`).** Hoy espera hasta `--espera-s` (300 s) y sale con 75 aunque `freestyle-1`/`instabox-1` estén libres; Google limita la cuenta a 2 sesiones Colab (412 en la 3ª). Plan en `Agente/planes/plan-run-colab-cajas-2026-12-28.md`: intento Colab no bloqueante → cajas por prioridad → espera; `ejecutar_run_en_caja` con `correr_remoto_linea` y `reescribir_rutas_caja` (`/content/target`, `/content/ws`, `/content/cargo`, `/content/rustup`); `--out` y registro como Colab; tests `sg204_*`; docs. · prioridad: alta.
 
 ## Bloqueos
 
