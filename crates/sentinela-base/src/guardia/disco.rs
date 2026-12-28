@@ -331,10 +331,11 @@ mod pruebas {
     #[test]
     fn sg187_disco_python_requiere_cache_en_r_y_no_bloquea_consultas() {
         let env = entorno();
-        let malo = v(&["python", "script.py"]);
-        assert!(revisar_con(&malo, &env).is_some(), "python sin cache en R: no");
-        let bueno = v(&["PYTHONPYCACHEPREFIX=R:\\pycache", "python", "script.py"]);
+        let malo = v(&["python", "-m", "pip", "install", "x"]);
+        assert!(revisar_con(&malo, &env).is_some(), "python -m pip sin cache en R: no");
+        let bueno = v(&["PYTHONPYCACHEPREFIX=R:\\pycache", "python", "-m", "pip", "install", "x"]);
         assert!(revisar_con(&bueno, &env).is_none(), "python con cache en R: sí");
+        assert!(revisar_con(&v(&["python", "script.py"]), &env).is_none(), "script ligero no toca disco");
         assert!(revisar_con(&v(&["python", "--version"]), &env).is_none());
         assert!(revisar_con(&v(&["cargo", "--version"]), &env).is_none());
     }
@@ -365,7 +366,10 @@ mod pruebas {
         let ligero = v(&["python", "--version"]);
         assert!(evaluar_pesado_local_con(&ligero, &cfg, &ruta, 1_000, &env).is_none());
         assert!(!ruta.exists(), "consulta ligera no debe crear estado de cuota");
-        let py = v(&["PYTHONPYCACHEPREFIX=R:\\pycache", "python", "script.py"]);
+        let script = v(&["python", "script.py"]);
+        assert!(evaluar_pesado_local_con(&script, &cfg, &ruta, 1_000, &env).is_none());
+        assert!(!ruta.exists(), "un script ligero no debe crear estado de cuota");
+        let py = v(&["PYTHONPYCACHEPREFIX=R:\\pycache", "python", "-m", "pip", "install", "x"]);
         assert!(evaluar_pesado_local_con(&py, &cfg, &ruta, 1_000, &env).is_none());
         let b = evaluar_pesado_local_con(&py, &cfg, &ruta, 1_030, &env).unwrap_or_else(|| panic!("segundo python debió rechazarse"));
         assert!(b.motivo.contains("cuota"), "{}", b.motivo);

@@ -162,7 +162,7 @@ flowchart LR
 
 ### Guard de disco y cuota de pesados locales
 
-La guardia limita los comandos pesados locales (`cargo`/`rustc`, `npm` pesado, `python`/`pip`/`pytest`…) con una cuota configurable en `[guardia]` de `config.toml`:
+La guardia limita los comandos pesados locales (`cargo`/`rustc`, `npm` pesado, `pip`/`pytest`/`python -m`/`python -c`…; `python script.py` es ligero, como `node script.js`) con una cuota configurable en `[guardia]` de `config.toml`:
 
 - `cuota_activa`, `cuota_por_ventana`, `cuota_ventana_min` y `cuota_modo` (`aviso` o `bloqueo`).
 - El guard de disco es duro y no se desactiva por configuración ni con `SENTINELA_PASAR=1`: un pesado local solo puede escribir target/caché en la sesión de RAM (montada, con espacio y RAM libre suficientes); en otro disco se rechaza con `75` y sugiere `sentinela cargo` o `sentinela run`.

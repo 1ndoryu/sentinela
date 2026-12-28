@@ -63,14 +63,31 @@ pub fn es_pesado_local(comando: &[String]) -> bool {
     if matches!(primero.as_str(), "npm" | "npx" | "pnpm" | "yarn") { return super::npm_es_pesado(tokens); }
     if super::bloqueo_node_envuelto(tokens).is_some() { return true; }
     if super::en_node_bin(primero_o) { return true; }
-    if matches!(primero.as_str(), "python" | "python3" | "py" | "pip" | "pip3" | "pytest" | "uv" | "poetry" | "conda" | "mamba") {
-        return !es_consulta_python(tokens);
+    if matches!(primero.as_str(), "pip" | "pip3" | "pytest" | "uv" | "poetry" | "conda" | "mamba") {
+        return true;
+    }
+    if matches!(primero.as_str(), "python" | "python3" | "py") {
+        return !es_consulta_python(tokens) && !es_script_python(tokens);
     }
     false
 }
 
 fn es_consulta_python(tokens: &[String]) -> bool {
     tokens.iter().skip(1).any(|t| matches!(t.as_str(), "--version" | "-V" | "--help" | "-h"))
+}
+
+/// `python script.py` (sin `-m` ni `-c`) es un script ligero, como `node script.js`: no compila
+/// ni instala. `pip`, `pytest`, `python -m pip` y `python -c` siguen siendo pesados.
+fn es_script_python(tokens: &[String]) -> bool {
+    let mut i = 1usize;
+    while i < tokens.len() {
+        let t = tokens[i].as_str();
+        if matches!(t, "-B" | "-u" | "-O" | "-OO" | "-E" | "-s" | "-S" | "-I" | "-3" | "-2") { i += 1; continue; }
+        if matches!(t, "-X" | "-W") { i += 2; continue; }
+        if t.starts_with('-') { return false; }
+        return t.ends_with(".py") || t.ends_with(".pyw");
+    }
+    false
 }
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -167,7 +184,7 @@ mod pruebas {
         let dir = caja("persiste");
         let ruta = dir.join("guardia-cuota.json");
         let cfg = CuotaConfig { activa: true, por_ventana: 1, ventana_min: 1, modo: "bloqueo".into() };
-        let cmd = vec!["python".to_owned(), "script.py".to_owned()];
+        let cmd = vec!["pip".to_owned(), "install".to_owned(), "x".to_owned()];
         assert!(permitir_en(&ruta, &cmd, 1_000, &cfg).is_ok());
         assert!(permitir_en(&ruta, &cmd, 1_001, &cfg).is_err());
         let _ = std::fs::remove_dir_all(&dir);
@@ -178,9 +195,22 @@ mod pruebas {
         let c = |v: &[&str]| es_pesado_local(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         assert!(c(&["cargo", "build"]));
         assert!(!c(&["cargo", "--version"]));
-        assert!(c(&["python", "script.py"]));
+        assert!(!c(&["python", "script.py"]));
         assert!(!c(&["python", "--version"]));
         assert!(c(&["npm", "test"]));
         assert!(!c(&["echo", "hola"]));
+    }
+
+    #[test]
+    fn python_script_es_ligero_y_pip_o_modulo_siguen_pesados() {
+        let c = |v: &[&str]| es_pesado_local(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(!c(&["python", "scripts/bench/bench_competidores.py"]));
+        assert!(!c(&["python3", "-B", "scripts/bench/pruebas_bench_competidores.py"]));
+        assert!(!c(&["py", "-3", "scripts/bench/bench_v1.py"]));
+        assert!(c(&["python", "-m", "pip", "install", "x"]));
+        assert!(c(&["python", "-m", "pytest"]));
+        assert!(c(&["python", "-c", "print(1)"]));
+        assert!(c(&["pip", "install", "x"]));
+        assert!(c(&["pytest"]));
     }
 }

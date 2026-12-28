@@ -84,7 +84,8 @@ optional `taller` layer, on by default).
 - `sentinela guardia comprobar -- <cmd>`: evaluates a command before running it (`0` allowed, `75`
   blocked) and prints an actionable suggestion.
 - In `bloqueo` mode it intercepts direct `ssh`/`scp`/`sftp`, heavy local builds (`cargo`, `rustc`,
-  `python`, `pip`, `npm run`, `npx -y`, `vite`, `bun`, `deno`, `pytest`…), `docker`/`pkill`,
+  `pip`, `pytest`, `python -m`/`python -c`, `npm run`, `npx -y`, `vite`, `bun`, `deno`…; `python script.py`
+  passes like `node script.js`), `docker`/`pkill`,
   destructive `git` (`push --force`/`-f` and `--force-with-lease` without the expected SHA — with
   `<ref>:<sha>` of 40 hex it does pass —, `reset --hard`, `clean -fd`, `add .`, `restore .`,
   `stash`, `branch -D`, `rebase -i`) and legacy tools; it suggests `sentinela cargo test <filter>`
