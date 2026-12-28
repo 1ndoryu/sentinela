@@ -89,7 +89,7 @@ flowchart LR
 | Calentar | `sentinela precalentar [proyecto\|--todos] [--instalar-cron]` | deja `_bin`, target y `dist` al día sin arrancar servicios |
 | Parar | `sentinela stop <id>` / `sentinela stop --ociosos` | `--ociosos` baja `--dev` no permanentes sin actividad >6 h |
 | Estado | `sentinela status [id]` / `sentinela doctor` / `sentinela cola` | RAM por proyecto, disco, titular de la cola |
-| Ejecutar | `sentinela run [--colab] [--colab-gpu] [--out <archivo>] -- <cmd>` | lecturas puras sin `cm-heavy`; con `--out` la salida completa va al archivo y stdout solo lleva el resumen; pesados CPU a Colab y GPU a `taller-gpu` (T4) |
+| Ejecutar | `sentinela run [--colab] [--colab-gpu] [--out <archivo>] -- <cmd>` | lecturas puras sin `cm-heavy`; con `--out` la salida completa va al archivo y stdout solo lleva el resumen; pesados CPU a Colab y GPU a `taller-gpu` (T4); `--colab --solo-subir` sube el proyecto y sus hermanas sin ejecutar comando |
 | Leer | `sentinela leer <archivo> [--tail N] [--resumen] [--max-linea N] [--completo]` | últimas líneas sin volcar archivos grandes al contexto; trunca líneas gigantes a 4096 B por defecto; `--completo` carga la línea entera solo si se pide |
 | App de escritorio | `sentinela app <id>` | `.exe` xwin; si el taller está ocupado, desborda a Colab |
 | Pool | `sentinela colab up\|status\|stop\|limpiar`, `sentinela ruta`, `sentinela uso --motores` | sesiones y telemetría del pool |

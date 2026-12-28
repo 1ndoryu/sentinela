@@ -160,7 +160,7 @@ fn comando_taller(comando: Comando) -> i32 {
         Comando::PublicarHost { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area } => {
             mando::publicar_host(&mando::PublicarArgs { host, puerto, proyecto, copiar_acceso, repuntar, aplicar, area })
         }
-        Comando::Run { comando, colab, colab_gpu, stall_s, out, proyecto, area } => mando::run(&comando, colab, colab_gpu, stall_s, out, &proyecto, &area),
+        Comando::Run { comando, colab, colab_gpu, stall_s, out, proyecto, area, solo_subir } => mando::run(&comando, colab, colab_gpu, stall_s, out, &proyecto, &area, solo_subir),
         Comando::Config(ConfigComando::Doctor) => resultado(sentinela_base::config::doctor()),
         Comando::Config(ConfigComando::Migrar { area, aplicar }) => {
             resultado(sentinela_taller::config::migrar(area.as_deref(), aplicar))

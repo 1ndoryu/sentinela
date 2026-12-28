@@ -116,10 +116,11 @@ pub fn correr_run_en_colab(
     comando: &[String],
     salida: Option<&std::path::Path>,
     gpu: bool,
+    solo_subir: bool,
 ) -> i32 {
     // SG-131: las sesiones vivas se consultan una vez para todo el reintento entre workers.
     let vivas = super::colab_cli::nombres_sesiones_vivas(&ctx.ajustes);
-    correr_run_en_colab_int(ctx, id, raiz, comando, salida, gpu, &vivas, Vec::new())
+    correr_run_en_colab_int(ctx, id, raiz, comando, salida, gpu, &vivas, Vec::new(), solo_subir)
 }
 
 fn etiqueta_slot(gpu: bool) -> &'static str {
@@ -130,6 +131,11 @@ fn etiqueta_slot(gpu: bool) -> &'static str {
 /// que el comando la mencione (un `cargo build` puede incluir `ref/...` desde el código).
 fn servir_ref_en_run(exclusiones: &[String]) -> bool {
     exclusiones.iter().any(|p| p.trim_matches('/') == "ref")
+}
+
+/// SG-202 P2: comando remoto de `--solo-subir`: tras extraer el tar confirma la ruta extraída.
+fn linea_solo_subir() -> String {
+    "echo __SENTINELA_COLAB_SUBIDO__=$(pwd)".to_owned()
 }
 
 /// SG-131: un intento de `run --colab` en un worker; ante infra y con otro viable, reintenta ahi.
@@ -143,6 +149,7 @@ fn correr_run_en_colab_int(
     gpu: bool,
     vivas: &Option<Vec<String>>,
     probados: Vec<String>,
+    solo_subir: bool,
 ) -> i32 {
     if !transporte::host_permitido(&ctx.ajustes.host, &ctx.ajustes.host) {
         eprintln!("sentinela run --colab: host '{}' no permitido", ctx.ajustes.host);
@@ -186,7 +193,7 @@ fn correr_run_en_colab_int(
     // SG-68 REV-10: se respeta el `timeout_s` configurado tal cual (sin suelo de 3600).
     let timeout_s = colab_w.timeout_s.unwrap_or(ctx.taller.overflow.timeout_s);
     let seguro = super::estado::sanitiza_segmento(id);
-    let linea = super::preparacion::reescribir_rutas_target(&crate::cita::unir(comando), &seguro);
+    let linea = if solo_subir { linea_solo_subir() } else { super::preparacion::reescribir_rutas_target(&crate::cita::unir(comando), &seguro) };
     let remoto = script_colab_shell(id, &dir_local, colab_w.jobs, "", "", &linea);
     let dest = DestinoColab { dir_remoto: &ctx.ajustes.dir_remoto, id, dir_local: &dir_local, hermanas: &hermanas, exclusiones: &excl, servir_ref: servir_ref_en_run(&excl) };
     let script = script_dev66_con(&dest, &colab_w, &remoto, timeout_s, stall_efectivo(None, ctx.taller.overflow.stall_s));
@@ -207,6 +214,9 @@ fn correr_run_en_colab_int(
     let cache_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_CACHE_S__=").unwrap_or(0);
     registrar_glibc_vm(&colab_w.id, id, &cola);
     let clase = clasificar_salida_colab(codigo, &cola);
+    if solo_subir && matches!(clase, Clase::Codigo(0)) {
+        eprintln!("sentinela run --colab: {id} subido a /content/ws/{} en {} (sin ejecutar comando)", dir_local.replace('\'', ""), colab_w.id);
+    }
     // SG-149: un resultado real del comando (aunque sea error de codigo) demuestra que el worker
     // funciona y limpia el cooldown que pudo dejar un infra transitorio anterior.
     if matches!(clase, Clase::Codigo(_)) {
@@ -214,9 +224,11 @@ fn correr_run_en_colab_int(
     }
     // SG-95: el resultado de run --colab lleva la causa (npm infra sin texto era indiagnosticable).
     let causa = super::preparacion::causa_en_cola(&cola);
-    let base_run = match &clase { Clase::Codigo(0) => "ejecutado".to_owned(), Clase::Codigo(n) => format!("error:{n}:{causa}"), Clase::Infra => format!("infra:{causa}"), Clase::CuotaAgotada => "cuota-agotada".to_owned() };
+    let base_run = match &clase { Clase::Codigo(0) if solo_subir => "subido".to_owned(), Clase::Codigo(0) => "ejecutado".to_owned(), Clase::Codigo(n) => format!("error:{n}:{causa}"), Clase::Infra => format!("infra:{causa}"), Clase::CuotaAgotada => "cuota-agotada".to_owned() };
     let resultado_run = if linea_max_salida > 1_000_000 { format!("{base_run}:aviso-salida-grande:linea_max={linea_max_salida}") } else { base_run };
-    super::estado::registrar_run(&colab_w, id, comando, &resultado_run, super::estado::TelemetriaColab { total_s: dur, boot_s, bytes, upload_s, cache_s });
+    let subir_cmd = ["subir".to_owned()];
+    let cmd_ref: &[String] = if solo_subir { &subir_cmd } else { comando };
+    super::estado::registrar_run(&colab_w, id, cmd_ref, &resultado_run, super::estado::TelemetriaColab { total_s: dur, boot_s, bytes, upload_s, cache_s });
     // SG-131: el infra de run abre cooldown (como el despacho) y, si queda otro worker viable,
     // se reintenta alli en vez de devolver 1 con el pool entero disponible.
     if matches!(clase, Clase::Infra) {
@@ -227,14 +239,14 @@ fn correr_run_en_colab_int(
             probados.push(colab_w.id.clone());
             // SG-149: soltar el slot antes de reintentar; si no, el reintento retenia los dos.
             drop(_slot);
-            return correr_run_en_colab_int(ctx, id, raiz, comando, salida, gpu, vivas, probados);
+            return correr_run_en_colab_int(ctx, id, raiz, comando, salida, gpu, vivas, probados, solo_subir);
         }
     }
     let res = match clase {
-        Clase::Codigo(0) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), "ok", dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 0 }
-        Clase::Codigo(n) => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), &format!("error:{n}:{causa}"), dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); n }
-        Clase::CuotaAgotada => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), "cuota-agotada", dur, 0, 0, 0.0); 75 }
-        Clase::Infra => { crate::uso::registrar_motor(&colab_w.id, id, &comando.join(" "), &format!("infra:{causa}"), dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 1 }
+        Clase::Codigo(0) => { crate::uso::registrar_motor(&colab_w.id, id, &cmd_ref.join(" "), "ok", dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 0 }
+        Clase::Codigo(n) => { crate::uso::registrar_motor(&colab_w.id, id, &cmd_ref.join(" "), &format!("error:{n}:{causa}"), dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); n }
+        Clase::CuotaAgotada => { crate::uso::registrar_motor(&colab_w.id, id, &cmd_ref.join(" "), "cuota-agotada", dur, 0, 0, 0.0); 75 }
+        Clase::Infra => { crate::uso::registrar_motor(&colab_w.id, id, &cmd_ref.join(" "), &format!("infra:{causa}"), dur, 0, 0, (dur as f64) * CU_POR_HORA / 3600.0); 1 }
     };
     res
 }

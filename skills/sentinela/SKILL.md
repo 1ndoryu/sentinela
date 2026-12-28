@@ -65,7 +65,7 @@ El taller es la capa que convierte el binario en un acelerador de compilación y
 
 - `sentinela cargo [--proyecto <id>] [--env=K=V] [--prepath=<dir>] [--en-head] <args de cargo…>`: enruta solo e imprime `[sentinela -> …]`; registra en `motores.log`.
 - `sentinela test [--proyecto <id>] [--completa --motivo <m>] [--en-head] [FILTRO]`: compila y prueba solo lo que el alcance exige, sin repetir lo ya verde; el sello se firma en el taller.
-- `sentinela run [--out <archivo>] [--stall-s N] [--colab] [--colab-gpu] -- <cmd>`: comando pesado puntual en el taller con la réplica al día; `--out` deja la salida completa en un archivo y el resumen en stdout; `--stall-s` corta una ejecución muda.
+- `sentinela run [--out <archivo>] [--stall-s N] [--colab] [--colab-gpu] -- <cmd>`: comando pesado puntual en el taller con la réplica al día; `--out` deja la salida completa en un archivo y el resumen en stdout; `--stall-s` corta una ejecución muda; `--colab --solo-subir` deja el proyecto (y sus hermanas) en la sesión sin ejecutar nada.
 - `sentinela heavy -- <cmd>`: corre un comando bajo la cola pesada del taller (candado, techo de memoria y preflight).
 - `sentinela cola`: foto de la cola pesada (titular, esperas y expiraciones). No hagas bucles de espera con `sleep` + `cola`: lanza el pesado, sigue con trabajo no pesado y mira la cola una sola vez al volver.
 - `sentinela ruta [proyecto] [--vivo]` / `sentinela uso [--motores] [--horas N]`: orden del pool, uso, créditos/consumo, tiempos mediana/p95 y top de comandos lentos.

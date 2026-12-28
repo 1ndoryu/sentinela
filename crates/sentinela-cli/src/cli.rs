@@ -526,6 +526,9 @@ pub enum Comando {
         /// Escribe la salida completa a este archivo y deja en stdout solo un resumen (SG-115).
         #[arg(long)]
         out: Option<String>,
+        /// Sube el proyecto (y sus hermanas) a la sesión Colab sin ejecutar ningún comando (SG-202 P2).
+        #[arg(long = "solo-subir")]
+        solo_subir: bool,
         /// Proyecto del taller; por defecto, el del directorio actual.
         #[arg(long)]
         proyecto: Option<String>,

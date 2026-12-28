@@ -61,6 +61,16 @@
     }
 
     #[test]
+    fn sg202_solo_subir_confirma_la_ruta_extraida() {
+        let linea = super::linea_solo_subir();
+        assert!(linea.contains("__SENTINELA_COLAB_SUBIDO__="), "{linea}");
+        assert!(linea.contains("$(pwd)"), "{linea}");
+        let celda = super::script_colab_shell("plugin-base", "plugin-base", 8, "", "", &linea);
+        assert!(celda.contains("cd /content/ws/plugin-base &&"), "la celda entra al proyecto extraído: {celda}");
+        assert!(celda.contains("__SENTINELA_COLAB_SUBIDO__="), "{celda}");
+    }
+
+    #[test]
     fn colab_gpu_crea_sesion_con_gpu_y_no_high_mem() {
         let w = TrabajadorOverflow { id: "colab-gpu".into(), tipo: "colab-gpu".into(), maquina: "taller-gpu".into(), gpu: Some("T4".into()), jobs: 4, ..Default::default() };
         let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };
