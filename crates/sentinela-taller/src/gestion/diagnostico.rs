@@ -154,8 +154,8 @@ fn interpretar(u: &crate::config::UmbralesDisco, texto: &str) -> Vec<Comprobacio
                 n => format!("{n} bucles until/while en dev66 (revisar pid; pueden ser supervisores legítimos)"),
             },
             "lentos" => match valor.parse::<u64>().unwrap_or(0) {
-                0 => format!("0 jobs >= {} min ({} esperas)", u.lentos_min_s / 60, u.lentos_ventana),
-                n => format!("{n} jobs >= {} min ({} esperas; revisar causa, usar sentinela cargo)", u.lentos_min_s / 60, u.lentos_ventana),
+                0 => format!("0 jobs >= {} min (últimas {} líneas)", u.lentos_min_s / 60, u.lentos_ventana),
+                n => format!("{n} jobs >= {} min (últimas {} líneas; revisar causa, usar sentinela cargo)", u.lentos_min_s / 60, u.lentos_ventana),
             },
             _ => valor.to_owned(),
         };
@@ -221,6 +221,18 @@ mod pruebas {
         );
         assert_eq!(lista.len(), 1);
         assert_eq!(lista[0].detalle, "188.76 CU, 0.26/hr, 1");
+    }
+
+    #[test]
+    fn sg188_doctor_lentos_ventana_en_lineas() {
+        let lista = interpretar(&crate::config::UmbralesDisco::default(), "lentos=1\n");
+        assert_eq!(lista.len(), 1);
+        assert!(lista[0].ok);
+        assert!(lista[0].detalle.contains("1 jobs >= 5 min"));
+        assert!(lista[0].detalle.contains("últimas 200 líneas"));
+        assert!(!lista[0].detalle.contains("200 esperas"));
+        let cero = interpretar(&crate::config::UmbralesDisco::default(), "lentos=0\n");
+        assert!(cero[0].detalle.contains("últimas 200 líneas"));
     }
 
     #[test]
