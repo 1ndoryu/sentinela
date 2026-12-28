@@ -233,6 +233,9 @@ fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i3
     eprintln!("{}", crate::overflow::creditos::linea_pool_con_ram(&ctx.taller, ram_libre));
     let mut plan = planificar(ctx, op, args)?;
     plan.args = crate::uso::con_perfil_rapido_si_ignored(&plan.raiz, plan.args);
+    // SG-202 P4: aviso previo si el filtro solo toca el paquete raíz de un workspace con miembros.
+    if let Some(aviso) = filtro::aviso_workspace(&plan.raiz, &plan.args) { eprintln!("{aviso}"); }
+    let log_test = filtro::log_remoto(&plan.id, &plan.args);
     // Pista 4 (L2): sesion RAM local si aplica; si no, la cascada normal (66/overflow) sigue intacta.
     if let Some(codigo) = super::local_ram::correr_local_si_aplica(ctx, op, &plan, ram_libre) { return Ok(codigo); }
     // Réplica al día: compilar sobre un árbol viejo da un verde que no corresponde a este código.
@@ -243,7 +246,7 @@ fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i3
 
     let sqlx_offline = es_sqlx_offline(&plan.raiz);
     // Overflow SG-23: solo si aplica; si la 66 está libre, la sonda la ejecuta igual (atómico).
-    let orden_sin_espera = orden_remota(&plan, &ctx.ajustes, &ctx.taller.bd, sqlx_offline, Some(ctx.taller.overflow.umbral_cola_s));
+    let orden_sin_espera = filtro::con_tee(&orden_remota(&plan, &ctx.ajustes, &ctx.taller.bd, sqlx_offline, Some(ctx.taller.overflow.umbral_cola_s)), log_test.as_deref());
     // SG-108/SG-109: si el pool se agota, se reintenta con presupuesto en vez de encolar
     // a ciegas en cm-heavy (el waiter sobrevivia al exito del pool y re-ejecutaba). Sin
     // saltados (inapto, p. ej. con BD) se va directo a la 66 como siempre.
@@ -251,7 +254,10 @@ fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i3
     let inicio_pool = std::time::Instant::now();
     loop {
         let (resultado, saltados) = crate::overflow::despachar_con_resumen(ctx, &plan, &orden_sin_espera);
-        if let Some(resultado) = resultado { return resultado; }
+        if let Some(resultado) = resultado {
+            filtro::avisar_cero_tests(ctx, log_test.as_deref(), &plan.args);
+            return resultado;
+        }
         if saltados.is_empty() { break; }
         let resumen = crate::overflow::resumen_saltados(&saltados);
         if !crate::overflow::debe_reintentar_pool(inicio_pool.elapsed().as_secs(), bound_pool) {
@@ -263,7 +269,7 @@ fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i3
     }
     let motivo_66 = if plan.nombre_bd.is_some() { "con-BD" } else { "taller-66" };
     eprintln!("[sentinela -> 66 | {motivo_66} | 0 bytes SSD]");
-    let orden = orden_remota(&plan, &ctx.ajustes, &ctx.taller.bd, sqlx_offline, None);
+    let orden = filtro::con_tee(&orden_remota(&plan, &ctx.ajustes, &ctx.taller.bd, sqlx_offline, None), log_test.as_deref());
     let inicio_66 = std::time::Instant::now();
     // Los subcomandos que escriben `Cargo.lock` necesitan la sesión pausada para no perder el archivo.
     let codigo = if escribe_lock(&plan.args) {
@@ -271,6 +277,7 @@ fn intentar(ctx: &Contexto, op: &Opciones, args: &[String]) -> anyhow::Result<i3
     } else {
         transporte::correr_heredando(&ctx.ajustes, &orden)?
     };
+    filtro::avisar_cero_tests(ctx, log_test.as_deref(), &plan.args);
     let dur = inicio_66.elapsed().as_secs();
     let res = if codigo == 0 { "ok".to_owned() } else { format!("error:{codigo}") };
     crate::uso::registrar_motor("66", &plan.id, &plan.args.join(" "), &res, dur, 0, 0, 0.0);
@@ -489,6 +496,8 @@ fn pausar(mutagen: &str, sesion: &str, accion: &str) -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+mod filtro;
 
 #[cfg(test)]
 mod pruebas;
