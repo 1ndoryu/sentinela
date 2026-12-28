@@ -71,6 +71,19 @@
     }
 
     #[test]
+    fn sg202_espera_pool_configurable_y_titulares() {
+        assert_eq!(super::espera_desde(None, 0), 300);
+        assert_eq!(super::espera_desde(None, 600), 600);
+        assert_eq!(super::espera_desde(Some("900"), 600), 900);
+        assert_eq!(super::espera_desde(Some("0"), 0), 300);
+        assert_eq!(super::espera_desde(Some("x"), 0), 300);
+        let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), maquina: "taller-cpu".into(), ..Default::default() };
+        let txt = super::titulares_espera(&[w], &[], false, &None);
+        assert!(txt.contains("colab-1: "), "la espera nombra la sesión y su titular: {txt}");
+        assert_eq!(super::titulares_espera(&[], &[], false, &None), "sin sesiones vivas libres");
+    }
+
+    #[test]
     fn colab_gpu_crea_sesion_con_gpu_y_no_high_mem() {
         let w = TrabajadorOverflow { id: "colab-gpu".into(), tipo: "colab-gpu".into(), maquina: "taller-gpu".into(), gpu: Some("T4".into()), jobs: 4, ..Default::default() };
         let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };

@@ -70,6 +70,28 @@ pub(super) fn stall_efectivo(plan_s: Option<u64>, cfg_s: u64) -> u64 {
         .unwrap_or(if cfg_s > 0 { cfg_s } else { 240 })
 }
 
+/// SG-202 P3: espera del pool en `run --colab`: `--espera-s`/`SENTINELA_COLAB_ESPERA_S` > `[overflow] reintento_pool_s` > 300.
+fn espera_desde(env: Option<&str>, cfg_s: u64) -> u64 {
+    stall_desde_env(env).unwrap_or(if cfg_s > 0 { cfg_s } else { 300 })
+}
+
+fn espera_pool_s(cfg_s: u64) -> u64 {
+    espera_desde(std::env::var("SENTINELA_COLAB_ESPERA_S").ok().as_deref(), cfg_s)
+}
+
+/// SG-202 P3: titulares de la espera del pool, como `sentinela cola` (sesión: pid/proyecto/hace/cmd).
+fn titulares_espera(colab_ws: &[TrabajadorOverflow], probados: &[String], gpu: bool, vivas: &Option<Vec<String>>) -> String {
+    let ahora = super::estado::epoch();
+    let mut partes = Vec::new();
+    for w in colab_ws {
+        if probados.iter().any(|p| p == &w.id) { continue; }
+        if !gpu && !super::colab_cli::sesion_viva_ok(w, vivas) { continue; }
+        let dueno = super::estado::dueno_slot_vivo(&w.id).map(|d| d.resumen(ahora)).unwrap_or_else(|| "sin-dueno".to_owned());
+        partes.push(format!("{}: {dueno}", w.id));
+    }
+    if partes.is_empty() { "sin sesiones vivas libres".to_owned() } else { partes.join("; ") }
+}
+
 /// SG-168: bytes realmente subidos; `SUBE=0` (caché remota) registra 0, no el tamaño del tar.
 fn bytes_subidos(cola: &str) -> u64 {
     extraer_marcador_u64(cola, "__SENTINELA_COLAB_BYTES_SUBIDOS__=")
@@ -173,9 +195,13 @@ fn correr_run_en_colab_int(
     if let Some(pref) = super::estado::ultimo_worker_colab_de(id) {
         if let Some(pos) = colab_ws.iter().position(|w| w.id == pref) { let w = colab_ws.remove(pos); colab_ws.insert(0, w); }
     }
-    // SG-47: pool de hasta 6 sesiones: espera un slot libre (máx. 300 s) y lo retiene hasta el fin.
-    let limite = Instant::now() + Duration::from_secs(300);
+    // SG-47: pool de hasta 6 sesiones: espera un slot libre y lo retiene hasta el fin.
+    // SG-202 P3: espera configurable (`--espera-s`/`[overflow] reintento_pool_s`, 300 s por defecto) y
+    // titulares visibles como en `sentinela cola` mientras se espera (antes: 300 s mudos).
+    let espera_s = espera_pool_s(ctx.taller.overflow.reintento_pool_s);
+    let limite = Instant::now() + Duration::from_secs(espera_s);
     let mut elegido = None;
+    let mut ultimo_aviso: Option<Instant> = None;
     while elegido.is_none() {
         for w in &colab_ws {
             if probados.iter().any(|p| p == &w.id) || (!gpu && !super::colab_cli::sesion_viva_ok(w, vivas)) { continue; }
@@ -183,11 +209,15 @@ fn correr_run_en_colab_int(
         }
         if elegido.is_none() {
             if Instant::now() >= limite { break; }
+            if ultimo_aviso.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) {
+                eprintln!("sentinela run --colab: pool ocupado; espero hasta {espera_s} s → {}", titulares_espera(&colab_ws, &probados, gpu, vivas));
+                ultimo_aviso = Some(Instant::now());
+            }
             std::thread::sleep(Duration::from_secs(2));
         }
     }
     let Some((colab_w, _slot)) = elegido else {
-        eprintln!("sentinela run --colab: todas las sesiones Colab del pool ocupadas tras 300 s de espera; reintenta en unos minutos");
+        eprintln!("sentinela run --colab: todas las sesiones Colab del pool ocupadas tras {espera_s} s de espera ({}); reintenta en unos minutos o sube --espera-s", titulares_espera(&colab_ws, &probados, gpu, vivas));
         return 75;
     };
     // SG-68 REV-10: se respeta el `timeout_s` configurado tal cual (sin suelo de 3600).

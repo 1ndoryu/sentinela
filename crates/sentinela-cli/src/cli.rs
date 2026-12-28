@@ -523,6 +523,9 @@ pub enum Comando {
         /// Segundos sin salida antes de cortar por stall en Colab (`--stall-s`, SG-76).
         #[arg(long = "stall-s")]
         stall_s: Option<u64>,
+        /// Segundos de espera máxima por un slot libre del pool Colab (`--espera-s`, SG-202 P3).
+        #[arg(long = "espera-s")]
+        espera_s: Option<u64>,
         /// Escribe la salida completa a este archivo y deja en stdout solo un resumen (SG-115).
         #[arg(long)]
         out: Option<String>,

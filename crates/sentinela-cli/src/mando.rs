@@ -14,7 +14,7 @@ pub mod bloqueo;
 #[cfg(feature = "taller")]
 pub mod instalar;
 pub mod preparar;
-use scripts::{bloqueo_script, bloqueo_salida_script};
+use scripts::{bloqueo_lectura_pura_colab, bloqueo_script, bloqueos_colab};
 
 use sentinela_taller::ciclo::{self, arranque, Informe};
 use sentinela_taller::contexto::Contexto;
@@ -224,6 +224,20 @@ pub struct PublicarArgs {
     pub area: Option<String>,
 }
 
+/// Opciones de `sentinela run` (agrupadas por `parametros-excesivos`, SG-202 P3).
+#[derive(Debug, Clone, Default)]
+pub struct RunArgs {
+    pub comando: Vec<String>,
+    pub colab: bool,
+    pub colab_gpu: bool,
+    pub stall_s: Option<u64>,
+    pub espera_s: Option<u64>,
+    pub salida: Option<String>,
+    pub proyecto: Option<String>,
+    pub area: Option<String>,
+    pub solo_subir: bool,
+}
+
 /// Nombre del proyecto desde el directorio actual (sin `.git`, sirve en cualquier repo).
 fn proyecto_actual() -> String {
     std::env::current_dir().ok()
@@ -240,10 +254,13 @@ fn proyecto_actual() -> String {
 /// comando pesado lanzado a mano no tiene ni la cola ni el techo de disco, y ese es el fallo que
 /// este verbo existe para evitar.
 /// Binarios de lectura pura que no deben esperar el candado Rust (`cm-heavy`).
-#[allow(clippy::too_many_arguments)]
-pub fn run(comando: &[String], colab: bool, colab_gpu: bool, stall_s: Option<u64>, salida: Option<String>, proyecto: &Option<String>, area: &Option<String>, solo_subir: bool) -> i32 {
+pub fn run(a: &RunArgs) -> i32 {
+    let comando = &a.comando;
+    let (colab, colab_gpu, solo_subir) = (a.colab, a.colab_gpu, a.solo_subir);
     // SG-76: `--stall-s` del llamante manda sobre `[overflow] stall_s` sin tocar perfiles.
-    if let Some(n) = stall_s.filter(|n| *n > 0) { std::env::set_var("SENTINELA_COLAB_STALL_S", n.to_string()); }
+    if let Some(n) = a.stall_s.filter(|n| *n > 0) { std::env::set_var("SENTINELA_COLAB_STALL_S", n.to_string()); }
+    // SG-202 P3: `--espera-s` fija la espera máxima por un slot del pool Colab (300 s por defecto).
+    if let Some(n) = a.espera_s.filter(|n| *n > 0) { std::env::set_var("SENTINELA_COLAB_ESPERA_S", n.to_string()); }
     let en_colab = colab || colab_gpu;
     // SG-202 P2: `--solo-subir` deja el proyecto (y sus hermanas) en la sesión Colab sin ejecutar nada.
     if solo_subir {
@@ -265,7 +282,7 @@ pub fn run(comando: &[String], colab: bool, colab_gpu: bool, stall_s: Option<u64
             eprintln!("{msg}");
             return 75;
         }
-        if let Some(msg) = bloqueo_script(comando, proyecto, area) {
+        if let Some(msg) = bloqueo_script(comando, &a.proyecto, &a.area) {
             eprintln!("{msg}");
             return 75;
         }
@@ -277,22 +294,22 @@ pub fn run(comando: &[String], colab: bool, colab_gpu: bool, stall_s: Option<u64
     if en_colab {
         // SG-202 P2: `--solo-subir` no ejecuta comando; los bloqueos de comando no aplican.
         if !solo_subir {
-            if let Some(msg) = bloqueos_colab(comando, salida.is_none(), proyecto, area, colab_gpu) {
+            if let Some(msg) = bloqueos_colab(comando, a.salida.is_none(), &a.proyecto, &a.area, colab_gpu) {
                 eprintln!("{msg}");
                 return 75;
             }
         }
     }
     let ligero = !solo_subir && es_ligero(comando);
-    if cfg!(target_os = "linux") && !solo_subir && ligero && salida.is_none() {
+    if cfg!(target_os = "linux") && !solo_subir && ligero && a.salida.is_none() {
         let st = std::process::Command::new(&comando[0]).args(&comando[1..]).status();
         return st.map(|s| s.code().unwrap_or(1)).unwrap_or(2);
     }
-    if cfg!(target_os = "linux") && !solo_subir && salida.is_none() {
+    if cfg!(target_os = "linux") && !solo_subir && a.salida.is_none() {
         return sentinela_infra::heavy::ejecutar(comando, &sentinela_infra::heavy::Config::default());
     }
-    let ctx = match contexto(area) { Ok(c) => c, Err(c) => return c };
-    let id = proyecto.clone().unwrap_or_else(proyecto_actual);
+    let ctx = match contexto(&a.area) { Ok(c) => c, Err(c) => return c };
+    let id = a.proyecto.clone().unwrap_or_else(proyecto_actual);
     if en_colab {
         let raiz = ctx.ficha(&id).map(|f| ctx.raiz(f))
             .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
@@ -302,7 +319,7 @@ pub fn run(comando: &[String], colab: bool, colab_gpu: bool, stall_s: Option<u64
             eprintln!("sentinela: la réplica de {id} no se pudo sincronizar antes de --colab: {e}");
             return 2;
         }
-        return sentinela_taller::overflow::colab::correr_run_en_colab(&ctx, &id, &raiz, comando, salida.as_deref().map(std::path::Path::new), colab_gpu, solo_subir);
+        return sentinela_taller::overflow::colab::correr_run_en_colab(&ctx, &id, &raiz, comando, a.salida.as_deref().map(std::path::Path::new), colab_gpu, solo_subir);
     }
     // La réplica al día antes de compilar: un `cargo` sobre un árbol viejo da errores que no existen.
     // SG-26: una lectura pura sobre `/var/tmp` no depende del árbol sincronizado.
@@ -318,7 +335,7 @@ pub fn run(comando: &[String], colab: bool, colab_gpu: bool, stall_s: Option<u64
     let linea = sentinela_base::cita::unir(comando);
     let timeout_env = std::env::var("CM_HEAVY_TIMEOUT_S").ok().and_then(|v| v.parse::<u64>().ok()).filter(|v| *v > 0);
     let orden = orden_run(&cita_dir, &linea, ligero, timeout_env);
-    if let Some(ruta_out) = &salida {
+    if let Some(ruta_out) = &a.salida {
         return correr_run_66_con_salida(&ctx, &orden, ruta_out, &id, comando, ligero);
     }
     let inicio = std::time::Instant::now();
@@ -332,42 +349,6 @@ pub fn run(comando: &[String], colab: bool, colab_gpu: bool, stall_s: Option<u64
         }
         Err(e) => { eprintln!("sentinela: {e}"); 2 }
     }
-}
-
-/// SG-170: lectura pura en `--colab`/`--colab-gpu`; en GPU ni `/content` justifica la GPU.
-fn bloqueo_lectura_pura_colab(comando: &[String], texto: &str, colab_gpu: bool) -> Option<String> {
-    if !es_lectura_pura(comando) { return None; }
-    let usa_content = texto.contains("/content");
-    if !colab_gpu && usa_content { return None; }
-    let sugerencia = if usa_content {
-        format!("sentinela run --colab -- {texto} (lectura pura: usa CPU Colab, no GPU)")
-    } else {
-        format!("sentinela run -- {texto} (lectura pura en la 66 sin cm-heavy ni cuota Colab)")
-    };
-    Some(format!("sentinela run --colab: `{texto}` es lectura pura; usa `{sugerencia}`"))
-}
-
-/// SG-202 P2: bloqueos de comando en `--colab` (salida base64, node envuelto, lectura pura).
-fn bloqueos_colab(comando: &[String], sin_out: bool, proyecto: &Option<String>, area: &Option<String>, colab_gpu: bool) -> Option<String> {
-    // SG-116: en --colab un script local que vuelca base64/binario a stdout se bloquea (salvo --out).
-    if sin_out {
-        if let Some(msg) = bloqueo_salida_script(comando, proyecto, area) {
-            return Some(msg.to_string());
-        }
-    }
-    if let Some(canon) = sentinela_base::guardia::bloqueo_node_envuelto(comando) {
-        return Some(format!("sentinela run --colab: no envuelvas npm/vite con `node …`; usa `sentinela run --colab -- {canon}`"));
-    }
-    // SG-58: una lectura pura sobre la réplica no justifica Colab (225 s y 6 MB por un `ls`);
-    // la 66 la responde sin `cm-heavy`, salvo que apunte a `/content`, que solo existe allí.
-    // SG-170: en GPU una lectura pura tampoco se justifica aunque use `/content`; va a CPU Colab.
-    if sin_out {
-        let texto = comando.join(" ");
-        if let Some(msg) = bloqueo_lectura_pura_colab(comando, &texto, colab_gpu) {
-            return Some(msg);
-        }
-    }
-    None
 }
 
 /// SG-115 (66): salida remota a fichero en streaming con resumen y registro en motores.
@@ -524,8 +505,8 @@ mod pruebas {
 
     #[test]
     fn sg202_solo_subir_exige_colab_y_rechaza_comando() {
-        assert_eq!(super::run(&[], false, false, None, None, &None, &None, true), 2);
-        assert_eq!(super::run(&vecs(&["ls"]), true, false, None, None, &None, &None, true), 2);
+        assert_eq!(super::run(&super::RunArgs { solo_subir: true, ..Default::default() }), 2);
+        assert_eq!(super::run(&super::RunArgs { comando: vecs(&["ls"]), colab: true, solo_subir: true, ..Default::default() }), 2);
     }
 
     #[test]

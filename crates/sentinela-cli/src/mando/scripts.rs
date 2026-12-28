@@ -158,6 +158,42 @@ pub(super) fn bloqueo_salida_script(comando: &[String], proyecto: &Option<String
     bloqueo_salida_en_bases(&bases_script(proyecto, area), comando)
 }
 
+/// SG-170: lectura pura en `--colab`/`--colab-gpu`; en GPU ni `/content` justifica la GPU.
+pub(super) fn bloqueo_lectura_pura_colab(comando: &[String], texto: &str, colab_gpu: bool) -> Option<String> {
+    if !crate::lectura::es_lectura_pura(comando) { return None; }
+    let usa_content = texto.contains("/content");
+    if !colab_gpu && usa_content { return None; }
+    let sugerencia = if usa_content {
+        format!("sentinela run --colab -- {texto} (lectura pura: usa CPU Colab, no GPU)")
+    } else {
+        format!("sentinela run -- {texto} (lectura pura en la 66 sin cm-heavy ni cuota Colab)")
+    };
+    Some(format!("sentinela run --colab: `{texto}` es lectura pura; usa `{sugerencia}`"))
+}
+
+/// SG-202 P2: bloqueos de comando en `--colab` (salida base64, node envuelto, lectura pura).
+pub(super) fn bloqueos_colab(comando: &[String], sin_out: bool, proyecto: &Option<String>, area: &Option<String>, colab_gpu: bool) -> Option<String> {
+    // SG-116: en --colab un script local que vuelca base64/binario a stdout se bloquea (salvo --out).
+    if sin_out {
+        if let Some(msg) = bloqueo_salida_script(comando, proyecto, area) {
+            return Some(msg.to_string());
+        }
+    }
+    if let Some(canon) = sentinela_base::guardia::bloqueo_node_envuelto(comando) {
+        return Some(format!("sentinela run --colab: no envuelvas npm/vite con `node …`; usa `sentinela run --colab -- {canon}`"));
+    }
+    // SG-58: una lectura pura sobre la réplica no justifica Colab (225 s y 6 MB por un `ls`);
+    // la 66 la responde sin `cm-heavy`, salvo que apunte a `/content`, que solo existe allí.
+    // SG-170: en GPU una lectura pura tampoco se justifica aunque use `/content`; va a CPU Colab.
+    if sin_out {
+        let texto = comando.join(" ");
+        if let Some(msg) = bloqueo_lectura_pura_colab(comando, &texto, colab_gpu) {
+            return Some(msg);
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 fn bloqueo_salida_en(cwd: &std::path::Path, comando: &[String]) -> Option<&'static str> {
     bloqueo_salida_en_bases(&[cwd.to_path_buf()], comando)
