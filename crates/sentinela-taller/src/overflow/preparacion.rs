@@ -30,14 +30,25 @@ fn es_tamano_suelto(l: &str) -> bool {
     !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()) && t.parse::<u64>().map(|n| n >= 1024).unwrap_or(false)
 }
 
-/// SG-95 + SG-139 + V85: causa real de la cola (primera linea de error/stall/refused desde el
-/// final, saltando el ruido de infraestructura y las lineas gigantes de base64; si no hay
-/// ninguna, la ultima linea util). Sin tabuladores.
+/// V88: un resumen de test OK (`0 failed`) contiene «failed» pero no es una causa de fallo.
+fn es_resumen_test_ok(l: &str) -> bool {
+    let t = l.trim();
+    t.starts_with("test result: ok.") && t.contains(" 0 failed")
+}
+
+/// V88: aviso generico de tar que tapa el error real (suele estar en una linea anterior).
+fn es_aviso_tar_generico(l: &str) -> bool {
+    l.trim().starts_with("tar: Error exit delayed from previous errors")
+}
+
+/// SG-95 + SG-139 + V85 + V88: causa real de la cola (primera linea de error/stall/refused desde
+/// el final, saltando el ruido de infraestructura, las lineas gigantes de base64, el resumen de
+/// test OK y el aviso generico de tar; si no hay ninguna, la ultima linea util). Sin tabuladores.
 pub(super) fn causa_en_cola(cola: &str) -> String {
     let limpia = |l: &str| l.chars().filter(|c| *c != '\t').take(160).collect::<String>();
     let intereses = ["error", "stall", "refused", "not found", "ALLOCATE", "failed"];
     let base64 = cola.lines().any(es_base64_gigante);
-    let util = |l: &str| !l.trim().is_empty() && l.chars().any(|c| c.is_alphanumeric()) && !es_ruido_celda(l) && !es_base64_gigante(l);
+    let util = |l: &str| !l.trim().is_empty() && l.chars().any(|c| c.is_alphanumeric()) && !es_ruido_celda(l) && !es_base64_gigante(l) && !es_resumen_test_ok(l) && !es_aviso_tar_generico(l);
     for linea in cola.lines().rev() {
         if !util(linea) { continue; }
         let baja = linea.to_ascii_lowercase();
@@ -50,7 +61,15 @@ pub(super) fn causa_en_cola(cola: &str) -> String {
         return limpia(l.trim());
     }
     if base64 { return "salida binaria/base64 grande; usa 'sentinela run --out <archivo>'".to_owned(); }
-    if cola.lines().any(es_ruido_celda) { return "celda sin causa legible (solo marcadores de arranque)".to_owned(); }
+    if cola.lines().any(es_resumen_test_ok) { return "celda sin RC tras resumen de test OK".to_owned(); }
+    if cola.lines().any(es_aviso_tar_generico) { return "tar falló sin causa legible".to_owned(); }
+    if cola.lines().any(es_ruido_celda) {
+        let etapa = cola.lines().rev().find_map(|l| l.trim().strip_prefix("[colab-prep] ")).map(str::trim).filter(|s| !s.is_empty());
+        return match etapa {
+            Some(e) => format!("celda sin causa legible (llegó a [colab-prep] {e}; sin RC)"),
+            None => "celda sin causa legible (solo marcadores de arranque)".to_owned(),
+        };
+    }
     "sin-salida".to_owned()
 }
 
@@ -149,6 +168,19 @@ mod pruebas {
         assert_eq!(causa_en_cola("27198976"), truncada);
         assert_eq!(causa_en_cola("error real\n27198976"), "error real");
         assert_eq!(causa_en_cola("linea uno\n42"), "42");
+    }
+
+    #[test]
+    fn v88_causa_ignora_resumen_test_ok_y_tar_generico() {
+        use super::causa_en_cola;
+        let resumen = "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 294 filtered out; finished in 0.00s";
+        assert_eq!(causa_en_cola(resumen), "celda sin RC tras resumen de test OK");
+        assert_eq!(causa_en_cola(&format!("error: fallo real\n{resumen}")), "error: fallo real");
+        let tar = "tar: Error exit delayed from previous errors";
+        assert_eq!(causa_en_cola(tar), "tar falló sin causa legible");
+        assert_eq!(causa_en_cola(&format!("tar: /x: Cannot open: No such file or directory\n{tar}")), "tar: /x: Cannot open: No such file or directory");
+        let prep = "__SENTINELA_COLAB_BOOT__=0\n[colab-prep] base\n[colab-prep] cmd\n[colab] celda en curso";
+        assert_eq!(causa_en_cola(prep), "celda sin causa legible (llegó a [colab-prep] cmd; sin RC)");
     }
 
     #[test]
