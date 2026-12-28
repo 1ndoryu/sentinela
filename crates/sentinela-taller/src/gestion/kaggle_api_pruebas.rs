@@ -7,6 +7,8 @@ fn sg176_slug_y_titulo_son_estables() {
     assert_eq!(normalizar_slug("ab"), "ab-kernel");
     assert_eq!(titulo_de_slug("pulso-adt-entrenar"), "Pulso Adt Entrenar");
     assert!(normalizar_slug(&"x".repeat(80)).len() <= 50);
+    assert_eq!(limpiar_ref("/code/andrwnaw/sentinela-canario-v1"), "andrwnaw/sentinela-canario-v1");
+    assert_eq!(limpiar_ref("https://www.kaggle.com/code/andrwnaw/x"), "andrwnaw/x");
 }
 
 #[test]

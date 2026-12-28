@@ -132,7 +132,8 @@ fn intentar_push(op: &OpcionesPush<'_>) -> Result<(String, u64)> {
     if let Some(error) = valor.get("error").and_then(Value::as_str).filter(|e| !e.is_empty()) {
         bail!("Kaggle rechazó el kernel: {error}");
     }
-    let ref_resp = valor.get("ref").and_then(Value::as_str).unwrap_or(ref_kernel.as_str()).to_owned();
+    let ref_resp = valor.get("ref").and_then(Value::as_str).unwrap_or(ref_kernel.as_str());
+    let ref_resp = limpiar_ref(ref_resp);
     let version = valor.get("versionNumber").and_then(Value::as_u64).unwrap_or(0);
     Ok((ref_resp, version))
 }
@@ -201,9 +202,17 @@ fn exigir_activo(cfg: &KaggleCfg) -> Result<()> {
     Ok(())
 }
 
+fn limpiar_ref(crudo: &str) -> String {
+    let mut texto = crudo.trim();
+    for prefijo in ["https://www.kaggle.com/code/", "https://kaggle.com/code/", "/code/"] {
+        if let Some(resto) = texto.strip_prefix(prefijo) { texto = resto; break; }
+    }
+    texto.trim_start_matches('/').to_owned()
+}
+
 fn resolver_ref(cfg: &KaggleCfg, usuario: &str, slug_arg: Option<&str>, ruta: &str) -> Result<(String, String)> {
     let crudo = match slug_arg {
-        Some(s) => s.to_owned(),
+        Some(s) => limpiar_ref(s),
         None => {
             let stem = Path::new(ruta).file_stem().and_then(|s| s.to_str()).unwrap_or("kernel");
             format!("{}-{stem}", cfg.slug_prefijo)
@@ -220,6 +229,7 @@ fn resolver_ref(cfg: &KaggleCfg, usuario: &str, slug_arg: Option<&str>, ruta: &s
 
 fn resolver_slug(slug: Option<&str>, usuario: &str) -> Result<(String, String)> {
     let Some(crudo) = slug else { bail!("falta el slug del kernel (slug o usuario/slug)") };
+    let crudo = limpiar_ref(crudo);
     let (owner, slug_crudo) = match crudo.split_once('/') {
         Some((o, s)) => (o.to_owned(), s.to_owned()),
         None => (usuario.to_owned(), crudo.to_owned()),
