@@ -37,7 +37,7 @@
 
 ## Siguiente bloque
 
-- **Después** V87 (topes de md por caracteres: roadmap 14.000, planes y documentación 18.000; bitácora compactada y auditorías históricas con excepción motivada). Próximos candidatos en §4 o nuevo alcance de Wan.
+- **Después** V88 (causa de overflow: ignora resumen de test OK y aviso genérico de tar; informa la última etapa `[colab-prep]` en celda sin RC). Próximos candidatos en §4 o nuevo alcance de Wan.
 
 ## Pendientes
 
