@@ -63,8 +63,8 @@ flowchart LR
 ```
 
 - **`sentinela cargo` enruta solo** (nunca eliges máquina): `R:` en RAM local (con guarda de
-  RAM libre) → taller caliente → pool Colab (máx. 2 sesiones simultáneas por cuenta; el código
-  soporta hasta 6) → Freestyle → Instabox → cola del taller con `exit 76`.
+  RAM libre) → taller caliente → pool Colab (hasta 6 sesiones CPU; Google puede rechazar más de
+  2 simultáneas con 412 según la cuenta) → Freestyle → Instabox → cola del taller con `exit 76`.
 - **Target compartido en Colab:** `sentinela cargo` y `sentinela run --colab` usan
   `CARGO_TARGET_DIR=/content/target/<proyecto>` (con `release-rapido` y `release` en el `PATH`),
   así que dentro de la misma sesión el binario compilado por uno lo reutiliza el otro; recrear la
