@@ -77,7 +77,7 @@ Códigos de salida: `0` correcto, `1` hallazgos o fallo, `2` uso o configuració
 
 ## El taller: Rust a la velocidad del motor más rápido disponible
 
-El taller es la capa opcional de `sentinela` (feature `taller`, activa por defecto) que convierte el binario en un acelerador de compilación y pruebas. Se configura en `~/.config/sentinela/config.toml`; `config/config.global.ejemplo.toml` trae todas las claves comentadas. Consta de tres piezas:
+El taller es la capa opcional de `sentinela` (feature `taller`, activa por defecto) que convierte el binario en un acelerador de compilación y pruebas. Se configura en `~/.config/sentinela/config.toml`; `config/config.global.ejemplo.toml` trae todas las claves comentadas. Guía completa del taller: [docs/taller.md](docs/taller.md). Consta de tres piezas:
 
 - **La máquina caliente (el taller):** una máquina remota con la réplica de cada proyecto, la caché de compilación y una cola pesada que serializa el trabajo (un solo build pesado a la vez). Es donde se firma el sello.
 - **La sesión de RAM local (opcional):** un disco en RAM en el portátil, con guardas de RAM libre y espacio, para `check`/`clippy`/`test` rápidos sin tocar el SSD.
@@ -179,7 +179,7 @@ La guardia limita los comandos pesados locales (`cargo`/`rustc`, `npm` pesado, `
 | OpenCode | `sentinela guardia instalar-opencode` | Plugin local que invoca `sentinela guardia hook-claude` |
 | Antigravity | `sentinela guardia instalar-antigravity` | `sentinela guardia hook-antigravity` en `PreToolUse` |
 
-Los cuatro adaptadores son idempotentes y no necesitan `config.toml`. La guía completa —contrato de entrada/salida, rutas de configuración, verificación y desinstalación— está en [Agente/documentacion/operacion/integracion-harnesses-externos-2026-12-26.md](Agente/documentacion/operacion/integracion-harnesses-externos-2026-12-26.md).
+Los cuatro adaptadores son idempotentes y no necesitan `config.toml`. La guía completa —contrato de entrada/salida, rutas de configuración, verificación y desinstalación— está en [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md).
 
 ### Guardia en shells de login
 
@@ -324,11 +324,11 @@ Un solo binario Rust (`sentinela`) en un workspace de seis crates:
 | `sentinela-taller` | Mando del taller: `cargo` enrutado, cola pesada, `up`/`stop`, flota caliente, cierre y sello |
 | `sentinela-cli` | El binario `sentinela`: subcomandos, hooks y guardia |
 
-La feature `taller` (activa por defecto) añade los comandos de mando; `--no-default-features` compila el perfil público, que conserva `check`, `reglas`, `explicar`, `problemas`, `alcance`, `guardia`, `hook`, `leer`, `privacidad` y `plugin`. `sentinela-core` y `sentinela-alcance` no tienen ningún hardcodeo de máquina ni de proyecto: todo lo del taller vive en `sentinela-taller`, `sentinela-infra` y `sentinela-cli`.
+La feature `taller` (activa por defecto) añade los comandos de mando; `--no-default-features` compila el perfil público, que conserva `check`, `reglas`, `explicar`, `problemas`, `alcance`, `guardia`, `hook`, `leer`, `privacidad` y `plugin`. `sentinela-core` y `sentinela-alcance` no tienen ningún hardcodeo de máquina ni de proyecto: los valores por defecto y la configuración del taller viven en `sentinela-base` (`config.rs`, `taller.rs`), y la operación del taller en `sentinela-taller`, `sentinela-infra` y `sentinela-cli`.
 
 ## Como biblioteca
 
-`sentinela-core` es un crate Rust `MIT OR Apache-2.0` sin dependencias del taller (solo crates de crates.io: `ignore`, `rayon`, `regex`, `serde`, `serde_json`, `toml`). Puedes vendorizarlo en tu repo para usar las reglas y la guardia portátil desde tu propio harness: [consumo de `sentinela-core`](Agente/documentacion/operacion/consumo-sentinela-core-2026-12-26.md).
+`sentinela-core` es un crate Rust `MIT OR Apache-2.0` sin dependencias del taller (solo crates de crates.io: `ignore`, `rayon`, `regex`, `serde`, `serde_json`, `toml`). Puedes vendorizarlo en tu repo para usar las reglas y la guardia portátil desde tu propio harness: [consumo de `sentinela-core`](docs/consumo-sentinela-core.md).
 
 ## Skill para agentes
 
@@ -339,7 +339,7 @@ El repositorio incluye una skill genérica en [`skills/sentinela/SKILL.md`](skil
 - Ver `CONTRIBUTING-AGENTES.md`: una regla por archivo con fixtures `bueno.*`/`malo.*`, `sentinela check --all` en 0 antes de cada commit, commits pequeños por bloque en `main` (nada de `git add .`).
 - Nunca `cargo` directo: **compilar** es `sentinela cargo check|clippy|test`; `scripts/build-release.mjs` compila Linux y `sentinela.exe` (con `cargo xwin`) y `scripts/run-cargo.mjs` es solo un shim que delega en `sentinela cargo`.
 - `unwrap`, `expect`, `panic!`, `todo!()` y `dbg!` están denegados por el workspace: en producción se devuelve error; en tests se usa `assert!` o se anota `#[allow]` local con motivo.
-- Estado y roadmap: `roadmap.md`; bitácora del bucle: `Agente/documentacion/bucle-sentinela-2026-12-25.md`.
+- Estado y roadmap: `roadmap.md`. Las guías públicas están en `docs/`; el registro interno de desarrollo (`Agente/`) no forma parte de la documentación pública.
 
 ## Licencia
 

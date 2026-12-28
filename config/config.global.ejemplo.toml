@@ -2,13 +2,13 @@
 # repo. Esta copia es el ejemplo versionado; `sentinela config migrar` la genera desde el taller.
 
 [analisis]
-# Dónde corre el análisis de calidad: `taller` (VPS principal) o `local`. En el taller el portátil solo
+# Dónde corre el análisis de calidad: `taller` (máquina del taller) o `local`. En el taller el portátil solo
 # calcula el alcance con `git diff`.
 lugar = "taller"
 
 [taller]
-host = "dev66"
-# `dedicado` (VPS solo para el taller) o `cohospedado` (comparte maquina con produccion: la VPS principal 66).
+host = "taller"
+# `dedicado` (máquina solo para el taller) o `cohospedado` (comparte máquina con producción: la máquina del taller).
 modo = "cohospedado"
 dir_remoto = "/home/dev/taller"
 
@@ -49,9 +49,9 @@ min_disco_gb = 1
 # token_path = "~/.kaggle/access_token"
 
 
-# Trabajadores efímeros de overflow (SG-23): cuando la 66 esta ocupada, sentinela cargo
+# Trabajadores efímeros de overflow (SG-23): cuando el taller está ocupado, sentinela cargo
 # desborda check/clippy/test con filtro a una caja Clase A. Sin secretos aqui (la config se
-# sincroniza a la 66): las keys viven en ~/.config/sentinela/overflow-<tipo>.env SOLO locales.
+# sincroniza al taller): las keys viven en ~/.config/sentinela/overflow-<tipo>.env SOLO locales.
 # Apagado hasta superar F5; orden por velocidad medida en F1 (freestyle primero).
 [overflow]
 activo = false
@@ -123,7 +123,7 @@ jobs = 4
 id = "instabox-1"
 tipo = "instabox"
 prioridad = 3
-maquina = "wan"
+maquina = "instabox-1"
 workspace_dir = "/data/workspace"
 target_dir = "/data/targets"
 cargo_home = "/data/home/.cargo"
@@ -133,7 +133,7 @@ min_libre_gb = 2
 jobs = 4
 
 # Proyectos que nunca se analizan ni se gestionan.
-proyectos_ignorados = ["Agente", "data", "respaldos", "TRABAJOS CLIENTES", "opencode-propio*", ".archivado"]
+proyectos_ignorados = ["Agente", "data", "respaldos", ".archivado"]
 
 # Cada proyecto puede declararse activo, ignorado o legacy. Sin entrada = activo.
 [proyectos.ejemplo]
