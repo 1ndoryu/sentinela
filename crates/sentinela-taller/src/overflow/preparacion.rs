@@ -16,18 +16,40 @@ pub(super) fn es_ruido_celda(l: &str) -> bool {
         || t.starts_with("Active assignments:")
 }
 
-/// SG-95 + SG-139: causa real de la cola (primera linea de error/stall/refused desde el final,
-/// saltando el ruido de infraestructura; si no hay ninguna, la ultima linea util). Sin tabuladores.
+/// V85: linea gigante de base64/binario (p. ej. `base64 -w0` de un artefacto) que no es
+/// una causa legible y que ademas puede contener `error`/`failed` por azar.
+fn es_base64_gigante(l: &str) -> bool {
+    let t = l.trim();
+    t.len() >= 1024 && t.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+}
+
+/// V85: un tamano suelto (p. ej. la salida de `stat -c %s`) no es una causa; suele quedar
+/// como ultima linea cuando la salida binaria grande se corta antes de terminar.
+fn es_tamano_suelto(l: &str) -> bool {
+    let t = l.trim();
+    !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()) && t.parse::<u64>().map(|n| n >= 1024).unwrap_or(false)
+}
+
+/// SG-95 + SG-139 + V85: causa real de la cola (primera linea de error/stall/refused desde el
+/// final, saltando el ruido de infraestructura y las lineas gigantes de base64; si no hay
+/// ninguna, la ultima linea util). Sin tabuladores.
 pub(super) fn causa_en_cola(cola: &str) -> String {
     let limpia = |l: &str| l.chars().filter(|c| *c != '\t').take(160).collect::<String>();
     let intereses = ["error", "stall", "refused", "not found", "ALLOCATE", "failed"];
-    let util = |l: &str| !l.trim().is_empty() && l.chars().any(|c| c.is_alphanumeric()) && !es_ruido_celda(l);
+    let base64 = cola.lines().any(es_base64_gigante);
+    let util = |l: &str| !l.trim().is_empty() && l.chars().any(|c| c.is_alphanumeric()) && !es_ruido_celda(l) && !es_base64_gigante(l);
     for linea in cola.lines().rev() {
         if !util(linea) { continue; }
         let baja = linea.to_ascii_lowercase();
         if intereses.iter().any(|i| baja.contains(i)) { return limpia(linea.trim()); }
     }
-    if let Some(l) = cola.lines().rev().find(|l| util(l)) { return limpia(l.trim()); }
+    if let Some(l) = cola.lines().rev().find(|l| util(l)) {
+        if es_tamano_suelto(l) {
+            return if base64 { "salida binaria/base64 grande; usa 'sentinela run --out <archivo>'" } else { "salida truncada o sin causa legible; usa 'sentinela run --out <archivo>'" }.to_owned();
+        }
+        return limpia(l.trim());
+    }
+    if base64 { return "salida binaria/base64 grande; usa 'sentinela run --out <archivo>'".to_owned(); }
     if cola.lines().any(es_ruido_celda) { return "celda sin causa legible (solo marcadores de arranque)".to_owned(); }
     "sin-salida".to_owned()
 }
@@ -109,6 +131,24 @@ mod pruebas {
         assert_eq!(causa_en_cola("]\n"), "sin-salida");
         assert_eq!(causa_en_cola("error real\n]\n"), "error real");
         assert_eq!(causa_en_cola("]\nlinea real"), "linea real");
+    }
+
+    #[test]
+    fn sg188_causa_base64_gigante_usa_out() {
+        use super::causa_en_cola;
+        let b64 = "A".repeat(2048);
+        let esperado = "salida binaria/base64 grande; usa 'sentinela run --out <archivo>'";
+        assert_eq!(causa_en_cola(&format!("27198976\n{b64}")), esperado);
+        assert_eq!(causa_en_cola(&format!("{b64}\n27198976")), esperado);
+        assert_eq!(causa_en_cola(&format!("error: fallo real\n{b64}")), "error: fallo real");
+        let con_error_azaro = format!("{}error{}", "A".repeat(1024), "B".repeat(1024));
+        assert_eq!(causa_en_cola(&con_error_azaro), esperado);
+        let larga = format!("{} texto con espacios", "x".repeat(2048));
+        assert_eq!(causa_en_cola(&larga), larga.chars().take(160).collect::<String>());
+        let truncada = "salida truncada o sin causa legible; usa 'sentinela run --out <archivo>'";
+        assert_eq!(causa_en_cola("27198976"), truncada);
+        assert_eq!(causa_en_cola("error real\n27198976"), "error real");
+        assert_eq!(causa_en_cola("linea uno\n42"), "42");
     }
 
     #[test]
