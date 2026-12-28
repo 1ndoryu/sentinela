@@ -272,7 +272,7 @@ fn correr_remoto(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, plan: &
     let proyecto_dir = format!("{}/{}", w.workspace_dir.trim_end_matches('/'), dir_local);
     let target = format!("{}/{}", w.target_dir.trim_end_matches('/'), plan.id);
     let args = plan.args.iter().map(|a| cita(a)).collect::<Vec<_>>().join(" ");
-    let _ = hermanas_de(&plan.raiz);
+    let _ = hermanas_de(&plan.raiz, None);
     let script = format!(
         "export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR={} CARGO_HOME={} TMPDIR={} RUSTC_WRAPPER= CARGO_BUILD_JOBS={}; rm -rf {}; mkdir -p {} {} {} {}; tar -xzf {}/src.tar.gz -C {}; cd {}; cargo {args} 2>&1",
         cita(&target), cita(&w.cargo_home), cita(&w.tmp_dir), w.jobs,

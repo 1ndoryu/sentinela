@@ -151,7 +151,7 @@ fn correr_run_en_colab_int(
     let dir_local = raiz.file_name().map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| id.to_owned());
     let excl = super::exclusiones_de(ctx, id);
-    let hermanas = super::hermanas_de(raiz);
+    let hermanas = super::hermanas_de(raiz, Some(&ctx.area));
     let tipo = if gpu { "colab-gpu" } else { "colab" };
     let mut colab_ws: Vec<TrabajadorOverflow> = ctx.taller.overflow.trabajadores.iter().filter(|w| w.tipo == tipo).cloned().collect();
     if colab_ws.is_empty() {

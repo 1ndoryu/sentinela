@@ -25,7 +25,7 @@ use estado::{anota_cuota_agotada, anota_resultado, en_cooldown, registrar, regis
 pub(crate) use estado::{debe_reintentar_pool, resumen_saltados, titular_cm_heavy};
 #[cfg(test)]
 use estado::titular_de;
-use hermanas::{hermanas_de, hermanas_no_soportadas};
+use hermanas::{argumentos_tar, hermanas_con_origen, hermanas_de, hermanas_no_soportadas};
 
 /// Código dedicado de sentinela heavy en modo sin-espera: taller ocupado y desbordable.
 pub const CODIGO_DESBORDABLE: i32 = 76;
@@ -332,7 +332,7 @@ fn recrear_sesion_colab(ctx: &Contexto, w: &TrabajadorOverflow) {
 fn ejecutar_en(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverflow, cfg: &OverflowCfg) -> anyhow::Result<Clase> {
     if w.tipo == "colab" {
         let excl = exclusiones_de(ctx, &plan.id);
-        let hermanas = hermanas_de(&plan.raiz);
+        let hermanas = hermanas_de(&plan.raiz, Some(&ctx.area));
         let timeout_s = w.timeout_s.unwrap_or(cfg.timeout_s);
         let (clase, dur_s, boot_s, bytes, upload_s, cache_s) = colab::ejecutar_en_colab(ctx, plan, w, &excl, &hermanas, timeout_s, cfg.stall_s)?;
         registrar(w, plan, "ejecutado", TelemetriaColab { total_s: dur_s, boot_s, bytes, upload_s, cache_s });
@@ -360,21 +360,11 @@ pub(super) fn clasificar(codigo: i32, cola: &str) -> Clase {
 pub(super) fn empaquetar(ctx: &Contexto, plan: &Plan, trabajador: &str) -> anyhow::Result<PathBuf> {
     let nombre = sanitiza_segmento(&format!("sentinela-overflow-{trabajador}-{}.tar.gz", plan.id));
     let destino = ruta_tar_temporal(ctx, &nombre);
-    let mut cmd = Command::new("tar");
-    cmd.arg("-czf").arg(&destino);
     let dir_proy = plan.raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| plan.id.clone());
-    let mut tops_excl = vec![dir_proy.clone()];
-    tops_excl.extend(hermanas_de(&plan.raiz));
-    for p in exclusiones_de(ctx, &plan.id) {
-        if p.contains('/') { for top in &tops_excl { cmd.arg(format!("--exclude={top}/{p}")); } }
-        cmd.arg(format!("--exclude={p}"));
-    }
     let padre = plan.raiz.parent().ok_or_else(|| anyhow::anyhow!("el proyecto no tiene carpeta padre"))?;
-    let mut tops = vec![dir_proy];
-    tops.extend(hermanas_de(&plan.raiz));
-    cmd.arg("-C").arg(padre);
-    for top in &tops { cmd.arg(top); }
-    let out = cmd.output().map_err(|e| anyhow::anyhow!("no se pudo abrir tar: {e}"))?;
+    let hermanas = hermanas_con_origen(&plan.raiz, Some(&ctx.area));
+    let args = argumentos_tar(&destino, &dir_proy, padre, &hermanas, &exclusiones_de(ctx, &plan.id));
+    let out = Command::new("tar").args(&args).output().map_err(|e| anyhow::anyhow!("no se pudo abrir tar: {e}"))?;
     if !out.status.success() {
         anyhow::bail!("tar del árbol salió {}: {}", out.status, String::from_utf8_lossy(&out.stderr).trim());
     }
