@@ -342,11 +342,15 @@ mod pruebas {
         let comp = dir.join("Agente").join("completados");
         std::fs::create_dir_all(&comp).ok();
         std::fs::write(comp.join("viejo.md"), "x".repeat(50_000)).ok();
+        let aud = dir.join("Agente").join("documentacion").join("auditorias");
+        std::fs::create_dir_all(&aud).ok();
+        std::fs::write(aud.join("largo.md"), "x".repeat(50_000)).ok();
         let problemas = revisar_docs(&dir);
         assert!(problemas.iter().any(|(_, d)| d.contains("grande.md") && d.contains("18001")), "{problemas:?}");
         assert!(!problemas.iter().any(|(_, d)| d.contains("justo.md")), "{problemas:?}");
         assert!(!problemas.iter().any(|(_, d)| d.contains("muchas_lineas.md")), "{problemas:?}");
         assert!(!problemas.iter().any(|(_, d)| d.contains("viejo.md")), "{problemas:?}");
+        assert!(!problemas.iter().any(|(_, d)| d.contains("largo.md")), "{problemas:?}");
         std::fs::write(dir.join("sentinela.toml"), "[[excepcion]]\nruta = \"grande.md\"\nregla = \"md-largo\"\nmotivo = \"manual largo a propósito, se parte en dos en la próxima limpieza\"\nduenio = \"equipo taller\"\nhasta = \"2999-01-01\"\n").ok();
         let con_supresion = revisar_docs(&dir);
         assert!(!con_supresion.iter().any(|(_, d)| d.contains("grande.md")), "{con_supresion:?}");

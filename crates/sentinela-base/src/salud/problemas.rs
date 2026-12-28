@@ -364,7 +364,7 @@ fn recoger_md(dir: &Path, nivel: u32, salida: &mut Vec<PathBuf>) {
         let ruta = entrada.path();
         if ruta.is_dir() {
             let nombre = ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            if matches!(nombre.as_str(), ".git" | "node_modules" | "target" | "dist" | "glory-target" | "completados") || nombre.starts_with("backup") {
+            if matches!(nombre.as_str(), ".git" | "node_modules" | "target" | "dist" | "glory-target" | "completados" | "Agente") || nombre.starts_with("backup") {
                 continue;
             }
             recoger_md(&ruta, nivel + 1, salida);
