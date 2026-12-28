@@ -52,6 +52,21 @@ fn sg176_manifiesto_y_sha256() {
 }
 
 #[test]
+fn sg176_manifiesto_entrada_incompleta_falla() {
+    let dir = std::env::temp_dir().join(format!("sentinela-kaggle-manifiesto-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    if std::fs::create_dir_all(&dir).is_err() { return; }
+    let archivo = dir.join("modelo.bin");
+    if std::fs::write(&archivo, b"hola").is_err() { return; }
+    let hash = crate::transporte::sha256_local(&archivo).unwrap_or_default();
+    let manifiesto = dir.join("incompleto.json");
+    let json = serde_json::json!({ "files": [{ "name": "modelo.bin", "sha256": hash }, { "name": "otro.bin" }] });
+    if std::fs::write(&manifiesto, json.to_string()).is_err() { return; }
+    assert!(verificar_manifiesto(&manifiesto, &dir).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn sg176_gpu_e_internet_se_eligen_sin_ambiguedad() {
     let cfg = KaggleCfg::default();
     assert!(elegir_gpu(&cfg, false, false).unwrap_or(false));

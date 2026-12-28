@@ -188,7 +188,8 @@ fn intentar_output(slug: Option<&str>, destino: &str, manifiesto: Option<&str>) 
                 let nombre = sanitizar_nombre(nombre)?;
                 let ruta = destino.join(&nombre);
                 descargar(url, &ruta)?;
-                bytes = bytes.saturating_add(std::fs::metadata(&ruta).map(|m| m.len()).unwrap_or(0));
+                let tam = std::fs::metadata(&ruta).with_context(|| format!("no se pudo leer {}", ruta.display()))?.len();
+                bytes = bytes.saturating_add(tam);
                 archivos += 1;
             }
         }
@@ -418,7 +419,10 @@ fn leer_manifiesto(ruta: &Path) -> Result<BTreeMap<String, String>> {
         for f in lista {
             let nombre = f.get("name").or_else(|| f.get("file")).or_else(|| f.get("fileName")).and_then(Value::as_str);
             let hash = f.get("sha256").and_then(Value::as_str);
-            if let (Some(n), Some(h)) = (nombre, hash) { mapa.insert(n.to_owned(), h.to_owned()); }
+            match (nombre, hash) {
+                (Some(n), Some(h)) => { mapa.insert(n.to_owned(), h.to_owned()); }
+                _ => bail!("entrada de manifiesto sin name/sha256: {f}"),
+            }
         }
     } else if let Some(hash) = valor.get("sha256").and_then(Value::as_str) {
         let nombre = valor.get("name").or_else(|| valor.get("file")).or_else(|| valor.get("fileName")).and_then(Value::as_str);

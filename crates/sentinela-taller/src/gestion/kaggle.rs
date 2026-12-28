@@ -106,7 +106,7 @@ fn permisos_token(_ruta: &Path) -> anyhow::Result<String> {
 /// Valida token, permisos y usuario; devuelve una línea sin el token.
 pub fn diagnosticar(cfg: &KaggleCfg) -> anyhow::Result<String> {
     let ruta = ruta_token(cfg);
-    let _token = leer_token(&ruta)?;
+    leer_token(&ruta)?;
     let usuario = usuario(&ruta)?;
     let permisos = permisos_token(&ruta)?;
     Ok(format!(
