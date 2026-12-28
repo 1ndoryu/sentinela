@@ -9,3 +9,7 @@
 
 # Agente (privado, fuera de GitHub)
 Agente/
+
+# Python (scripts/bench)
+__pycache__/
+*.pyc
