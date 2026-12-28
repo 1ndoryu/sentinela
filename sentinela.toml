@@ -3,6 +3,13 @@
 # 18.000 caracteres para .md (V87) aplica a planes y documentación viva.
 
 [[excepcion]]
+ruta = "README.md"
+regla = "md-largo"
+motivo = "README completo del proyecto: portada, taller, referencia de comandos y guia de operacion en un solo documento"
+duenio = "equipo sentinela"
+hasta = "2027-12-31"
+
+[[excepcion]]
 ruta = "Agente/documentacion/auditorias/auditoria-flujo-2026-12-22.md"
 regla = "md-largo"
 motivo = "informe histórico de auditoría; se conserva completo como evidencia de la línea base"
