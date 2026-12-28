@@ -1,0 +1,46 @@
+name: ci
+
+# CI pública del repositorio en ubuntu-latest: perfil público (--no-default-features) y
+# perfil taller (feature por defecto). Los workflows internos del taller del autor
+# (build-exe.yml) usan runners privados y no forman parte de esta CI.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publico:
+    name: perfil publico
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Pruebas del perfil publico
+        run: cargo test --no-default-features --workspace --locked
+      - name: Build release del perfil publico
+        run: cargo build --release -p sentinela-cli --no-default-features --locked
+
+  taller:
+    name: perfil taller
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Pruebas del taller
+        run: cargo test --workspace --locked

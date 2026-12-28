@@ -1,5 +1,8 @@
 name: build-exe
 
+# Workflow interno del taller del autor: compila sentinela.exe y el binario Linux en runners
+# privados (Sengi Basic) y `sentinela self-install` descarga sus artefactos. La CI pública
+# del repositorio es `ci.yml` (ubuntu-latest); este workflow solo se lanza a mano.
 # C1 (SG-23): compilar sentinela.exe (x86_64-pc-windows-msvc) con cargo-xwin en Sengi Basic 8
 # bajo demanda manual para no bloquear la cola de la 66.
 on:

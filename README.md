@@ -1,5 +1,8 @@
 # sentinela
 
+[![CI](https://github.com/1ndoryu/sentinela/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/1ndoryu/sentinela/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
+
 **Gate de calidad, guardia de comandos y mando de un taller de compilación en un solo binario Rust.**
 
 `sentinela` analiza el código con reglas léxicas, protege al agente de comandos destructivos y opera un taller de compilación y pruebas: una máquina caliente con la réplica del proyecto, una sesión de RAM local opcional en el portátil y un pool de máquinas efímeras que se usa cuando hace falta más CPU o GPU. Un binario, sin servicios externos para el perfil público, con licencia `MIT OR Apache-2.0`.
