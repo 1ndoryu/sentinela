@@ -58,6 +58,8 @@ fn publico_sin_config_no_exige_taller() -> Result<(), Box<dyn Error>> {
     let texto = String::from_utf8_lossy(&help.stdout).to_lowercase();
     if cfg!(feature = "taller") {
         assert!(texto.contains("kaggle"), "help taller: {texto}");
+        let kaggle_help = correr(&["kaggle", "--help"])?;
+        assert!(kaggle_help.status.success(), "kaggle --help: {}", String::from_utf8_lossy(&kaggle_help.stderr));
     } else {
         assert!(!texto.contains("kaggle"), "help publico: {texto}");
     }
@@ -116,7 +118,7 @@ fn publico_sin_config_no_exige_taller() -> Result<(), Box<dyn Error>> {
             assert!(texto.contains("falta config.toml"), "{args:?}: {texto}");
         }
     } else {
-        for args in [&["ruta"][..], &["cola"][..], &["doctor"][..], &["status"][..], &["logs", "sentinela"][..], &["app", "sentinela"][..], &["up", "sentinela", "--sin-bd"][..], &["puertos"][..]] {
+        for args in [&["ruta"][..], &["cola"][..], &["doctor"][..], &["status"][..], &["logs", "sentinela"][..], &["app", "sentinela"][..], &["up", "sentinela", "--sin-bd"][..], &["puertos"][..], &["kaggle", "doctor"][..]] {
             let salida = correr(args)?;
             let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));
             assert_eq!(salida.status.code(), Some(2), "{args:?}: {texto}");
