@@ -240,6 +240,7 @@ fn proyecto_actual() -> String {
 /// comando pesado lanzado a mano no tiene ni la cola ni el techo de disco, y ese es el fallo que
 /// este verbo existe para evitar.
 /// Binarios de lectura pura que no deben esperar el candado Rust (`cm-heavy`).
+#[allow(clippy::too_many_arguments)]
 pub fn run(comando: &[String], colab: bool, colab_gpu: bool, stall_s: Option<u64>, salida: Option<String>, proyecto: &Option<String>, area: &Option<String>, solo_subir: bool) -> i32 {
     // SG-76: `--stall-s` del llamante manda sobre `[overflow] stall_s` sin tocar perfiles.
     if let Some(n) = stall_s.filter(|n| *n > 0) { std::env::set_var("SENTINELA_COLAB_STALL_S", n.to_string()); }
