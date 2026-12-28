@@ -67,6 +67,7 @@ fn publico_sin_config_no_exige_taller() -> Result<(), Box<dyn Error>> {
     let texto = String::from_utf8_lossy(&hoja.stdout).to_lowercase();
     if cfg!(feature = "taller") {
         assert!(texto.contains("kaggle gpu manual"), "hoja taller: {texto}");
+        assert!(hoja.stdout.len() / 4 <= 3000, "hoja taller tokens aprox: {}", hoja.stdout.len() / 4);
     } else {
         assert!(!texto.contains("kaggle"), "hoja publica: {texto}");
     }
