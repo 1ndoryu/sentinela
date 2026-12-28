@@ -1,6 +1,8 @@
 # Excepciones motivadas del repo `sentinela` (ver crates/sentinela-core/src/excepciones.rs).
 # Los informes históricos de auditoría se conservan completos como evidencia; el tope de
 # 18.000 caracteres para .md (V87) aplica a planes y documentación viva.
+# `carpeta-agente` (SG-193): este repo es público y no rastrea `Agente/`; un repo privado que
+# lo rastree añade aquí una excepción motivada con ruta = "Agente/", dueño y caducidad.
 
 [[excepcion]]
 ruta = "README.md"
@@ -71,3 +73,12 @@ regla = "md-largo"
 motivo = "informe histórico de auditoría; se conserva completo como evidencia de la línea base"
 duenio = "equipo sentinela"
 hasta = "2027-12-31"
+
+# SG-193: temporal mientras `Agente/` siga rastreado en este repo; se quita en SG-195, que lo
+# saca del repo y reescribe el historial.
+[[excepcion]]
+ruta = "Agente/"
+regla = "carpeta-agente"
+motivo = "repo público en transición: Agente/ se saca del repo y del historial en SG-195"
+duenio = "equipo sentinela"
+hasta = "2027-01-31"

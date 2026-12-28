@@ -203,6 +203,7 @@ El wrapper `~/bin/git` es necesario cuando el harness define su propio `git()` d
 - **Primitivas UI por autodescubrimiento:** `ui-primitiva-cruda` y `ui-primitiva-duplicada` exigen siempre las 8 primitivas estándar (`boton`, `dialogo`, `selector`, `entrada`, `area-texto`, `casilla`, `tabla`, `menu`) fuera de su componente centralizado; sin bypass inline.
 - **Sello y cierre:** `sentinela check` y `sentinela test` emiten un sello por huella del cambio; `sentinela close <id> --tarea <ID>` exige árbol limpio, tarea fuera del roadmap y sello vigente de la misma huella; el hook `pre-push` bloquea el push sin sello verde.
 - **Topes de `.md`:** `md-largo` mide caracteres, no líneas: roadmap ≤ 14.000 y planes/documentación ≤ 18.000. Un documento histórico que los supere necesita una excepción motivada en `sentinela.toml`.
+- **`Agente/` fuera de lo público:** `carpeta-agente` avisa si `Agente/` está rastreado en Git (la documentación local del protocolo no se publica). Ignorado localmente no marca; un repo privado que lo rastree registra una excepción motivada en `sentinela.toml`, y `sentinela close` bloquea si el diff toca `Agente/`.
 - **Modos de `check`:** `--all` (cero hallazgos en todo el árbol), `--todos` (barrido global en una sola sesión remota), `--solo-nuevo` (solo bloquean hallazgos en líneas añadidas o modificadas), `--alcance <manifiesto>`, `--json`, `--en-taller`.
 
 ## Referencia de comandos

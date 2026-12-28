@@ -1,5 +1,16 @@
 /*! Catálogo de reglas y explicación: superficie pública sin dependencias del taller. */
 
+/// Reglas de diagnóstico de protocolo que no pasan por el motor de check (SG-14, SG-193).
+const DIAGNOSTICO: &[&str] = &["carpeta-agente", "md-largo"];
+
+fn descripcion_diagnostico(nombre: &str) -> &'static str {
+    match nombre {
+        "carpeta-agente" => "Carpeta `Agente/` rastreada en git (documentación local que no se publica)",
+        "md-largo" => "Documento `.md` por encima del tope de caracteres",
+        _ => "Regla de diagnóstico del protocolo",
+    }
+}
+
 /// `sentinela reglas`: la lista de reglas con su familia, para elegir qué explicar.
 pub fn reglas(json: bool, para_agentes: bool) -> anyhow::Result<()> {
     if para_agentes {
@@ -13,6 +24,7 @@ pub fn reglas(json: bool, para_agentes: bool) -> anyhow::Result<()> {
     // Las de árbol también bloquean: sin ellas el catálogo ocultaba reglas enteras (SG-54).
     filas.extend(sentinela_core::reglas::DE_ARBOL.iter()
         .map(|n| (*n, "Arbol".to_owned(), sentinela_core::reglas::descripcion_de_arbol(n))));
+    filas.extend(DIAGNOSTICO.iter().map(|n| (*n, "Diagnostico".to_owned(), descripcion_diagnostico(n))));
     filas.sort_by(|a, b| a.0.cmp(b.0));
     if json {
         let lista: Vec<serde_json::Value> = filas.iter()
@@ -46,6 +58,10 @@ pub fn hoja_para_agentes() -> String {
     filas.extend(sentinela_core::reglas::DE_ARBOL.iter().map(|n| (
         (*n).to_owned(), "Arbol".to_owned(),
         sentinela_core::reglas::descripcion_de_arbol(n).to_owned(),
+        sentinela_core::sugerencias::de(n).to_owned())));
+    filas.extend(DIAGNOSTICO.iter().map(|n| (
+        (*n).to_owned(), "Diagnostico".to_owned(),
+        descripcion_diagnostico(n).to_owned(),
         sentinela_core::sugerencias::de(n).to_owned())));
     filas.sort();
     let mut salida = String::from("# sentinela: reglas del gate (nombre (familia): detecta -> arreglo)\n");
@@ -95,6 +111,20 @@ pub fn explicar(regla: &str, json: bool) -> anyhow::Result<()> {
         }
         return Ok(());
     }
+    if encontrada.is_none() && DIAGNOSTICO.contains(&regla) {
+        let sugerencia = sentinela_core::sugerencias::de(regla);
+        if json {
+            println!("{}", serde_json::json!({
+                "regla": regla,
+                "familia": "Diagnostico",
+                "descripcion": descripcion_diagnostico(regla),
+                "sugerencia": sugerencia,
+            }));
+        } else {
+            println!("{}\nDetecta:  {}\nArreglo:  {}", regla, descripcion_diagnostico(regla), sugerencia);
+        }
+        return Ok(());
+    }
     let Some(regla) = encontrada else {
         anyhow::bail!("regla desconocida: {regla}\nLista completa en `sentinela reglas`");
     };
@@ -125,6 +155,7 @@ mod pruebas_hoja {
         assert!(hoja.len() / 4 <= 3000, "tokens aprox: {}", hoja.len() / 4);
         for regla in sentinela_core::reglas::TODAS.iter().map(|r| r.nombre())
             .chain(sentinela_core::reglas::DE_ARBOL.iter().copied())
+            .chain(super::DIAGNOSTICO.iter().copied())
         {
             assert!(hoja.contains(regla), "falta {regla} en la hoja");
         }

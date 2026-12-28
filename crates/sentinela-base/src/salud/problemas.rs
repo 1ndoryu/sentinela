@@ -311,6 +311,7 @@ pub fn revisar(raiz: &Path) -> Vec<(String, String)> {
     salida.extend(revisar_planes(raiz));
     salida.extend(crate::salud::bucle::revisar_bucle_pendientes(raiz));
     salida.extend(revisar_docs(raiz));
+    salida.extend(revisar_carpeta_agente(raiz));
     salida.extend(revisar_git_huerfanos(raiz, SystemTime::now(), false));
     for aviso in sentinela_core::excepciones::Excepciones::cargar(raiz).avisos {
         salida.push(("excepciones".into(), aviso));
@@ -342,6 +343,18 @@ pub fn revisar_docs(raiz: &Path) -> Vec<(String, String)> {
         }
     }
     salida
+}
+
+/// SG-193: `Agente/` rastreado en git es documentación local del protocolo que no se publica.
+/// Solo dispara con archivos rastreados: ignorado localmente no está en `ls-files`.
+pub fn revisar_carpeta_agente(raiz: &Path) -> Vec<(String, String)> {
+    let Ok(salida) = git(raiz, &["ls-files", "Agente"]) else { return Vec::new() };
+    let n = salida.lines().filter(|l| !l.trim().is_empty()).count();
+    if n == 0 { return Vec::new(); }
+    let excepciones = sentinela_core::excepciones::Excepciones::cargar(raiz);
+    let hallazgo = sentinela_core::hallazgo::Hallazgo::nuevo("carpeta-agente", "Agente/", 1, "");
+    if excepciones.cubre(&hallazgo) { return Vec::new(); }
+    vec![("carpeta-agente".into(), format!("Agente/: {n} archivos rastreados; saca `Agente/` del repo (`git rm -r --cached Agente`) y déjalo local e ignorado, o registra una excepción motivada si el repo es privado"))]
 }
 
 fn recoger_md(dir: &Path, nivel: u32, salida: &mut Vec<PathBuf>) {

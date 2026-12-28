@@ -13,7 +13,7 @@ use super::diagnostico_colab::comprobar_colab_sesiones;
 use super::diagnostico_config::{comprobar_config, comprobar_fichas, comprobar_huerfanos, comprobar_mutagen_sesiones, comprobar_ram_local, comprobar_tuneles};
 pub use sentinela_base::salud::problemas::revisar;
 #[cfg(test)]
-pub(crate) use sentinela_base::salud::problemas::{hallazgos_config, raiz_local, revisar_docs};
+pub(crate) use sentinela_base::salud::problemas::{hallazgos_config, raiz_local, revisar_carpeta_agente, revisar_docs};
 pub(crate) use sentinela_base::salud::planes::{dias_hoy, parsear_fecha};
 
 /// Una comprobación con su resultado y el detalle que se imprime.
@@ -350,6 +350,26 @@ mod pruebas {
         std::fs::write(dir.join("sentinela.toml"), "[[excepcion]]\nruta = \"grande.md\"\nregla = \"md-largo\"\nmotivo = \"manual largo a propósito, se parte en dos en la próxima limpieza\"\nduenio = \"equipo taller\"\nhasta = \"2999-01-01\"\n").ok();
         let con_supresion = revisar_docs(&dir);
         assert!(!con_supresion.iter().any(|(_, d)| d.contains("grande.md")), "{con_supresion:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sg193_carpeta_agente_solo_si_esta_rastreada() {
+        let dir = caja("carpeta-agente");
+        let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&dir).args(args).output().map(|o| o.status.success()).unwrap_or(false);
+        assert!(git(&["init", "-q"]), "git init");
+        std::fs::create_dir_all(dir.join("Agente")).ok();
+        std::fs::write(dir.join("Agente").join("x.md"), "nota local").ok();
+        assert!(revisar_carpeta_agente(&dir).is_empty(), "sin rastrear no marca");
+        assert!(git(&["add", "Agente/x.md"]), "git add");
+        let problemas = revisar_carpeta_agente(&dir);
+        assert!(problemas.iter().any(|(c, d)| c == "carpeta-agente" && d.contains("1 archivos rastreados")), "{problemas:?}");
+        std::fs::write(dir.join("sentinela.toml"), "[[excepcion]]\nruta = \"Agente/\"\nregla = \"carpeta-agente\"\nmotivo = \"repo privado con documentación local del protocolo\"\nduenio = \"equipo taller\"\nhasta = \"2999-01-01\"\n").ok();
+        assert!(revisar_carpeta_agente(&dir).is_empty(), "con excepción motivada no marca");
+        let _ = std::fs::remove_file(dir.join("sentinela.toml"));
+        assert!(git(&["rm", "-r", "--cached", "Agente"]), "git rm --cached");
+        std::fs::write(dir.join(".gitignore"), "Agente/\n").ok();
+        assert!(revisar_carpeta_agente(&dir).is_empty(), "ignorado localmente no marca");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

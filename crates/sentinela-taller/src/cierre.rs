@@ -224,6 +224,7 @@ fn asuntos_que_bloquean(asuntos: &[(String, String)], rutas: &[String]) -> Vec<(
     asuntos.iter().filter(|(categoria, detalle)| match categoria.as_str() {
         "roadmap" => detalle.contains("falta roadmap") || rutas.iter().any(|r| r == "roadmap.md"),
         "planes" | "md-largo" => rutas.iter().any(|r| !r.is_empty() && detalle.contains(r.as_str())),
+        "carpeta-agente" => rutas.iter().any(|r| r == "Agente" || r.starts_with("Agente/")),
         "excepciones" => rutas.iter().any(|r| r == "sentinela.toml"),
         "rust" => rutas.iter().any(|r| r.starts_with("target/")),
         _ => false,
@@ -406,6 +407,14 @@ mod pruebas {
         assert_eq!(asuntos_que_bloquean(&asuntos, &["doc.md".to_owned(), "roadmap.md".to_owned()]).len(), 2);
         let sin_roadmap = vec![("roadmap".to_owned(), "falta roadmap.md".to_owned())];
         assert_eq!(asuntos_que_bloquean(&sin_roadmap, &["src/main.rs".to_owned()]).len(), 1, "sin roadmap bloquea siempre");
+    }
+
+    #[test]
+    fn sg193_carpeta_agente_bloquea_solo_si_el_diff_la_toca() {
+        let asuntos = vec![("carpeta-agente".to_owned(), "Agente/: 3 archivos rastreados; saca `Agente/` del repo".to_owned())];
+        assert!(asuntos_que_bloquean(&asuntos, &["src/main.rs".to_owned()]).is_empty());
+        assert_eq!(asuntos_que_bloquean(&asuntos, &["Agente/x.md".to_owned()]).len(), 1);
+        assert_eq!(asuntos_que_bloquean(&asuntos, &["Agente".to_owned()]).len(), 1);
     }
 
     #[test]

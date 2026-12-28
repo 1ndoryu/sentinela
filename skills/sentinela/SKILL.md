@@ -37,6 +37,7 @@ argument-hint: "sentinela <subcomando>"
 - Excepciones motivadas en `sentinela.toml` del repo: `[[excepcion]]` con `ruta`, `regla`, `motivo`, `duenio` y `hasta` (`YYYY-MM-DD`). Sin regla, dueño o caducidad se rechaza; las reglas de seguridad no admiten excepción.
 - `.sentinelaignore` (sintaxis `.gitignore`) excluye carpetas ajenas o legacy; una subcarpeta con `.sentinelaignore` vacío queda ignorada entera.
 - Topes de `.md`: roadmap ≤ 14.000 caracteres; planes y documentación ≤ 18.000 (`md-largo`). Si un documento histórico los supera, registra una excepción motivada en `sentinela.toml`.
+- `carpeta-agente`: avisa si `Agente/` está rastreado en Git (documentación local del protocolo que no se publica). Ignorado localmente no marca; un repo privado que lo rastree registra una excepción motivada en `sentinela.toml`, y `sentinela close` bloquea si el diff toca `Agente/`.
 
 ## Guardia
 
