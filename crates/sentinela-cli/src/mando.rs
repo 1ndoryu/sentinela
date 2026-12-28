@@ -14,13 +14,13 @@ pub mod bloqueo;
 #[cfg(feature = "taller")]
 pub mod instalar;
 pub mod preparar;
-use scripts::{bloqueo_lectura_pura_colab, bloqueo_script, bloqueos_colab};
+use scripts::{bloqueo_script, bloqueos_colab};
 
 use sentinela_taller::ciclo::{self, arranque, Informe};
 use sentinela_taller::contexto::Contexto;
 
 /// Abre el contexto y, si falla, lo dice con el código de «no se pudo ejecutar».
-use crate::lectura::{bloqueo_run, es_lectura_pura, es_ligero};
+use crate::lectura::{bloqueo_run, es_ligero};
 pub(crate) use crate::lectura::{binario_base, contiene_token, segmentos_shell};
 
 fn contexto(area: &Option<String>) -> Result<Contexto, i32> {
@@ -405,6 +405,8 @@ mod pruebas {
         assert!(!ligero.contains("cm-heavy"), "{ligero}");
     }
     use super::*;
+    use crate::lectura::es_lectura_pura;
+    use super::scripts::bloqueo_lectura_pura_colab;
 
     fn vecs(s: &[&str]) -> Vec<String> { s.iter().map(|x| (*x).to_owned()).collect() }
 
