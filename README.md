@@ -1,12 +1,12 @@
 # sentinela
 
-**Gate de calidad, guardia de comandos y mando del taller en un solo binario Rust.**
+**Gate de calidad, guardia de comandos y mando de un taller de compilación en un solo binario Rust.**
 
-`sentinela` analiza el código con reglas léxicas, protege al agente de comandos destructivos y opera el taller donde se compila y se prueba de verdad: una VPS caliente, una sesión de RAM en el portátil y un pool efímero de Colab Pro, Freestyle e Instabox. Un binario, sin servicios externos para el perfil público, con licencia `MIT OR Apache-2.0`.
+`sentinela` analiza el código con reglas léxicas, protege al agente de comandos destructivos y opera un taller de compilación y pruebas: una máquina caliente con la réplica del proyecto, una sesión de RAM local opcional en el portátil y un pool de máquinas efímeras que se usa cuando hace falta más CPU o GPU. Un binario, sin servicios externos para el perfil público, con licencia `MIT OR Apache-2.0`.
 
 - **Gate anti-slop:** reglas con ejemplos (`sentinela explicar`), excepciones motivadas con dueño y caducidad, y sello verde por huella del cambio.
 - **Guardia:** intercepta `git reset --hard`, `ssh` directo, compilaciones pesadas locales y herramientas legacy antes de que se ejecuten; el escape humano queda auditado.
-- **Taller:** `sentinela cargo` enruta cada compilación Rust al motor más rápido disponible —RAM local, 66 caliente, Colab Pro 8 vCPU, Freestyle, Instabox— sin que el agente elija máquina.
+- **Taller:** `sentinela cargo` enruta cada compilación Rust al motor más rápido disponible —RAM local, máquina caliente del taller, pool efímero— sin que el agente elija máquina.
 - **Perfil público cero-config:** `check`, `reglas`, `explicar`, `problemas`, `alcance`, `guardia`, `hook`, `leer`, `privacidad` y `plugin` funcionan solo con el binario y un repositorio Git.
 
 ## Por qué existe
@@ -15,7 +15,7 @@ Un agente de IA escribe mucho código muy rápido. Sin un gate, el repositorio s
 
 1. **Gate:** reglas léxicas con ejemplos y fixtures, sello por huella del cambio y cierre de tarea que exige árbol limpio y sello vigente.
 2. **Guardia:** evalúa un comando antes de ejecutarlo (`0` permitido, `75` bloqueado) y se instala como hook `PreToolUse` en los harnesses.
-3. **Taller:** réplica Mutagen, cola pesada serializada (`cm-heavy`), flota caliente (`precalentar`) y cascada de compilación con desborde automático al pool.
+3. **Taller:** réplica del proyecto en una máquina caliente, cola pesada serializada, flota caliente y cascada de compilación con desborde automático al pool.
 
 ## Inicio en 30 segundos
 
@@ -39,7 +39,7 @@ Ese build compila el perfil público sin la feature `taller` (activa por defecto
 |---|---|
 | `sentinela check [--all]` | Analiza el repo (o todos los proyectos activos) y devuelve `0` si está limpio, `1` si hay hallazgos |
 | `sentinela reglas` / `sentinela explicar <regla>` | Lista las reglas y explica una con ejemplos |
-| `sentinela problemas [--proyecto <id>] [--todos]` | Revisa roadmap, Git, excepciones y deuda; `--todos` resume WIP >= 2 h y ramas/worktrees >= 12 h |
+| `sentinela problemas [--proyecto <id>] [--todos]` | Revisa roadmap, Git, excepciones y deuda; `--todos` resume trabajo en curso y ramas/worktrees viejos |
 | `sentinela alcance` | Calcula el alcance de un cambio por `git diff` y su huella |
 | `sentinela guardia comprobar -- <cmd>` | Evalúa un comando antes de ejecutarlo (`0` permitido, `75` bloqueado) |
 | `sentinela guardia on\|off\|estado\|modo <aviso\|bloqueo>` | Activa, desactiva o consulta la guardia local |
@@ -53,19 +53,19 @@ Códigos de salida: `0` correcto, `1` hallazgos o fallo, `2` uso o configuració
 
 ## El taller: Rust a la velocidad del motor más rápido disponible
 
-El taller es lo que convierte a `sentinela` en un acelerador de verdad. Vive en tres capas:
+El taller es la capa opcional de `sentinela` (feature `taller`, activa por defecto) que convierte el binario en un acelerador de compilación y pruebas. Se configura en `~/.config/sentinela/config.toml`; `config/config.global.ejemplo.toml` trae todas las claves comentadas. Consta de tres piezas:
 
-- **La 66 (VPS principal):** el taller caliente. Ahí está la réplica de cada proyecto (`~/taller/<id>`, replicada con Mutagen), el `target` caliente, `sccache` compartido entre pilas hermanas, PostgreSQL y `cm-heavy`, que serializa el trabajo pesado (un solo build a la vez, `taller.slice`).
-- **`R:` local (portátil):** una sesión de RAM (ImDisk) con guardas de RAM libre y disco. Los `check`/`clippy`/`test` rápidos salen en décimas de segundo sin tocar el SSD.
-- **El pool efímero:** sesiones Colab Pro CPU (8 vCPU / 50 GiB) y GPU T4 (`taller-gpu`), Freestyle e Instabox. Solo para lo que la 66 no puede o no debe: `--release`, `--ignored`, target frío, `xwin` (Windows) y lotes largos.
+- **La máquina caliente (el taller):** una máquina remota con la réplica de cada proyecto, la caché de compilación y una cola pesada que serializa el trabajo (un solo build pesado a la vez). Es donde se firma el sello.
+- **La sesión de RAM local (opcional):** un disco en RAM en el portátil, con guardas de RAM libre y espacio, para `check`/`clippy`/`test` rápidos sin tocar el SSD.
+- **El pool efímero:** máquinas de CPU y GPU que se levantan bajo demanda para lo que la máquina caliente no puede o no debe hacer: `--release`, `--ignored`, target frío, compilación cruzada y lotes largos.
 
 ```mermaid
 flowchart LR
-    A[Portátil: edición] --> B[Alcance por git diff + huella BLAKE3]
+    A[Portátil: edición] --> B[Alcance por git diff + huella]
     B --> C{¿Qué toca?}
-    C -->|lectura pura| D[66 sin cm-heavy]
-    C -->|check/test| E[cm-heavy en la 66]
-    C -->|frío o release| F[Pool: Colab → Freestyle → Instabox]
+    C -->|lectura pura| D[Taller sin cola]
+    C -->|check/test| E[Cola pesada del taller]
+    C -->|frío o release| F[Pool efímero]
     F -->|binario validado| E
     E --> G[Sello verde]
     G --> H[sentinela close]
@@ -75,47 +75,47 @@ flowchart LR
 
 `sentinela cargo <args>` nunca pregunta en qué máquina compilar: lo decide solo, en este orden:
 
-1. **`R:` local** — RAM del portátil, con guarda de RAM libre (5 GB) y disco; para `check`/`clippy`/`test` rápidos.
-2. **66 caliente** — bajo `cm-heavy`; sin cuota; es donde se firma el sello.
-3. **Colab Pro CPU** — 8 vCPU / 50 GiB; `--release`, `--ignored`, target frío y `xwin`.
-4. **Freestyle** e **Instabox** — desborde gratuito si 66 y Colab no están disponibles.
-5. **Cola de la 66** — si todo está ocupado, `exit 76` desborda al siguiente motor; `exit 75` es bloqueo deliberado (reencola tal cual, no busques vía paralela).
+1. **RAM local** — si la sesión está activa y hay RAM libre; para `check`/`clippy`/`test` rápidos.
+2. **Máquina caliente del taller** — bajo la cola pesada; sin cuota; es donde se firma el sello.
+3. **Pool efímero de CPU** — `--release`, `--ignored`, target frío y compilación cruzada.
+4. **Pool de respaldo** — si el taller y el pool principal no están disponibles.
+5. **Cola del taller** — si todo está ocupado, `exit 76` desborda al siguiente motor; `exit 75` es bloqueo deliberado (reencola tal cual, no busques vía paralela).
 
 | Motor | Cuándo entra | Por qué |
 |---|---|---|
-| `R:` local | `check`/`clippy`/`test` rápidos | RAM, sin SSD, latencia de décimas de segundo |
-| 66 caliente | Todo lo demás por defecto | `target` caliente, `sccache`, sin cuota, firma el sello |
-| Colab Pro CPU | `--release`, `--ignored`, target frío, `xwin` | 8 vCPU / 50 GiB; fuera de la 66 y de `cm-heavy` |
-| Colab Pro GPU | `sentinela run --colab-gpu` | T4 para lotes largos; `taller-gpu`, auto-apagado 20 min |
-| Freestyle / Instabox | Desborde si 66 y Colab no están | Capacidad gratuita de respaldo |
-| Kaggle GPU | `sentinela kaggle` (manual) | Entrenamientos y lotes largos; nunca en cascada automática |
+| RAM local | `check`/`clippy`/`test` rápidos | RAM, sin SSD, latencia mínima |
+| Taller (máquina caliente) | Todo lo demás por defecto | Caché caliente, sin cuota, firma el sello |
+| Pool CPU | `--release`, `--ignored`, target frío, compilación cruzada | Más núcleos y memoria; fuera de la cola del taller |
+| Pool GPU | Canal explícito de GPU | GPU para lotes largos |
+| Pool de respaldo | Desborde si el taller y el pool principal no están | Capacidad extra |
+| GPU manual | `sentinela kaggle` | Entrenamientos y lotes largos; nunca en cascada automática |
 
 ### Lo que hace que vuele
 
-- **Un solo build pesado a la vez en la 66** (`cm-heavy`): sin peleas por CPU/RAM entre agentes; `sentinela cola` dice quién tiene el turno y cuánto lleva.
-- **Caché caliente de verdad:** `target` en la 66, `sccache` entre proyectos hermanos y `R:` en RAM. `sentinela precalentar` deja `_bin`, `target` y `dist` al día sin arrancar servicios (flota caliente, con cron nocturno opcional a las 03:17).
+- **Un solo build pesado a la vez en el taller:** la cola pesada serializa el trabajo; `sentinela cola` dice quién tiene el turno y cuánto lleva.
+- **Caché caliente de verdad:** `target` en el taller, caché de compilación compartida entre proyectos y la sesión de RAM local. `sentinela precalentar` deja los binarios, el `target` y el front al día sin arrancar servicios (flota caliente, con cron nocturno opcional).
 - **`sentinela test` por alcance:** compila y prueba solo lo que el `git diff` exige y no repite lo que ya está verde; `--completa --motivo` solo cuando toca la suite entera.
-- **`sentinela run --colab -- <cmd>`:** un comando pesado puntual en Colab Pro 8 vCPU con la réplica al día; `--colab-gpu` para la T4; `--out <archivo>` deja la salida completa en un archivo y en stdout solo el resumen (menos tokens para el agente); `--stall-s` corta una celda muda.
+- **`sentinela run --out <archivo> -- <cmd>`:** un comando pesado puntual en el taller con la réplica al día; la salida completa va al archivo y en stdout solo queda el resumen (menos tokens para el agente); `--stall-s` corta una ejecución muda.
 - **`sentinela up <id>`:** arranca o repara un proyecto y lo deja visible desde el portátil; con la huella al día salta la precompilación; `--sin-bd`, `--sin-compilar`, `--forzar-build`, `--dev`, `--build`, `--permanente`.
 - **`sentinela close <id> --tarea <ID>`:** cierra la tarea solo con árbol limpio, tarea fuera del roadmap y sello vigente de la misma huella.
-- **El portátil no compila:** el guard de disco es duro (no lo salta `SENTINELA_PASAR=1`): un pesado local solo puede escribir target/caché en `R:`; en `C:` se rechaza con `75` y sugiere `sentinela cargo` o `sentinela run --colab`.
-- **`sentinela leer <archivo> --tail N`:** últimas líneas truncadas (4096 B por línea) en vez de volcar archivos gigantes al contexto; `--resumen` da tamaño, líneas, sha256 y extremos.
+- **El portátil no compila:** el guard de disco es duro (no lo salta `SENTINELA_PASAR=1`): un pesado local solo puede escribir target/caché en la sesión de RAM; en otro disco se rechaza con `75` y sugiere `sentinela cargo` o `sentinela run`.
+- **`sentinela leer <archivo> --tail N`:** últimas líneas truncadas por línea en vez de volcar archivos gigantes al contexto; `--resumen` da tamaño, líneas, sha256 y extremos.
 - **`--en-head`:** ejecuta en un worktree limpio de `HEAD` sin tocar el árbol sucio.
-- **`cm-sweep`:** poda cachés según presupuesto (objetivo 80 GB libres, suelo 60 GB; los targets activos no caducan por edad).
+- **Poda de cachés por presupuesto:** el taller poda cachés viejas sin tocar los targets activos.
 
 ### Flota caliente y operación de proyectos
 
 | Comando | Qué hace |
 |---|---|
-| `sentinela precalentar [proyecto\|--todos] [--instalar-cron]` | Deja `_bin`, `target` y `dist` al día sin arrancar servicios |
+| `sentinela precalentar [proyecto\|--todos] [--instalar-cron]` | Deja binarios, `target` y front al día sin arrancar servicios |
 | `sentinela up <id> [--bd\|--sin-bd] [--dev\|--build] [--permanente]` | Arranca o repara el proyecto y lo deja visible desde el portátil |
-| `sentinela stop <id>` / `sentinela stop --ociosos` | Para sesiones y túneles; `--ociosos` baja los `--dev` sin actividad > 6 h |
+| `sentinela stop <id>` / `sentinela stop --ociosos` | Para sesiones y túneles; `--ociosos` baja los `--dev` sin actividad |
 | `sentinela status [id]` | Sesiones, dueños, sondas y túnel de uno o todos los proyectos |
 | `sentinela logs <id>` | Últimas líneas de los logs de cada puerto |
 | `sentinela open <id>` | URLs que el navegador del portátil alcanza |
-| `sentinela vigilar` | Recrea las sesiones `tmux` caídas de los proyectos supervisados |
+| `sentinela vigilar` | Recrea las sesiones caídas de los proyectos supervisados |
 | `sentinela permanente <id>` | Lee o fija la bandera `permanente` del proyecto |
-| `sentinela publicar-host <id>` | Publica un dev del taller en `<nombre>-dev.<zona>` por el túnel de Cloudflare |
+| `sentinela publicar-host <id>` | Publica un dev del taller en un subdominio por túnel |
 | `sentinela artefactos` | Artefactos que un proyecto consume de otro y si están al día |
 | `sentinela puertos` | Mapa de puertos del área: colisiones, deriva de `.env` y quién ocupa cada uno |
 | `sentinela sonda` | Foto del estado en el JSON del panel (contrato v1) |
@@ -128,21 +128,21 @@ flowchart LR
 
 | Comando | Qué enseña |
 |---|---|
-| `sentinela ruta` | Foto viva del pool: saldo/CU, sesiones activas y motor para cada acción (`--vivo` consulta APIs) |
-| `sentinela cola` | Titular de `cm-heavy`, esperas y expiraciones |
+| `sentinela ruta` | Foto viva del pool, saldo y motor para cada acción (`--vivo` consulta las APIs) |
+| `sentinela cola` | Titular de la cola pesada, esperas y expiraciones |
 | `sentinela doctor` | Salud del taller: config, ssh, cola, réplicas y disco |
 | `sentinela uso --motores` | Runs, errores, mediana y p95 por motor; top de comandos lentos |
 | `sentinela audit [--fresco] [--reglas]` | Vulnerabilidades conocidas en dependencias (RUSTSEC) y telemetría de reglas |
-| `sentinela colab up\|status\|stop\|limpiar` | Sesiones Colab Pro CPU/GPU, keyring y balance de compute units |
-| `sentinela ram up\|down\|status\|limpiar` | Sesión `R:` del portátil: estado, RAM libre y disco |
+| `sentinela colab up\|status\|stop\|limpiar` | Sesiones del pool efímero, estado y saldo |
+| `sentinela ram up\|down\|status\|limpiar` | Sesión de RAM local del portátil: estado, RAM libre y disco |
 
 ### Guard de disco y cuota de pesados locales
 
 La guardia limita los comandos pesados locales (`cargo`/`rustc`, `npm` pesado, `python`/`pip`/`pytest`…) con una cuota configurable en `[guardia]` de `config.toml`:
 
-- `cuota_activa` (por defecto `true`), `cuota_por_ventana` (`1`), `cuota_ventana_min` (`60`) y `cuota_modo` (`bloqueo`).
-- El guard de disco es duro y no se desactiva por configuración ni con `SENTINELA_PASAR=1`: un pesado local solo puede escribir target/caché en `R:` (sesión montada, al menos 0,5 GB libres y 4 GB de RAM libre); `C:` y otros discos se rechazan con `75` y sugerencia de `sentinela run --colab` o `sentinela cargo`.
-- Los remotos (66/Colab) no pasan por este guard local.
+- `cuota_activa`, `cuota_por_ventana`, `cuota_ventana_min` y `cuota_modo` (`aviso` o `bloqueo`).
+- El guard de disco es duro y no se desactiva por configuración ni con `SENTINELA_PASAR=1`: un pesado local solo puede escribir target/caché en la sesión de RAM (montada, con espacio y RAM libre suficientes); en otro disco se rechaza con `75` y sugiere `sentinela cargo` o `sentinela run`.
+- Los motores remotos no pasan por este guard local.
 
 ## Guardia: el cinturón de seguridad del agente
 
@@ -157,9 +157,9 @@ La guardia limita los comandos pesados locales (`cargo`/`rustc`, `npm` pesado, `
 
 Los cuatro adaptadores son idempotentes y no necesitan `config.toml`. La guía completa —contrato de entrada/salida, rutas de configuración, verificación y desinstalación— está en [Agente/documentacion/operacion/integracion-harnesses-externos-2026-12-26.md](Agente/documentacion/operacion/integracion-harnesses-externos-2026-12-26.md).
 
-### Guardia en shells de login (Capy)
+### Guardia en shells de login
 
-Capy ejecuta `tools.capy.bash` con `bash -lc`, que no lee `~/.bashrc`. Para que la guardia actúe también ahí y en cualquier shell de login:
+Los shells de login (`bash -lc`) no leen `~/.bashrc`. Para que la guardia actúe también ahí:
 
 ```bash
 scripts/guardia-capy.sh instalar    # añade el bloque a ~/.bash_profile y ~/bin/git
@@ -167,18 +167,18 @@ scripts/guardia-capy.sh verificar   # prueba bloqueos (75), inocuos (0) y SENTIN
 scripts/guardia-capy.sh desinstalar # quita el bloque y el wrapper; deja backup
 ```
 
-El wrapper `~/bin/git` es necesario porque Capy define su propio `git()` después del perfil (para la coautoría); el wrapper aplica la guardia por `PATH` sin pisar ese `git()`.
+El wrapper `~/bin/git` es necesario cuando el harness define su propio `git()` después del perfil (para la coautoría); el wrapper aplica la guardia por `PATH` sin pisar ese `git()`. En PowerShell, `scripts/guardia.ps1` hace el mismo intercepto.
 
 ## Reglas: el gate anti-slop
 
 - `sentinela reglas` lista las reglas con su familia y qué detectan; `sentinela explicar <regla>` explica una con ejemplos y cómo se arregla.
-- **Una regla = un archivo** en `crates/sentinela-core/src/reglas/` (por debajo de ~150 líneas sin contar las pruebas; si no cabe, se parte) más fixtures `bueno.<ext>` (sin hallazgo) y `malo.<ext>` (con hallazgo) en `crates/sentinela-core/tests/fixtures/<regla>/`.
-- **Excepciones motivadas:** `[[excepcion]]` en `sentinela.toml` del repo, con `ruta`, `regla`, `motivo` (≥ 15 caracteres), `duenio` y `hasta` (`YYYY-MM-DD`). Una excepción sin regla, sin dueño o sin caducidad se rechaza; las reglas de seguridad no admiten excepción.
+- **Una regla = un archivo** en `crates/sentinela-core/src/reglas/` más fixtures `bueno.<ext>` (sin hallazgo) y `malo.<ext>` (con hallazgo) en `crates/sentinela-core/tests/fixtures/<regla>/`.
+- **Excepciones motivadas:** `[[excepcion]]` en `sentinela.toml` del repo, con `ruta`, `regla`, `motivo`, `duenio` y `hasta` (`YYYY-MM-DD`). Una excepción sin regla, sin dueño o sin caducidad se rechaza; las reglas de seguridad no admiten excepción.
 - **`.sentinelaignore`** (sintaxis `.gitignore`) excluye carpetas ajenas o legacy; una subcarpeta con `.sentinelaignore` vacío queda ignorada entera.
 - **Bases de interfaz compartidas:** `css-clase-huerfana` no marca como huérfana una clase que usan los proyectos hermanos que apuntan a la base en su propia configuración (`tsconfig.json`, `vite.config.*`, `package.json` con `"file:…"`). Se leen esos manifiestos en el padre directo de la raíz.
 - **Primitivas UI por autodescubrimiento:** `ui-primitiva-cruda` y `ui-primitiva-duplicada` exigen siempre las 8 primitivas estándar (`boton`, `dialogo`, `selector`, `entrada`, `area-texto`, `casilla`, `tabla`, `menu`) fuera de su componente centralizado; sin bypass inline.
 - **Sello y cierre:** `sentinela check` y `sentinela test` emiten un sello por huella del cambio; `sentinela close <id> --tarea <ID>` exige árbol limpio, tarea fuera del roadmap y sello vigente de la misma huella; el hook `pre-push` bloquea el push sin sello verde.
-- **Modos de `check`:** `--all` (cero hallazgos en todo el árbol), `--todos` (barrido global en una sola sesión SSH), `--solo-nuevo` (solo bloquean hallazgos en líneas añadidas o modificadas), `--alcance <manifiesto>`, `--json`, `--en-taller`.
+- **Modos de `check`:** `--all` (cero hallazgos en todo el árbol), `--todos` (barrido global en una sola sesión remota), `--solo-nuevo` (solo bloquean hallazgos en líneas añadidas o modificadas), `--alcance <manifiesto>`, `--json`, `--en-taller`.
 
 ## Referencia de comandos
 
@@ -198,17 +198,17 @@ El wrapper `~/bin/git` es necesario porque Capy define su propio `git()` despué
 
 | Comando | Para qué |
 |---|---|
-| `sentinela cargo <args> [--env N=v] [--prepath DIR] [--proyecto ID] [--en-head]` | Corre cargo con enrutado automático (`R:` → 66 → Colab Pro 8 vCPU → Freestyle → Instabox) |
-| `sentinela run [--colab\|--colab-gpu] [--out <archivo>] [--stall-s N] -- <cmd>` | Comando pesado puntual en el taller, bajo `cm-heavy`, con la réplica al día |
+| `sentinela cargo <args> [--env N=v] [--prepath DIR] [--proyecto ID] [--en-head]` | Corre cargo con enrutado automático (RAM local → taller → pool → cola) |
+| `sentinela run [--out <archivo>] [--stall-s N] -- <cmd>` | Comando pesado puntual en el taller, bajo la cola pesada, con la réplica al día; las banderas de pool lo ejecutan en una máquina efímera |
 | `sentinela heavy -- <cmd>` | Corre un comando bajo la cola del taller (candado, techo de memoria y preflight) |
 | `sentinela up <id> [--bd\|--sin-bd] [--dev\|--build] [--permanente]` | Arranca o repara un proyecto y lo deja visible desde el portátil |
-| `sentinela precalentar [proyecto\|--todos] [--instalar-cron]` | Deja `_bin`, `target` y `dist` al día sin arrancar servicios |
-| `sentinela stop <id>` / `stop --ociosos` | Para sesiones y túneles; `--ociosos` baja los `--dev` sin actividad > 6 h |
+| `sentinela precalentar [proyecto\|--todos] [--instalar-cron]` | Deja binarios, `target` y front al día sin arrancar servicios |
+| `sentinela stop <id>` / `stop --ociosos` | Para sesiones y túneles; `--ociosos` baja los `--dev` sin actividad |
 | `sentinela self-install` | Instala el binario en el taller desde la réplica (deja `.prev` para volver atrás) |
-| `sentinela docs-sync` | Copia `AGENTS*.md` del área y la skill `sentinela` a la 66, verificando sha256 |
-| `sentinela colab up\|status\|stop\|limpiar` | Sesiones Colab Pro CPU/GPU, keyring y balance de compute units |
-| `sentinela ram up\|down\|status\|limpiar` | Sesión RAM local del portátil (`R:`) |
-| `sentinela kaggle doctor\|push\|status\|output` | Kaggle GPU manual para entrenamientos y lotes largos (nunca en cascada) |
+| `sentinela docs-sync` | Copia `AGENTS*.md` del área y la skill `sentinela` al taller, verificando sha256 |
+| `sentinela colab up\|status\|stop\|limpiar` | Sesiones del pool efímero, estado y saldo |
+| `sentinela ram up\|down\|status\|limpiar` | Sesión de RAM local del portátil |
+| `sentinela kaggle doctor\|push\|status\|output` | GPU manual para entrenamientos y lotes largos (nunca en cascada) |
 | `sentinela sweep-dev` | Barrido de limpieza del taller (siempre como `dev`, nunca como `root`) |
 
 ### Proyectos y operación
@@ -216,16 +216,16 @@ El wrapper `~/bin/git` es necesario porque Capy define su propio `git()` despué
 | Comando | Para qué |
 |---|---|
 | `sentinela status [id]` / `sentinela doctor` / `sentinela cola` | Estado real, salud del taller y titular de la cola pesada |
-| `sentinela ruta [--vivo]` | Foto viva del pool, créditos/consumo y motor para cada acción |
+| `sentinela ruta [--vivo]` | Foto viva del pool y motor para cada acción |
 | `sentinela uso [--motores] [--horas N]` | Suites completas pedidas y telemetría unificada por motor |
 | `sentinela logs <id>` / `sentinela open <id>` | Últimas líneas de los logs y URLs alcanzables desde el portátil |
 | `sentinela vigilar` / `sentinela permanente <id>` / `sentinela sonda` | Recrea sesiones caídas, bandera `permanente` y JSON del panel |
-| `sentinela publicar-host <id>` | Publica un dev del taller por el túnel de Cloudflare |
+| `sentinela publicar-host <id>` | Publica un dev del taller por túnel |
 | `sentinela artefactos` / `sentinela puertos` | Artefactos entre proyectos y mapa de puertos del área |
 | `sentinela app <id>` | Compila el `.exe` de Windows de una app de escritorio y lo instala en el portátil |
 | `sentinela bloqueo <id>` / `sentinela alta <id>` / `sentinela ignore <id>` | Lock local, alta en el registro e ignorar proyectos |
 | `sentinela audit [--fresco] [--reglas] [--json]` | Vulnerabilidades conocidas en dependencias y telemetría de reglas |
-| `sentinela config doctor\|migrar` / `sentinela taller cambiar-host` | Valida o genera `config.toml`; cambia el host del taller y sus sesiones Mutagen |
+| `sentinela config doctor\|migrar` / `sentinela taller cambiar-host` | Valida o genera `config.toml`; cambia el host del taller y sus sesiones de sincronización |
 
 ### Guardia, privacidad y utilidades
 
@@ -256,15 +256,15 @@ descripcion = "Validador personal"
 No hace falta `config.toml` para los comandos del perfil público. El taller usa `~/.config/sentinela/config.toml` (permisos `0600`, nunca en el repo); el ejemplo versionado está en `config/config.global.ejemplo.toml`, `sentinela config migrar` lo genera desde el taller y `sentinela config doctor` valida las claves. Secciones principales:
 
 - `[analisis]` — dónde corre el análisis (`taller` o `local`).
-- `[taller]` — host, modo (`dedicado`/`cohospedado`), rutas remotas y credencial de la cola.
-- `[disco]` — techo/suelo de caché en la 66 y mínimos de arranque.
+- `[taller]` — host, modo y rutas remotas del taller.
+- `[disco]` — techo y suelo de caché del taller.
 - `[guardia]` — modo del guard (`aviso`/`bloqueo`), si está activo y la cuota de pesados locales.
-- `[local_ram]` — `R:` local: activo, guardas de RAM libre y disco mínimo.
-- `[overflow]` y `[[overflow.trabajadores]]` — pool efímero: sesiones, timeouts, descubrimiento; `tipo = "colab-gpu"` con `gpu = "T4"` crea `taller-gpu` (auto-apagado 20 min) y solo se usa con `run --colab-gpu`.
-- `[sync]` — binario de Mutagen y exclusiones por proyecto (`.sentinelaignore`).
-- `[bd]` — conexión PostgreSQL del taller (solo la principal; por proyecto, su `.env`).
+- `[local_ram]` — sesión de RAM local: activo, guardas y tamaño.
+- `[overflow]` y `[[overflow.trabajadores]]` — pool efímero: sesiones, timeouts, descubrimiento y trabajadores (CPU/GPU).
+- `[sync]` — binario de sincronización y exclusiones por proyecto (`.sentinelaignore`).
+- `[bd]` — conexión de base de datos del taller (opcional).
 - `[registro]` y `[proyectos.<id>]` — proyectos activos/ignorados/legacy, puertos, `permanente`.
-- `[dev_publico]` — Cloudflare Tunnel + Access para ver la UI sin túnel SSH.
+- `[dev_publico]` — túnel para ver la UI sin SSH.
 - `[plugins.<nombre>]` — plugins personales.
 
 Variables de entorno útiles:
@@ -275,16 +275,14 @@ Variables de entorno útiles:
 - `SENTINELA_ESTADO` — directorio de estado local.
 - `SENTINELA_USO_LOG` — ruta del log de uso/motores.
 - `SENTINELA_BIN` — binario a invocar en reinstalaciones.
-- `CM_HEAVY_*` — mínimos de RAM/disco, espera y techo de memoria de la cola (`CM_HEAVY_MIN_MB`, `CM_HEAVY_TIMEOUT_S`, `CM_HEAVY_MIN_DISK_GB`, `CM_HEAVY_ESPERA`…).
-- `MUTAGEN` — binario de Mutagen si no está en el `PATH`.
 
 ## Logs y telemetría
 
-- `~/.local/share/sentinela/motores.log` — duración y motor de cada etapa pesada (la verdad de los tiempos está aquí, no en la shell del agente).
-- `uso.log` — uso de comandos; `esperas.log` — esperas en `cm-heavy` (titular, ventana, expiraciones).
+- `motores.log` — duración y motor de cada etapa pesada (la verdad de los tiempos está aquí, no en la shell del agente).
+- `uso.log` — uso de comandos; `esperas.log` — esperas en la cola pesada (titular, ventana, expiraciones).
 - `overflow.log` / `overflow-estado.tsv` / `creditos.tsv` — desbordes al pool, estado y créditos.
 - `guardia-bloqueos.log` — cada bloqueo de la guardia (fecha y motivo, sin el comando).
-- `taller-vigilante.log` (66) — pasadas del vigilante y sesiones `--dev` ociosas apagadas.
+- `taller-vigilante.log` — pasadas del vigilante y sesiones ociosas apagadas.
 - Lectura: `sentinela uso --motores`, `sentinela cola`, `sentinela ruta`, `sentinela doctor`.
 
 ## Arquitectura
@@ -294,10 +292,10 @@ Un solo binario Rust (`sentinela`) en un workspace de seis crates:
 | Crate | Papel |
 |---|---|
 | `sentinela-core` | Reglas léxicas, excepciones, hallazgos y guardia portátil. **Sin dependencias externas**, `MIT OR Apache-2.0`, embebible en otros harnesses |
-| `sentinela-alcance` | Alcance por `git diff`, huella BLAKE3 y manifiesto del cambio |
+| `sentinela-alcance` | Alcance por `git diff`, huella y manifiesto del cambio |
 | `sentinela-base` | Configuración, salud, problemas de protocolo y utilidades compartidas |
-| `sentinela-infra` | Transporte, SSH, Mutagen, pool y protección de disco |
-| `sentinela-taller` | Mando del taller: `cargo` enrutado, `cm-heavy`, `up`/`stop`, flota caliente, cierre y sello |
+| `sentinela-infra` | Transporte, sincronización, pool y protección de disco |
+| `sentinela-taller` | Mando del taller: `cargo` enrutado, cola pesada, `up`/`stop`, flota caliente, cierre y sello |
 | `sentinela-cli` | El binario `sentinela`: subcomandos, hooks y guardia |
 
 La feature `taller` (activa por defecto) añade los comandos de mando; `--no-default-features` compila el perfil público, que conserva `check`, `reglas`, `explicar`, `problemas`, `alcance`, `guardia`, `hook`, `leer`, `privacidad` y `plugin`. `sentinela-core` y `sentinela-alcance` no tienen ningún hardcodeo de máquina ni de proyecto: todo lo del taller vive en `sentinela-taller`, `sentinela-infra` y `sentinela-cli`.
@@ -308,10 +306,10 @@ La feature `taller` (activa por defecto) añade los comandos de mando; `--no-def
 
 ## Desarrollo
 
-- Ver `CONTRIBUTING-AGENTES.md`: edita en el portátil, compila solo con `sentinela cargo`, una regla por archivo con fixtures `bueno.*`/`malo.*`, `sentinela check --all` en 0 antes de cada commit, commits pequeños por bloque en `main` (nada de `git add .`).
-- Nunca `cargo` directo: **compilar** es `sentinela cargo check|clippy|test`; `node scripts/build-release.mjs` compila Linux + `sentinela.exe` (`cargo xwin`) y `run-cargo.mjs` es solo un shim que delega en `sentinela cargo`.
+- Ver `CONTRIBUTING-AGENTES.md`: una regla por archivo con fixtures `bueno.*`/`malo.*`, `sentinela check --all` en 0 antes de cada commit, commits pequeños por bloque en `main` (nada de `git add .`).
+- Nunca `cargo` directo: **compilar** es `sentinela cargo check|clippy|test`; `scripts/build-release.mjs` compila Linux y `sentinela.exe` (con `cargo xwin`) y `scripts/run-cargo.mjs` es solo un shim que delega en `sentinela cargo`.
 - `unwrap`, `expect`, `panic!`, `todo!()` y `dbg!` están denegados por el workspace: en producción se devuelve error; en tests se usa `assert!` o se anota `#[allow]` local con motivo.
-- Estado y roadmap: `roadmap.md`; bitácora del bucle: `Agente/documentacion/bucle-sentinela-2026-12-25.md`; manual interno del taller: `Agente/documentacion/operacion/README-taller.md`.
+- Estado y roadmap: `roadmap.md`; bitácora del bucle: `Agente/documentacion/bucle-sentinela-2026-12-25.md`.
 
 ## Licencia
 
