@@ -38,11 +38,10 @@
 
 ## Siguiente bloque
 
-- **Después** V105 (SG-194). Próximo: `SG-195` (`sentinela` sin `Agente/` + historial) y `SG-196`..`SG-198`.
+- **Después** V106 (SG-195). Próximo: `SG-196` (README y skill en inglés) y `SG-201`/`SG-197` (comparativa).
 
 ## Pendientes
 
-- [ ] `SG-195` — **Quitar `Agente/` de `sentinela` (repo del bucle, al final) y reescribir su historial.** `git rm -r --cached Agente` + `.gitignore`, commit; backup verificado (SG-192), reescritura (`filter-repo`/`filter-branch`), `git log --all -- Agente` vacío, `git fsck` OK, force-push `--force-with-lease`, resetear `main` local y réplicas; `problemas --proyecto sentinela` OK. · prioridad: alta · F5.
 - [ ] `SG-196` — **README en inglés y skill en inglés.** `README.en.md` concisa (~8-10k chars) enlazada desde `README.md`; `skills/sentinela/SKILL.en.md` enlazada desde la skill ES; `sentinela check` docs OK. · prioridad: media · F6.
 - [ ] `SG-201` — **Metodología de comparativa para `SG-197` (de `investigacion/modulator-2026-12-28.md`).** Añadir a `bench_competidores.py` ganancias/pérdidas y perfiles por modelo, y el esqueleto de `docs/comparativa.md`: publicar nulos y regresiones, coste/tokens y ganancias/pérdidas por tarea (no solo medias). · prioridad: alta · F6.
 - [ ] `SG-197` — **Hito de contraste y comparativa pública.** Instalar en `dev66` las herramientas del bench que falten (o montar `R:`), correr `bench_v1.py` + `bench_competidores.py` (`C1..C5`, con `--baseline`), registrar versiones/hardware, actualizar `baseline_competidores.json` si cambia, publicar `docs/comparativa.md` (tabla honesta gana/pierde) enlazada desde README; no afirmar superioridad fuera de lo medido; metodología `SG-201`. · prioridad: alta · F6.
