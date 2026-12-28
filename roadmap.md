@@ -37,11 +37,10 @@
 
 ## Siguiente bloque
 
-- **Después** V93 (SG-190 cerrada: release `v0.1.0` con binarios Linux/Windows, checksums, badge release y sección «Descargar»). Próximo: `SG-191` (`docs/` público y limpieza de referencias internas).
+- **Después** V94 (SG-191 cerrada: `docs/` público con taller, integración y consumo de `sentinela-core`; README, config ejemplo y `CONTRIBUTING-AGENTES.md` sin referencias internas). Próximo: `SG-192` (respaldo verificado de `Agente/` de los repos públicos).
 
 ## Pendientes
 
-- [ ] `SG-191` — **`docs/` público y limpieza de referencias internas.** Mover `Agente/documentacion/operacion/*.md` a `docs/` y actualizar enlaces; corregir la frase de `sentinela-base` en README; `host = "taller"` en `config/config.global.ejemplo.toml`; nota de perfil público en `CONTRIBUTING-AGENTES.md`; nota sobre `Agente/` local; revisar `sentinela.toml`; `privacidad --todo` y `sentinela check` OK. · prioridad: alta · F2.
 - [ ] `SG-192` — **Respaldo verificado de `Agente/` de los repos públicos.** Inventario final (9 con `Agente/` en HEAD + 5 solo en historial), repo privado `1ndoryu/agentes-respaldo` con `<repo>/Agente/` + README + script, copia local en `%USERPROFILE%\respaldos\agentes-2026-12-28\` + `git bundle --all` por repo, escaneo de secretos y restauración probada. · prioridad: alta · F3.
 - [ ] `SG-193` — **Regla `carpeta-agente` contra `Agente/` rastreado en repos públicos.** En `sentinela-base` (`problemas.rs`, como `md-largo`): `git ls-files Agente` → hallazgo `carpeta-agente`; excepción motivada en `sentinela.toml` para repos privados; `close` bloquea si el diff toca `Agente/`; pruebas, catálogo, docs y `self-install`. · prioridad: alta · F4.
 - [ ] `SG-194` — **Quitar `Agente/` y reescribir historial en el resto de repos públicos.** 8 con `Agente/` en HEAD (`wandori-os`, `kamples`, `gestor-restaurante`, `wandori-us`, `task`, `ong-agape`, `glory-rs-template`, `glory-rs`) y 5 solo en historial (`glory-harness`, `coolify-manager-rs`, `glory-agent`, `glory-laminal`, `mn-inmobiliaria`): backup, `git rm -r --cached Agente` + `.gitignore` + commit, reescritura, force-push `--force-with-lease`, verificar y sincronizar clones/réplicas. · prioridad: alta · F5.
