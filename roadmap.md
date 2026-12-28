@@ -37,7 +37,7 @@
 
 ## Siguiente bloque
 
-- **Después** V88 (causa de overflow: ignora resumen de test OK y aviso genérico de tar; informa la última etapa `[colab-prep]` en celda sin RC). Próximos candidatos en §4 o nuevo alcance de Wan.
+- **Después** V89 (suite pública `--no-default-features --workspace` verde: `tests/infra.rs` solo con feature `taller` y `heavy_y_sweep_a_la_vez_no_se_bloquean` exige salida 0). Próximos candidatos en §4 o nuevo alcance de Wan.
 
 ## Pendientes
 
