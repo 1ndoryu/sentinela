@@ -74,7 +74,10 @@ fn git_destructivo_se_bloquea_con_alternativa() {
         vec!["git", "add", "-u"], vec!["git", "restore", "."], vec!["git", "stash"], vec!["git", "branch", "-D", "x"],
         vec!["git", "branch", "--delete", "--force", "x"],
         vec!["git", "checkout", "-f"], vec!["git", "checkout", "--force"],
+        vec!["git", "checkout", "--", "."], vec!["git", "checkout", "."],
+        vec!["git", "restore", "--worktree", "."],
         vec!["git", "switch", "-f", "main"], vec!["git", "switch", "--force", "main"],
+        vec!["git", "switch", "--discard-changes", "main"],
     ] {
         assert!(c(&malo).is_some(), "{malo:?}");
     }
