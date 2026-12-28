@@ -351,7 +351,7 @@ fn bloqueos_colab(comando: &[String], sin_out: bool, proyecto: &Option<String>, 
     // SG-116: en --colab un script local que vuelca base64/binario a stdout se bloquea (salvo --out).
     if sin_out {
         if let Some(msg) = bloqueo_salida_script(comando, proyecto, area) {
-            return Some(msg);
+            return Some(msg.to_string());
         }
     }
     if let Some(canon) = sentinela_base::guardia::bloqueo_node_envuelto(comando) {
