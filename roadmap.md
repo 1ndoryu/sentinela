@@ -34,11 +34,11 @@
   4. **Contraste de madurez `v1.0`:** actualizar la tabla de umbrales en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md).
 - **Frente de investigación (1 vuelta cada 8 vueltas y en cada hito de contraste):** vuelta `V<N>` de solo docs en `competencia-y-benchmarks` (sin `crates/` ni `sentinela.toml`, sin builds/GPU/Colab, ≤45 min): revisa 1 fuente (Modulator, `ast-grep`, `opengrep`/`semgrep`, `oxlint`/`biome`, `ruff`, `CC Safety Net`, `agent-damage-control`…), actualiza su MD en `Agente/documentacion/investigacion/` (README + 1 MD/fuente ≤18.000 chars) y deriva 0–3 tareas `SG-xxx` con eje, hipótesis medible, coste y reversión; lo descartado queda en el MD. No añade ejes ni comandos nuevos.
 
-**Contexto técnico.** Binario único Rust (`crates/sentinela-{core,alcance,infra,taller,cli}`); `sentinela-core` (0 hardcodeos, `MIT OR Apache-2.0`) y `sentinela-alcance` son la base pura embebida en `glory-harness` (`V28`/`V29`, `vendor/sentinela-core`); `sentinela-taller`/`infra`/`cli` concentran las referencias de taller (capa opcional) sin romper `~/.config/sentinela/config.toml`. Enrutado: `R:` local → 66 caliente → Colab Pro (`colab-1..2` CPU, `colab-gpu` T4) → `freestyle-1` → `instabox-1`. Historial en `Agente/documentacion/auditorias/` y `Agente/completados/`.
+**Contexto técnico.** Binario único Rust (`crates/sentinela-{core,alcance,infra,taller,cli}`); `sentinela-core` (0 hardcodeos, `MIT OR Apache-2.0`) y `sentinela-alcance` son la base pura embebida en `glory-harness` (`V28`/`V29`, `vendor/sentinela-core`); `sentinela-taller`/`infra`/`cli` concentran las referencias de taller (capa opcional) sin romper `~/.config/sentinela/config.toml`. Enrutado: `R:` local → 66 caliente → Colab Pro (`colab-1..6` CPU; GPU opt-in) → `freestyle-1` → `instabox-1`. Historial en `Agente/documentacion/auditorias/` y `Agente/completados/`.
 
 ## Siguiente bloque
 
-- **Después** V103 (SG-203). Próximo: `SG-194` (resto de públicos sin `Agente/`) y `SG-195`..`SG-198`.
+- **Después** V104 (SG-204). Próximo: `SG-194` (resto de públicos sin `Agente/`) y `SG-195`..`SG-198`.
 
 ## Pendientes
 
@@ -50,7 +50,6 @@
 - [ ] `SG-198` — **Lanzamiento `v1.0.0`.** Bump `Cargo.toml` `0.1.0` → `1.0.0`, `sentinela test --completa`, `self-install`, tag `v1.0.0`, release con binarios Linux/Windows, verificar descarga + `--version` = `1.0.0` + `check`, badge release y checklist final (CI verde, sin `Agente/` en públicos, respaldo, regla, comparativa, docs ES/EN); `sentinela close` y `goal.record`. · prioridad: alta · F7.
 - [ ] `SG-199` — **Gate en `finish` (Stop hook) para Claude Code/Codex/OpenCode.** `sentinela hook stop-claude`/`stop-codex`/`stop-opencode`: si hay cambios sin sello vigente o `check --solo-nuevo` falla sobre la revisión actual, rechazar el finish con el motivo y el comando exacto; reutiliza `Huella`/`cache::leer`/`hook verificar`; pruebas y docs. · prioridad: media · post-v1.0.0 · investigación.
 - [ ] `SG-200` — **`archivo-truncado` + `edit-mismatch`/`missing-path` (de Modulator).** Regla estática `archivo-truncado` en `sentinela-core` (JSON inválido; llaves/cadenas/comentarios abiertos en Rust/TS/JS/Python/Go; excluir `.jsx/.tsx/CSS/YAML/TOML`; >256 KiB no) y hook PostToolUse que, si un edit falla, devuelva las líneas numeradas alrededor del objetivo (≤2 KiB) o las cercanas si falta la ruta; pruebas y docs. · prioridad: media · post-v1.0.0 · investigación.
-- [ ] `SG-204` — **`run --colab` cae a cajas (freestyle/instabox) cuando no hay hueco Colab (`~45 min`).** Hoy espera hasta `--espera-s` (300 s) y sale con 75 aunque `freestyle-1`/`instabox-1` estén libres; Google limita la cuenta a 2 sesiones Colab (412 en la 3ª). Plan en `Agente/planes/plan-run-colab-cajas-2026-12-28.md`: intento Colab no bloqueante → cajas por prioridad → espera; `ejecutar_run_en_caja` con `correr_remoto_linea` y `reescribir_rutas_caja` (`/content/target`, `/content/ws`, `/content/cargo`, `/content/rustup`); `--out` y registro como Colab; tests `sg204_*`; docs. · prioridad: alta.
 
 ## Bloqueos
 
