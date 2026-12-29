@@ -104,14 +104,7 @@ fn cerrar(op: &Opciones) -> Result<String> {
         Err(e) => bail!("hay un proceso propio corriendo: {e}"),
     }
 
-    let actual = git(&raiz, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
-    let sueltas = ramas_sueltas(
-        &git(&raiz, &["branch", "--no-merged", &base, "--format=%(refname:short)"]).unwrap_or_default(),
-        actual.trim(),
-    );
-    if !sueltas.is_empty() {
-        bail!("ramas sin integrar en {base}: {}; intégralas o bórralas antes de cerrar", sueltas.join(", "));
-    }
+    comprobar_ramas(&raiz, &base)?;
 
     let diff = git(&raiz, &["diff", "--name-only", &rango]).ok_or(NoSePudo)?;
     let rutas: Vec<String> = diff.lines().filter(|l| !l.trim().is_empty()).map(str::to_owned).collect();
@@ -315,12 +308,28 @@ fn supresiones_nuevas(diff: &str) -> Vec<String> {
         .collect()
 }
 
-/// Ramas que no están integradas en la base, sin contar la actual ni las de respaldo.
-fn ramas_sueltas(salida: &str, actual: &str) -> Vec<String> {
-    salida.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && *l != actual.trim() && !l.starts_with("rescate/"))
-        .map(str::to_owned)
+/// SG-210g: bloquea solo ramas huérfanas (`>= 12 h` sin integrar) y un `HEAD` detached. Una rama
+/// activa de otra sesión (`< 12 h`, p. ej. un worktree `wt-<bucle>`) es WIP ajeno y no frena este
+/// cierre; coincide con `wip::ramas_sin_integrar` y con la regla de `>= 12 h` del protocolo.
+fn comprobar_ramas(raiz: &Path, base: &str) -> Result<()> {
+    let actual = git(raiz, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
+    if actual.trim() == "HEAD" {
+        bail!("HEAD detached: cambia a una rama antes de cerrar");
+    }
+    let ahora = std::time::SystemTime::now();
+    let sueltas = ramas_sueltas_huerfanas(&sentinela_base::salud::wip::ramas_sin_integrar(raiz, base, ahora), actual.trim());
+    if !sueltas.is_empty() {
+        bail!("ramas sin integrar en {base} (>= 12 h): {}; intégralas o bórralas antes de cerrar", sueltas.join(", "));
+    }
+    Ok(())
+}
+
+/// Ramas huérfanas que no están integradas en la base, sin contar la actual ni las de respaldo.
+fn ramas_sueltas_huerfanas(ramas: &[sentinela_base::salud::wip::RamaSinIntegrar], actual: &str) -> Vec<String> {
+    ramas
+        .iter()
+        .filter(|r| r.huerfana() && r.nombre != actual.trim() && !r.nombre.starts_with("rescate/"))
+        .map(|r| r.nombre.clone())
         .collect()
 }
 

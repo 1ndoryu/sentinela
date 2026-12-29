@@ -109,9 +109,17 @@ fn sg129b_supresion_en_codigo_se_reconoce() {
 
 #[test]
 fn una_rama_suelta_se_detecta_salvo_la_actual() {
-    assert_eq!(ramas_sueltas("main\nfeature/x\n", "main"), vec!["feature/x".to_owned()]);
-    assert!(ramas_sueltas("main\n", "main").is_empty());
-    assert!(ramas_sueltas("rescate/algo\n", "main").is_empty());
+    use sentinela_base::salud::wip::{RamaSinIntegrar, UMBRAL_RAMA_SEGUNDOS};
+    let huerfana = |n: &str| RamaSinIntegrar { nombre: n.to_owned(), edad_segundos: UMBRAL_RAMA_SEGUNDOS + 1 };
+    let activa = |n: &str| RamaSinIntegrar { nombre: n.to_owned(), edad_segundos: 60 };
+    assert_eq!(ramas_sueltas_huerfanas(&[huerfana("feature/x")], "main"), vec!["feature/x".to_owned()]);
+    assert!(ramas_sueltas_huerfanas(&[huerfana("main")], "main").is_empty());
+    assert!(ramas_sueltas_huerfanas(&[huerfana("rescate/algo")], "main").is_empty());
+    assert!(ramas_sueltas_huerfanas(&[activa("gh/py-core")], "main").is_empty(), "una rama activa de otra sesion no bloquea");
+    assert_eq!(
+        ramas_sueltas_huerfanas(&[activa("gh/py-core"), huerfana("vieja/x")], "main"),
+        vec!["vieja/x".to_owned()]
+    );
 }
 
 #[test]
