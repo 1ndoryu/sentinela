@@ -65,7 +65,7 @@ fn se_mide_por_carpeta(regla: &str) -> bool {
     sentinela_core::reglas::DE_ARBOL.contains(&regla)
         && matches!(regla,
             "css-var-indefinida" | "css-inline-prohibido" | "css-valor-hardcoded"
-            | "css-clase-huerfana" | "css-token-duplicado" | "import-circular"
+            | "css-clase-huerfana" | "css-token-duplicado" | "css-especificacion-diseno-local" | "import-circular"
             | "ui-primitiva-cruda" | "ui-primitiva-duplicada" | "tauri-seguridad")
 }
 

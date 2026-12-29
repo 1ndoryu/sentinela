@@ -112,6 +112,7 @@ pub const DE_ARBOL: &[&str] = &[
     "css-valor-hardcoded",
     "css-clase-huerfana",
     "css-token-duplicado",
+    "css-especificacion-diseno-local",
     "ui-primitiva-cruda",
     "ui-primitiva-duplicada",
 ];
@@ -134,6 +135,7 @@ pub fn descripcion_de_arbol(nombre: &str) -> &'static str {
         "css-valor-hardcoded" => "Color o tamaño literal donde el proyecto ya tiene tokens",
         "css-clase-huerfana" => "Clase definida en CSS que ningún archivo usa",
         "css-token-duplicado" => "Dos tokens con el mismo valor en el mismo ámbito",
+        "css-especificacion-diseno-local" => "Receta visual local en una clase interactiva que duplica el sistema de diseño",
         "ui-primitiva-cruda" => "Control HTML nativo fuera del componente que lo centraliza",
         "ui-primitiva-duplicada" => "Dos archivos envolviendo la misma primitiva UI",
         _ => "Regla de árbol",
@@ -150,5 +152,6 @@ pub fn css(indice: &css::indice::Indice) -> Vec<crate::hallazgo::Hallazgo> {
     salida.extend(css::valor_hardcoded::hallazgos(indice));
     salida.extend(css::clase_huerfana::hallazgos(indice));
     salida.extend(css::token_duplicado::hallazgos(indice));
+    salida.extend(css::especificacion_diseno_local::hallazgos(indice));
     salida
 }
