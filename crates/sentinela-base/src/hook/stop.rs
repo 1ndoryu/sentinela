@@ -100,8 +100,9 @@ pub fn motivo(raiz: &Path) -> Option<String> {
 }
 
 /// SG-210d: invariantes de protocolo en disco (sin red): `roadmap.md` (tope, secciones y `- [x]`),
-/// topes de la bitácora y los planes activos, plan terminado sin archivar, `bucle-hito`,
-/// `bucle-monocultivo` y `git-sin-push` (`ahead >= 5`).
+/// topes de la bitácora y los planes activos, plan terminado sin archivar, `bucle-hito` y
+/// `git-sin-push` (`ahead >= 5`). SG-214: `bucle-monocultivo` es un recordatorio informativo y no
+/// frena el finish.
 ///
 /// [por que no bloquea un repo sin roadmap.md] Faltar ya lo reporta `problemas`; el finish no debe
 /// frenar a un proyecto que nunca lo tuvo, solo la invariante rota de un documento vivo.
@@ -111,7 +112,6 @@ fn invariantes_protocolo(raiz: &Path) -> Option<String> {
     hallazgos.extend(crate::salud::problemas::revisar_docs_protocolo(raiz));
     hallazgos.extend(crate::salud::planes::revisar_planes(raiz).into_iter().filter(|(_, d)| d.starts_with("plan terminado")));
     hallazgos.extend(crate::salud::bucle::revisar_bucle_hito(raiz));
-    hallazgos.extend(crate::salud::bucle::revisar_bucle_monocultivo(raiz));
     hallazgos.extend(crate::salud::sync::revisar_sync_remoto(raiz).into_iter().filter(|(c, _)| c == "git-sin-push"));
     if hallazgos.is_empty() {
         return None;
@@ -346,6 +346,7 @@ mod pruebas {
         commit(&base, "base");
         let texto = motivo(&base).unwrap_or_default();
         assert!(texto.contains("[bucle-hito]"), "{texto}");
+        assert!(!texto.contains("[bucle-monocultivo]"), "SG-214: el monocultivo es solo recordatorio: {texto}");
         assert!(texto.contains("[planes]") && texto.contains("plan terminado sin archivar"), "{texto}");
         let _ = std::fs::remove_dir_all(&base);
     }

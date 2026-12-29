@@ -36,14 +36,15 @@ fn sg210a_documentos_vivos_bloquean_aunque_esten_ignorados() {
 }
 
 #[test]
-fn sg210b_bucle_bloquea_siempre_el_cierre() {
+fn sg210b_bucle_hito_y_pendientes_bloquean_el_cierre() {
     let asuntos = vec![
         ("bucle-hito".to_owned(), "8 vueltas sin Hito de Contraste (tope 8) en Agente/documentacion/bucle-x.md: ejecuta el hito antes de abrir otra vuelta".to_owned()),
-        ("bucle-monocultivo".to_owned(), "3 vueltas seguidas en el eje `guardia-y-anti-slop` (máx. 2): cambia de eje en la próxima vuelta (Agente/documentacion/bucle-x.md)".to_owned()),
+        ("bucle-monocultivo".to_owned(), "recordatorio: 3 vueltas seguidas en el eje `guardia-y-anti-slop` (recomendado máx. 2): si puedes, cambia de eje; si repetir es lo correcto, anota `monocultivo-ok: <razón>` en la fila y sigue — el bucle se adapta a la necesidad (Agente/documentacion/bucle-x.md)".to_owned()),
         ("bucle-pendientes".to_owned(), "SG-210 sin citar en las últimas 3 vueltas cerradas de Agente/documentacion/bucle-x.md; cita o cierra uno en la próxima vuelta".to_owned()),
     ];
     let bloquean = asuntos_que_bloquean(&asuntos, &["src/main.rs".to_owned()]);
-    assert_eq!(bloquean.len(), 3, "{bloquean:?}");
+    let categorias: Vec<&str> = bloquean.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(categorias, vec!["bucle-hito", "bucle-pendientes"], "SG-214: el monocultivo es recordatorio y no bloquea: {bloquean:?}");
 }
 
 #[test]

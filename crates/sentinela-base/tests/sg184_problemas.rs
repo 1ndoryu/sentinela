@@ -150,3 +150,11 @@ fn sg210c_aviso_estado_repo_resume_wip_y_ahead() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&remoto);
 }
+
+#[test]
+fn sg214_monocultivo_es_informativo_en_problemas() {
+    use sentinela_base::salud::problemas::es_informativo;
+    assert!(es_informativo("bucle-monocultivo"), "SG-214: recordatorio, no bloqueo");
+    assert!(es_informativo("git-push-aviso") && es_informativo("git-sin-remoto"));
+    assert!(!es_informativo("bucle-hito") && !es_informativo("bucle-pendientes") && !es_informativo("git-sin-push"));
+}

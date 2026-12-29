@@ -75,6 +75,12 @@ pub struct ProyectoHuerfano {
     pub hallazgos: Vec<HallazgoHuerfano>,
 }
 
+/// SG-127/SG-180/SG-210c/SG-214: categorías que se listan en `problemas` como informativas (no
+/// bloquean): Cargo.lock, docs/roadmap sucios, avisos de push y el recordatorio `bucle-monocultivo`.
+pub fn es_informativo(categoria: &str) -> bool {
+    matches!(categoria, "cargo-lock" | "git-docs" | "git-push-aviso" | "git-sin-remoto" | "bucle-monocultivo")
+}
+
 /// `sentinela problemas [--proyecto <id>] [--json] [--todos]`: `0` limpio, `1` problemas, `2` no se pudo mirar.
 pub fn problemas(proyecto: Option<&str>, json: bool, area: Option<&str>, todos: bool) -> i32 {
     if todos {
@@ -92,8 +98,6 @@ pub fn problemas(proyecto: Option<&str>, json: bool, area: Option<&str>, todos: 
         }
     };
     let asuntos = revisar(&raiz);
-    // SG-127/SG-180/SG-210c: Cargo.lock, docs/roadmap sucios y avisos de push se listan como informativos: no bloquean.
-    let es_informativo = |c: &str| c == "cargo-lock" || c == "git-docs" || c == "git-push-aviso" || c == "git-sin-remoto";
     let bloqueantes: Vec<&(String, String)> = asuntos.iter().filter(|(c, _)| !es_informativo(c)).collect();
     let informativos: Vec<&(String, String)> = asuntos.iter().filter(|(c, _)| es_informativo(c)).collect();
     if json {

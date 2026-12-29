@@ -1,4 +1,4 @@
-//! SG-179/SG-210b: avisos mecánicos del bucle (`bucle-pendientes`, `bucle-hito`, `bucle-monocultivo`).
+//! SG-179/SG-210b/SG-214: avisos mecánicos del bucle (`bucle-pendientes`, `bucle-hito`, `bucle-monocultivo`).
 
 use std::path::{Path, PathBuf};
 
@@ -42,29 +42,34 @@ pub fn revisar_bucle_hito(raiz: &Path) -> Vec<(String, String)> {
     ))]
 }
 
-/// SG-210b: monocultivo de ejes (`>= 3` vueltas seguidas o `>= 5` de las últimas 8).
-/// La ventana se corta en el último Hito de Contraste o fila de Preparación: son la ruptura que
-/// el propio bucle programa cada 8 vueltas, no un eje más.
+/// SG-210b/SG-214: recordatorio de monocultivo de ejes (`>= 3` vueltas seguidas o `>= 5` de las
+/// últimas 8). La ventana se corta en el último Hito de Contraste o fila de Preparación: son la
+/// ruptura que el propio bucle programa cada 8 vueltas, no un eje más.
+///
+/// [por que es solo recordatorio] Lo pidió Wan (2026-12-29): no siempre se puede ser cuadrado y
+/// el bucle debe adaptarse a la necesidad. La categoría es informativa (no bloquea `close`,
+/// `problemas` ni `hook stop-*`) y se salta anotando `monocultivo-ok: <razón>` en la fila.
 pub fn revisar_bucle_monocultivo(raiz: &Path) -> Vec<(String, String)> {
     let Some(bitacora) = bitacora_de(raiz) else { return Vec::new(); };
     let Ok(texto) = std::fs::read_to_string(&bitacora) else { return Vec::new(); };
     let filas = filas_cerradas(&texto);
     let ventana = ventana_de_ejes(&filas);
     let Some(ultima) = ventana.last() else { return Vec::new(); };
+    if ultima.linea.to_lowercase().contains("monocultivo-ok") { return Vec::new(); }
     let eje = ultima.eje.as_str();
     let rel = relativa(raiz, &bitacora);
     let mut salida = Vec::new();
     let seguidas = ventana.iter().rev().take_while(|f| f.eje == eje).count();
     if seguidas > SEGUIDAS_MAX {
         salida.push(("bucle-monocultivo".into(), format!(
-            "{} vueltas seguidas en el eje `{eje}` (máx. {}): cambia de eje en la próxima vuelta ({rel})",
+            "recordatorio: {} vueltas seguidas en el eje `{eje}` (recomendado máx. {}): si puedes, cambia de eje; si repetir es lo correcto, anota `monocultivo-ok: <razón>` en la fila y sigue — el bucle se adapta a la necesidad ({rel})",
             seguidas, SEGUIDAS_MAX
         )));
     }
     let cuenta = ventana.iter().filter(|f| f.eje == eje).count();
     if cuenta > VENTANA_MAX {
         salida.push(("bucle-monocultivo".into(), format!(
-            "el eje `{eje}` ocupa {} de las últimas {} vueltas (máx. {VENTANA_MAX}/{VENTANA}): cambia de eje ({rel})",
+            "recordatorio: el eje `{eje}` ocupa {} de las últimas {} vueltas (recomendado máx. {VENTANA_MAX}/{VENTANA}): si puedes, cambia de eje; si repetir es lo correcto, anota `monocultivo-ok: <razón>` en la fila y sigue — el bucle se adapta a la necesidad ({rel})",
             cuenta, ventana.len()
         )));
     }
@@ -452,6 +457,23 @@ mod pruebas {
         escribir(&raiz, "Agente/documentacion/bucle-x-2026-01-01.md", &bitacora_focos(&[("V1", "guardia-y-anti-slop: a"), ("V2", "taller-y-rendimiento: b")]))?;
         assert!(revisar_bucle_hito(&raiz).is_empty(), "lee la bitácora activa, no el histórico: {:?}", revisar_bucle_hito(&raiz));
         assert!(revisar_bucle_monocultivo(&raiz).is_empty(), "{:?}", revisar_bucle_monocultivo(&raiz));
+        let _ = std::fs::remove_dir_all(&raiz);
+        Ok(())
+    }
+
+    /// SG-214: el recordatorio de monocultivo se salta si la fila anota `monocultivo-ok: <razón>`.
+    #[test]
+    fn sg214_monocultivo_ok_en_la_fila_lo_salta() -> Result<(), String> {
+        let raiz = caja("monocultivo-ok");
+        let dos = [("V1", "guardia-y-anti-slop: a"), ("V2", "guardia-y-anti-slop: b")];
+        let tres = [dos.as_slice(), &[("V3", "guardia-y-anti-slop: c")]].concat();
+        escribir(&raiz, "Agente/documentacion/bucle-x-2026-01-01.md", &bitacora_focos(&tres))?;
+        let avisos = revisar_bucle_monocultivo(&raiz);
+        assert_eq!(avisos.len(), 1, "{avisos:?}");
+        assert!(avisos[0].1.contains("recordatorio") && avisos[0].1.contains("monocultivo-ok"), "{}", avisos[0].1);
+        let con_marca = [dos.as_slice(), &[("V3", "guardia-y-anti-slop: c · monocultivo-ok: urge cerrar la fase")]].concat();
+        escribir(&raiz, "Agente/documentacion/bucle-x-2026-01-01.md", &bitacora_focos(&con_marca))?;
+        assert!(revisar_bucle_monocultivo(&raiz).is_empty(), "con monocultivo-ok en la fila se salta: {:?}", revisar_bucle_monocultivo(&raiz));
         let _ = std::fs::remove_dir_all(&raiz);
         Ok(())
     }

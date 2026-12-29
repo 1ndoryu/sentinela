@@ -222,12 +222,13 @@ fn resolver_nivel_cierre(raiz: &Path, proyecto: &str, rutas: &[String], rango: &
 /// protocolo se evalúan siempre en disco (aunque `Agente/` y `roadmap.md` estén ignorados y no
 /// salgan en el diff); el resto solo si su archivo está en el diff. De la categoría git solo entran
 /// los worktrees huérfanos `>= 12 h`: sucio y ramas ya pararon arriba; `git-sin-push` bloquea siempre.
+/// SG-214: `bucle-monocultivo` es un recordatorio informativo y no bloquea el cierre.
 fn asuntos_que_bloquean(asuntos: &[(String, String)], rutas: &[String]) -> Vec<(String, String)> {
     asuntos.iter().filter(|(categoria, detalle)| match categoria.as_str() {
         "roadmap" => detalle.contains("falta roadmap") || detalle.contains("caracteres (tope") || detalle.contains("tarea cerrada") || rutas.iter().any(|r| r == "roadmap.md"),
         "planes" => detalle.contains("plan terminado sin archivar:") || detalle.contains("plan sin checklist:") || rutas.iter().any(|r| !r.is_empty() && detalle.contains(r.as_str())),
         "md-largo" => es_doc_protocolo(detalle) || rutas.iter().any(|r| !r.is_empty() && detalle.contains(r.as_str())),
-        "bucle-hito" | "bucle-monocultivo" | "bucle-pendientes" | "git-sin-push" => true,
+        "bucle-hito" | "bucle-pendientes" | "git-sin-push" => true,
         "git" => detalle.starts_with("worktrees huérfanos"),
         "carpeta-agente" => rutas.iter().any(|r| r == "Agente" || r.starts_with("Agente/") || r == "roadmap.md"),
         "excepciones" => rutas.iter().any(|r| r == "sentinela.toml"),
