@@ -453,17 +453,21 @@ impl Indice {
         let Some(supresion) = SUPRESION.as_ref() else { return };
         for (i, linea) in texto.split('\n').enumerate() {
             let ln = i + 1;
-            if let Some(archivo) = SUPRESION_ARCHIVO.as_ref() {
-                for c in archivo.captures_iter(linea) {
-                    if let Some(regla) = c.get(1) {
-                        self.suprimidas_archivo.insert(format!("{ruta}:{}", regla.as_str()));
-                    }
-                }
-            }
+            self.anotar_supresion_archivo(ruta, linea);
             for c in supresion.captures_iter(linea) {
                 let Some(regla) = c.get(1).or_else(|| c.get(2)) else { continue };
                 // `apoyo::suprimida` mira la línea y la anterior: se anotan ambas.
                 self.suprimidas.entry(format!("{ruta}:{}", regla.as_str())).or_default().extend([ln, ln + 1]);
+            }
+        }
+    }
+
+    /// Anota las supresiones de archivo (`sentinela-disable-file`) que aparezcan en una línea.
+    fn anotar_supresion_archivo(&mut self, ruta: &str, linea: &str) {
+        let Some(archivo) = SUPRESION_ARCHIVO.as_ref() else { return };
+        for c in archivo.captures_iter(linea) {
+            if let Some(regla) = c.get(1) {
+                self.suprimidas_archivo.insert(format!("{ruta}:{}", regla.as_str()));
             }
         }
     }
