@@ -38,13 +38,12 @@
 
 ## Siguiente bloque
 
-- **Después** V111 (comparativa donde gana `sentinela` en los README). Próximo: `SG-198` (lanzamiento `v1.0.0`).
+- **Después** V112 (SG-205: regla `css-especificacion-diseno-local` instalada). Próximo: `SG-198` (lanzamiento `v1.0.0`).
 
 ## Pendientes
 
 - [ ] `SG-198` — **Lanzamiento `v1.0.0`.** Bump `Cargo.toml` `0.1.0` → `1.0.0`, `sentinela test --completa`, `self-install`, tag `v1.0.0`, release con binarios Linux/Windows, verificar descarga + `--version` = `1.0.0` + `check`, badge release y checklist final (CI verde, sin `Agente/` en públicos, respaldo, regla, comparativa, docs ES/EN); `sentinela close` y `goal.record`. · prioridad: alta · F7.
 - [ ] `SG-199` — **Gate en `finish` (Stop hook) para Claude Code/Codex/OpenCode.** `sentinela hook stop-claude`/`stop-codex`/`stop-opencode`: si hay cambios sin sello vigente o `check --solo-nuevo` falla sobre la revisión actual, rechazar el finish con el motivo y el comando exacto; reutiliza `Huella`/`cache::leer`/`hook verificar`; pruebas y docs. · prioridad: media · post-v1.0.0 · investigación.
-- [ ] `SG-203` — **Regla `css-especificacion-diseno-local` en `sentinela-core`.** Recuperar de Sentinel la detección de recetas visuales locales en clases interactivas (clases de rol menú/opción/item/panel/lista/dropdown/trigger, etc. con `cursor: pointer` y ≥2 propiedades de diseño), ignorando archivos receta canónicos y respetando `sentinel-disable-file`/`sentinela-ok`; fixtures malo/bueno, sugerencia, descripción de árbol y verificación de que detecta el CSS local de lowAn sin ruido en WANDORI-OS. · prioridad: alta · urgencia: normal.
 - [ ] `SG-200` — **`archivo-truncado` + `edit-mismatch`/`missing-path` (de Modulator).** Regla estática `archivo-truncado` en `sentinela-core` (JSON inválido; llaves/cadenas/comentarios abiertos en Rust/TS/JS/Python/Go; excluir `.jsx/.tsx/CSS/YAML/TOML`; >256 KiB no) y hook PostToolUse que, si un edit falla, devuelva las líneas numeradas alrededor del objetivo (≤2 KiB) o las cercanas si falta la ruta; pruebas y docs. · prioridad: media · post-v1.0.0 · investigación.
 
 ## Bloqueos
