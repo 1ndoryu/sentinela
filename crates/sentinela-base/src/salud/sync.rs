@@ -38,8 +38,10 @@ pub fn revisar_sync_remoto(raiz: &Path) -> Vec<(String, String)> {
 }
 
 /// Una línea informativa para `check` si el repo tiene WIP de código `>= 2 h`, worktree huérfano
-/// `>= 12 h` o `ahead >= 5`. No cambia el código de salida de `check`.
+/// `>= 12 h` o `ahead >= 5`. No cambia el código de salida de `check`. Fuera de un repo Git (sin
+/// `.git` en `raiz` ni en sus ancestros) devuelve `None` sin lanzar `git` (SG-218).
 pub fn aviso_estado_repo(raiz: &Path) -> Option<String> {
+    if !en_repo_git(raiz) { return None; }
     let mut partes: Vec<String> = Vec::new();
     if let Some(sucio) = git(raiz, &["status", "--porcelain"]) {
         let (_docs, codigo) = wip::separar(&sucio);
@@ -57,6 +59,12 @@ pub fn aviso_estado_repo(raiz: &Path) -> Option<String> {
         partes.push(format!("{ahead} commits sin push (ahead {ahead})"));
     }
     (!partes.is_empty()).then(|| format!("aviso: {}", partes.join("; ")))
+}
+
+/// ¿`raiz` está dentro de un repo Git? Mira `.git` en `raiz` y sus ancestros sin lanzar `git`.
+pub fn en_repo_git(raiz: &Path) -> bool {
+    let base = raiz.canonicalize().unwrap_or_else(|_| raiz.to_path_buf());
+    base.ancestors().any(|a| a.join(".git").exists())
 }
 
 fn commits_ahead(raiz: &Path) -> Option<usize> {

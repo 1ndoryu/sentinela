@@ -205,8 +205,10 @@ fn dentro_de(base: &std::path::Path, raiz: &std::path::Path) -> bool {
     raiz.starts_with(base)
 }
 
-/// Raíz del repositorio desde cualquier subcarpeta; si no hay git, la carpeta tal cual.
+/// Raíz del repositorio desde cualquier subcarpeta; `None` si no hay `.git` en `desde` ni en sus
+/// ancestros (SG-218: sin lanzar `git` fuera de un repo).
 pub(crate) fn raiz_git(desde: &std::path::Path) -> Option<PathBuf> {
+    if !sentinela_base::salud::sync::en_repo_git(desde) { return None; }
     let salida = std::process::Command::new("git")
         .arg("-C").arg(desde).args(["rev-parse", "--show-toplevel"])
         .output().ok()?;

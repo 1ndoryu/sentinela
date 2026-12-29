@@ -158,3 +158,26 @@ fn sg214_monocultivo_es_informativo_en_problemas() {
     assert!(es_informativo("git-push-aviso") && es_informativo("git-sin-remoto"));
     assert!(!es_informativo("bucle-hito") && !es_informativo("bucle-pendientes") && !es_informativo("git-sin-push"));
 }
+
+#[test]
+fn sg218_aviso_estado_repo_fuera_de_repo_no_lanza_git() {
+    use sentinela_base::salud::sync::en_repo_git;
+    let dir = std::env::temp_dir().join(format!("sentinela-sg218-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    if std::fs::create_dir_all(&dir).is_err() { return; }
+    if en_repo_git(&dir) { let _ = std::fs::remove_dir_all(&dir); return; }
+    let sucio = dir.join("sucio.rs");
+    if std::fs::write(&sucio, "fn x() {}").is_err() || !fijar_edad(&sucio, 3 * 3600) {
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    assert!(aviso_estado_repo(&dir).is_none(), "sin .git no hay aviso ni se lanza git");
+    let Some(repo_dir) = repo("sg218") else { let _ = std::fs::remove_dir_all(&dir); return; };
+    assert!(en_repo_git(&repo_dir), "un repo con .git si esta dentro de git");
+    let sub = repo_dir.join("src");
+    if std::fs::create_dir_all(&sub).is_ok() {
+        assert!(en_repo_git(&sub), "una subcarpeta hereda el .git del ancestro");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&repo_dir);
+}
