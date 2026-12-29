@@ -5,7 +5,7 @@ const DIAGNOSTICO: &[&str] = &["carpeta-agente", "md-largo"];
 
 fn descripcion_diagnostico(nombre: &str) -> &'static str {
     match nombre {
-        "carpeta-agente" => "Carpeta `Agente/` rastreada en git (documentación local que no se publica)",
+        "carpeta-agente" => "Carpeta `Agente/` o `roadmap.md` rastreados en git (documentación local que no se publica)",
         "md-largo" => "Documento `.md` por encima del tope de caracteres",
         _ => "Regla de diagnóstico del protocolo",
     }

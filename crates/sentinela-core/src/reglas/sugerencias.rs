@@ -79,7 +79,7 @@ pub fn de(regla: &str) -> &'static str {
         "fan-out-excesivo" => "Divide el archivo por responsabilidad y deja el orquestador con pocas dependencias.",
         "cast-doble-inseguro" => "Valida el valor (`zod`, `serde`) en vez de `as unknown as`.",
         "higiene-cargo" => "Fija versiones acotadas, revisa dependencias git y `path`, y deja los perfiles de compilacion en el workspace.",
-        "carpeta-agente" => "Saca `Agente/` del repo (`git rm -r --cached Agente`), déjalo local e ignorado; si el repo es privado, registra una excepción motivada.",
+        "carpeta-agente" => "Saca `Agente/` y `roadmap.md` del repo (`git rm -r --cached Agente roadmap.md`), déjalos locales e ignorados; si el repo es privado, registra una excepción motivada.",
         "md-largo" => "Compacta eliminando redundancias sin quitar lo importante o registra una supresión motivada.",
         _ => "Corrige lo que señala la regla; si es un falso positivo, añade `sentinela-ok(<regla>): <motivo>`.",
     }

@@ -218,17 +218,26 @@ fn resolver_nivel_cierre(raiz: &Path, proyecto: &str, rutas: &[String], rango: &
     if reciente != Nivel::Docs { reciente } else { nivel }
 }
 
-/// Asuntos de problemas que bloquean este cierre: solo si su archivo está en el diff
-/// (decisión 2026-12-21). La categoría git no entra: sucio y ramas ya pararon arriba.
+/// Asuntos de problemas que bloquean este cierre (SG-13/SG-210a): los documentos vivos del
+/// protocolo se evalúan siempre en disco (aunque `Agente/` y `roadmap.md` estén ignorados y no
+/// salgan en el diff); el resto solo si su archivo está en el diff. La categoría git no entra:
+/// sucio y ramas ya pararon arriba.
 fn asuntos_que_bloquean(asuntos: &[(String, String)], rutas: &[String]) -> Vec<(String, String)> {
     asuntos.iter().filter(|(categoria, detalle)| match categoria.as_str() {
-        "roadmap" => detalle.contains("falta roadmap") || rutas.iter().any(|r| r == "roadmap.md"),
-        "planes" | "md-largo" => rutas.iter().any(|r| !r.is_empty() && detalle.contains(r.as_str())),
-        "carpeta-agente" => rutas.iter().any(|r| r == "Agente" || r.starts_with("Agente/")),
+        "roadmap" => detalle.contains("falta roadmap") || detalle.contains("caracteres (tope") || detalle.contains("tarea cerrada") || rutas.iter().any(|r| r == "roadmap.md"),
+        "planes" => detalle.contains("plan terminado sin archivar:") || detalle.contains("plan sin checklist:") || rutas.iter().any(|r| !r.is_empty() && detalle.contains(r.as_str())),
+        "md-largo" => es_doc_protocolo(detalle) || rutas.iter().any(|r| !r.is_empty() && detalle.contains(r.as_str())),
+        "carpeta-agente" => rutas.iter().any(|r| r == "Agente" || r.starts_with("Agente/") || r == "roadmap.md"),
         "excepciones" => rutas.iter().any(|r| r == "sentinela.toml"),
         "rust" => rutas.iter().any(|r| r.starts_with("target/")),
         _ => false,
     }).cloned().collect()
+}
+
+/// ¿El detalle de `md-largo` es de un documento vivo del protocolo (bitácora o plan activo)?
+fn es_doc_protocolo(detalle: &str) -> bool {
+    let ruta = detalle.split(':').next().unwrap_or("").trim();
+    !ruta.contains("/completados/") && (ruta.starts_with("Agente/documentacion/bucle-") || ruta.starts_with("Agente/planes/"))
 }
 
 /// Archivos `.sentinelaignore` tocados y sus reglas añadidas; sin tocar ninguno, vacío.
@@ -396,8 +405,8 @@ mod pruebas {
     #[test]
     fn solo_bloquea_lo_tocado() {
         let asuntos = vec![
-            ("roadmap".to_owned(), "14001 caracteres (tope 14000)".to_owned()),
-            ("planes".to_owned(), "plan sin checklist: Agente/planes/plan-x.md".to_owned()),
+            ("roadmap".to_owned(), "sección fuera del protocolo: «Historial»".to_owned()),
+            ("planes".to_owned(), "plan sin actualizar hace 9 días: Agente/planes/plan-x.md (revisar)".to_owned()),
             ("md-largo".to_owned(), "doc.md: 18001 caracteres (tope 18000)".to_owned()),
             ("git".to_owned(), "3 archivos sin commitear".to_owned()),
         ];
@@ -410,11 +419,31 @@ mod pruebas {
     }
 
     #[test]
+    fn sg210a_documentos_vivos_bloquean_aunque_esten_ignorados() {
+        let asuntos = vec![
+            ("roadmap".to_owned(), "14001 caracteres (tope 14000); compacta".to_owned()),
+            ("roadmap".to_owned(), "tarea cerrada `[x]` dejada en roadmap.md: muévela a Agente/completados/".to_owned()),
+            ("planes".to_owned(), "plan terminado sin archivar: Agente/planes/plan-x.md (muévelo a Agente/planes/completados/)".to_owned()),
+            ("planes".to_owned(), "plan sin checklist: Agente/planes/plan-y.md".to_owned()),
+            ("md-largo".to_owned(), "Agente/documentacion/bucle-x-2026-12-25.md: 18001 caracteres (tope 18000); compacta".to_owned()),
+            ("md-largo".to_owned(), "Agente/planes/plan-z.md: 19000 caracteres (tope 18000); compacta".to_owned()),
+            ("md-largo".to_owned(), "Agente/documentacion/auditorias/vieja.md: 50000 caracteres (tope 18000); compacta".to_owned()),
+            ("md-largo".to_owned(), "Agente/planes/completados/plan-viejo.md: 50000 caracteres (tope 18000); compacta".to_owned()),
+        ];
+        let bloquean = asuntos_que_bloquean(&asuntos, &["src/main.rs".to_owned()]);
+        assert_eq!(bloquean.len(), 6, "{bloquean:?}");
+        assert!(bloquean.iter().all(|(_, d)| !d.contains("vieja.md") && !d.contains("plan-viejo.md")), "{bloquean:?}");
+        let con_auditoria = asuntos_que_bloquean(&asuntos, &["Agente/documentacion/auditorias/vieja.md".to_owned()]);
+        assert!(con_auditoria.iter().any(|(_, d)| d.contains("vieja.md")), "la auditoría solo bloquea si se toca: {con_auditoria:?}");
+    }
+
+    #[test]
     fn sg193_carpeta_agente_bloquea_solo_si_el_diff_la_toca() {
         let asuntos = vec![("carpeta-agente".to_owned(), "Agente/: 3 archivos rastreados; saca `Agente/` del repo".to_owned())];
         assert!(asuntos_que_bloquean(&asuntos, &["src/main.rs".to_owned()]).is_empty());
         assert_eq!(asuntos_que_bloquean(&asuntos, &["Agente/x.md".to_owned()]).len(), 1);
         assert_eq!(asuntos_que_bloquean(&asuntos, &["Agente".to_owned()]).len(), 1);
+        assert_eq!(asuntos_que_bloquean(&asuntos, &["roadmap.md".to_owned()]).len(), 1);
     }
 
     #[test]

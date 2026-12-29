@@ -311,6 +311,7 @@ pub fn revisar(raiz: &Path) -> Vec<(String, String)> {
     salida.extend(revisar_planes(raiz));
     salida.extend(crate::salud::bucle::revisar_bucle_pendientes(raiz));
     salida.extend(revisar_docs(raiz));
+    salida.extend(revisar_docs_protocolo(raiz));
     salida.extend(revisar_carpeta_agente(raiz));
     salida.extend(revisar_git_huerfanos(raiz, SystemTime::now(), false));
     for aviso in sentinela_core::excepciones::Excepciones::cargar(raiz).avisos {
@@ -333,28 +334,57 @@ pub fn revisar_docs(raiz: &Path) -> Vec<(String, String)> {
     for ruta in archivos {
         let rel = ruta.strip_prefix(raiz).unwrap_or(&ruta).to_string_lossy().replace('\\', "/");
         if rel == "roadmap.md" { continue; }
-        let Ok(texto) = std::fs::read_to_string(&ruta) else { continue; };
-        let caracteres = texto.chars().count();
-        if caracteres > MD_MAX_CARACTERES {
-            let hallazgo = sentinela_core::hallazgo::Hallazgo::nuevo("md-largo", &rel, 1, "");
-            if !excepciones.cubre(&hallazgo) {
-                salida.push(("md-largo".into(), format!("{rel}: {caracteres} caracteres (tope {MD_MAX_CARACTERES}); compacta eliminando redundancias sin quitar lo importante o registra una supresión motivada")));
-            }
-        }
+        if let Some(h) = md_largo(raiz, &ruta, &excepciones) { salida.push(h); }
     }
     salida
 }
 
-/// SG-193: `Agente/` rastreado en git es documentación local del protocolo que no se publica.
-/// Solo dispara con archivos rastreados: ignorado localmente no está en `ls-files`.
-pub fn revisar_carpeta_agente(raiz: &Path) -> Vec<(String, String)> {
-    let Ok(salida) = git(raiz, &["ls-files", "Agente"]) else { return Vec::new() };
-    let n = salida.lines().filter(|l| !l.trim().is_empty()).count();
-    if n == 0 { return Vec::new(); }
+/// `md-largo` de un archivo: `None` si cabe, está exento o no se puede leer.
+fn md_largo(raiz: &Path, ruta: &Path, excepciones: &sentinela_core::excepciones::Excepciones) -> Option<(String, String)> {
+    let rel = ruta.strip_prefix(raiz).unwrap_or(ruta).to_string_lossy().replace('\\', "/");
+    let texto = std::fs::read_to_string(ruta).ok()?;
+    let caracteres = texto.chars().count();
+    if caracteres <= MD_MAX_CARACTERES { return None; }
+    let hallazgo = sentinela_core::hallazgo::Hallazgo::nuevo("md-largo", &rel, 1, "");
+    if excepciones.cubre(&hallazgo) { return None; }
+    Some(("md-largo".into(), format!("{rel}: {caracteres} caracteres (tope {MD_MAX_CARACTERES}); compacta eliminando redundancias sin quitar lo importante o registra una supresión motivada")))
+}
+
+/// SG-210a: documentos vivos del protocolo que `recoger_md` no ve (`Agente/` ignorado): la
+/// bitácora y los planes activos se miden siempre en disco, sin escanear auditorías viejas.
+pub fn revisar_docs_protocolo(raiz: &Path) -> Vec<(String, String)> {
     let excepciones = sentinela_core::excepciones::Excepciones::cargar(raiz);
-    let hallazgo = sentinela_core::hallazgo::Hallazgo::nuevo("carpeta-agente", "Agente/", 1, "");
-    if excepciones.cubre(&hallazgo) { return Vec::new(); }
-    vec![("carpeta-agente".into(), format!("Agente/: {n} archivos rastreados; saca `Agente/` del repo (`git rm -r --cached Agente`) y déjalo local e ignorado, o registra una excepción motivada si el repo es privado"))]
+    let mut archivos = Vec::new();
+    for (dir, prefijo) in [(raiz.join("Agente").join("documentacion"), "bucle-"), (raiz.join("Agente").join("planes"), "")] {
+        let Ok(entradas) = std::fs::read_dir(dir) else { continue };
+        for e in entradas.flatten() {
+            let p = e.path();
+            let nombre = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if p.is_file() && nombre.ends_with(".md") && nombre.starts_with(prefijo) { archivos.push(p); }
+        }
+    }
+    archivos.sort();
+    archivos.iter().filter_map(|r| md_largo(raiz, r, &excepciones)).collect()
+}
+
+/// SG-193/SG-210a: `Agente/` y `roadmap.md` rastreados en git son documentación local del
+/// protocolo que no se publica. Solo dispara con archivos rastreados: ignorado no está en `ls-files`.
+pub fn revisar_carpeta_agente(raiz: &Path) -> Vec<(String, String)> {
+    let Ok(salida) = git(raiz, &["ls-files", "Agente", "roadmap.md"]) else { return Vec::new() };
+    let excepciones = sentinela_core::excepciones::Excepciones::cargar(raiz);
+    let (mut agente, mut roadmap) = (0usize, false);
+    for linea in salida.lines() {
+        let l = linea.trim();
+        if l == "roadmap.md" { roadmap = true; } else if l == "Agente" || l.starts_with("Agente/") { agente += 1; }
+    }
+    let mut salida = Vec::new();
+    if agente > 0 && !excepciones.cubre(&sentinela_core::hallazgo::Hallazgo::nuevo("carpeta-agente", "Agente/", 1, "")) {
+        salida.push(("carpeta-agente".into(), format!("Agente/: {agente} archivos rastreados; saca `Agente/` del repo (`git rm -r --cached Agente`) y déjalo local e ignorado, o registra una excepción motivada si el repo es privado")));
+    }
+    if roadmap && !excepciones.cubre(&sentinela_core::hallazgo::Hallazgo::nuevo("carpeta-agente", "roadmap.md", 1, "")) {
+        salida.push(("carpeta-agente".into(), "roadmap.md: rastreado en el repo; sácalo (`git rm --cached roadmap.md`), déjalo local e ignorado, o registra una excepción motivada si el repo es privado".into()));
+    }
+    salida
 }
 
 fn recoger_md(dir: &Path, nivel: u32, salida: &mut Vec<PathBuf>) {

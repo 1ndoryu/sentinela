@@ -16,16 +16,26 @@ pub fn revisar_roadmap(raiz: &Path) -> Vec<(String, String)> {
     let mut salida = Vec::new();
     let caracteres = texto.chars().count();
     if caracteres > ROADMAP_MAX_CARACTERES { salida.push(("roadmap".into(), format!("{caracteres} caracteres (tope {ROADMAP_MAX_CARACTERES}); compacta eliminando redundancias sin quitar lo importante"))); }
+    let mut seccion = String::new();
     for linea in texto.lines() {
         if let Some(titulo) = linea.strip_prefix("## ") {
-            if !SECCIONES.contains(&titulo.trim()) {
-                salida.push(("roadmap".into(), format!("sección fuera del protocolo: «{}»", titulo.trim())));
+            seccion = titulo.trim().to_owned();
+            if !SECCIONES.contains(&seccion.as_str()) {
+                salida.push(("roadmap".into(), format!("sección fuera del protocolo: «{seccion}»")));
             }
         } else if linea.starts_with("- [ ]") && !pendiente_valida(linea) {
             salida.push(("roadmap".into(), format!("pendiente sin formato: {}", linea.trim())));
+        } else if matches!(seccion.as_str(), "Pendientes" | "Siguiente bloque") && tarea_cerrada(linea) {
+            salida.push(("roadmap".into(), "tarea cerrada `[x]` dejada en roadmap.md: muévela a Agente/completados/".into()));
         }
     }
     salida
+}
+
+/// SG-210a: `- [x]`/`- [X]` al inicio de la línea: una tarea cerrada que debe salir del roadmap.
+fn tarea_cerrada(linea: &str) -> bool {
+    let t = linea.trim_start();
+    t.starts_with("- [x]") || t.starts_with("- [X]")
 }
 
 /// `` - [ ] `ID` — **Título.** `` es la única forma que ve el tablero.

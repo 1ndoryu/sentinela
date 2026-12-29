@@ -13,7 +13,7 @@ use super::diagnostico_colab::comprobar_colab_sesiones;
 use super::diagnostico_config::{comprobar_config, comprobar_fichas, comprobar_huerfanos, comprobar_mutagen_sesiones, comprobar_ram_local, comprobar_tuneles};
 pub use sentinela_base::salud::problemas::revisar;
 #[cfg(test)]
-pub(crate) use sentinela_base::salud::problemas::{hallazgos_config, raiz_local, revisar_carpeta_agente, revisar_docs};
+pub(crate) use sentinela_base::salud::problemas::{hallazgos_config, raiz_local, revisar_carpeta_agente, revisar_docs, revisar_docs_protocolo};
 pub(crate) use sentinela_base::salud::planes::{dias_hoy, parsear_fecha};
 
 /// Una comprobación con su resultado y el detalle que se imprime.
@@ -378,6 +378,44 @@ mod pruebas {
     }
 
     #[test]
+    fn sg210a_roadmap_rastreado_dispara_carpeta_agente() {
+        let dir = caja("carpeta-agente-roadmap");
+        let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&dir).args(args).output().map(|o| o.status.success()).unwrap_or(false);
+        assert!(git(&["init", "-q"]), "git init");
+        std::fs::write(dir.join("roadmap.md"), "# x\n").ok();
+        assert!(revisar_carpeta_agente(&dir).is_empty(), "sin rastrear no marca");
+        assert!(git(&["add", "roadmap.md"]), "git add");
+        let problemas = revisar_carpeta_agente(&dir);
+        assert!(problemas.iter().any(|(c, d)| c == "carpeta-agente" && d.contains("roadmap.md")), "{problemas:?}");
+        std::fs::write(dir.join("sentinela.toml"), "[[excepcion]]\nruta = \"roadmap.md\"\nregla = \"carpeta-agente\"\nmotivo = \"roadmap rastreado hasta que se autorice el retiro con force-push\"\nduenio = \"equipo taller\"\nhasta = \"2999-01-01\"\n").ok();
+        assert!(revisar_carpeta_agente(&dir).is_empty(), "con excepción motivada no marca");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sg210a_docs_vivos_del_protocolo_se_miden_en_disco() {
+        let dir = caja("docs-protocolo");
+        let doc = dir.join("Agente").join("documentacion");
+        let planes = dir.join("Agente").join("planes");
+        let aud = doc.join("auditorias");
+        std::fs::create_dir_all(&aud).ok();
+        std::fs::create_dir_all(&planes).ok();
+        std::fs::write(doc.join("bucle-x-2026-12-25.md"), "x".repeat(18_001)).ok();
+        std::fs::write(planes.join("plan-largo-2999-01-01.md"), "x".repeat(18_001)).ok();
+        std::fs::write(aud.join("vieja.md"), "x".repeat(50_000)).ok();
+        std::fs::write(doc.join("otra.md"), "x".repeat(50_000)).ok();
+        let problemas = revisar_docs_protocolo(&dir);
+        assert!(problemas.iter().any(|(c, d)| c == "md-largo" && d.contains("bucle-x-2026-12-25.md")), "{problemas:?}");
+        assert!(problemas.iter().any(|(c, d)| c == "md-largo" && d.contains("plan-largo-2999-01-01.md")), "{problemas:?}");
+        assert!(!problemas.iter().any(|(_, d)| d.contains("vieja.md")), "auditoría vieja no se escanea: {problemas:?}");
+        assert!(!problemas.iter().any(|(_, d)| d.contains("otra.md")), "solo bucle-*.md y planes: {problemas:?}");
+        std::fs::write(dir.join("sentinela.toml"), "[[excepcion]]\nruta = \"Agente/documentacion/bucle-x-2026-12-25.md\"\nregla = \"md-largo\"\nmotivo = \"bitácora histórica larga a propósito hasta compactar\"\nduenio = \"equipo taller\"\nhasta = \"2999-01-01\"\n").ok();
+        let con_excepcion = revisar_docs_protocolo(&dir);
+        assert!(!con_excepcion.iter().any(|(_, d)| d.contains("bucle-x-2026-12-25.md")), "{con_excepcion:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn el_tope_del_roadmap_es_por_caracteres() {
         let dir = caja("roadmap-caracteres");
         std::fs::write(dir.join("roadmap.md"), "x".repeat(14_000)).ok();
@@ -387,6 +425,18 @@ mod pruebas {
         assert!(problemas.iter().any(|(_, d)| d.contains("14001") && d.contains("14000")), "{problemas:?}");
         std::fs::write(dir.join("roadmap.md"), "x\n".repeat(500)).ok();
         assert!(revisar_roadmap(&dir).is_empty(), "muchas líneas y pocos caracteres no deben marcar: {:?}", revisar_roadmap(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sg210a_tarea_cerrada_en_el_roadmap_se_reporta() {
+        let dir = caja("roadmap-cerrada");
+        std::fs::write(dir.join("roadmap.md"),
+            "# x\n\n## Contexto\n\n- [x] viejo en contexto no cuenta\n\n## Siguiente bloque\n\n- [x] `S1` — **Hecha.**\n\n## Pendientes\n\n- [ ] `S2` — **Abierta.**\n- [X] `S3` — **Hecha.**\n").ok();
+        let problemas = revisar_roadmap(&dir);
+        let cerradas: Vec<_> = problemas.iter().filter(|(_, d)| d.contains("tarea cerrada")).collect();
+        assert_eq!(cerradas.len(), 2, "{problemas:?}");
+        assert!(!problemas.iter().any(|(_, d)| d.contains("viejo en contexto")), "{problemas:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]

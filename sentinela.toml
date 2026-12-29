@@ -9,3 +9,12 @@ regla = "md-largo"
 motivo = "README completo del proyecto: portada, taller, referencia de comandos y guia de operacion en un solo documento"
 duenio = "equipo sentinela"
 hasta = "2027-12-31"
+
+# SG-210a: `roadmap.md` sigue rastreado en este repo público hasta que Wan autorice el retiro
+# con force-push (bloqueo en roadmap.md, SG-194/SG-195); se retira y se borra esta excepción.
+[[excepcion]]
+ruta = "roadmap.md"
+regla = "carpeta-agente"
+motivo = "roadmap.md sigue rastreado hasta que Wan autorice el retiro con force-push (bloqueo en roadmap.md); se retira en cuanto se autorice"
+duenio = "equipo sentinela"
+hasta = "2027-01-31"
