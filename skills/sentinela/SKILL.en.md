@@ -52,14 +52,21 @@ optional `taller` layer, on by default).
   one with examples and how to fix it.
 - `sentinela reglas --para-agentes`: compact sheet (≤3k tokens) with every rule for an agent's
   context.
-- `sentinela problemas [--proyecto <id>] [--todos] [--json]`: protocol problems (roadmap, git,
-  exceptions, target, debt); separates blocking from informative.
+- `sentinela problemas [--proyecto <id>] [--area <dir>] [--todos] [--json]`: protocol problems
+  (roadmap, git, exceptions, target, debt, branches/worktrees); separates blocking from
+  informative. `--area` without `--proyecto` audits the area (size limits of `AGENTS*.md` and of
+  every installed skill, D9 drift and warnings); with `--proyecto` it adds the project's own.
 - `sentinela alcance`: computes the scope of a change from `git diff` and its fingerprint;
   `--completo`/`--completa` when appropriate.
 - `sentinela close <id> --tarea <ID>`: closes a task only with a clean tree, the task out of the
   roadmap and a current seal for the same fingerprint.
 - `sentinela hook install [--global]` / `sentinela hook verificar`: installs or verifies the
   `pre-push` hook that requires a green seal.
+- `sentinela hook stop-claude|stop-codex|stop-opencode`: finish gate of the harness; reads the
+  harness JSON from stdin and rejects with the reason and the exact command when the seal is
+  missing, `check --solo-nuevo` fails or protocol invariants remain on disk (roadmap or
+  log/plans over their limit, finished plan not archived, `bucle-hito`, `git-sin-push` or an
+  `AGENTS*.md`/skill touched <10 min ago over its limit).
 
 ### Rules and exceptions
 
@@ -71,7 +78,10 @@ optional `taller` layer, on by default).
 - `.sentinelaignore` (`.gitignore` syntax) excludes foreign or legacy folders; a subfolder with
   an empty `.sentinelaignore` is ignored entirely.
 - `.md` limits: roadmap ≤ 14,000 characters; plans and documentation ≤ 18,000 (`md-largo`). If a
-  historical document exceeds them, register a motivated exception in `sentinela.toml`.
+  historical document exceeds them, register a motivated exception in `sentinela.toml`. The
+  area's `AGENTS*.md` and the installed skills have their own limit (`[protocolo]`: 18,000 by
+  default, warning at 15,000) with motivated per-file or per-skill ceilings in
+  `[protocolo.excepciones]` (a ceiling only prevents further growth).
 - `carpeta-agente`: warns if `Agente/` is tracked in Git (local protocol documentation that is not
   published). Ignored locally it does not fire; a private repo that tracks it registers a
   motivated exception in `sentinela.toml`, and `sentinela close` blocks if the diff touches
@@ -168,8 +178,18 @@ among the configured engines:
   entry and ignored projects.
 - `sentinela self-install`: installs the binary in the workshop from the replica (leaves `.prev`
   to roll back; requires a clean tree and a code commit; sha256 verified).
-- `sentinela docs-sync`: copies the area's `AGENTS*.md` and the installed skills to the workshop,
-  with sha256 verified per file.
+- `sentinela docs-sync [--verificar]`: copies the area's `AGENTS*.md` and the installed skills to
+  the workshop, with sha256 verified per file; blocks with `1` if any file exceeds its limit and
+  `--verificar` only checks. With `[respaldo_docs] activo = true` it chains
+  `respaldo-docs --solo-protocolo`.
+- `sentinela respaldo-docs [--solo-protocolo] [--proyecto <id>] [--sin-push] [--dry-run]`:
+  versions the `AGENTS*.md`/skills and, per project, `roadmap.md` + `Agente/{documentacion/bucle-*.md,
+  planes/*.md, lecciones/*.md, prevencion/*.md}` into private GitHub repos (`[respaldo_docs]`:
+  `activo`, `repo_protocolo`, `repo_agentes`, `dir_espejo`). It compares by SHA-256 against a local
+  mirror clone, commits `chore(respaldo): <file> (±N chars)` as `sentinela` and pushes
+  fast-forward (if the network fails it keeps the local commit and warns); the privacy filter
+  blocks secrets and private terms without committing or pushing. `close` calls it per project
+  (push timeout 2 s).
 
 ### Ephemeral pool and GPU
 
@@ -189,7 +209,8 @@ No `config.toml` is needed for the public profile. The workshop uses
 `~/.config/sentinela/config.toml` (permissions `0600`, never in the repo); the versioned example
 is `config/config.global.ejemplo.toml`. Main sections: `[analisis]`, `[taller]`, `[disco]`,
 `[guardia]`, `[local_ram]`, `[overflow]` and `[[overflow.trabajadores]]`, `[sync]`, `[bd]`,
-`[registro]`, `[dev_publico]`, `[kaggle]`, `[plugins.<nombre>]`.
+`[registro]`, `[dev_publico]`, `[kaggle]`, `[plugins.<nombre>]`, `[protocolo]` (limits of
+`AGENTS*.md`/skills and `[protocolo.excepciones]`) and `[respaldo_docs]` (versioned backup).
 
 Useful environment variables: `SENTINELA_CONFIG` (alternative path), `SENTINELA_AREA` (area
 root), `SENTINELA_PASAR=1` (audited human escape hatch), `SENTINELA_ESTADO` (state directory),

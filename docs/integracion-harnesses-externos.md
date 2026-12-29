@@ -96,13 +96,18 @@ terminado. Los tres subcomandos leen el JSON del harness por `stdin` (con `cwd`)
 | OpenCode | `sentinela hook stop-opencode` | `{"decision":"block","reason":"…"}` por `stdout` | `{"decision":"allow"}` |
 
 Rechaza cuando el repo está bajo el protocolo (`sentinela.toml` propio o un ancestro con
-`AGENTS.md` y `AGENTS-detalle.md`) y se cumple alguna de las dos:
+`AGENTS.md` y `AGENTS-detalle.md`) y se cumple alguna de las tres:
 
 - `sentinela check --solo-nuevo` falla sobre las líneas añadidas del diff: el motivo lista hasta
   cinco hallazgos y pide `sentinela check`.
 - El código actual no tiene sello vigente de análisis (mismo cálculo que `sentinela hook verificar`:
   `Huella` + `cache::leer`): el motivo trae la huella corta y pide `sentinela check` y
   `sentinela test`.
+- Quedan invariantes de protocolo en disco (mismo criterio que `sentinela close`, sin red):
+  `roadmap.md` o la bitácora/planes activos sobre su tope, secciones o `- [x]` inválidos, plan
+  terminado sin archivar, `bucle-hito` (`>= 8` vueltas sin hito), `git-sin-push` (`ahead >= 5`) o
+  un `AGENTS*.md`/skill tocado hace menos de 10 minutos que quedó sobre su tope. El motivo lista
+  hasta cinco hallazgos y pide `sentinela problemas`.
 
 Deja pasar los cambios que solo tocan docs o scripts de herramientas, los repos fuera del
 protocolo y el segundo `Stop` de la misma vuelta (`stop_hook_active: true`), para no hacer bucle.

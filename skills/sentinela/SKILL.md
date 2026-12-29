@@ -28,18 +28,18 @@ argument-hint: "sentinela <subcomando>"
 - `sentinela check [rutas] [--all] [--todos] [--solo-nuevo] [--json] [--alcance <manifiesto>] [--en-taller]`: analiza el árbol y devuelve `0` si está limpio o `1` si hay hallazgos; `--all` exige cero en todo el repo; `--solo-nuevo` solo bloquea lo añadido o modificado; `--todos` barre todos los proyectos activos.
 - `sentinela reglas` / `sentinela explicar <regla>`: lista las reglas con su familia y explica una con ejemplos y cómo se arregla.
 - `sentinela reglas --para-agentes`: hoja compacta (≤3k tokens) con todas las reglas para meter en el contexto de un agente.
-- `sentinela problemas [--proyecto <id>] [--todos] [--json]`: problemas de protocolo (roadmap, git, excepciones, target, deuda); separa lo bloqueante de lo informativo.
+- `sentinela problemas [--proyecto <id>] [--area <carpeta>] [--todos] [--json]`: problemas de protocolo (roadmap, git, excepciones, target, deuda, ramas/worktrees); separa lo bloqueante de lo informativo. Con `--area` y sin `--proyecto` audita el área (topes de `AGENTS*.md` y de cada skill instalada, desincronía con D9 y avisos); con `--proyecto` suma lo del proyecto.
 - `sentinela alcance`: calcula el alcance de un cambio por `git diff` y su huella; `--completo`/`--completa` cuando corresponda.
 - `sentinela close <id> --tarea <ID>`: cierra una tarea solo con árbol limpio, tarea fuera del roadmap y sello vigente de la misma huella.
 - `sentinela hook install [--global]` / `sentinela hook verificar`: instala o verifica el hook `pre-push` que exige sello verde.
-- `sentinela hook stop-claude|stop-codex|stop-opencode`: gate en el finish del harness; lee el JSON del harness por stdin y rechaza con el motivo y el comando exacto si falta sello o `check --solo-nuevo` falla.
+- `sentinela hook stop-claude|stop-codex|stop-opencode`: gate en el finish del harness; lee el JSON del harness por stdin y rechaza con el motivo y el comando exacto si falta sello, `check --solo-nuevo` falla o quedan invariantes de protocolo en disco (roadmap o bitácora/planes sobre tope, plan terminado sin archivar, `bucle-hito`, `git-sin-push` o `AGENTS*.md`/skill tocada hace <10 min sobre su tope).
 
 ### Reglas y excepciones
 
 - Una regla = un archivo en `crates/sentinela-core/src/reglas/` más fixtures `bueno.<ext>` y `malo.<ext>` en `crates/sentinela-core/tests/fixtures/<regla>/`.
 - Excepciones motivadas en `sentinela.toml` del repo: `[[excepcion]]` con `ruta`, `regla`, `motivo`, `duenio` y `hasta` (`YYYY-MM-DD`). Sin regla, dueño o caducidad se rechaza; las reglas de seguridad no admiten excepción.
 - `.sentinelaignore` (sintaxis `.gitignore`) excluye carpetas ajenas o legacy; una subcarpeta con `.sentinelaignore` vacío queda ignorada entera.
-- Topes de `.md`: roadmap ≤ 14.000 caracteres; planes y documentación ≤ 18.000 (`md-largo`). Si un documento histórico los supera, registra una excepción motivada en `sentinela.toml`.
+- Topes de `.md`: roadmap ≤ 14.000 caracteres; planes y documentación ≤ 18.000 (`md-largo`). Si un documento histórico los supera, registra una excepción motivada en `sentinela.toml`. Los `AGENTS*.md` del área y las skills instaladas tienen su propio tope (`[protocolo]`: 18.000 por defecto, aviso a 15.000) con techos motivados por archivo o skill en `[protocolo.excepciones]` (un techo solo impide crecer más, nunca sube el tope).
 - `carpeta-agente`: avisa si `Agente/` está rastreado en Git (documentación local del protocolo que no se publica). Ignorado localmente no marca; un repo privado que lo rastree registra una excepción motivada en `sentinela.toml`, y `sentinela close` bloquea si el diff toca `Agente/`.
 
 ## Guardia
@@ -82,7 +82,8 @@ El taller es la capa que convierte el binario en un acelerador de compilación y
 - `sentinela vigilar`, `sentinela permanente <id> [true|false]`, `sentinela sonda`: recrea sesiones caídas, bandera `permanente` y JSON del panel.
 - `sentinela publicar-host <id>`, `sentinela artefactos`, `sentinela puertos`, `sentinela app <id>`, `sentinela bloqueo <id>`, `sentinela alta <id>`, `sentinela ignore <id>` / `unignore <id>`: publicación por túnel, artefactos entre proyectos, mapa de puertos, `.exe` de Windows, lock local, alta en el registro e ignorados.
 - `sentinela self-install`: instala el binario en el taller desde la réplica (deja `.prev` para volver atrás; exige árbol limpio y commit de código; sha256 verificado).
-- `sentinela docs-sync`: copia `AGENTS*.md` del área y las skills instaladas al taller, con sha256 verificado por archivo.
+- `sentinela docs-sync [--verificar]`: copia `AGENTS*.md` del área y las skills instaladas al taller, con sha256 verificado por archivo; bloquea con `1` si algún archivo supera su tope y `--verificar` solo comprueba. Si `[respaldo_docs] activo = true`, encadena `respaldo-docs --solo-protocolo`.
+- `sentinela respaldo-docs [--solo-protocolo] [--proyecto <id>] [--sin-push] [--dry-run]`: versiona en repos privados de GitHub (`[respaldo_docs]`: `activo`, `repo_protocolo`, `repo_agentes`, `dir_espejo`) los `AGENTS*.md`/skills y, por proyecto, `roadmap.md` + `Agente/{documentacion/bucle-*.md, planes/*.md, lecciones/*.md, prevencion/*.md}`. Compara por SHA-256 contra un clon espejo local, commitea `chore(respaldo): <archivo> (±N chars)` con identidad `sentinela` y empuja fast-forward (si falla la red conserva el commit local y avisa); el filtro de privacidad bloquea secretos y términos privados sin commitear ni subir. `close` lo llama por proyecto (timeout de push 2 s).
 
 ### Pool efímero y GPU
 
@@ -92,7 +93,7 @@ El taller es la capa que convierte el binario en un acelerador de compilación y
 
 ## Configuración
 
-No hace falta `config.toml` para el perfil público. El taller usa `~/.config/sentinela/config.toml` (permisos `0600`, nunca en el repo); el ejemplo versionado es `config/config.global.ejemplo.toml`. Secciones principales: `[analisis]`, `[taller]`, `[disco]`, `[guardia]`, `[local_ram]`, `[overflow]` y `[[overflow.trabajadores]]`, `[sync]`, `[bd]`, `[registro]`, `[dev_publico]`, `[kaggle]`, `[plugins.<nombre>]`.
+No hace falta `config.toml` para el perfil público. El taller usa `~/.config/sentinela/config.toml` (permisos `0600`, nunca en el repo); el ejemplo versionado es `config/config.global.ejemplo.toml`. Secciones principales: `[analisis]`, `[taller]`, `[disco]`, `[guardia]`, `[local_ram]`, `[overflow]` y `[[overflow.trabajadores]]`, `[sync]`, `[bd]`, `[registro]`, `[dev_publico]`, `[kaggle]`, `[plugins.<nombre>]`, `[protocolo]` (topes de `AGENTS*.md`/skills y `[protocolo.excepciones]`) y `[respaldo_docs]` (respaldo versionado).
 
 Variables de entorno útiles: `SENTINELA_CONFIG` (ruta alternativa), `SENTINELA_AREA` (raíz del área), `SENTINELA_PASAR=1` (escape humano auditado), `SENTINELA_ESTADO` (directorio de estado), `SENTINELA_USO_LOG` (log de uso/motores), `SENTINELA_BIN` (binario a invocar en reinstalaciones).
 

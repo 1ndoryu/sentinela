@@ -62,13 +62,13 @@ exit code `2` when the binary was built without that feature.
 | `sentinela check [--all]` | Analyzes the repo (or every active project); `0` if clean, `1` if there are findings |
 | `sentinela reglas` / `sentinela explicar <rule>` | Lists the rules and explains one with examples |
 | `sentinela reglas --para-agentes` | Compact sheet (≤3k tokens) with every rule for an agent's context |
-| `sentinela problemas [--proyecto <id>] [--todos]` | Checks roadmap, Git, exceptions and debt; `--todos` adds work in progress and old branches/worktrees |
+| `sentinela problemas [--proyecto <id>] [--area <dir>] [--todos]` | Checks roadmap, Git, exceptions and debt; `--area` without a project audits the area's `AGENTS*.md` and installed skills; `--todos` adds work in progress and old branches/worktrees |
 | `sentinela alcance` | Computes the scope of a change from `git diff` and its fingerprint |
 | `sentinela guardia comprobar -- <cmd>` | Evaluates a command before running it (`0` allowed, `75` blocked) |
 | `sentinela guardia on\|off\|estado\|modo <aviso\|bloqueo>` | Enables, disables or queries the local guard |
 | `sentinela guardia instalar-<harness>` | Installs the `PreToolUse` hook in Claude Code, Codex, OpenCode or Antigravity |
 | `sentinela hook install` / `--global` | Installs the `pre-push` hook that requires a green seal |
-| `sentinela hook stop-claude\|stop-codex\|stop-opencode` | Finish gate: rejects with the reason and the exact command when the seal is missing or `check --solo-nuevo` fails |
+| `sentinela hook stop-claude\|stop-codex\|stop-opencode` | Finish gate: rejects with the reason and the exact command when the seal is missing, `check --solo-nuevo` fails or protocol invariants remain (roadmap/log/plan limits, `bucle-hito`, `git-sin-push`, `AGENTS*.md`/skill over its limit) |
 | `sentinela leer <file> --tail N` | Reads the last lines without dumping large files into the context |
 | `sentinela privacidad --staged` | Checks that what is staged for commit carries no personal data |
 | `sentinela plugin [<name>]` | Lists or runs personal plugins declared in `[plugins.<name>]` of `config.toml` |
@@ -111,6 +111,11 @@ the APIs), `sentinela cola` (heavy queue holder, waits and expirations), `sentin
 (workshop health), `sentinela uso --motores` (runs, errors, median and p95 per engine),
 `sentinela audit` (known vulnerabilities and rule telemetry), `sentinela colab up|status|stop|limpiar`
 (ephemeral pool sessions and balance) and `sentinela ram up|down|status|limpiar` (local RAM).
+
+`sentinela docs-sync [--verificar]` copies the area's `AGENTS*.md` and the installed skills to the
+workshop (and blocks if any exceeds its size limit); `sentinela respaldo-docs` versions the
+protocol and each project's live docs in private GitHub repos (`[respaldo_docs]`) with a local
+mirror, character-delta commits, a privacy filter and a fast-forward push.
 
 ## Guard: the agent's seat belt
 
@@ -174,7 +179,9 @@ is `config/config.global.ejemplo.toml`, `sentinela config migrar` generates it f
 and `sentinela config doctor` validates the keys. Main sections: `[analisis]`, `[taller]`,
 `[disco]`, `[guardia]`, `[local_ram]`, `[overflow]` and `[[overflow.trabajadores]]`, `[sync]`,
 `[bd]`, `[registro]` and `[proyectos.<id>]`, `[dev_publico]`, `[kaggle]` (manual GPU engine:
-`activo`, `slug_prefijo`, `gpu_por_defecto`, `token_path`) and `[plugins.<nombre>]`.
+`activo`, `slug_prefijo`, `gpu_por_defecto`, `token_path`), `[plugins.<nombre>]`, `[protocolo]`
+(limits of `AGENTS*.md`/skills and `[protocolo.excepciones]`) and `[respaldo_docs]` (versioned
+backup).
 
 Environment variables: `SENTINELA_CONFIG` (alternative config path), `SENTINELA_AREA` (workspace
 root), `SENTINELA_PASAR=1` (audited human escape hatch of the guard), `SENTINELA_ESTADO` (state

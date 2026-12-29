@@ -63,13 +63,13 @@ Ese build compila el perfil público sin la feature `taller` (activa por defecto
 | `sentinela check [--all]` | Analiza el repo (o todos los proyectos activos) y devuelve `0` si está limpio, `1` si hay hallazgos |
 | `sentinela reglas` / `sentinela explicar <regla>` | Lista las reglas y explica una con ejemplos |
 | `sentinela reglas --para-agentes` | Hoja compacta (≤3k tokens) con todas las reglas para el contexto de un agente |
-| `sentinela problemas [--proyecto <id>] [--todos]` | Revisa roadmap, Git, excepciones y deuda; `--todos` resume trabajo en curso y ramas/worktrees viejos |
+| `sentinela problemas [--proyecto <id>] [--area <carpeta>] [--todos]` | Revisa roadmap, Git, excepciones y deuda; `--area` sin proyecto audita los `AGENTS*.md` del área y las skills instaladas; `--todos` resume trabajo en curso y ramas/worktrees viejos |
 | `sentinela alcance` | Calcula el alcance de un cambio por `git diff` y su huella |
 | `sentinela guardia comprobar -- <cmd>` | Evalúa un comando antes de ejecutarlo (`0` permitido, `75` bloqueado) |
 | `sentinela guardia on\|off\|estado\|modo <aviso\|bloqueo>` | Activa, desactiva o consulta la guardia local |
 | `sentinela guardia instalar-<harness>` | Instala el hook `PreToolUse` en Claude Code, Codex, OpenCode o Antigravity |
 | `sentinela hook install` / `--global` | Instala el hook `pre-push` que exige sello verde |
-| `sentinela hook stop-claude\|stop-codex\|stop-opencode` | Gate en el finish: rechaza con el motivo y el comando exacto si falta sello o `check --solo-nuevo` falla |
+| `sentinela hook stop-claude\|stop-codex\|stop-opencode` | Gate en el finish: rechaza con el motivo y el comando exacto si falta sello, `check --solo-nuevo` falla o quedan invariantes de protocolo (topes de roadmap/bitácora/planes, `bucle-hito`, `git-sin-push`, `AGENTS*.md`/skill sobre tope) |
 | `sentinela leer <archivo> --tail N` | Lee las últimas líneas sin volcar archivos grandes al contexto |
 | `sentinela privacidad --staged` | Comprueba que lo preparado para commit no lleva datos personales |
 | `sentinela plugin [<nombre>]` | Lista o ejecuta plugins personales declarados en `[plugins.<nombre>]` de `config.toml` |
@@ -237,9 +237,9 @@ Lo que no se gana: `C1` frente a `ast-grep` y `ruff` (~1,6× más lento en la me
 | `sentinela close <id> --tarea <ID>` | Cierra la tarea: árbol limpio, tarea fuera del roadmap y sello vigente |
 | `sentinela alcance` | Calcula el alcance del cambio y deja el manifiesto (solo portátil) |
 | `sentinela reglas` / `sentinela explicar <regla>` | Lista las reglas y explica una con ejemplos |
-| `sentinela problemas [--proyecto <id>] [--todos] [--json]` | Problemas de protocolo: roadmap, git, excepciones, target y deuda |
+| `sentinela problemas [--proyecto <id>] [--area <carpeta>] [--todos] [--json]` | Problemas de protocolo: roadmap, git, excepciones, target, deuda; `--area` sin proyecto audita `AGENTS*.md` y skills instaladas |
 | `sentinela hook install [--global]` / `verificar` | Hook `pre-push` que bloquea el push sin sello verde |
-| `sentinela hook stop-claude\|stop-codex\|stop-opencode` | Gate en el finish del harness: rechaza con el motivo y el comando exacto |
+| `sentinela hook stop-claude\|stop-codex\|stop-opencode` | Gate en el finish del harness: rechaza con el motivo y el comando exacto si falta sello o quedan invariantes de protocolo |
 
 ### Taller y compilación
 
@@ -252,7 +252,8 @@ Lo que no se gana: `C1` frente a `ast-grep` y `ruff` (~1,6× más lento en la me
 | `sentinela precalentar [proyecto\|--todos] [--instalar-cron]` | Deja binarios, `target` y front al día sin arrancar servicios |
 | `sentinela stop <id>` / `stop --ociosos` | Para sesiones y túneles; `--ociosos` baja los `--dev` sin actividad |
 | `sentinela self-install` | Instala el binario en el taller desde la réplica (deja `.prev` para volver atrás) |
-| `sentinela docs-sync` | Copia `AGENTS*.md` del área y la skill `sentinela` al taller, verificando sha256 |
+| `sentinela docs-sync [--verificar]` | Copia `AGENTS*.md` del área y las skills instaladas al taller, verificando sha256; bloquea si alguna supera su tope (`--verificar` solo comprueba) y encadena `respaldo-docs` si `[respaldo_docs] activo` |
+| `sentinela respaldo-docs [--solo-protocolo] [--proyecto <id>] [--sin-push] [--dry-run]` | Versiona `AGENTS*.md`/skills y los docs vivos de cada proyecto en repos privados de GitHub (`[respaldo_docs]`): espejo local, diff con delta de caracteres, filtro de privacidad y push fast-forward |
 | `sentinela colab up\|status\|stop\|limpiar` | Sesiones del pool efímero, estado y saldo |
 | `sentinela ram up\|down\|status\|limpiar` | Sesión de RAM local del portátil |
 | `sentinela kaggle doctor\|push\|status\|output` | GPU manual para entrenamientos y lotes largos (nunca en cascada); `push` acepta `--cpu`, `--sin-internet` y `--esperar-gpu` (máximo 5 min) |
@@ -314,6 +315,8 @@ No hace falta `config.toml` para los comandos del perfil público. El taller usa
 - `[dev_publico]` — túnel para ver la UI sin SSH.
 - `[kaggle]` — motor GPU manual: `activo`, `slug_prefijo`, `gpu_por_defecto` y `token_path` (`~/.kaggle/access_token`).
 - `[plugins.<nombre>]` — plugins personales.
+- `[protocolo]` y `[protocolo.excepciones]` — topes de `AGENTS*.md` del área y de las skills instaladas (`agents_max`, `skill_max`, `skill_aviso`) y techos motivados por archivo o skill.
+- `[respaldo_docs]` — respaldo versionado en GitHub privado: `activo`, `repo_protocolo`, `repo_agentes`, `dir_espejo`.
 
 Variables de entorno útiles:
 
