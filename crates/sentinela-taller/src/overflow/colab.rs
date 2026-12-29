@@ -242,6 +242,13 @@ fn correr_run_en_cajas(ctx: &Contexto, id: &str, raiz: &std::path::Path, comando
     None
 }
 
+/// SG-207: deja solo los `colab` dentro del tope `max_activas` (los `colab-gpu` van aparte).
+fn limitar_al_tope(colab_ws: Vec<TrabajadorOverflow>, max_activas: u64, gpu: bool) -> Vec<TrabajadorOverflow> {
+    if gpu { return colab_ws; }
+    let en_tope = super::colab_cli::colab_en_tope(&colab_ws, max_activas);
+    colab_ws.into_iter().filter(|w| en_tope.iter().any(|id| id == &w.id)).collect()
+}
+
 /// SG-131: un intento de `run --colab` en un worker; ante infra y con otro viable, reintenta ahi.
 #[allow(clippy::too_many_arguments)]
 fn correr_run_en_colab_int(
@@ -273,6 +280,9 @@ fn correr_run_en_colab_int(
         });
     }
     colab_ws.sort_by_key(|w| w.prioridad);
+    // SG-207: el enrutado automático de CPU solo usa los `max_activas` primeros (colab-1..2);
+    // `colab-3..6` no se intentan y, sin hueco en el tope, `run --colab` cae a las cajas (SG-204).
+    colab_ws = limitar_al_tope(colab_ws, ctx.taller.overflow.max_activas, gpu);
     // SG-51: afinidad: prefiere la ultima sesion Colab de este proyecto (target caliente).
     if let Some(pref) = super::estado::ultimo_worker_colab_de(id) {
         if let Some(pos) = colab_ws.iter().position(|w| w.id == pref) { let w = colab_ws.remove(pos); colab_ws.insert(0, w); }

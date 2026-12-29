@@ -21,6 +21,29 @@ pub fn sesiones_desde(trabajadores: &[TrabajadorOverflow]) -> Vec<String> {
 }
 
 
+/// SG-207: ids de los trabajadores Colab (CPU) dentro del tope `max_activas` de la cuenta: los
+/// primeros por prioridad (`colab-1`, `colab-2` con el tope real de 2). `0` = sin tope. Los
+/// trabajadores fuera del tope no se enrutan solos: el pool cae a `freestyle-1`/`instabox-1`.
+pub fn colab_en_tope(trabajadores: &[TrabajadorOverflow], max_activas: u64) -> Vec<String> {
+    let mut colab: Vec<&TrabajadorOverflow> = trabajadores.iter().filter(|w| w.tipo == "colab").collect();
+    colab.sort_by_key(|w| w.prioridad);
+    if max_activas > 0 { colab.truncate(max_activas as usize); }
+    colab.iter().map(|w| w.id.clone()).collect()
+}
+
+/// SG-207: sesiones Colab (CPU) que el tope espera vivas (`colab-1`..`colab-2` → `taller-cpu`,
+/// `taller-cpu-2`), más las GPU declaradas (su slot es aparte); `doctor` compara contra estas y
+/// no contra las 6 CPU declaradas.
+pub fn sesiones_en_tope(trabajadores: &[TrabajadorOverflow], max_activas: u64) -> Vec<String> {
+    let ids = colab_en_tope(trabajadores, max_activas);
+    let en_orden = ids.iter().filter_map(|id| trabajadores.iter().find(|w| &w.id == id));
+    let mut sesiones: Vec<String> = Vec::new();
+    for w in en_orden.chain(trabajadores.iter().filter(|w| w.tipo == "colab-gpu")) {
+        if !w.maquina.is_empty() && !sesiones.contains(&w.maquina) { sesiones.push(w.maquina.clone()); }
+    }
+    sesiones
+}
+
 /// SG-131: nombres de sesion Colab vivas segun `colab sessions` en dev66; `None` si la consulta
 /// falla (sin lista no se bloquea a nadie: se sigue como hasta ahora, sin sesgo a ciegas).
 pub fn nombres_sesiones_vivas(ajustes: &crate::config::Ajustes) -> Option<Vec<String>> {
@@ -270,5 +293,26 @@ mod pruebas {
         let out = std::process::Command::new("bash").args(["-n", "-c", &s]).output().expect("bash");
         assert!(out.status.success(), "bash -n: {}", String::from_utf8_lossy(&out.stderr));
         assert!(!s.contains("done; \""), "no debe quedar una comilla suelta tras done");
+    }
+
+    /// SG-207: con 6 `colab` declarados solo entran al enrutado automático los `max_activas` primeros.
+    #[test]
+    fn sg207_tope_de_colab_enrutado() {
+        let mk = |id: &str, tipo: &str, prioridad: u64, maq: &str| TrabajadorOverflow {
+            id: id.into(), tipo: tipo.into(), prioridad, maquina: maq.into(), ..Default::default()
+        };
+        let ws = vec![
+            mk("colab-2", "colab", 1, "taller-cpu-2"),
+            mk("colab-1", "colab", 0, "taller-cpu"),
+            mk("colab-3", "colab", 2, "taller-cpu-3"),
+            mk("colab-4", "colab", 3, "taller-cpu-4"),
+            mk("colab-gpu", "colab-gpu", 0, "taller-gpu"),
+            mk("freestyle-1", "freestyle", 6, "overflow-1"),
+            mk("instabox-1", "instabox", 7, "wan"),
+        ];
+        assert_eq!(colab_en_tope(&ws, 2), vec!["colab-1".to_owned(), "colab-2".to_owned()]);
+        assert_eq!(sesiones_en_tope(&ws, 2), vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned(), "taller-gpu".to_owned()]);
+        assert_eq!(colab_en_tope(&ws, 1), vec!["colab-1".to_owned()]);
+        assert_eq!(colab_en_tope(&ws, 0).len(), 4, "0 = sin tope");
     }
 }

@@ -229,7 +229,10 @@ pub fn linea_pool_con_ram(taller: &Taller, libre: Option<f64>) -> String {
     partes.push("66(taller)".to_owned());
     let mut lista: Vec<&TrabajadorOverflow> = taller.overflow.trabajadores.iter().collect();
     lista.sort_by_key(|w| (w.tipo == "colab-gpu", w.prioridad));
+    // SG-207: los `colab` fuera del tope `max_activas` no entran al enrutado automático.
+    let en_tope = super::colab_cli::colab_en_tope(&taller.overflow.trabajadores, taller.overflow.max_activas);
     for w in lista {
+        let fuera_tope = w.tipo == "colab" && !en_tope.iter().any(|id| id == &w.id);
         let corta = match w.tipo.as_str() {
             "colab" => cache.get(&w.id).or_else(|| cache.get("colab-1"))
                 .map(|(_, s)| { let cu = s.split(" (~").next().unwrap_or("? CU"); match sesiones_activas_resumen(s) { Some(n) => format!("{cu}, cuenta {n} activas"), None => cu.to_owned() } })
@@ -242,6 +245,7 @@ pub fn linea_pool_con_ram(taller: &Taller, libre: Option<f64>) -> String {
             "instabox" => format!("~{}m/mes", seg.get(&w.id).copied().unwrap_or(0) / 60),
             _ => "ok".to_owned(),
         };
+        let corta = if fuera_tope { format!("{corta}, no-auto") } else { corta };
         let disp = if let Some(s) = cooldown_restante_s(&w.id) { format!(", cd {}m", s.div_ceil(60)) } else { String::new() };
         partes.push(format!("{}({corta}{disp})", w.id));
     }
@@ -285,6 +289,25 @@ mod pruebas {
         let pos = |id: &str| linea.find(id).unwrap_or(usize::MAX);
         assert!(pos("colab-1") < pos("freestyle-1"), "{linea}");
         assert!(pos("freestyle-1") < pos("colab-gpu"), "{linea}");
+    }
+
+    /// SG-207: los `colab` fuera del tope `max_activas` salen marcados `no-auto` en la línea del pool.
+    #[test]
+    fn sg207_linea_pool_marca_fuera_de_tope() {
+        let mut ws: Vec<TrabajadorOverflow> = (1..=3)
+            .map(|i| TrabajadorOverflow { id: format!("colab-{i}"), tipo: "colab".into(), prioridad: i - 1, ..Default::default() })
+            .collect();
+        ws.push(TrabajadorOverflow { id: "freestyle-1".into(), tipo: "freestyle".into(), prioridad: 9, ..Default::default() });
+        let taller = crate::taller::Taller {
+            overflow: crate::taller::OverflowCfg { activo: true, max_activas: 2, trabajadores: ws, ..Default::default() },
+            ..Default::default()
+        };
+        let linea = super::linea_pool_con_ram(&taller, Some(8.0));
+        let seg = |id: &str| linea.split(" -> ").find(|s| s.starts_with(&format!("{id}("))).unwrap_or("").to_owned();
+        assert!(!seg("colab-1").contains("no-auto"), "{linea}");
+        assert!(!seg("colab-2").contains("no-auto"), "{linea}");
+        assert!(seg("colab-3").contains("no-auto"), "{linea}");
+        assert!(!seg("freestyle-1").contains("no-auto"), "{linea}");
     }
 
     #[test]

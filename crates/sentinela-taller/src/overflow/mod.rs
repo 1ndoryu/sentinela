@@ -109,6 +109,9 @@ pub(crate) fn despachar_con_resumen(ctx: &Contexto, plan: &Plan, orden_sin_esper
     let inicio = Instant::now();
     let mut roster: Vec<&TrabajadorOverflow> = cfg.trabajadores.iter().collect();
     roster.sort_by_key(|w| w.prioridad);
+    // SG-207: fuera del tope de sesiones Colab de la cuenta (`max_activas`, 2) no se enruta solo:
+    // `colab-3..6` se saltan y el pool cae a `freestyle-1`/`instabox-1` sin minutos perdidos.
+    let en_tope = colab_cli::colab_en_tope(&cfg.trabajadores, cfg.max_activas);
     // SG-51: afinidad: la ultima sesion Colab de este proyecto va primera si sigue en el pool
     // (target caliente en esa VM); el resto conserva el orden por prioridad.
     if let Some(pref) = ultimo_worker_colab_de(&plan.id) {
@@ -120,6 +123,11 @@ pub(crate) fn despachar_con_resumen(ctx: &Contexto, plan: &Plan, orden_sin_esper
     let vivas = if roster.iter().any(|w| w.tipo == "colab") { colab_cli::nombres_sesiones_vivas(&ctx.ajustes) } else { None };
     for w in roster {
         if !apto_trabajador(w, plan) { continue; }
+        if w.tipo == "colab" && !en_tope.iter().any(|id| id == &w.id) {
+            registrar(w, plan, "saltado-tope-activas", TelemetriaColab::de(0));
+            saltados.push(format!("{}:tope-activas", w.id));
+            continue;
+        }
         if !colab_cli::sesion_viva_ok(w, &vivas) {
             registrar(w, plan, "saltado-sin-sesion", TelemetriaColab::de(0));
             saltados.push(format!("{}:sin-sesion", w.id));

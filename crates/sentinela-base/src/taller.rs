@@ -107,6 +107,10 @@ pub struct OverflowCfg {
     pub stall_s: u64,
     /// Presupuesto (s) reintentando el pool antes de fallar con causa (SG-108/SG-109).
     pub reintento_pool_s: u64,
+    /// SG-207: tope de sesiones Colab CPU simultáneas de la cuenta (`[overflow] max_activas`, 2);
+    /// 0 = sin tope. Los trabajadores `colab` fuera del tope no se enrutan solos: se saltan y el
+    /// pool cae a las cajas (`freestyle`/`instabox`) sin perder minutos en `colab-3..6`.
+    pub max_activas: u64,
     pub trabajadores: Vec<TrabajadorOverflow>,
 }
 
@@ -199,6 +203,7 @@ struct CrudoOverflow {
     cooldown_s: Option<u64>,
     stall_s: Option<u64>,
     reintento_pool_s: Option<u64>,
+    max_activas: Option<u64>,
     trabajadores: Option<Vec<CrudoTrabajador>>,
 }
 
@@ -304,6 +309,7 @@ fn overflow_cfg_desde(c: CrudoOverflow) -> OverflowCfg {
         cooldown_s: c.cooldown_s.unwrap_or(1800),
         stall_s: c.stall_s.unwrap_or(240),
         reintento_pool_s: c.reintento_pool_s.unwrap_or(300),
+        max_activas: c.max_activas.unwrap_or(2),
         trabajadores: c.trabajadores.unwrap_or_default().into_iter().map(|t| TrabajadorOverflow {
             id: t.id.unwrap_or_default(), tipo: t.tipo.unwrap_or_default(),
             prioridad: t.prioridad.unwrap_or(0), maquina: t.maquina.unwrap_or_default(),
@@ -437,6 +443,17 @@ activo = true
 ", &ajustes()) else { return };
         assert_eq!(t.overflow.cooldown_fallos, 3);
         assert_eq!(t.overflow.cooldown_s, 1800);
+    }
+
+    /// SG-207: tope de sesiones Colab activas: 2 por defecto, configurable (`0` = sin tope).
+    #[test]
+    fn sg207_max_activas_por_defecto_y_configurable() {
+        let Ok(t) = desde_texto("[overflow]\nactivo = true\n", &ajustes()) else { return };
+        assert_eq!(t.overflow.max_activas, 2, "la cuenta de Colab solo mantiene 2 sesiones");
+        let Ok(t2) = desde_texto("[overflow]\nactivo = true\nmax_activas = 4\n", &ajustes()) else { return };
+        assert_eq!(t2.overflow.max_activas, 4);
+        let Ok(t3) = desde_texto("[overflow]\nmax_activas = 0\n", &ajustes()) else { return };
+        assert_eq!(t3.overflow.max_activas, 0, "0 = sin tope");
     }
 
     #[test]

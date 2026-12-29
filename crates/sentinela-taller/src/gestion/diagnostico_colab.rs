@@ -2,12 +2,13 @@
 
 use super::diagnostico::Comprobacion;
 
-/// SG-132: sesiones Colab configuradas que no existen vivas (el pool declara hasta 6; Google
-/// puede rechazar más de 2 simultáneas con 412 y SG-131 las salta sin sesión). Aviso en el
-/// detalle; fallo solo si no hay ninguna viva o no se pudo listar.
+/// SG-132/SG-207: sesiones Colab dentro del tope `max_activas` (`colab-1..2`) que no existen
+/// vivas; Google rechaza más de 2 simultáneas con 412 y SG-131 las salta sin sesión. Las 6
+/// declaradas ya no son una exigencia del pool. Aviso en el detalle; fallo solo si no hay
+/// ninguna viva o no se pudo listar.
 pub(super) fn comprobar_colab_sesiones(ajustes: &crate::config::Ajustes) -> Comprobacion {
     let configuradas = crate::taller::leer(ajustes)
-        .map(|t| crate::overflow::colab_cli::sesiones_desde(&t.overflow.trabajadores))
+        .map(|t| crate::overflow::colab_cli::sesiones_en_tope(&t.overflow.trabajadores, t.overflow.max_activas))
         .unwrap_or_default();
     let vivas = crate::overflow::colab_cli::nombres_sesiones_vivas(ajustes);
     let (ok, detalle) = match &vivas {
