@@ -18,6 +18,7 @@ pub fn de(regla: &str) -> &'static str {
         "error-silenciado" => "Propaga el error o regístralo con contexto; no dejes `catch {}`.",
         "error-enmascarado" => "No devuelvas éxito ante un fallo: propaga o marca el resultado como error.",
         "codigo-incompleto" => "Termina la implementación o quita el stub antes de dar la tarea por hecha.",
+        "archivo-truncado" => "Reescribe el archivo completo (o restaura su última versión): un archivo cortado no compila ni parsea.",
         "emoji-en-codigo" => "Mueve el emoji a un recurso de texto, no al código fuente.",
         "git-add-all" => "Añade archivo por archivo: `git add <ruta>`.",
         "secreto-hardcodeado" => "Mueve la clave a una variable de entorno y rota la expuesta.",

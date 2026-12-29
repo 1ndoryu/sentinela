@@ -95,6 +95,7 @@ pub fn agregadas(raiz: &std::path::Path, rutas: &[String], completa: bool) -> Ve
     salida.extend(rust::axum_ruta_sintaxis::hallazgos(raiz, rutas));
     salida.extend(seguridad::tauri_seguridad::hallazgos(raiz, rutas, completa));
     salida.extend(ui::input_numerico_crudo::hallazgos_html(raiz, rutas, completa));
+    salida.extend(universal::integridad::archivo_truncado::hallazgos(raiz, rutas, completa));
     salida
 }
 
@@ -118,6 +119,7 @@ pub const DE_ARBOL: &[&str] = &[
     "css-especificacion-diseno-local",
     "ui-primitiva-cruda",
     "ui-primitiva-duplicada",
+    "archivo-truncado",
 ];
 
 /// Descripción de cada regla de árbol, para `sentinela reglas` y `sentinela explicar`.
@@ -141,6 +143,7 @@ pub fn descripcion_de_arbol(nombre: &str) -> &'static str {
         "css-especificacion-diseno-local" => "Receta visual local en una clase interactiva que duplica el sistema de diseño",
         "ui-primitiva-cruda" => "Control HTML nativo fuera del componente que lo centraliza",
         "ui-primitiva-duplicada" => "Dos archivos envolviendo la misma primitiva UI",
+        "archivo-truncado" => "Archivo cortado a mitad de escritura (JSON inválido, llaves/cadenas/comentarios abiertos)",
         _ => "Regla de árbol",
     }
 }
