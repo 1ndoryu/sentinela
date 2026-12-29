@@ -38,7 +38,7 @@
 
 ## Siguiente bloque
 
-- **Después** V110 (comparativa con otras herramientas). Próximo: `SG-198` (lanzamiento `v1.0.0`).
+- **Después** V111 (comparativa donde gana `sentinela` en los README). Próximo: `SG-198` (lanzamiento `v1.0.0`).
 
 ## Pendientes
 
