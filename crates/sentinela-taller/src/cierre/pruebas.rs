@@ -1,0 +1,179 @@
+use super::*;
+
+#[test]
+fn solo_bloquea_lo_tocado() {
+    let asuntos = vec![
+        ("roadmap".to_owned(), "sección fuera del protocolo: «Historial»".to_owned()),
+        ("planes".to_owned(), "plan sin actualizar hace 9 días: Agente/planes/plan-x.md (revisar)".to_owned()),
+        ("md-largo".to_owned(), "doc.md: 18001 caracteres (tope 18000)".to_owned()),
+        ("git".to_owned(), "3 archivos sin commitear".to_owned()),
+    ];
+    assert!(asuntos_que_bloquean(&asuntos, &["src/main.rs".to_owned()]).is_empty(), "heredado sin tocar no bloquea");
+    assert_eq!(asuntos_que_bloquean(&asuntos, &["roadmap.md".to_owned()]).len(), 1);
+    assert_eq!(asuntos_que_bloquean(&asuntos, &["Agente/planes/plan-x.md".to_owned()]).len(), 1);
+    assert_eq!(asuntos_que_bloquean(&asuntos, &["doc.md".to_owned(), "roadmap.md".to_owned()]).len(), 2);
+    let sin_roadmap = vec![("roadmap".to_owned(), "falta roadmap.md".to_owned())];
+    assert_eq!(asuntos_que_bloquean(&sin_roadmap, &["src/main.rs".to_owned()]).len(), 1, "sin roadmap bloquea siempre");
+}
+
+#[test]
+fn sg210a_documentos_vivos_bloquean_aunque_esten_ignorados() {
+    let asuntos = vec![
+        ("roadmap".to_owned(), "14001 caracteres (tope 14000); compacta".to_owned()),
+        ("roadmap".to_owned(), "tarea cerrada `[x]` dejada en roadmap.md: muévela a Agente/completados/".to_owned()),
+        ("planes".to_owned(), "plan terminado sin archivar: Agente/planes/plan-x.md (muévelo a Agente/planes/completados/)".to_owned()),
+        ("planes".to_owned(), "plan sin checklist: Agente/planes/plan-y.md".to_owned()),
+        ("md-largo".to_owned(), "Agente/documentacion/bucle-x-2026-12-25.md: 18001 caracteres (tope 18000); compacta".to_owned()),
+        ("md-largo".to_owned(), "Agente/planes/plan-z.md: 19000 caracteres (tope 18000); compacta".to_owned()),
+        ("md-largo".to_owned(), "Agente/documentacion/auditorias/vieja.md: 50000 caracteres (tope 18000); compacta".to_owned()),
+        ("md-largo".to_owned(), "Agente/planes/completados/plan-viejo.md: 50000 caracteres (tope 18000); compacta".to_owned()),
+    ];
+    let bloquean = asuntos_que_bloquean(&asuntos, &["src/main.rs".to_owned()]);
+    assert_eq!(bloquean.len(), 6, "{bloquean:?}");
+    assert!(bloquean.iter().all(|(_, d)| !d.contains("vieja.md") && !d.contains("plan-viejo.md")), "{bloquean:?}");
+    let con_auditoria = asuntos_que_bloquean(&asuntos, &["Agente/documentacion/auditorias/vieja.md".to_owned()]);
+    assert!(con_auditoria.iter().any(|(_, d)| d.contains("vieja.md")), "la auditoría solo bloquea si se toca: {con_auditoria:?}");
+}
+
+#[test]
+fn sg210b_bucle_bloquea_siempre_el_cierre() {
+    let asuntos = vec![
+        ("bucle-hito".to_owned(), "8 vueltas sin Hito de Contraste (tope 8) en Agente/documentacion/bucle-x.md: ejecuta el hito antes de abrir otra vuelta".to_owned()),
+        ("bucle-monocultivo".to_owned(), "3 vueltas seguidas en el eje `guardia-y-anti-slop` (máx. 2): cambia de eje en la próxima vuelta (Agente/documentacion/bucle-x.md)".to_owned()),
+        ("bucle-pendientes".to_owned(), "SG-210 sin citar en las últimas 3 vueltas cerradas de Agente/documentacion/bucle-x.md; cita o cierra uno en la próxima vuelta".to_owned()),
+    ];
+    let bloquean = asuntos_que_bloquean(&asuntos, &["src/main.rs".to_owned()]);
+    assert_eq!(bloquean.len(), 3, "{bloquean:?}");
+}
+
+#[test]
+fn sg193_carpeta_agente_bloquea_solo_si_el_diff_la_toca() {
+    let asuntos = vec![("carpeta-agente".to_owned(), "Agente/: 3 archivos rastreados; saca `Agente/` del repo".to_owned())];
+    assert!(asuntos_que_bloquean(&asuntos, &["src/main.rs".to_owned()]).is_empty());
+    assert_eq!(asuntos_que_bloquean(&asuntos, &["Agente/x.md".to_owned()]).len(), 1);
+    assert_eq!(asuntos_que_bloquean(&asuntos, &["Agente".to_owned()]).len(), 1);
+    assert_eq!(asuntos_que_bloquean(&asuntos, &["roadmap.md".to_owned()]).len(), 1);
+}
+
+#[test]
+fn sg180_git_docs_no_bloquea_el_cierre() {
+    let asuntos = vec![
+        ("git-docs".to_owned(), "1 archivos de docs/roadmap sin comitear (no bloquea el cierre)".to_owned()),
+        ("git".to_owned(), "1 archivos de código sin comitear (WIP real)".to_owned()),
+    ];
+    assert!(asuntos_que_bloquean(&asuntos, &["roadmap.md".to_owned()]).is_empty());
+}
+
+#[test]
+fn solo_codigo_exige_sello() {
+    let pila = Stack { rust: true, front: false, ..Stack::default() };
+    assert_eq!(clasificador::clasificar(&["README.md".into()], &pila, false), Nivel::Docs);
+    assert_ne!(clasificador::clasificar(&["src/lib.rs".into()], &pila, false), Nivel::Docs);
+}
+
+#[test]
+fn sg185_un_script_de_herramientas_no_exige_sello() {
+    let pila = Stack { rust: true, front: true, ..Stack::default() };
+    assert_eq!(clasificador::clasificar(&["scripts/ml/correr_bench.py".into()], &pila, false), Nivel::Scripts);
+    assert!(Nivel::Scripts.etapas_analisis().is_empty());
+    assert!(Nivel::Scripts.etapas_prueba(&pila).is_empty());
+}
+
+#[test]
+fn las_supresiones_nuevas_salen_del_diff() {
+    let diff = "--- a/sentinela.toml\n+++ b/sentinela.toml\n@@ -1,2 +1,3 @@\n [reglas]\n+# regla larga\n+funcion-larga = \"src/viejo.rs\"\n";
+    assert_eq!(supresiones_nuevas(diff), vec!["funcion-larga = \"src/viejo.rs\"".to_owned()]);
+    assert!(supresiones_nuevas("--- a/sentinela.toml\n+++ b/sentinela.toml\n").is_empty());
+}
+
+#[test]
+fn las_exclusiones_nuevas_salen_del_diff() {
+    let rutas = vec!["src/a.rs".to_owned(), ".archivado/.sentinelaignore".to_owned()];
+    let diff = "+++ b/.archivado/.sentinelaignore\n+\n+# viejo\n+";
+    assert_eq!(exclusiones_nuevas(&rutas, diff), vec![".archivado/.sentinelaignore".to_owned()]);
+    let diff = "+++ b/.archivado/.sentinelaignore\n+*.rs\n+# viejo\n";
+    assert_eq!(exclusiones_nuevas(&rutas, diff), vec!["*.rs".to_owned()]);
+    assert!(exclusiones_nuevas(&["src/a.rs".to_owned()], diff).is_empty());
+}
+
+/// SG-129b: sentinela-ok y #[allow(...)] nuevos se reconocen; el codigo normal no.
+#[test]
+fn sg129b_supresion_en_codigo_se_reconoce() {
+    assert!(es_supresion_codigo("x(); // sentinela-ok(sql-interpolado): motivo largo suficiente"));
+    assert!(es_supresion_codigo("#[allow(dead_code)]"));
+    assert!(es_supresion_codigo("#![allow(clippy::all)]"));
+    assert!(!es_supresion_codigo("let x = permitir();"));
+    assert!(!es_supresion_codigo("// el allow de arriba es viejo"));
+}
+
+#[test]
+fn una_rama_suelta_se_detecta_salvo_la_actual() {
+    assert_eq!(ramas_sueltas("main\nfeature/x\n", "main"), vec!["feature/x".to_owned()]);
+    assert!(ramas_sueltas("main\n", "main").is_empty());
+    assert!(ramas_sueltas("rescate/algo\n", "main").is_empty());
+}
+
+#[test]
+fn el_rango_cae_al_ultimo_commit_si_la_rama_ya_esta_en_la_base() {
+    // Repo temporal: un commit en `main` ya está en la base; el diff de la tarea debe ser
+    // `HEAD~1..HEAD`, no vacío (cerrar sobre main tras comitear fallaba con «nada que cerrar»).
+    let dir = std::env::temp_dir().join(format!("sentinela-rango-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    if std::fs::create_dir_all(&dir).is_err() { return; }
+    let git = |args: &[&str]| Command::new("git").arg("-C").arg(&dir).args(args).output();
+    if git(&["init", "-q", "-b", "main"]).is_err()
+        || std::fs::write(dir.join("a.md"), "uno
+").is_err()
+        || git(&["add", "a.md"]).is_err()
+        || git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "uno"]).is_err()
+    {
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    // Un solo commit: no hay HEAD~1; lo que pide es un rango, no un fallo.
+    assert_eq!(rango_de_tarea(&dir, "main").as_deref(), Some("main...HEAD"));
+    let _ = std::fs::write(dir.join("a.md"), "dos
+");
+    let _ = git(&["add", "a.md"]);
+    let _ = git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "dos"]);
+    assert_eq!(rango_de_tarea(&dir, "main").as_deref(), Some("HEAD~1..HEAD"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn una_tarea_quitada_del_roadmap_no_se_encuentra() {
+    let dir = std::env::temp_dir().join(format!("sentinela-close-{}", std::process::id()));
+    if std::fs::create_dir_all(&dir).is_err() || std::fs::write(dir.join("roadmap.md"), "- [x] `S9`\n").is_err() {
+        return; // sin disco no hay nada que comprobar; el resto de la suite ya lo cubre
+    }
+    assert!(doc_con_tarea(&dir, "S9").is_some());
+    assert!(doc_con_tarea(&dir, "S7").is_none());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn cerrar_una_tarea_no_se_bloquea_por_prefijo_ni_por_prosa() {
+    let dir = std::env::temp_dir().join(format!("sentinela-close-prefijo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    if std::fs::create_dir_all(&dir).is_err() { return; }
+    let texto = "# Roadmap\n\n## Siguiente bloque\n\n- **Tras cerrar `RD-H6` sigue el frente.**\n\n## Pendientes\n\n- [ ] `RD-H6.6D` — **Partir archivos.**\n  · plan: menciona `RD-H6` en una nota.\n";
+    if std::fs::write(dir.join("roadmap.md"), texto).is_err() { return; }
+    assert!(doc_con_tarea(&dir, "RD-H6").is_none(), "el prefijo RD-H6.6D y la prosa no deben contar");
+    assert!(doc_con_tarea(&dir, "RD-H6.6D").is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sg210c_git_sin_push_y_worktrees_bloquean_el_cierre() {
+    let asuntos = vec![
+        ("git-sin-push".to_owned(), "5 commits locales sin empujar (ahead 5, tope 5): haz `git push` antes de abrir otra vuelta".to_owned()),
+        ("git".to_owned(), "worktrees huérfanos (>= 12 h: integrar o archivar con git bundle y borrar): C:/tmp/x (13 h)".to_owned()),
+        ("git".to_owned(), "2 archivos de código sin comitear (WIP real)".to_owned()),
+        ("git-push-aviso".to_owned(), "3 commits locales sin empujar (aviso desde 3): empuja pronto".to_owned()),
+        ("git-sin-remoto".to_owned(), "9 commits locales y el repo no tiene remoto: añade uno y empuja (no bloquea)".to_owned()),
+    ];
+    let bloquean = asuntos_que_bloquean(&asuntos, &["src/main.rs".to_owned()]);
+    let categorias: Vec<&str> = bloquean.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(categorias, vec!["git-sin-push", "git"], "{bloquean:?}");
+    assert!(bloquean[1].1.starts_with("worktrees huérfanos"), "{bloquean:?}");
+}

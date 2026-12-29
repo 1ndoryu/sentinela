@@ -1,4 +1,5 @@
 use sentinela_base::salud::problemas::{raices_de_area, resumen_todos};
+use sentinela_base::salud::sync::{aviso_estado_repo, revisar_sync_remoto};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -76,4 +77,76 @@ fn sg184_raices_de_area_encuentra_repos_sin_registro() {
     let ids: Vec<&str> = raices.iter().map(|(id, _)| id.as_str()).collect();
     assert!(ids.contains(&"uno") && ids.contains(&"dos"), "{ids:?}");
     let _ = std::fs::remove_dir_all(&area);
+}
+
+fn repo_con_remoto(nombre: &str) -> Option<(PathBuf, PathBuf)> {
+    let dir = repo(nombre)?;
+    let remoto = std::env::temp_dir().join(format!("sentinela-problemas-remoto-{nombre}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&remoto);
+    if std::fs::create_dir_all(&remoto).is_err() { return None; }
+    if !git(&remoto, &["init", "-q", "--bare", "-b", "main"], None) { return None; }
+    let ruta = remoto.to_str()?.to_owned();
+    if !git(&dir, &["remote", "add", "origin", &ruta], None) { return None; }
+    if !git(&dir, &["push", "-q", "-u", "origin", "main"], None) { return None; }
+    Some((dir, remoto))
+}
+
+fn commits(dir: &Path, n: usize) -> bool {
+    for i in 0..n {
+        let nombre = format!("c{i}.txt");
+        if std::fs::write(dir.join(&nombre), format!("{i}")).is_err() { return false; }
+        if !git(dir, &["add", &nombre], None) { return false; }
+        if !git(dir, &["commit", "-q", "-m", &format!("c{i}")], None) { return false; }
+    }
+    true
+}
+
+#[test]
+fn sg210c_sync_remoto_avisa_a_los_tres_y_bloquea_a_los_cinco() {
+    let Some((dir, remoto)) = repo_con_remoto("ahead") else { return; };
+    assert!(revisar_sync_remoto(&dir).is_empty(), "ahead 0 no avisa");
+    if !commits(&dir, 2) { let _ = std::fs::remove_dir_all(&dir); let _ = std::fs::remove_dir_all(&remoto); return; }
+    assert!(revisar_sync_remoto(&dir).is_empty(), "ahead 2 no avisa");
+    if !commits(&dir, 1) { let _ = std::fs::remove_dir_all(&dir); let _ = std::fs::remove_dir_all(&remoto); return; }
+    let aviso = revisar_sync_remoto(&dir);
+    assert_eq!(aviso.len(), 1, "{aviso:?}");
+    assert_eq!(aviso[0].0, "git-push-aviso", "{aviso:?}");
+    if !commits(&dir, 2) { let _ = std::fs::remove_dir_all(&dir); let _ = std::fs::remove_dir_all(&remoto); return; }
+    let bloqueo = revisar_sync_remoto(&dir);
+    assert_eq!(bloqueo.len(), 1, "{bloqueo:?}");
+    assert_eq!(bloqueo[0].0, "git-sin-push", "{bloqueo:?}");
+    assert!(bloqueo[0].1.contains("5 commits"), "{}", bloqueo[0].1);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&remoto);
+}
+
+#[test]
+fn sg210c_sin_remoto_avisa_informativo() {
+    let Some(dir) = repo("sin-remoto") else { return; };
+    if !commits(&dir, 3) { let _ = std::fs::remove_dir_all(&dir); return; }
+    assert!(revisar_sync_remoto(&dir).is_empty(), "4 commits no avisan");
+    if !commits(&dir, 1) { let _ = std::fs::remove_dir_all(&dir); return; }
+    let aviso = revisar_sync_remoto(&dir);
+    assert_eq!(aviso.len(), 1, "{aviso:?}");
+    assert_eq!(aviso[0].0, "git-sin-remoto", "{aviso:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sg210c_aviso_estado_repo_resume_wip_y_ahead() {
+    let Some((dir, remoto)) = repo_con_remoto("aviso") else { return; };
+    assert!(aviso_estado_repo(&dir).is_none(), "limpio y al día: sin aviso");
+    if !commits(&dir, 5) { let _ = std::fs::remove_dir_all(&dir); let _ = std::fs::remove_dir_all(&remoto); return; }
+    let aviso = aviso_estado_repo(&dir).unwrap_or_default();
+    assert!(aviso.contains("5 commits sin push"), "{aviso}");
+    let sucio = dir.join("sucio.rs");
+    if std::fs::write(&sucio, "fn x() {}").is_err() || !fijar_edad(&sucio, 3 * 3600) {
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&remoto);
+        return;
+    }
+    let aviso = aviso_estado_repo(&dir).unwrap_or_default();
+    assert!(aviso.contains("WIP de código >= 2 h"), "{aviso}");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&remoto);
 }

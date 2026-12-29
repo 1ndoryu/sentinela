@@ -15,6 +15,7 @@ use crate::taller;
 /// Tope de los `.md` (planes y documentación) por caracteres (V87); el roadmap tiene el suyo.
 pub const MD_MAX_CARACTERES: usize = 18_000;
 
+
 /// SG-127 (informativo): duplicados pesados en Cargo.lock y falta de [lints.clippy].
 /// Categoria `cargo-lock`: se lista en `problemas` sin contar como hallazgo bloqueante.
 fn revisar_cargo_lock(raiz: &Path) -> Vec<(String, String)> {
@@ -91,8 +92,8 @@ pub fn problemas(proyecto: Option<&str>, json: bool, area: Option<&str>, todos: 
         }
     };
     let asuntos = revisar(&raiz);
-    // SG-127/SG-180: Cargo.lock y docs/roadmap sucios se listan como informativos: no bloquean.
-    let es_informativo = |c: &str| c == "cargo-lock" || c == "git-docs";
+    // SG-127/SG-180/SG-210c: Cargo.lock, docs/roadmap sucios y avisos de push se listan como informativos: no bloquean.
+    let es_informativo = |c: &str| c == "cargo-lock" || c == "git-docs" || c == "git-push-aviso" || c == "git-sin-remoto";
     let bloqueantes: Vec<&(String, String)> = asuntos.iter().filter(|(c, _)| !es_informativo(c)).collect();
     let informativos: Vec<&(String, String)> = asuntos.iter().filter(|(c, _)| es_informativo(c)).collect();
     if json {
@@ -316,6 +317,7 @@ pub fn revisar(raiz: &Path) -> Vec<(String, String)> {
     salida.extend(revisar_docs_protocolo(raiz));
     salida.extend(revisar_carpeta_agente(raiz));
     salida.extend(revisar_git_huerfanos(raiz, SystemTime::now(), false));
+    salida.extend(crate::salud::sync::revisar_sync_remoto(raiz));
     for aviso in sentinela_core::excepciones::Excepciones::cargar(raiz).avisos {
         salida.push(("excepciones".into(), aviso));
     }

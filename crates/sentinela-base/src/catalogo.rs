@@ -1,11 +1,14 @@
 /*! Catálogo de reglas y explicación: superficie pública sin dependencias del taller. */
 
 /// Reglas de diagnóstico de protocolo que no pasan por el motor de check (SG-14, SG-193).
-const DIAGNOSTICO: &[&str] = &["carpeta-agente", "md-largo"];
+const DIAGNOSTICO: &[&str] = &["carpeta-agente", "git-push-aviso", "git-sin-push", "git-sin-remoto", "md-largo"];
 
 fn descripcion_diagnostico(nombre: &str) -> &'static str {
     match nombre {
         "carpeta-agente" => "Carpeta `Agente/` o `roadmap.md` rastreados en git (documentación local que no se publica)",
+        "git-push-aviso" => "Aviso informativo: commits locales sin empujar (3 o 4)",
+        "git-sin-push" => "Commits locales sin empujar (>= 5): haz `git push`",
+        "git-sin-remoto" => "Aviso informativo: repo sin remoto con >= 5 commits locales",
         "md-largo" => "Documento `.md` por encima del tope de caracteres",
         _ => "Regla de diagnóstico del protocolo",
     }
