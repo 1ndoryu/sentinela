@@ -310,6 +310,8 @@ pub fn revisar(raiz: &Path) -> Vec<(String, String)> {
     salida.extend(revisar_roadmap(raiz));
     salida.extend(revisar_planes(raiz));
     salida.extend(crate::salud::bucle::revisar_bucle_pendientes(raiz));
+    salida.extend(crate::salud::bucle::revisar_bucle_hito(raiz));
+    salida.extend(crate::salud::bucle::revisar_bucle_monocultivo(raiz));
     salida.extend(revisar_docs(raiz));
     salida.extend(revisar_docs_protocolo(raiz));
     salida.extend(revisar_carpeta_agente(raiz));

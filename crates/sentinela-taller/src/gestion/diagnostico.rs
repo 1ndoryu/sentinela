@@ -416,6 +416,21 @@ mod pruebas {
     }
 
     #[test]
+    fn sg210b_revisar_incluye_bucle_hito_y_monocultivo() {
+        let dir = caja("bucle-reglas");
+        std::fs::write(dir.join("roadmap.md"), "# x\n\n## Contexto\n\n## Pendientes\n\n- [ ] `SG-1` — **Algo.**\n\n## Bloqueos\n").ok();
+        let doc = dir.join("Agente").join("documentacion");
+        std::fs::create_dir_all(&doc).ok();
+        let mut bit = String::from("# Bitácora\n\n## 5. Registro de vueltas\n\n| Vuelta | Fecha | Commit | Foco y cambio | Decisión |\n|---|---|---|---|---|\n");
+        for i in 1..=8 { bit.push_str(&format!("| `V{i}` | 2026-01-0{i} | `abc` | guardia-y-anti-slop: x | Cerrada |\n")); }
+        std::fs::write(doc.join("bucle-x-2026-01-01.md"), bit).ok();
+        let problemas = revisar(&dir);
+        assert!(problemas.iter().any(|(c, _)| c == "bucle-hito"), "{problemas:?}");
+        assert!(problemas.iter().any(|(c, _)| c == "bucle-monocultivo"), "{problemas:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn el_tope_del_roadmap_es_por_caracteres() {
         let dir = caja("roadmap-caracteres");
         std::fs::write(dir.join("roadmap.md"), "x".repeat(14_000)).ok();

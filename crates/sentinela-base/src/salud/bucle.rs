@@ -1,8 +1,12 @@
-//! SG-179: aviso mecánico cuando `## Pendientes` queda huérfano en el bucle.
+//! SG-179/SG-210b: avisos mecánicos del bucle (`bucle-pendientes`, `bucle-hito`, `bucle-monocultivo`).
 
 use std::path::{Path, PathBuf};
 
 const VUELTAS_MIN: usize = 3;
+const HITO_MAX: usize = 8;
+const SEGUIDAS_MAX: usize = 2;
+const VENTANA: usize = 8;
+const VENTANA_MAX: usize = 4;
 
 /// Revisa si hay pendientes accionables que las últimas vueltas cerradas no citan.
 pub fn revisar_bucle_pendientes(raiz: &Path) -> Vec<(String, String)> {
@@ -15,11 +19,56 @@ pub fn revisar_bucle_pendientes(raiz: &Path) -> Vec<(String, String)> {
     if vueltas.len() < VUELTAS_MIN { return Vec::new(); }
     if pendientes.iter().any(|id| vueltas.iter().any(|v| contiene_id(v, id))) { return Vec::new(); }
     let nombres: Vec<&str> = pendientes.iter().map(String::as_str).collect();
-    let rel = bitacora.strip_prefix(raiz).unwrap_or(&bitacora).to_string_lossy().replace('\\', "/");
     vec![("bucle-pendientes".into(), format!(
         "{} sin citar en las últimas {} vueltas cerradas de {}; cita o cierra uno en la próxima vuelta",
-        nombres.join(", "), VUELTAS_MIN, rel
+        nombres.join(", "), VUELTAS_MIN, relativa(raiz, &bitacora)
     ))]
+}
+
+/// SG-210b: `>= 8` vueltas cerradas sin un Hito de Contraste (`| \`H` o `Hito` en la fila).
+pub fn revisar_bucle_hito(raiz: &Path) -> Vec<(String, String)> {
+    let Some(bitacora) = bitacora_de(raiz) else { return Vec::new(); };
+    let Ok(texto) = std::fs::read_to_string(&bitacora) else { return Vec::new(); };
+    let filas = filas_cerradas(&texto);
+    let mut desde = 0;
+    for (i, fila) in filas.iter().enumerate() {
+        if fila.es_hito { desde = i + 1; }
+    }
+    let vueltas = filas[desde..].iter().filter(|f| f.es_vuelta).count();
+    if vueltas < HITO_MAX { return Vec::new(); }
+    vec![("bucle-hito".into(), format!(
+        "{} vueltas sin Hito de Contraste (tope {}) en {}: ejecuta el hito antes de abrir otra vuelta",
+        vueltas, HITO_MAX, relativa(raiz, &bitacora)
+    ))]
+}
+
+/// SG-210b: monocultivo de ejes (`>= 3` vueltas seguidas o `>= 5` de las últimas 8).
+/// La ventana se corta en el último Hito de Contraste o fila de Preparación: son la ruptura que
+/// el propio bucle programa cada 8 vueltas, no un eje más.
+pub fn revisar_bucle_monocultivo(raiz: &Path) -> Vec<(String, String)> {
+    let Some(bitacora) = bitacora_de(raiz) else { return Vec::new(); };
+    let Ok(texto) = std::fs::read_to_string(&bitacora) else { return Vec::new(); };
+    let filas = filas_cerradas(&texto);
+    let ventana = ventana_de_ejes(&filas);
+    let Some(ultima) = ventana.last() else { return Vec::new(); };
+    let eje = ultima.eje.as_str();
+    let rel = relativa(raiz, &bitacora);
+    let mut salida = Vec::new();
+    let seguidas = ventana.iter().rev().take_while(|f| f.eje == eje).count();
+    if seguidas > SEGUIDAS_MAX {
+        salida.push(("bucle-monocultivo".into(), format!(
+            "{} vueltas seguidas en el eje `{eje}` (máx. {}): cambia de eje en la próxima vuelta ({rel})",
+            seguidas, SEGUIDAS_MAX
+        )));
+    }
+    let cuenta = ventana.iter().filter(|f| f.eje == eje).count();
+    if cuenta > VENTANA_MAX {
+        salida.push(("bucle-monocultivo".into(), format!(
+            "el eje `{eje}` ocupa {} de las últimas {} vueltas (máx. {VENTANA_MAX}/{VENTANA}): cambia de eje ({rel})",
+            cuenta, ventana.len()
+        )));
+    }
+    salida
 }
 
 /// Bitácora `Agente/documentacion/bucle-*.md` más reciente por nombre.
@@ -38,17 +87,31 @@ fn bitacora_de(raiz: &Path) -> Option<PathBuf> {
     archivos.pop()
 }
 
-/// IDs de `## Pendientes` que no están en `## Bloqueos` ni marcados como espera humana.
+fn relativa(raiz: &Path, ruta: &Path) -> String {
+    ruta.strip_prefix(raiz).unwrap_or(ruta).to_string_lossy().replace('\\', "/")
+}
+
+/// IDs de `## Pendientes` que no están en `## Bloqueos`, no esperan a una persona y no dependen
+/// (`depende-de:`) de otra tarea que sigue abierta en `## Pendientes`.
 fn pendientes_accionables(roadmap: &str) -> Vec<String> {
     let bloqueos: Vec<String> = lineas_de_seccion(roadmap, "Bloqueos")
         .into_iter().flat_map(ids_en_texto).collect();
+    let lineas = lineas_de_seccion(roadmap, "Pendientes");
+    let abiertos: Vec<String> = lineas.iter().filter_map(|l| id_de_pendiente(l)).collect();
     let mut salida = Vec::new();
-    for linea in lineas_de_seccion(roadmap, "Pendientes") {
+    for linea in &lineas {
         let Some(id) = id_de_pendiente(linea) else { continue; };
-        if bloqueos.contains(&id) || es_espera_humana(linea) { continue; }
+        if bloqueos.contains(&id) || es_espera_humana(linea) || depende_de_abierta(linea, &id, &abiertos) { continue; }
         if !salida.contains(&id) { salida.push(id); }
     }
     salida
+}
+
+/// ¿La línea declara `depende-de:` de otra tarea que sigue abierta en `## Pendientes`?
+fn depende_de_abierta(linea: &str, propio: &str, abiertos: &[String]) -> bool {
+    let Some(pos) = linea.to_ascii_lowercase().find("depende-de:") else { return false; };
+    let resto = &linea[pos + "depende-de:".len()..];
+    ids_en_texto(resto).iter().any(|dep| dep != propio && abiertos.contains(dep))
 }
 
 fn lineas_de_seccion<'a>(texto: &'a str, titulo: &str) -> Vec<&'a str> {
@@ -81,40 +144,112 @@ fn es_espera_humana(linea: &str) -> bool {
     ].iter().any(|marca| texto.contains(marca))
 }
 
+/// IDs canónicos en el texto: `SG-210`, `PR-009`, `PB-H2`, `27LI-1`, `29CA-11`, `RD-H6.6D`.
+/// Un ID es un token con al menos un guion, una mayúscula y un dígito (`anti-slop`, `2026-12-29`
+/// o `V117` no lo son).
 fn ids_en_texto(texto: &str) -> Vec<String> {
-    let bytes = texto.as_bytes();
     let mut salida = Vec::new();
-    let mut i = 0;
-    while i + 3 <= bytes.len() {
-        if &bytes[i..i + 3] == b"SG-" {
-            let mut j = i + 3;
-            while j < bytes.len() && bytes[j].is_ascii_digit() { j += 1; }
-            if j > i + 3 {
-                salida.push(texto[i..j].to_owned());
-                i = j;
-                continue;
-            }
+    let mut inicio: Option<usize> = None;
+    let es_token = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'.';
+    for (i, &b) in texto.as_bytes().iter().enumerate() {
+        if es_token(b) {
+            if inicio.is_none() { inicio = Some(i); }
+            continue;
         }
-        i += 1;
+        if let Some(ini) = inicio.take() {
+            if let Some(id) = id_canonico(&texto[ini..i]) { salida.push(id); }
+        }
+    }
+    if let Some(ini) = inicio {
+        if let Some(id) = id_canonico(&texto[ini..]) { salida.push(id); }
     }
     salida
 }
 
-/// Últimas `n` filas cerradas de la tabla `## 5. Registro de vueltas`.
-fn ultimas_vueltas(texto: &str, n: usize) -> Vec<&str> {
+fn id_canonico(token: &str) -> Option<String> {
+    let t = token.trim_matches(|c| c == '.' || c == '-');
+    let tiene_guion = t.contains('-');
+    let tiene_mayuscula = t.bytes().any(|b| b.is_ascii_uppercase());
+    let tiene_digito = t.bytes().any(|b| b.is_ascii_digit());
+    (tiene_guion && tiene_mayuscula && tiene_digito).then(|| t.to_owned())
+}
+
+/// Fila cerrada de la tabla `## 5. Registro de vueltas`.
+struct FilaCerrada<'a> {
+    linea: &'a str,
+    eje: String,
+    es_vuelta: bool,
+    es_hito: bool,
+}
+
+/// Filas cerradas (`Cerrada`/`Cerrado`) de la tabla de vueltas. La columna del eje se busca en la
+/// cabecera Markdown (`Eje` o `Foco`); la decisión es la de la cabecera o la penúltima celda.
+fn filas_cerradas(texto: &str) -> Vec<FilaCerrada<'_>> {
     let mut dentro = false;
-    let mut filas = Vec::new();
+    let mut col_eje = 4usize;
+    let mut col_decision: Option<usize> = None;
+    let mut salida = Vec::new();
     for linea in texto.lines() {
         if let Some(t) = linea.strip_prefix("## ") {
             dentro = t.contains("Registro de vueltas");
             continue;
         }
-        if dentro && linea.trim_start().starts_with("| `V") && linea.contains("Cerrada") {
-            filas.push(linea);
+        if !dentro || !linea.trim_start().starts_with('|') { continue; }
+        let celdas: Vec<&str> = linea.split('|').collect();
+        if celdas.len() < 4 { continue; }
+        if linea.contains("Vuelta") {
+            if let Some(i) = celdas.iter().position(|c| es_cabecera(c, &["eje", "foco"])) {
+                col_eje = i;
+                col_decision = celdas.iter().position(|c| es_cabecera(c, &["decisi"]));
+                continue;
+            }
         }
+        let primera = celdas.get(1).map(|c| c.trim()).unwrap_or("");
+        let es_vuelta = primera.starts_with("`V");
+        let es_hito = primera.starts_with("`H");
+        if !es_vuelta && !es_hito { continue; }
+        let decision = match col_decision {
+            Some(i) => celdas.get(i).map(|c| c.trim()).unwrap_or(""),
+            None => celdas.iter().rev().nth(1).map(|c| c.trim()).unwrap_or(""),
+        };
+        if !decision.contains("Cerrada") && !decision.contains("Cerrado") { continue; }
+        let foco = celdas.get(col_eje).map(|c| c.trim()).unwrap_or("");
+        let es_hito = es_hito || foco.to_lowercase().starts_with("hito");
+        salida.push(FilaCerrada { linea, eje: eje_de(foco), es_vuelta, es_hito });
     }
+    salida
+}
+
+fn es_cabecera(celda: &str, marcas: &[&str]) -> bool {
+    let texto = celda.trim().to_lowercase();
+    marcas.iter().any(|m| texto.contains(m))
+}
+
+/// Eje normalizado: lo que va antes del primer `:` del Foco, en minúsculas.
+fn eje_de(foco: &str) -> String {
+    let eje = foco.split(':').next().unwrap_or(foco).trim().trim_matches('`').trim().to_lowercase();
+    if eje.is_empty() { "desconocido".into() } else { eje }
+}
+
+/// Filas de la ventana actual: desde el último Hito/Preparación (exclusive) hasta el final, sin
+/// pasar de 8.
+fn ventana_de_ejes<'a>(filas: &'a [FilaCerrada<'a>]) -> Vec<&'a FilaCerrada<'a>> {
+    let mut desde = 0;
+    for (i, fila) in filas.iter().enumerate() {
+        if fila.es_hito || fila.eje.starts_with("preparaci") { desde = i + 1; }
+    }
+    let mut ventana: Vec<&FilaCerrada> = filas[desde..].iter()
+        .filter(|f| !f.es_hito && !f.eje.starts_with("preparaci"))
+        .collect();
+    if ventana.len() > VENTANA { ventana = ventana.split_off(ventana.len() - VENTANA); }
+    ventana
+}
+
+/// Últimas `n` vueltas cerradas (filas `V`) de la tabla `## 5. Registro de vueltas`.
+fn ultimas_vueltas(texto: &str, n: usize) -> Vec<&str> {
+    let filas: Vec<FilaCerrada> = filas_cerradas(texto).into_iter().filter(|f| f.es_vuelta).collect();
     let desde = filas.len().saturating_sub(n);
-    filas[desde..].to_vec()
+    filas[desde..].iter().map(|f| f.linea).collect()
 }
 
 fn contiene_id(texto: &str, id: &str) -> bool {
@@ -155,6 +290,14 @@ mod pruebas {
         let mut texto = String::from("# Bitácora\n\n## 5. Registro de vueltas\n\n| Vuelta | Fecha | Commit | Foco | Hipótesis y cambio | Delta | Pruebas | Decisión |\n|---|---|---|---|---|---|---|---|\n");
         for (i, extra) in vueltas.iter().enumerate() {
             texto.push_str(&format!("| `V{}` | 2026-01-0{} | `abc` | x | {} | x | x | Cerrada |\n", i + 1, i + 1, extra));
+        }
+        texto
+    }
+
+    fn bitacora_focos(filas: &[(&str, &str)]) -> String {
+        let mut texto = String::from("# Bitácora\n\n## 5. Registro de vueltas\n\n| Vuelta | Fecha | Commit | Foco y cambio | Decisión |\n|---|---|---|---|---|\n");
+        for (i, (vuelta, foco)) in filas.iter().enumerate() {
+            texto.push_str(&format!("| `{vuelta}` | 2026-01-{:02} | `abc` | {foco} | Cerrada |\n", i + 1));
         }
         texto
     }
@@ -204,5 +347,87 @@ mod pruebas {
         assert!(revisar_bucle_pendientes(&raiz).is_empty());
         let _ = std::fs::remove_dir_all(&raiz);
         Ok(())
+    }
+
+    #[test]
+    fn sg210b_ids_en_texto_reconoce_cualquier_id_canonico() {
+        let ids = ids_en_texto("- `SG-210` y `PR-009`, `PB-H2`, `27LI-1`, `29CA-11`, `RD-H6.6D`; no `anti-slop` ni `2026-12-29` ni `V117`");
+        for esperado in ["SG-210", "PR-009", "PB-H2", "27LI-1", "29CA-11", "RD-H6.6D"] {
+            assert!(ids.iter().any(|i| i == esperado), "{esperado} en {ids:?}");
+        }
+        for no in ["anti-slop", "2026-12-29", "V117"] {
+            assert!(!ids.iter().any(|i| i == no), "{no} no es ID: {ids:?}");
+        }
+    }
+
+    #[test]
+    fn sg210b_bucle_pendientes_excluye_depende_de_abierta() -> Result<(), String> {
+        let raiz = caja("depende");
+        escribir(&raiz, "roadmap.md", &roadmap(
+            "- [ ] `SG-1` — **Depende de otra.** · depende-de: `SG-2`\n- [ ] `SG-2` — **Base.**",
+            "",
+        ))?;
+        escribir(&raiz, "Agente/documentacion/bucle-x-2026-01-01.md", &bitacora(&["cierra SG-2", "otra cosa", "otra cosa"]))?;
+        assert!(revisar_bucle_pendientes(&raiz).is_empty(), "SG-1 depende de SG-2 abierta: {:?}", revisar_bucle_pendientes(&raiz));
+        escribir(&raiz, "roadmap.md", &roadmap("- [ ] `SG-1` — **Depende de otra.** · depende-de: `SG-2`", ""))?;
+        let avisos = revisar_bucle_pendientes(&raiz);
+        assert_eq!(avisos.len(), 1, "{avisos:?}");
+        assert!(avisos[0].1.contains("SG-1"), "{}", avisos[0].1);
+        let _ = std::fs::remove_dir_all(&raiz);
+        Ok(())
+    }
+
+    #[test]
+    fn sg210b_bucle_hito_avisa_a_las_ocho_vueltas_sin_hito() -> Result<(), String> {
+        let raiz = caja("hito");
+        let siete = [("V1", "guardia-y-anti-slop: a"), ("V2", "guardia-y-anti-slop: b"), ("V3", "guardia-y-anti-slop: c"), ("V4", "guardia-y-anti-slop: d"), ("V5", "guardia-y-anti-slop: e"), ("V6", "guardia-y-anti-slop: f"), ("V7", "guardia-y-anti-slop: g")];
+        escribir(&raiz, "Agente/documentacion/bucle-x-2026-01-01.md", &bitacora_focos(&siete))?;
+        assert!(revisar_bucle_hito(&raiz).is_empty(), "7 vueltas no llegan a 8");
+        let ocho = [siete.as_slice(), &[("V8", "guardia-y-anti-slop: h")]].concat();
+        escribir(&raiz, "Agente/documentacion/bucle-x-2026-01-01.md", &bitacora_focos(&ocho))?;
+        let avisos = revisar_bucle_hito(&raiz);
+        assert_eq!(avisos.len(), 1, "{avisos:?}");
+        assert_eq!(avisos[0].0, "bucle-hito");
+        assert!(avisos[0].1.contains("8 vueltas"), "{}", avisos[0].1);
+        let con_hito = [ocho.as_slice(), &[("H9", "competencia-y-benchmarks: Hito de Contraste H9")]].concat();
+        escribir(&raiz, "Agente/documentacion/bucle-x-2026-01-01.md", &bitacora_focos(&con_hito))?;
+        assert!(revisar_bucle_hito(&raiz).is_empty(), "el Hito reinicia el conteo");
+        let _ = std::fs::remove_dir_all(&raiz);
+        Ok(())
+    }
+
+    #[test]
+    fn sg210b_bucle_monocultivo_avisa_tres_seguidas_y_cinco_de_ocho() -> Result<(), String> {
+        let raiz = caja("monocultivo");
+        let dos = [("V1", "guardia-y-anti-slop: a"), ("V2", "guardia-y-anti-slop: b")];
+        escribir(&raiz, "Agente/documentacion/bucle-x-2026-01-01.md", &bitacora_focos(&dos))?;
+        assert!(revisar_bucle_monocultivo(&raiz).is_empty(), "2 seguidas se permiten");
+        let tres = [dos.as_slice(), &[("V3", "guardia-y-anti-slop: c")]].concat();
+        escribir(&raiz, "Agente/documentacion/bucle-x-2026-01-01.md", &bitacora_focos(&tres))?;
+        let avisos = revisar_bucle_monocultivo(&raiz);
+        assert_eq!(avisos.len(), 1, "{avisos:?}");
+        assert!(avisos[0].1.contains("3 vueltas seguidas") && avisos[0].1.contains("guardia-y-anti-slop"), "{}", avisos[0].1);
+        let cinco = [("V1", "guardia-y-anti-slop: a"), ("V2", "taller-y-rendimiento: b"), ("V3", "guardia-y-anti-slop: c"), ("V4", "taller-y-rendimiento: d"), ("V5", "guardia-y-anti-slop: e"), ("V6", "taller-y-rendimiento: f"), ("V7", "guardia-y-anti-slop: g"), ("V8", "guardia-y-anti-slop: h")];
+        escribir(&raiz, "Agente/documentacion/bucle-x-2026-01-01.md", &bitacora_focos(&cinco))?;
+        let avisos = revisar_bucle_monocultivo(&raiz);
+        assert_eq!(avisos.len(), 1, "{avisos:?}");
+        assert!(avisos[0].1.contains("5 de las últimas 8"), "{}", avisos[0].1);
+        let con_hito = [("V1", "guardia-y-anti-slop: a"), ("V2", "guardia-y-anti-slop: b"), ("H3", "competencia-y-benchmarks: Hito de Contraste H3"), ("V4", "guardia-y-anti-slop: c"), ("V5", "guardia-y-anti-slop: d")];
+        escribir(&raiz, "Agente/documentacion/bucle-x-2026-01-01.md", &bitacora_focos(&con_hito))?;
+        assert!(revisar_bucle_monocultivo(&raiz).is_empty(), "tras el Hito solo hay 2 seguidas: {:?}", revisar_bucle_monocultivo(&raiz));
+        let _ = std::fs::remove_dir_all(&raiz);
+        Ok(())
+    }
+
+    #[test]
+    fn sg210b_ultimas_vueltas_acepta_cerrado_y_columna_eje() {
+        let texto = "# Bitácora\n\n## 5. Registro de vueltas\n\n| Vuelta | Fecha | Commit | Eje | Notas | Decisión |\n|---|---|---|---|---|---|\n| `V1` | 2026-01-01 | `a` | guardia-y-anti-slop: x | n | Cerrado |\n| `V2` | 2026-01-02 | `b` | taller-y-rendimiento: y | n | Cerrada |\n| `V3` | 2026-01-03 | `c` | portabilidad: z | n | Abierta |\n";
+        let filas = filas_cerradas(texto);
+        assert_eq!(filas.len(), 2, "{:?}", filas.iter().map(|f| f.eje.clone()).collect::<Vec<_>>());
+        assert_eq!(filas[0].eje, "guardia-y-anti-slop");
+        assert_eq!(filas[1].eje, "taller-y-rendimiento");
+        let ultimas = ultimas_vueltas(texto, 1);
+        assert_eq!(ultimas.len(), 1);
+        assert!(ultimas[0].contains("`V2`"), "{ultimas:?}");
     }
 }

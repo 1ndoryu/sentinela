@@ -227,6 +227,7 @@ fn asuntos_que_bloquean(asuntos: &[(String, String)], rutas: &[String]) -> Vec<(
         "roadmap" => detalle.contains("falta roadmap") || detalle.contains("caracteres (tope") || detalle.contains("tarea cerrada") || rutas.iter().any(|r| r == "roadmap.md"),
         "planes" => detalle.contains("plan terminado sin archivar:") || detalle.contains("plan sin checklist:") || rutas.iter().any(|r| !r.is_empty() && detalle.contains(r.as_str())),
         "md-largo" => es_doc_protocolo(detalle) || rutas.iter().any(|r| !r.is_empty() && detalle.contains(r.as_str())),
+        "bucle-hito" | "bucle-monocultivo" | "bucle-pendientes" => true,
         "carpeta-agente" => rutas.iter().any(|r| r == "Agente" || r.starts_with("Agente/") || r == "roadmap.md"),
         "excepciones" => rutas.iter().any(|r| r == "sentinela.toml"),
         "rust" => rutas.iter().any(|r| r.starts_with("target/")),
@@ -435,6 +436,17 @@ mod pruebas {
         assert!(bloquean.iter().all(|(_, d)| !d.contains("vieja.md") && !d.contains("plan-viejo.md")), "{bloquean:?}");
         let con_auditoria = asuntos_que_bloquean(&asuntos, &["Agente/documentacion/auditorias/vieja.md".to_owned()]);
         assert!(con_auditoria.iter().any(|(_, d)| d.contains("vieja.md")), "la auditoría solo bloquea si se toca: {con_auditoria:?}");
+    }
+
+    #[test]
+    fn sg210b_bucle_bloquea_siempre_el_cierre() {
+        let asuntos = vec![
+            ("bucle-hito".to_owned(), "8 vueltas sin Hito de Contraste (tope 8) en Agente/documentacion/bucle-x.md: ejecuta el hito antes de abrir otra vuelta".to_owned()),
+            ("bucle-monocultivo".to_owned(), "3 vueltas seguidas en el eje `guardia-y-anti-slop` (máx. 2): cambia de eje en la próxima vuelta (Agente/documentacion/bucle-x.md)".to_owned()),
+            ("bucle-pendientes".to_owned(), "SG-210 sin citar en las últimas 3 vueltas cerradas de Agente/documentacion/bucle-x.md; cita o cierra uno en la próxima vuelta".to_owned()),
+        ];
+        let bloquean = asuntos_que_bloquean(&asuntos, &["src/main.rs".to_owned()]);
+        assert_eq!(bloquean.len(), 3, "{bloquean:?}");
     }
 
     #[test]
