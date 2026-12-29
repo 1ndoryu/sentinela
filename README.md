@@ -69,6 +69,7 @@ Ese build compila el perfil público sin la feature `taller` (activa por defecto
 | `sentinela guardia on\|off\|estado\|modo <aviso\|bloqueo>` | Activa, desactiva o consulta la guardia local |
 | `sentinela guardia instalar-<harness>` | Instala el hook `PreToolUse` en Claude Code, Codex, OpenCode o Antigravity |
 | `sentinela hook install` / `--global` | Instala el hook `pre-push` que exige sello verde |
+| `sentinela hook stop-claude\|stop-codex\|stop-opencode` | Gate en el finish: rechaza con el motivo y el comando exacto si falta sello o `check --solo-nuevo` falla |
 | `sentinela leer <archivo> --tail N` | Lee las últimas líneas sin volcar archivos grandes al contexto |
 | `sentinela privacidad --staged` | Comprueba que lo preparado para commit no lleva datos personales |
 | `sentinela plugin [<nombre>]` | Lista o ejecuta plugins personales declarados en `[plugins.<nombre>]` de `config.toml` |
@@ -179,6 +180,11 @@ La guardia limita los comandos pesados locales (`cargo`/`rustc`, `npm` pesado, `
 | OpenCode | `sentinela guardia instalar-opencode` | Plugin local que invoca `sentinela guardia hook-claude` |
 | Antigravity | `sentinela guardia instalar-antigravity` | `sentinela guardia hook-antigravity` en `PreToolUse` |
 
+Los instaladores de Claude Code y Codex añaden además el gate en el finish (`hooks.Stop` →
+`sentinela hook stop-claude` / `stop-codex`), y el plugin de OpenCode lo engancha en
+`experimental.idle`: si el código no tiene sello o `check --solo-nuevo` falla, el agente recibe el
+motivo y el comando exacto antes de terminar.
+
 Los cuatro adaptadores son idempotentes y no necesitan `config.toml`. La guía completa —contrato de entrada/salida, rutas de configuración, verificación y desinstalación— está en [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md).
 
 ### Guardia en shells de login
@@ -232,6 +238,7 @@ Lo que no se gana: `C1` frente a `ast-grep` y `ruff` (~1,6× más lento en la me
 | `sentinela reglas` / `sentinela explicar <regla>` | Lista las reglas y explica una con ejemplos |
 | `sentinela problemas [--proyecto <id>] [--todos] [--json]` | Problemas de protocolo: roadmap, git, excepciones, target y deuda |
 | `sentinela hook install [--global]` / `verificar` | Hook `pre-push` que bloquea el push sin sello verde |
+| `sentinela hook stop-claude\|stop-codex\|stop-opencode` | Gate en el finish del harness: rechaza con el motivo y el comando exacto |
 
 ### Taller y compilación
 
@@ -272,7 +279,7 @@ Lo que no se gana: `C1` frente a `ast-grep` y `ruff` (~1,6× más lento en la me
 |---|---|
 | `sentinela guardia on\|off\|estado\|modo <aviso\|bloqueo>` | Enciende, apaga o consulta el guard global de comandos pesados |
 | `sentinela guardia comprobar -- <cmd>` | Evalúa un comando antes de ejecutarlo (`0` permitido, `75` bloqueado) |
-| `sentinela guardia instalar-claude\|codex\|opencode\|antigravity` | Instala el hook `PreToolUse` en el harness |
+| `sentinela guardia instalar-claude\|codex\|opencode\|antigravity` | Instala el hook `PreToolUse` en el harness (y el gate `Stop` en Claude Code y Codex) |
 | `sentinela privacidad [--staged\|--todo\|--historial]` | Busca datos personales en lo que se va a comitear, en el árbol o en el historial |
 | `sentinela leer <archivo> [--tail N] [--resumen] [--completo] [--max-linea N]` | Lector seguro de archivos grandes: últimas N líneas truncadas |
 | `sentinela plugin [<nombre>] [args...]` | Lista o ejecuta plugins personales declarados en `[plugins.<nombre>]` |

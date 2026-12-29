@@ -1,7 +1,8 @@
 # Integración de `sentinela` con harnesses externos
 
 Guía del perfil público: no requiere `config.toml`, SSH ni servicios externos. Cubre los
-hooks `PreToolUse` de Claude Code, Codex, OpenCode y Antigravity, y el hook `pre-push` de Git.
+hooks `PreToolUse` de Claude Code, Codex, OpenCode y Antigravity, el hook `pre-push` de Git y el
+gate en el finish (`Stop`).
 
 ## 1. Contrato de la guardia
 
@@ -83,7 +84,37 @@ El hook local escribe `.git/hooks/pre-push` y lo deja ejecutable. Si el repo tie
 detecta, **no pisa los hooks globales** y pide usar `--global` o quitar `core.hooksPath` con
 `git config --unset core.hooksPath`.
 
-## 7. Verificación y desinstalación
+## 7. Gate en el finish (`Stop`)
+
+El hook `pre-push` mide lo que sale del portátil; el gate del finish mide lo que el agente da por
+terminado. Los tres subcomandos leen el JSON del harness por `stdin` (con `cwd`) y responden:
+
+| Harness | Subcomando | Rechazo | Paso |
+| --- | --- | --- | --- |
+| Claude Code | `sentinela hook stop-claude` | exit `2` y el motivo por `stderr` | exit `0` |
+| Codex | `sentinela hook stop-codex` | `{"decision":"block","reason":"…"}` por `stdout` | exit `0` sin salida |
+| OpenCode | `sentinela hook stop-opencode` | `{"decision":"block","reason":"…"}` por `stdout` | `{"decision":"allow"}` |
+
+Rechaza cuando el repo está bajo el protocolo (`sentinela.toml` propio o un ancestro con
+`AGENTS.md` y `AGENTS-detalle.md`) y se cumple alguna de las dos:
+
+- `sentinela check --solo-nuevo` falla sobre las líneas añadidas del diff: el motivo lista hasta
+  cinco hallazgos y pide `sentinela check`.
+- El código actual no tiene sello vigente de análisis (mismo cálculo que `sentinela hook verificar`:
+  `Huella` + `cache::leer`): el motivo trae la huella corta y pide `sentinela check` y
+  `sentinela test`.
+
+Deja pasar los cambios que solo tocan docs o scripts de herramientas, los repos fuera del
+protocolo y el segundo `Stop` de la misma vuelta (`stop_hook_active: true`), para no hacer bucle.
+`SENTINELA_PASAR=1` es el escape humano.
+
+Los instaladores dejan el gate cableado: `sentinela guardia instalar-claude` añade `hooks.Stop`
+con `sentinela hook stop-claude` y `sentinela guardia instalar-codex` añade `hooks.Stop` con
+`sentinela hook stop-codex` (idempotentes). El plugin de OpenCode engancha
+`ctx.session.hook("experimental.idle", …)`: si el gate responde `block`, devuelve el motivo al
+agente con `ctx.session.synthetic` una sola vez por sesión.
+
+## 8. Verificación y desinstalación
 
 - Verifica que el hook responde antes de confiar en él:
   `sentinela guardia comprobar -- <comando>` y una prueba real con el harness.
@@ -95,7 +126,7 @@ detecta, **no pisa los hooks globales** y pide usar `--global` o quitar `core.ho
 - Si un comando legítimo queda bloqueado, usa `SENTINELA_PASAR=1` de forma puntual y revisa
   `guardia-bloqueos.log` para ajustar la política.
 
-## 8. Como biblioteca
+## 9. Como biblioteca
 
 Si tu harness no es uno de los cuatro, puedes integrar `sentinela-core` directamente:
 [consumo de `sentinela-core`](consumo-sentinela-core.md). Expone el análisis en

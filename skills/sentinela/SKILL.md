@@ -32,6 +32,7 @@ argument-hint: "sentinela <subcomando>"
 - `sentinela alcance`: calcula el alcance de un cambio por `git diff` y su huella; `--completo`/`--completa` cuando corresponda.
 - `sentinela close <id> --tarea <ID>`: cierra una tarea solo con árbol limpio, tarea fuera del roadmap y sello vigente de la misma huella.
 - `sentinela hook install [--global]` / `sentinela hook verificar`: instala o verifica el hook `pre-push` que exige sello verde.
+- `sentinela hook stop-claude|stop-codex|stop-opencode`: gate en el finish del harness; lee el JSON del harness por stdin y rechaza con el motivo y el comando exacto si falta sello o `check --solo-nuevo` falla.
 
 ### Reglas y excepciones
 
@@ -47,7 +48,7 @@ argument-hint: "sentinela <subcomando>"
 - `sentinela guardia comprobar -- <cmd>`: evalúa una orden antes de ejecutarla (`0` permitido, `75` bloqueado) e imprime una sugerencia accionable.
 - En modo `bloqueo` intercepta `ssh`/`scp`/`sftp` directos, compilaciones pesadas locales (`cargo`, `rustc`, `pip`, `pytest`, `python -m`/`python -c`, `npm run`, `npx -y`, `vite`, `bun`, `deno`…; `python script.py` pasa como `node script.js`), `docker`/`pkill`, `git` destructivo (`push --force`/`-f` y `--force-with-lease` sin SHA esperado —con `<ref>:<sha>` de 40 hex sí pasa—, `reset --hard`, `clean -fd`, `add .`, `restore .`, `stash`, `branch -D`, `rebase -i`) y herramientas legacy; sugiere `sentinela cargo test <filtro>` para pruebas diarias.
 - **Cuota y disco:** la cuota de pesados locales se ajusta en `[guardia]` (`cuota_activa`, `cuota_por_ventana`, `cuota_ventana_min`, `cuota_modo`). El guard de disco es duro y no lo salta `SENTINELA_PASAR=1`: un pesado local solo puede escribir target/caché en la sesión de RAM local (montada, con espacio y RAM libre suficientes); en otro disco se rechaza con `75`. Los motores remotos no pasan por el guard local.
-- **Hooks por harness:** `sentinela guardia instalar-claude|instalar-codex|instalar-opencode|instalar-antigravity` instala el hook `PreToolUse` correspondiente; `sentinela guardia hook-claude` (y sus variantes) es el hook que evalúa la orden. Los adaptadores son idempotentes y no necesitan `config.toml`.
+- **Hooks por harness:** `sentinela guardia instalar-claude|instalar-codex|instalar-opencode|instalar-antigravity` instala el hook `PreToolUse` correspondiente (y en Claude Code y Codex añade `hooks.Stop` con `sentinela hook stop-claude`/`stop-codex`; el plugin de OpenCode lo engancha en `experimental.idle`); `sentinela guardia hook-claude` (y sus variantes) es el hook que evalúa la orden. Los adaptadores son idempotentes y no necesitan `config.toml`.
 - **Shells de login:** `scripts/guardia-capy.sh instalar|verificar|desinstalar` añade el bloque a `~/.bash_profile` y el wrapper `~/bin/git`; `scripts/guardia.ps1` hace el mismo intercepto en PowerShell.
 - `guardia-bloqueos.log` registra cada bloqueo (fecha y motivo, sin el comando); `guardia-bypass.log` registra cada uso de `SENTINELA_PASAR=1`.
 
