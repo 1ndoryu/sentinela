@@ -295,10 +295,12 @@ fn los_prefijos_neutros_no_esquivan_la_guardia() {
 }
 
 #[test]
-fn el_plugin_de_opencode_se_instala_con_sus_dos_hooks() {
+fn el_plugin_de_opencode_se_instala_con_sus_tres_hooks() {
     assert!(PLUGIN_OPENCODE.contains("execute.before"));
     assert!(PLUGIN_OPENCODE.contains("create.before"));
     assert!(PLUGIN_OPENCODE.contains("hook-claude"));
+    assert!(PLUGIN_OPENCODE.contains("experimental.idle"), "SG-199: gate en el finish");
+    assert!(PLUGIN_OPENCODE.contains("stop-opencode"), "SG-199: el gate llama al subcomando");
     let dir = std::env::temp_dir().join(format!("sentinela-plugin-opencode-{}", std::process::id()));
     let ruta = dir.join("plugins").join("sentinela-guardia.js");
     let _ = std::fs::remove_dir_all(&dir);
@@ -646,6 +648,8 @@ fn sg178_hook_codex_extrae_comando_responde_y_instala() {
     assert_eq!(v.pointer("/hooks/PreToolUse/0/matcher").and_then(|x| x.as_str()), Some("Bash"));
     assert_eq!(v.pointer("/hooks/PreToolUse/0/hooks/0/command").and_then(|x| x.as_str()), Some("sentinela guardia hook-codex"));
     assert_eq!(v.pointer("/hooks/PreToolUse").and_then(|x| x.as_array()).map(Vec::len), Some(1));
+    assert_eq!(v.pointer("/hooks/Stop/1/hooks/0/command").and_then(|x| x.as_str()), Some("sentinela hook stop-codex"));
+    assert_eq!(v.pointer("/hooks/Stop").and_then(|x| x.as_array()).map(Vec::len), Some(2), "SG-199: Stop sin duplicar");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -660,6 +664,7 @@ fn sg179_instalar_claude_anade_hook_sin_duplicar() {
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&ruta).unwrap_or_default()).unwrap_or_default();
     assert_eq!(v.get("otro").and_then(|x| x.as_i64()), Some(1));
     assert_eq!(v.pointer("/hooks/PreToolUse").and_then(|x| x.as_array()).map(Vec::len), Some(1));
+    assert_eq!(v.pointer("/hooks/Stop/0/hooks/0/command").and_then(|x| x.as_str()), Some("sentinela hook stop-claude"));
     let nueva = dir.join("nueva.json");
     assert!(super::claude::instalar_en(&nueva).is_ok());
     assert!(super::claude::instalar_en(&nueva).is_ok());
@@ -667,6 +672,8 @@ fn sg179_instalar_claude_anade_hook_sin_duplicar() {
     assert_eq!(n.pointer("/hooks/PreToolUse/0/matcher").and_then(|x| x.as_str()), Some("Bash"));
     assert_eq!(n.pointer("/hooks/PreToolUse/0/hooks/0/command").and_then(|x| x.as_str()), Some("sentinela guardia hook-claude"));
     assert_eq!(n.pointer("/hooks/PreToolUse").and_then(|x| x.as_array()).map(Vec::len), Some(1));
+    assert_eq!(n.pointer("/hooks/Stop/0/hooks/0/command").and_then(|x| x.as_str()), Some("sentinela hook stop-claude"));
+    assert_eq!(n.pointer("/hooks/Stop").and_then(|x| x.as_array()).map(Vec::len), Some(1), "SG-199: Stop sin duplicar");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

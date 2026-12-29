@@ -15,6 +15,8 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use sentinela_alcance::{cache, clasificador, huella::Huella, nivel::Nivel, stack::Stack};
 
+pub mod stop;
+
 /// Nombre del hook que se instala.
 pub const HOOK: &str = "pre-push";
 
@@ -179,9 +181,7 @@ pub fn verificar(raiz: &Path) -> i32 {
     if huella.rutas.is_empty() || matches!(clasificador::clasificar(&huella.rutas, &stack, false), Nivel::Docs | Nivel::Scripts) {
         return 0;
     }
-    let proyecto = raiz.canonicalize().ok()
-        .and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| "proyecto".to_owned());
+    let proyecto = proyecto_de(raiz);
     match cache::leer(&proyecto, &huella.valor) {
         Some(sello) if sello.cubre(sentinela_alcance::nivel::Etapa::Analisis, version) => 0,
         _ => {
@@ -193,6 +193,13 @@ pub fn verificar(raiz: &Path) -> i32 {
             1
         }
     }
+}
+
+/// Nombre del proyecto para la caché de sellos: el de la carpeta del repo ya resuelta.
+pub fn proyecto_de(raiz: &Path) -> String {
+    raiz.canonicalize().ok()
+        .and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "proyecto".to_owned())
 }
 
 /// `core.hooksPath` configurado (global o local), si lo hay.

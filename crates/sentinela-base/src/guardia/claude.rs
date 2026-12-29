@@ -15,13 +15,19 @@ fn es_hook_claude(comando: &str) -> bool {
     partes.windows(2).any(|w| w == ["guardia", "hook-claude"])
 }
 
-fn grupo_tiene_hook_claude(grupo: &serde_json::Value) -> bool {
+/// SG-199: el gate del finish (`sentinela hook stop-claude`).
+fn es_hook_stop(comando: &str) -> bool {
+    let partes: Vec<&str> = comando.split_whitespace().collect();
+    partes.windows(2).any(|w| w == ["hook", "stop-claude"])
+}
+
+fn grupo_tiene(grupo: &serde_json::Value, es: fn(&str) -> bool) -> bool {
     grupo
         .get("hooks")
         .and_then(|h| h.as_array())
         .is_some_and(|hs| {
             hs.iter()
-                .any(|h| h.get("command").and_then(|c| c.as_str()).is_some_and(es_hook_claude))
+                .any(|h| h.get("command").and_then(|c| c.as_str()).is_some_and(es))
         })
 }
 
@@ -45,17 +51,32 @@ pub(super) fn instalar_en(ruta: &Path) -> anyhow::Result<()> {
     let hooks_obj = hooks
         .as_object_mut()
         .ok_or_else(|| anyhow::anyhow!("{}: hooks debe ser un objeto", ruta.display()))?;
+    let mut cambio = false;
     let pre = hooks_obj.entry("PreToolUse").or_insert_with(|| serde_json::json!([]));
     let arr = pre
         .as_array_mut()
         .ok_or_else(|| anyhow::anyhow!("{}: PreToolUse debe ser una lista", ruta.display()))?;
-    if arr.iter().any(grupo_tiene_hook_claude) {
+    if !arr.iter().any(|g| grupo_tiene(g, es_hook_claude)) {
+        arr.push(serde_json::json!({
+            "matcher": "Bash",
+            "hooks": [{"type": "command", "command": "sentinela guardia hook-claude", "timeout": 10}]
+        }));
+        cambio = true;
+    }
+    // SG-199: gate en el finish: rechaza el Stop si el código no tiene sello o hay hallazgos nuevos.
+    let stop = hooks_obj.entry("Stop").or_insert_with(|| serde_json::json!([]));
+    let arr = stop
+        .as_array_mut()
+        .ok_or_else(|| anyhow::anyhow!("{}: Stop debe ser una lista", ruta.display()))?;
+    if !arr.iter().any(|g| grupo_tiene(g, es_hook_stop)) {
+        arr.push(serde_json::json!({
+            "hooks": [{"type": "command", "command": "sentinela hook stop-claude", "timeout": 30}]
+        }));
+        cambio = true;
+    }
+    if !cambio {
         return Ok(());
     }
-    arr.push(serde_json::json!({
-        "matcher": "Bash",
-        "hooks": [{"type": "command", "command": "sentinela guardia hook-claude", "timeout": 10}]
-    }));
     if let Some(padre) = ruta.parent() {
         std::fs::create_dir_all(padre)
             .map_err(|e| anyhow::anyhow!("no se pudo crear {}: {e}", padre.display()))?;

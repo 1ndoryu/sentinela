@@ -5,6 +5,8 @@
 
 use clap::{Parser, Subcommand};
 
+mod hook;
+pub use hook::HookComando;
 mod kaggle;
 pub use kaggle::KaggleAccion;
 
@@ -580,27 +582,6 @@ pub enum RamComando {
     Status,
     /// Poda targets viejos de otros proyectos en `R:` sin tocar el proyecto actual.
     Limpiar,
-}
-
-#[derive(clap::Subcommand)]
-pub enum HookComando {
-    /// Instala `.git/hooks/pre-push` (idempotente), o los hooks globales con `--global`.
-    Install {
-        /// Repo; por defecto, el directorio actual.
-        #[arg(long)]
-        raiz: Option<String>,
-        /// Instala `pre-commit` y `pre-push` en `~/.config/sentinela/git-hooks` y fija `core.hooksPath`.
-        #[arg(long)]
-        global: bool,
-    },
-    /// Comprueba el sello del estado actual (lo llama el hook), o valida los hooks globales.
-    Verificar {
-        #[arg(long)]
-        raiz: Option<String>,
-        /// Comprueba que `core.hooksPath` apunta a los hooks globales y que ambos existen.
-        #[arg(long)]
-        global: bool,
-    },
 }
 
 #[derive(Subcommand)]

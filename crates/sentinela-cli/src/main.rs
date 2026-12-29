@@ -74,6 +74,9 @@ fn comando(cli: Cli) -> i32 {
         Comando::Hook(HookComando::Verificar { raiz: r, global }) => {
             if global { sentinela_base::hook::verificar_global() } else { sentinela_base::hook::verificar(&ruta(r)) }
         }
+        Comando::Hook(HookComando::StopClaude) => hook_stop(sentinela_base::hook::stop::Harness::Claude),
+        Comando::Hook(HookComando::StopCodex) => hook_stop(sentinela_base::hook::stop::Harness::Codex),
+        Comando::Hook(HookComando::StopOpencode) => hook_stop(sentinela_base::hook::stop::Harness::Opencode),
         Comando::Sonda { registrar } => sentinela_infra::sonda::ejecutar(registrar),
         Comando::Privacidad { staged, todo, historial, raiz: r, config } => {
             mando_publico::privacidad(staged, todo, historial, &r, &config)
@@ -238,6 +241,16 @@ fn hook_instalar(raiz: Option<String>, global: bool) -> i32 {
         Ok(()) => 0,
         Err(e) => { eprintln!("sentinela: {e}"); 2 }
     }
+}
+
+/// `sentinela hook stop-<harness>`: lee el JSON del harness por stdin y responde el gate.
+fn hook_stop(harness: sentinela_base::hook::stop::Harness) -> i32 {
+    use std::io::Read as _;
+    let mut entrada = String::new();
+    if std::io::stdin().read_to_string(&mut entrada).is_err() {
+        return 0;
+    }
+    sentinela_base::hook::stop::stop(&entrada, harness)
 }
 
 /// Error de uso o de contrato con `1`; los comandos de gestión usan este código.

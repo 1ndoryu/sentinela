@@ -83,6 +83,7 @@ pub(super) fn instalar_en(ruta: &Path) -> anyhow::Result<()> {
     let obj = raiz.as_object_mut().ok_or_else(|| anyhow::anyhow!("{} debe ser un objeto JSON", ruta.display()))?;
     let hooks = obj.entry("hooks").or_insert_with(|| serde_json::json!({}));
     let hooks_obj = hooks.as_object_mut().ok_or_else(|| anyhow::anyhow!("{}: hooks debe ser un objeto", ruta.display()))?;
+    let mut cambio = false;
     let pre = hooks_obj.entry("PreToolUse").or_insert_with(|| serde_json::json!([]));
     let arr = pre.as_array_mut().ok_or_else(|| anyhow::anyhow!("{}: PreToolUse debe ser una lista", ruta.display()))?;
     let ya = arr.iter().any(|g| g.pointer("/hooks/0/command").and_then(|x| x.as_str()) == Some("sentinela guardia hook-codex"));
@@ -91,7 +92,19 @@ pub(super) fn instalar_en(ruta: &Path) -> anyhow::Result<()> {
             "matcher": "Bash",
             "hooks": [{"type": "command", "command": "sentinela guardia hook-codex", "timeout": 10}]
         }));
+        cambio = true;
     }
+    // SG-199: gate en el finish: JSON `decision: block` si el código no tiene sello o hay hallazgos nuevos.
+    let stop = hooks_obj.entry("Stop").or_insert_with(|| serde_json::json!([]));
+    let arr = stop.as_array_mut().ok_or_else(|| anyhow::anyhow!("{}: Stop debe ser una lista", ruta.display()))?;
+    let ya = arr.iter().any(|g| g.pointer("/hooks/0/command").and_then(|x| x.as_str()) == Some("sentinela hook stop-codex"));
+    if !ya {
+        arr.push(serde_json::json!({
+            "hooks": [{"type": "command", "command": "sentinela hook stop-codex", "timeout": 30}]
+        }));
+        cambio = true;
+    }
+    if !cambio { return Ok(()); }
     if let Some(padre) = ruta.parent() {
         std::fs::create_dir_all(padre).map_err(|e| anyhow::anyhow!("no se pudo crear {}: {e}", padre.display()))?;
     }

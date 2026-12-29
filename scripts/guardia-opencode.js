@@ -39,6 +39,27 @@ function revisar(comando, workdir) {
   }
 }
 
+// SG-199: gate en el finish. `experimental.idle` corre justo antes de que la sesión quede ociosa;
+// si el código no tiene sello o `check --solo-nuevo` falla, el motivo vuelve al agente como mensaje
+// sintético en la misma ejecución. Se avisa una sola vez por sesión para no hacer bucle.
+const avisados = new Set()
+
+function motivoDelFinish() {
+  const r = spawnSync(binario, ["hook", "stop-opencode"], {
+    input: JSON.stringify({ cwd: process.cwd() }),
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 30000,
+  })
+  if (r.error || r.status !== 0) return ""
+  try {
+    const decision = JSON.parse(r.stdout || "{}")
+    return decision.decision === "block" && typeof decision.reason === "string" ? decision.reason : ""
+  } catch {
+    return ""
+  }
+}
+
 export default Plugin.define({
   id: "sentinela.guardia",
   async setup(ctx) {
@@ -51,6 +72,14 @@ export default Plugin.define({
     // Shell directo de la API/UI (`POST /api/session/{id}/shell` y terminal): no pasa por tools.
     await ctx.shell.hook("create.before", (event) => {
       revisar(event.command, event.workdir || event.cwd)
+    })
+    // Gate en el finish: devuelve el motivo al agente en la misma ejecución.
+    await ctx.session.hook("experimental.idle", async (event) => {
+      if (!event || avisados.has(event.sessionID)) return
+      const motivo = motivoDelFinish()
+      if (!motivo) return
+      avisados.add(event.sessionID)
+      await ctx.session.synthetic({ sessionID: event.sessionID, text: motivo })
     })
   },
 })
