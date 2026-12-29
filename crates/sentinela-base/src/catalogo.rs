@@ -6,9 +6,9 @@ const DIAGNOSTICO: &[&str] = &["carpeta-agente", "git-push-aviso", "git-sin-push
 fn descripcion_diagnostico(nombre: &str) -> &'static str {
     match nombre {
         "carpeta-agente" => "Carpeta `Agente/` o `roadmap.md` rastreados en git (documentación local que no se publica)",
-        "git-push-aviso" => "Aviso informativo: commits locales sin empujar (3 o 4)",
-        "git-sin-push" => "Commits locales sin empujar (>= 5): haz `git push`",
-        "git-sin-remoto" => "Aviso informativo: repo sin remoto con >= 5 commits locales",
+        "git-push-aviso" => "Aviso informativo: 3 o 4 commits sin empujar",
+        "git-sin-push" => "Commits locales sin empujar (>= 5)",
+        "git-sin-remoto" => "Aviso informativo: repo sin remoto y >= 5 commits",
         "md-largo" => "Documento `.md` por encima del tope de caracteres",
         _ => "Regla de diagnóstico del protocolo",
     }
