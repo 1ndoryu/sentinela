@@ -70,6 +70,7 @@ pub fn de(regla: &str) -> &'static str {
         "css-especificacion-diseno-local" => "Reutiliza la clase canónica del sistema de diseño; no recrees recetas visuales de componentes interactivos en CSS local.",
         "ui-primitiva-cruda" => "Usa el componente centralizado de esa primitiva o créalo en ui/ o componentes/ antes de repetir el HTML nativo.",
         "ui-primitiva-duplicada" => "Deja un único dueño de la primitiva y borra el envoltorio duplicado.",
+        "ui-input-numerico-crudo" => "Usa la primitiva del proyecto (`primitivas/campo-numero.ts` o `primitivas/slider.ts`) en vez del input nativo.",
         "api-endpoint-faltante" => "Añade el endpoint a `openapi.json` o corrige la ruta.",
         "supresion-sin-justificacion" => "Escribe el motivo en el mismo comentario (`// por que: …`), con 15 caracteres o más.",
         "test-desactivado-o-vacio" => "Enciende la prueba o bórrala; si no puede correr, usa `#[ignore = \"motivo\"]`.",

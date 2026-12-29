@@ -141,6 +141,7 @@ tools on the laptop. The human escape hatch is `SENTINELA_PASAR=1` and is logged
 - **`.md` limits:** `md-largo` measures characters, not lines: roadmap ≤ 14,000 and
   plans/documentation ≤ 18,000; a historical document that exceeds them needs a motivated
   exception in `sentinela.toml`.
+- **Native numeric inputs:** `ui-input-numerico-crudo` flags `<input type="number">` and `<input type="range">` in TS/JS/HTML outside the primitives folders (`primitivas/`, `primitives/`, `components/ui/`, `componentes/ui/`, `sistema-os/`) and points to the project's primitive (`primitivas/campo-numero.ts` or `primitivas/slider.ts`).
 - **`Agente/` out of public repos:** `carpeta-agente` warns if `Agente/` is tracked in Git (local
   protocol documentation is not published); ignored locally it does not fire, a private repo that
   tracks it registers a motivated exception, and `sentinela close` blocks if the diff touches it.

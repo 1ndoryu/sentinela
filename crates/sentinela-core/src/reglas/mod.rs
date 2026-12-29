@@ -78,6 +78,8 @@ pub const TODAS: &[&dyn Regla] = &[
     &ts::react::zustand_sin_selector::ZustandObjetoSelector,
     &ts::estilo::mixed_barrel_logic::MixedBarrelLogic,
     &ts::red::api_obsoleta::ApiObsoleta,
+    // UI
+    &ui::input_numerico_crudo::InputNumericoCrudo,
 ];
 
 /// Las que necesitan el árbol entero; el motor las llama una vez con la raíz y las rutas.
@@ -92,6 +94,7 @@ pub fn agregadas(raiz: &std::path::Path, rutas: &[String], completa: bool) -> Ve
     // Lee el `Cargo.toml` para saber qué sintaxis entiende el `axum` del proyecto.
     salida.extend(rust::axum_ruta_sintaxis::hallazgos(raiz, rutas));
     salida.extend(seguridad::tauri_seguridad::hallazgos(raiz, rutas, completa));
+    salida.extend(ui::input_numerico_crudo::hallazgos_html(raiz, rutas, completa));
     salida
 }
 

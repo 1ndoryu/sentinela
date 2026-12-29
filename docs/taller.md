@@ -160,6 +160,10 @@ taller y `config doctor` valida las claves. Secciones principales:
   exigen siempre las 8 primitivas estándar (`boton`, `dialogo`, `selector`, `entrada`,
   `area-texto`, `casilla`, `tabla`, `menu`) fuera de su componente centralizado; sin bypass
   inline (`sentinela-ok(...)` no calla estas reglas).
+- **Inputs numéricos nativos:** `ui-input-numerico-crudo` marca `<input type="number">` y
+  `<input type="range">` en TS/JS/HTML fuera de las primitivas (`primitivas/`, `primitives/`,
+  `components/ui/`, `componentes/ui/`, `sistema-os/`); la receta cita `primitivas/campo-numero.ts`
+  o `primitivas/slider.ts`.
 
 ## 9. Consumo externo de `sentinela-core`
 
