@@ -164,6 +164,9 @@ taller y `config doctor` valida las claves. Secciones principales:
   `<input type="range">` en TS/JS/HTML fuera de las primitivas (`primitivas/`, `primitives/`,
   `components/ui/`, `componentes/ui/`, `sistema-os/`); la receta cita `primitivas/campo-numero.ts`
   o `primitivas/slider.ts`.
+- **Archivos truncados:** `archivo-truncado` marca JSON que termina antes de tiempo y llaves,
+  cadenas o comentarios abiertos en Rust, TS/JS, Python y Go; excluye `.tsx`, `.jsx`, `.css`,
+  `.yaml`, `.yml`, `.toml` y archivos de más de 256 KiB.
 
 ## 9. Consumo externo de `sentinela-core`
 
