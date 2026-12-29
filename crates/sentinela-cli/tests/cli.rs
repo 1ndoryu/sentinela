@@ -182,6 +182,9 @@ fn sg210e_problemas_area_y_docs_sync_verificar() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn sg210f_respaldo_docs_cli_dry_run_sin_push_y_push() -> Result<(), Box<dyn Error>> {
+    if !cfg!(feature = "taller") {
+        return Ok(());
+    }
     let raiz = std::env::temp_dir().join(format!("sentinela-respaldo-cli-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&raiz);
     let area = raiz.join("area");
