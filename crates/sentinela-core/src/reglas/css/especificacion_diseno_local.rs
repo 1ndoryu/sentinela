@@ -1,20 +1,25 @@
 /*! `css-especificacion-diseno-local`: una clase interactiva local recrea una receta visual.
 
-[por que existe] Un menú, desplegable o panel puede llamarse `item`, `opcion` o `panel` y
-redefinir a mano fondo, borde, tipografía, padding y estados hover. Esa receta local duplica o
-pisa el sistema de diseño compartido (el menú contextual del OS, por ejemplo) y se desincroniza
-al primer rediseño. La regla recupera la detección genérica de Sentinel sin listas de clases de
-un proyecto.
+[por que existe] Un menú, desplegable o trigger puede llamarse `lowan-context-menu__item`,
+`mi-dropdown__opcion` o `menuContextualItem` y redefinir a mano fondo, borde, tipografía, padding y
+estados hover. Esa receta local duplica o pisa el sistema de diseño compartido (el menú contextual
+del OS, por ejemplo) y se desincroniza al primer rediseño. La regla recupera la detección genérica
+de Sentinel sin listas de clases de un proyecto.
 
-[por que clase interactiva + cursor + dos propiedades] No basta el nombre: un layout local legítimo
-puede usar `.panel-titulo` o `.lista-vacia`. La señal fuerte es una clase con rol de componente
-interactivo (menú, opción, item, panel, lista, dropdown, trigger…) que además pinta cursor de
-puntero y al menos dos propiedades visuales de receta. Solo layout (display, gap, grid) no salta.
+[por que raíz + rol + cursor + dos propiedades] No basta `item` ni `panel`: una hoja de
+componente legítima pinta su propia fila (`.icon-editor-item`, `.notificacionesPopover__item`,
+`.desktop-app-toolbar__item`, `.sidebar-tema-opcion`) con padding y borde. La señal fuerte de una
+receta de componente compartido reapropiada es que el nombre declare la raíz del componente
+(`menu`, `submenu`, `dropdown`, `desplegable`, `trigger`, `contextmenu`) y un rol de elemento
+(`item`, `opcion`, `option`, `trigger`, `menu`, `submenu`, `dropdown`, `desplegable`, `panel`,
+`lista`) —camelCase o kebab—, además de `cursor: pointer` y al menos dos propiedades visuales de
+receta. Solo layout (display, gap, grid) no salta.
 
-[por que excluye archivos receta] `variables.css`, `reset.css`, `button.css`, `modal.css` y
-`contextmenu.css` son las hojas canónicas donde la receta vive por definición. Un proyecto que
-quiere una receta propia la centraliza ahí o usa las clases del sistema; `sentinela-ok` y
-`sentinel-disable-file` (sintaxis legacy que el índice ya respeta) callan una excepción motivada. */
+[por que excluye archivos receta] `variables.css`, `reset.css`, `button.css`, `modal.css`,
+`contextmenu.css`, `desktop-context-menu.css` y `desktop-menu.css` son las hojas canónicas donde
+la receta vive por definición. Un proyecto que quiere una receta propia la centraliza ahí o usa
+las clases del sistema; `sentinela-ok` y `sentinel-disable-file` (sintaxis legacy que el índice
+ya respeta) callan una excepción motivada. */
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -29,22 +34,21 @@ pub const REGLA: &str = "css-especificacion-diseno-local";
 
 /// Hojas canónicas del sistema: aquí una receta de componente sí puede vivir.
 const ARCHIVOS_RECETA: &[&str] = &[
-    "button.css", "contextmenu.css", "modal.css", "reset.css", "init.css", "variables.css",
+    "button.css", "contextmenu.css", "desktop-context-menu.css", "desktop-menu.css", "modal.css",
+    "reset.css", "init.css", "variables.css",
 ];
 
-/// Último segmento (separado por `-` o `_`) que nombra un rol interactivo.
-const ROLES_ULTIMO: &[&str] = &[
-    "menu", "submenu", "dropdown", "desplegable", "trigger", "option", "opcion", "item", "panel",
+/// Raíz de componente compartido: nombra el menú/desplegable al que pertenece la clase.
+const RAICES_COMPONENTE: &[&str] = &[
+    "menu", "submenu", "dropdown", "desplegable", "trigger", "contextmenu",
+];
+
+/// Rol de elemento interactivo dentro del componente.
+const ROLES_ELEMENTO: &[&str] = &[
+    "item", "opcion", "option", "trigger", "menu", "submenu", "dropdown", "desplegable", "panel",
     "lista",
 ];
 
-/// Patrón clásico de Sentinel para nombres camelCase o sufijos `__item`.
-static ROL_CAMEL: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    apoyo::compilar(r"(?:Trigger|Opcion|Option|Dropdown|Desplegable|SubMenu|Submenu|Menu|Panel|Lista|Item)$")
-});
-static ROL_SUFIJO: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    apoyo::compilar(r"(?i)__(?:trigger|dropdown|panel|item|menu|option|opcion|lista)$")
-});
 static CLASE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     apoyo::compilar(r"\.([A-Za-z_][A-Za-z0-9_-]*)")
 });
@@ -88,12 +92,27 @@ fn receta_local(bloque: &BloqueCss) -> Option<(String, Vec<String>)> {
     (props.len() >= 2).then(|| (clase.to_owned(), props))
 }
 
-/// ¿El nombre de clase declara un rol de componente interactivo (no un layout cualquiera)?
+/// ¿El nombre declara el componente (menú/desplegable/trigger) y un rol de elemento interactivo?
 fn tiene_rol_interactivo(nombre: &str) -> bool {
-    if ROL_CAMEL.as_ref().is_some_and(|r| r.is_match(nombre)) { return true; }
-    if ROL_SUFIJO.as_ref().is_some_and(|r| r.is_match(nombre)) { return true; }
-    let ultimo = nombre.rsplit(['-', '_']).next().unwrap_or(nombre).to_ascii_lowercase();
-    ROLES_ULTIMO.contains(&ultimo.as_str())
+    let tokens = tokens_de(nombre);
+    let tiene_raiz = tokens.iter().any(|t| RAICES_COMPONENTE.contains(&t.as_str()));
+    let ultimo = tokens.last().map(String::as_str).unwrap_or("");
+    tiene_raiz && ROLES_ELEMENTO.contains(&ultimo)
+}
+
+/// Trocea camelCase y separadores kebab/snake en tokens en minúsculas.
+fn tokens_de(nombre: &str) -> Vec<String> {
+    let mut con_espacios = String::with_capacity(nombre.len() + 4);
+    let mut previo_minuscula = false;
+    for ch in nombre.chars() {
+        if ch.is_ascii_uppercase() && previo_minuscula { con_espacios.push(' '); }
+        con_espacios.push(ch);
+        previo_minuscula = ch.is_ascii_lowercase() || ch.is_ascii_digit();
+    }
+    con_espacios.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect()
 }
 
 /// Familias de propiedades de receta presentes en el cuerpo, sin repetir.
@@ -136,16 +155,23 @@ mod pruebas {
     fn el_item_con_receta_local_salta() {
         let con_receta = bloque(".mi-menu__item", "padding: 4px 8px; background: red; color: white; cursor: pointer;");
         assert!(receta_local(&con_receta).is_some());
+        let camel = bloque(".menuContextualItem", "padding: 4px 8px; background: red; color: white; cursor: pointer;");
+        assert!(receta_local(&camel).is_some());
         let solo_layout = bloque(".mi-menu__item", "display: flex; gap: 4px; cursor: pointer;");
         assert!(receta_local(&solo_layout).is_none());
         let sin_rol = bloque(".panel-titulo", "padding: 4px 8px; background: red; color: white; cursor: pointer;");
         assert!(receta_local(&sin_rol).is_none());
     }
 
-    /// La hoja receta canónica y la supresión de archivo callan aunque haya receta.
+    /// Filas locales de hojas de componente legítimas no saltan; una hoja receta calla.
     #[test]
-    fn la_hoja_receta_y_la_supresion_callan() {
+    fn las_filas_locales_y_la_hoja_receta_callan() {
+        let cuerpo = "padding: 4px 8px; border: 1px solid var(--borde); cursor: pointer;";
+        for selector in [".icon-editor-item", ".notificacionesPopover__item", ".sidebar-tema-opcion", ".desktop-app-toolbar__item"] {
+            assert!(receta_local(&bloque(selector, cuerpo)).is_none(), "{selector} no debería saltar");
+        }
         assert!(es_hoja_receta("interfaz/src/styles/variables.css"));
+        assert!(es_hoja_receta("frontend/src/styles/desktop/desktop-context-menu.css"));
         assert!(!es_hoja_receta("interfaz/src/ui/panel.css"));
     }
 }
