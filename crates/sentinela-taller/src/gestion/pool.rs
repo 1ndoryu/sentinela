@@ -169,6 +169,7 @@ pub fn ruta(proyecto: Option<&str>, vivo: bool) -> i32 {
     let mut workers: Vec<&crate::taller::TrabajadorOverflow> = ov.trabajadores.iter().collect();
     ordenar_trabajadores_ruta(&mut workers);
     let primero_ov = primero_overflow_normal(&workers).map(|w| w.id.as_str()).unwrap_or("ninguno");
+    let en_tope = crate::overflow::colab_cli::colab_en_tope(&ov.trabajadores, ov.max_activas);
 
     println!("proyecto: {id}{}", if con_bd { " (con BD)" } else { "" });
     println!("motores (orden recomendado, saldo/capacidad y uso):");
@@ -181,12 +182,13 @@ pub fn ruta(proyecto: Option<&str>, vivo: bool) -> i32 {
         ajustes.host, ajustes.modo);
     for (idx, w) in workers.iter().enumerate() {
         let res = crate::overflow::creditos::resumen_trabajador(w, &cache, &seg_30d);
+        let tope_txt = marca_no_auto(w, &en_tope, ov.max_activas);
         // SG-110: dueno vivo del slot del pool, si lo hay.
         let slot_txt = crate::overflow::estado::dueno_slot_vivo(&w.id).map(|d| format!(" | slot: {}", d.resumen(crate::overflow::estado::epoch()))).unwrap_or_default();
         // SG-111: ultimo resultado con causa/antiguedad y cooldown restante, si los hay.
         let ultimo_txt = crate::overflow::estado::ultimo_resultado(&w.id).map(|(ts, r)| format!(" | ultimo: {r} hace {}s", crate::overflow::estado::epoch().saturating_sub(ts))).unwrap_or_default();
         let cd_txt = crate::overflow::estado::cooldown_restante_s(&w.id).map(|r| format!(" | cooldown {r}s")).unwrap_or_default();
-        println!("  {}. {:<10}: {res}{slot_txt}{ultimo_txt}{cd_txt} | para {}", idx + 3, w.id, rol_de(&w.tipo));
+        println!("  {}. {:<10}: {res}{tope_txt}{slot_txt}{ultimo_txt}{cd_txt} | para {}", idx + 3, w.id, rol_de(&w.tipo));
     }
     println!("  +. {}", super::kaggle::linea_ruta(&taller.kaggle));
     println!("  +. Sengi CI  : runner GitHub Actions | para .exe (`build-exe.yml`) y deploy (`coolify-manager`)");
@@ -201,6 +203,15 @@ fn ordenar_trabajadores_ruta(workers: &mut Vec<&crate::taller::TrabajadorOverflo
 
 fn primero_overflow_normal<'a>(workers: &[&'a crate::taller::TrabajadorOverflow]) -> Option<&'a crate::taller::TrabajadorOverflow> {
     workers.iter().copied().find(|w| w.tipo != "colab-gpu")
+}
+
+/// SG-207: marca en `ruta` los `colab` fuera del tope `max_activas` (no entran al enrutado automático).
+fn marca_no_auto(w: &crate::taller::TrabajadorOverflow, en_tope: &[String], max_activas: u64) -> String {
+    if w.tipo == "colab" && !en_tope.iter().any(|id| id == &w.id) {
+        format!(" | no-auto (tope {max_activas})")
+    } else {
+        String::new()
+    }
 }
 
 fn rol_de(tipo: &str) -> &'static str {
@@ -245,5 +256,17 @@ mod pruebas {
             assert!(por_vencer.as_ref().is_some_and(|c| !c.ok));
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// SG-207: `ruta` marca `no-auto (tope N)` solo en los `colab` fuera del tope.
+    #[test]
+    fn sg207_ruta_marca_fuera_de_tope() {
+        let mk = |id: &str, tipo: &str, prioridad: u64| crate::taller::TrabajadorOverflow { id: id.into(), tipo: tipo.into(), prioridad, ..Default::default() };
+        let ws = vec![mk("colab-1", "colab", 0), mk("colab-2", "colab", 1), mk("colab-3", "colab", 2), mk("freestyle-1", "freestyle", 6)];
+        let en_tope = crate::overflow::colab_cli::colab_en_tope(&ws, 2);
+        assert_eq!(marca_no_auto(&ws[0], &en_tope, 2), "");
+        assert_eq!(marca_no_auto(&ws[1], &en_tope, 2), "");
+        assert_eq!(marca_no_auto(&ws[2], &en_tope, 2), " | no-auto (tope 2)");
+        assert_eq!(marca_no_auto(&ws[3], &en_tope, 2), "");
     }
 }
