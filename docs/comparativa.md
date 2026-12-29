@@ -2,7 +2,7 @@
 
 Qué mide `sentinela` frente a otras herramientas, cómo se mide y qué no se puede concluir.
 La metodología se fijó en `SG-201`; las cifras se publicaron en `SG-197` (hito de contraste,
-2026-12-28) y se re-midieron en `H118` (2026-12-29).
+2026-12-28) y se re-midieron en `H118` y `H126` (2026-12-29).
 
 ## Qué se compara (y qué no)
 
@@ -140,6 +140,39 @@ herramientas bajan ~25–50 % y el orden relativo no cambia.
 por delante de `oxlint` y `biome` y ~130–250× por delante de `opengrep`/`semgrep`; la guardia
 sigue siendo la más rápida de las tres. `scripts/bench/baseline_competidores.json` no se tocó
 en `H118`: la referencia publicada sigue siendo la de `V110`.
+
+### C1..C4 — medición 2026-12-29 (H126)
+
+Cinco corridas completas de `bench_competidores.py` el 2026-12-29 sobre el mismo portátil
+(host `Wan`, Windows 11 10.0.26300, 8 CPU, `sentinela 1.0.0`, commit `16e58ab`) y las mismas
+versiones de herramientas, con la máquina compartida (383 procesos; procesos `Capy` y `mutagen`
+activos). `ast-grep`, `ruff`, `biome` y `agent-damage-control` bajan frente a `H118`; `sentinela`
+sube de 54,9 a 108,4 ms.
+
+| Herramienta | `C1` ms (mediana de 5) | Rango ms | `C2` hallazgos | `C3` bytes |
+|---|---:|---:|---:|---:|
+| `sentinela` | 108,4 | 102,2–135,1 | 8 | 2 487 |
+| `ast-grep` | 24,5 | 23,4–30,0 | 5 | 8 029 |
+| `ruff` | 26,5 | 24,5–32,9 | 1 | 794 |
+| `oxlint` | 119,6 | 104,1–159,4 | 1 | 695 |
+| `biome` | 117,8 | 109,7–194,2 | 3 | 1 083 |
+| `opengrep` | 11 083,8 | 9 734,3–11 804,6 | 2 | 4 766 |
+| `semgrep` | 7 547,1 | 6 456,9–8 421,3 | 2 | 5 002 |
+
+| Guardia (`C4`) | ms (mediana de 5) | Rango ms |
+|---|---:|---:|
+| `sentinela guardia` | 15,1 | 14,9–35,5 |
+| `CC Safety Net` | 128,3 | 114,9–874,1 |
+| `agent-damage-control` | 169,4 | 164,5–328,9 |
+
+**Regresión medida:** `sentinela` pasa de 54,9 a 108,4 ms (~2×) mientras `ast-grep` y `ruff`
+bajan; la causa es `aviso_estado_repo` en `check` (`SG-210c`, `V120`), que lanza 3 `git` (status,
+worktree list, rev-list) aunque la raíz no sea un repositorio: 15,8 + 16,6 + 15,6 ms medidos en
+`C:/tmp/v126/corpus`, ~48 ms de los 106,8 ms de `check --json`. Sin ellos `C1` quedaría en ~59 ms,
+en línea con `H118`. La guardia sigue siendo la más rápida de las tres (15,1 ms, ~8,5× `CC Safety
+Net` y ~11× `agent-damage-control`). `scripts/bench/baseline_competidores.json` no se tocó: la
+referencia publicada sigue siendo la de `V110`. Tarea derivada: `SG-218` (omitir el aviso fuera de
+un repo Git).
 
 ### C5 — A/B por perfil de modelo
 
