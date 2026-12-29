@@ -38,17 +38,18 @@
 
 ## Siguiente bloque
 
-- **Después** V114 (SG-206: regla `ui-input-numerico-crudo` instalada en portátil y 66). Próximo: `SG-199` (gate en `finish`).
+- **Después** V115 (SG-199: gate en el `finish` con `sentinela hook stop-claude|stop-codex|stop-opencode`, cableado en los instaladores de Claude Code/Codex y en el plugin de OpenCode). Próximo: `SG-200` (`archivo-truncado` + `edit-mismatch`/`missing-path`).
 
 ## Pendientes
 
-- [ ] `SG-199` — **Gate en `finish` (Stop hook) para Claude Code/Codex/OpenCode.** `sentinela hook stop-claude`/`stop-codex`/`stop-opencode`: si hay cambios sin sello vigente o `check --solo-nuevo` falla sobre la revisión actual, rechazar el finish con el motivo y el comando exacto; reutiliza `Huella`/`cache::leer`/`hook verificar`; pruebas y docs. · prioridad: media · post-v1.0.0 · investigación.
 - [ ] `SG-200` — **`archivo-truncado` + `edit-mismatch`/`missing-path` (de Modulator).** Regla estática `archivo-truncado` en `sentinela-core` (JSON inválido; llaves/cadenas/comentarios abiertos en Rust/TS/JS/Python/Go; excluir `.jsx/.tsx/CSS/YAML/TOML`; >256 KiB no) y hook PostToolUse que, si un edit falla, devuelva las líneas numeradas alrededor del objetivo (≤2 KiB) o las cercanas si falta la ruta; pruebas y docs. · prioridad: media · post-v1.0.0 · investigación.
+- [ ] `SG-207` — **Limitar el enrutado automático del pool Colab al tope real `max_activas` (`2`, `colab-1..2`).** Al llenarse, saltar directo a `freestyle-1`/`instabox-1` sin perder 500–1.500 s en `colab-3..6` (21/25 fallos de infra); test unitario, `sentinela check` y `self-install`. · prioridad: alta · taller-y-rendimiento.
+- [ ] `SG-208` — **Emitir `plan.env` en `script_colab_remoto` y soportar `distFront` en proyectos `[build]` con `xwin build` en Colab.** Para que `sentinela cargo --env=...` llegue a Colab y desbloquear `plugin-base/scripts/build-windows.mjs`; pruebas y docs. · prioridad: media · fiabilidad-transporte.
+- [ ] `SG-209` — **Reparar el preflight silencioso de `cargo-xwin` en VMs nuevas de Colab.** `cargo-xwin`, target `x86_64-pc-windows-msvc` y symlinks `clang-cl`/`llvm-ar`; añadir `rustup target add wasm32-unknown-unknown` en `freestyle-1`; pruebas. · prioridad: media · taller-y-rendimiento.
 
 ## Bloqueos
 
 ## Planes activos
 
-- [Plan de lanzamiento de la primera versión estable (`v1.0.0`)](Agente/planes/plan-lanzamiento-v1-2026-12-28.md) — cara pública (CI, release, metadatos), `docs/` y limpieza, respaldo verificado de `Agente/`, regla `carpeta-agente`, reescritura de historial de repos públicos, README/skill en inglés, superioridad medida y release `v1.0.0`.
 - Bucle continuo general en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md) bajo la skill `bucle-mejora`.
 - Frente de investigación en [`Agente/documentacion/investigacion/`](Agente/documentacion/investigacion/README.md) — 1 vuelta cada 8 vueltas y en cada hito de contraste.
