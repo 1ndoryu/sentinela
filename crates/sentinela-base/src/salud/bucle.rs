@@ -25,7 +25,7 @@ pub fn revisar_bucle_pendientes(raiz: &Path) -> Vec<(String, String)> {
     ))]
 }
 
-/// SG-210b: `>= 8` vueltas cerradas sin un Hito de Contraste (`| \`H` o `Hito` en la fila).
+/// SG-210b: `>= 8` vueltas cerradas sin un Hito de Contraste (`| \`H` o `Hito` en el eje).
 pub fn revisar_bucle_hito(raiz: &Path) -> Vec<(String, String)> {
     let Some(bitacora) = bitacora_de(raiz) else { return Vec::new(); };
     let Ok(texto) = std::fs::read_to_string(&bitacora) else { return Vec::new(); };
@@ -71,7 +71,7 @@ pub fn revisar_bucle_monocultivo(raiz: &Path) -> Vec<(String, String)> {
     salida
 }
 
-/// Bitácora `Agente/documentacion/bucle-*.md` más reciente por nombre.
+/// Bitácora `Agente/documentacion/bucle-*.md` activa más reciente por nombre (sin históricos).
 fn bitacora_de(raiz: &Path) -> Option<PathBuf> {
     let dir = raiz.join("Agente").join("documentacion");
     let mut archivos: Vec<PathBuf> = std::fs::read_dir(dir).ok()?
@@ -80,7 +80,8 @@ fn bitacora_de(raiz: &Path) -> Option<PathBuf> {
         .filter(|p| p.is_file())
         .filter(|p| {
             let nombre = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            nombre.starts_with("bucle-") && nombre.ends_with(".md")
+            let historico = nombre.to_lowercase().contains("historico");
+            nombre.starts_with("bucle-") && nombre.ends_with(".md") && !historico
         })
         .collect();
     archivos.sort();
@@ -214,7 +215,7 @@ fn filas_cerradas(texto: &str) -> Vec<FilaCerrada<'_>> {
         };
         if !decision.contains("Cerrada") && !decision.contains("Cerrado") { continue; }
         let foco = celdas.get(col_eje).map(|c| c.trim()).unwrap_or("");
-        let es_hito = es_hito || foco.to_lowercase().starts_with("hito");
+        let es_hito = es_hito || foco.to_lowercase().contains("hito");
         salida.push(FilaCerrada { linea, eje: eje_de(foco), es_vuelta, es_hito });
     }
     salida
@@ -429,5 +430,29 @@ mod pruebas {
         let ultimas = ultimas_vueltas(texto, 1);
         assert_eq!(ultimas.len(), 1);
         assert!(ultimas[0].contains("`V2`"), "{ultimas:?}");
+    }
+
+    #[test]
+    fn sg210b_hito_en_eje_y_bitacora_activa() -> Result<(), String> {
+        let raiz = caja("hito-eje");
+        let filas = [
+            ("V1", "guardia-y-anti-slop: a"), ("V2", "guardia-y-anti-slop: b"), ("V3", "guardia-y-anti-slop: c"),
+            ("V4", "guardia-y-anti-slop: d"), ("V5", "guardia-y-anti-slop: e"), ("V6", "guardia-y-anti-slop: f"),
+            ("V7", "`investigacion` (Hito de Contraste)"), ("V8", "taller-y-rendimiento: g"), ("V9", "guardia-y-anti-slop: h"),
+        ];
+        escribir(&raiz, "Agente/documentacion/bucle-x-2026-01-01.md", &bitacora_focos(&filas))?;
+        assert!(revisar_bucle_hito(&raiz).is_empty(), "el Hito en el eje reinicia el conteo: {:?}", revisar_bucle_hito(&raiz));
+        assert!(revisar_bucle_monocultivo(&raiz).is_empty(), "la ventana se corta en el Hito en el eje: {:?}", revisar_bucle_monocultivo(&raiz));
+        let viejas = [
+            ("V1", "guardia-y-anti-slop: x"), ("V2", "guardia-y-anti-slop: x"), ("V3", "guardia-y-anti-slop: x"),
+            ("V4", "guardia-y-anti-slop: x"), ("V5", "guardia-y-anti-slop: x"), ("V6", "guardia-y-anti-slop: x"),
+            ("V7", "guardia-y-anti-slop: x"), ("V8", "guardia-y-anti-slop: x"), ("V9", "guardia-y-anti-slop: x"),
+        ];
+        escribir(&raiz, "Agente/documentacion/bucle-x-historico-2026-01-02.md", &bitacora_focos(&viejas))?;
+        escribir(&raiz, "Agente/documentacion/bucle-x-2026-01-01.md", &bitacora_focos(&[("V1", "guardia-y-anti-slop: a"), ("V2", "taller-y-rendimiento: b")]))?;
+        assert!(revisar_bucle_hito(&raiz).is_empty(), "lee la bitácora activa, no el histórico: {:?}", revisar_bucle_hito(&raiz));
+        assert!(revisar_bucle_monocultivo(&raiz).is_empty(), "{:?}", revisar_bucle_monocultivo(&raiz));
+        let _ = std::fs::remove_dir_all(&raiz);
+        Ok(())
     }
 }
