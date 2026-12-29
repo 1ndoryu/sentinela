@@ -152,6 +152,8 @@ fn cerrar(op: &Opciones) -> Result<String> {
     };
 
     let resumen_base = format!("{resumen_base}{aviso_docs}");
+    // SG-210f: respaldo de los docs vivos del proyecto en su repo privado; un fallo no invalida el cierre.
+    crate::respaldo_docs::tras_cerrar(&proyecto);
     Ok(anadir_auditoria(resumen_base, &supresiones, &exclusiones, &cod_sup))
 }
 

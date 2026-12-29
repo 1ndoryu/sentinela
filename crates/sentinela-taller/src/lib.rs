@@ -17,6 +17,7 @@ pub mod mapa;
 pub mod overflow;
 pub mod paquete;
 pub mod ram;
+pub mod respaldo_docs;
 pub mod sistema;
 pub mod uso;
 

@@ -162,7 +162,7 @@ pub fn conservar_secciones(texto: String, previa: &Path) -> String {
         toml::from_str::<toml::Value>(&actual),
     ) else { return texto };
     let mut cambiado = false;
-    for clave in ["guardia", "proyectos_ignorados", "protocolo"] {
+    for clave in ["guardia", "proyectos_ignorados", "protocolo", "respaldo_docs"] {
         if doc.get(clave).is_none() {
             if let Some(valor) = viejo.get(clave).cloned() {
                 if let Some(tabla) = doc.as_table_mut() { tabla.insert(clave.to_owned(), valor); }
@@ -264,5 +264,20 @@ mod pruebas {
         std::fs::create_dir_all(&vacio).ok();
         assert!(area(&vacio).is_err());
         std::fs::remove_dir_all(&vacio).ok();
+    }
+
+    #[test]
+    fn sg210f_conservar_secciones_conserva_respaldo_docs() {
+        let raiz = std::env::temp_dir().join(format!("sentinela-migrar-respaldo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&raiz);
+        let _ = std::fs::create_dir_all(&raiz);
+        let previa = raiz.join("config.toml");
+        let _ = std::fs::write(&previa, "[taller]\nhost = \"dev66\"\n[respaldo_docs]\nactivo = true\nrepo_protocolo = \"https://github.com/u/area-trabajo-respaldo.git\"\n[protocolo]\nagents_max = 18000\n");
+        let texto = conservar_secciones("[taller]\nhost = \"dev66\"\n".to_owned(), &previa);
+        let Ok(valor) = toml::from_str::<toml::Value>(&texto) else { return };
+        assert_eq!(valor["respaldo_docs"]["activo"].as_bool(), Some(true));
+        assert_eq!(valor["respaldo_docs"]["repo_protocolo"].as_str(), Some("https://github.com/u/area-trabajo-respaldo.git"));
+        assert_eq!(valor["protocolo"]["agents_max"].as_integer(), Some(18000));
+        let _ = std::fs::remove_dir_all(&raiz);
     }
 }

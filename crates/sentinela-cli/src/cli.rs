@@ -158,6 +158,22 @@ pub enum Comando {
         #[arg(long)]
         verificar: bool,
     },
+    /// Respalda protocolo, skills y docs de proyectos a repos privados (SG-210f).
+    #[cfg_attr(not(feature = "taller"), command(hide = true))]
+    RespaldoDocs {
+        /// Solo protocolo y skills instaladas.
+        #[arg(long)]
+        solo_protocolo: bool,
+        /// Solo los docs vivos de este proyecto.
+        #[arg(long)]
+        proyecto: Option<String>,
+        /// Comita en el espejo local sin empujar.
+        #[arg(long)]
+        sin_push: bool,
+        /// Enseña qué cambiaría sin escribir ni commitear.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Ignora un proyecto: no lo analiza ni lo gestiona hasta `unignore`.
     #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Ignore {

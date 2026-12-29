@@ -179,3 +179,60 @@ fn sg210e_problemas_area_y_docs_sync_verificar() -> Result<(), Box<dyn Error>> {
     let _ = std::fs::remove_dir_all(&raiz);
     Ok(())
 }
+
+#[test]
+fn sg210f_respaldo_docs_cli_dry_run_sin_push_y_push() -> Result<(), Box<dyn Error>> {
+    let raiz = std::env::temp_dir().join(format!("sentinela-respaldo-cli-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&raiz);
+    let area = raiz.join("area");
+    let casa = raiz.join("casa");
+    let espejo = raiz.join("espejo");
+    let bare = raiz.join("protocolo.git");
+    std::fs::create_dir_all(&area)?;
+    std::fs::create_dir_all(casa.join(".agents").join("skills").join("demo"))?;
+    std::fs::create_dir_all(&espejo)?;
+    std::fs::write(area.join("AGENTS.md"), "hola\n")?;
+    std::fs::write(area.join("AGENTS-detalle.md"), "detalle\n")?;
+    std::fs::write(area.join("AGENTS-entornos.md"), "ent\n")?;
+    std::fs::write(casa.join(".agents").join("skills").join("demo").join("SKILL.md"), "skill\n")?;
+    let bare_txt = bare.to_string_lossy().into_owned();
+    let init = Command::new("git").args(["init", "--bare", "-q", "-b", "main", &bare_txt]).status()?;
+    assert!(init.success(), "git init --bare");
+    let config = raiz.join("config.toml");
+    let bare_cfg = bare_txt.replace('\\', "/");
+    let espejo_cfg = espejo.to_string_lossy().replace('\\', "/");
+    std::fs::write(&config, format!("[taller]\nhost = \"dev66\"\n[respaldo_docs]\nactivo = true\nrepo_protocolo = \"{bare_cfg}\"\ndir_espejo = \"{espejo_cfg}\"\n"))?;
+    let correr = |args: &[&str]| -> Result<std::process::Output, Box<dyn Error>> {
+        let mut c = bin()?;
+        c.args(args)
+            .env("SENTINELA_CONFIG", &config)
+            .env("SENTINELA_AREA", &area)
+            .env("HOME", &casa)
+            .env("USERPROFILE", &casa);
+        Ok(c.output()?)
+    };
+    let commits = |repo: &std::path::Path| -> usize {
+        Command::new("git").arg("-C").arg(repo).args(["rev-list", "--count", "HEAD"]).output()
+            .map(|s| String::from_utf8_lossy(&s.stdout).trim().parse().unwrap_or(0)).unwrap_or(0)
+    };
+    // dry-run: enseña el delta sin commitear ni empujar.
+    let salida = correr(&["respaldo-docs", "--solo-protocolo", "--dry-run"])?;
+    let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));
+    assert!(salida.status.success(), "respaldo-docs --dry-run: {texto}");
+    assert!(texto.contains("protocolo/AGENTS.md (+5 chars)"), "{texto}");
+    assert_eq!(commits(&bare), 0, "dry-run no empuja");
+    // --sin-push: comitea en el espejo local sin empujar.
+    let salida = correr(&["respaldo-docs", "--solo-protocolo", "--sin-push"])?;
+    let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));
+    assert!(salida.status.success(), "respaldo-docs --sin-push: {texto}");
+    assert!(texto.contains("sin push"), "{texto}");
+    assert_eq!(commits(&bare), 0, "--sin-push no empuja");
+    assert_eq!(commits(&espejo.join("protocolo")), 1, "commit local en el espejo: {texto}");
+    // Sin --sin-push: empuja el commit pendiente aunque la fuente no haya cambiado.
+    let salida = correr(&["respaldo-docs", "--solo-protocolo"])?;
+    let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));
+    assert!(salida.status.success(), "respaldo-docs: {texto}");
+    assert_eq!(commits(&bare), 1, "push del commit pendiente: {texto}");
+    let _ = std::fs::remove_dir_all(&raiz);
+    Ok(())
+}

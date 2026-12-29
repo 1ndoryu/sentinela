@@ -133,6 +133,7 @@ pub const CLAVES_RAIZ: &[&str] = &[
     "analisis", "taller", "disco", "guardia", "kaggle", "proyectos", "proyectos_ignorados", "plugins",
     // Lo que añade `config migrar --aplicar` con la config privada completa.
     "sync", "bd", "dev_publico", "registro", "taller_proyectos", "overflow", "local_ram", "protocolo",
+    "respaldo_docs",
 ];
 
 /// Valida que el TOML sea una tabla y que todas sus claves raíz sean conocidas.
@@ -149,6 +150,71 @@ pub fn validar_claves_raiz(texto: &str) -> anyhow::Result<()> {
     validar_guardia(&valor)?;
     validar_kaggle(&valor)?;
     validar_protocolo(&valor)?;
+    validar_respaldo_docs(&valor)?;
+    Ok(())
+}
+
+/// `[respaldo_docs]` de `config.toml` (SG-210f): respaldo versionado en GitHub privado.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RespaldoDocs {
+    pub activo: bool,
+    pub repo_protocolo: Option<String>,
+    pub repo_agentes: Option<String>,
+    /// Carpeta de los clones espejo; admite `~`.
+    pub dir_espejo: String,
+}
+
+impl Default for RespaldoDocs {
+    fn default() -> Self {
+        Self {
+            activo: false,
+            repo_protocolo: None,
+            repo_agentes: None,
+            dir_espejo: "~/.local/share/sentinela/respaldos".to_owned(),
+        }
+    }
+}
+
+impl RespaldoDocs {
+    /// Lee la tabla `[respaldo_docs]`; claves ausentes o inválidas caen al defecto.
+    pub fn desde_tabla(tabla: &toml::Value) -> Self {
+        let defecto = Self::default();
+        let texto = |clave: &str| tabla.get(clave).and_then(toml::Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+        Self {
+            activo: tabla.get("activo").and_then(toml::Value::as_bool).unwrap_or(defecto.activo),
+            repo_protocolo: texto("repo_protocolo"),
+            repo_agentes: texto("repo_agentes"),
+            dir_espejo: texto("dir_espejo").unwrap_or(defecto.dir_espejo),
+        }
+    }
+}
+
+/// Lee `[respaldo_docs]` de la config; `None` si la sección no existe (respaldo apagado).
+pub fn respaldo_docs() -> Option<RespaldoDocs> {
+    let texto = std::fs::read_to_string(ruta_config()).ok()?;
+    let valor: toml::Value = toml::from_str(&texto).ok()?;
+    valor.get("respaldo_docs").map(RespaldoDocs::desde_tabla)
+}
+
+/// SG-210f: valida `[respaldo_docs]` (repos privados de respaldo y espejo local).
+fn validar_respaldo_docs(valor: &toml::Value) -> anyhow::Result<()> {
+    let Some(tabla) = valor.get("respaldo_docs") else { return Ok(()); };
+    let Some(tabla) = tabla.as_table() else { anyhow::bail!("[respaldo_docs] debe ser una tabla"); };
+    let conocidas = ["activo", "repo_protocolo", "repo_agentes", "dir_espejo"];
+    for clave in tabla.keys() {
+        if !conocidas.contains(&clave.as_str()) {
+            anyhow::bail!("clave desconocida en [respaldo_docs]: '{clave}' (válidas: {conocidas:?})");
+        }
+    }
+    if let Some(v) = tabla.get("activo") {
+        if !v.is_bool() { anyhow::bail!("[respaldo_docs] activo debe ser booleano"); }
+    }
+    for clave in ["repo_protocolo", "repo_agentes", "dir_espejo"] {
+        if let Some(v) = tabla.get(clave) {
+            let s = v.as_str().ok_or_else(|| anyhow::anyhow!("[respaldo_docs] {clave} debe ser texto"))?;
+            if s.trim().is_empty() { anyhow::bail!("[respaldo_docs] {clave} no puede estar vacío"); }
+        }
+    }
     Ok(())
 }
 
@@ -291,6 +357,26 @@ mod pruebas {
         ] {
             assert!(validar_claves_raiz(malo).is_err(), "debió rechazar: {malo}");
         }
+    }
+
+    #[test]
+    fn sg210f_config_doctor_valida_respaldo_docs() {
+        assert!(validar_claves_raiz("[respaldo_docs]\nactivo = true\nrepo_protocolo = \"https://github.com/x/area-trabajo-respaldo.git\"\nrepo_agentes = \"https://github.com/x/agentes-respaldo.git\"\ndir_espejo = \"~/.local/share/sentinela/respaldos\"\n").is_ok());
+        for malo in [
+            "[respaldo_docs]\ninventada = 1\n",
+            "[respaldo_docs]\nactivo = \"si\"\n",
+            "[respaldo_docs]\nrepo_protocolo = \"\"\n",
+            "[respaldo_docs]\nrepo_agentes = 3\n",
+            "[respaldo_docs]\ndir_espejo = \"  \"\n",
+            "respaldo_docs = 3\n",
+        ] {
+            assert!(validar_claves_raiz(malo).is_err(), "debió rechazar: {malo}");
+        }
+        let Ok(doc) = toml::from_str::<toml::Value>("[respaldo_docs]\nactivo = true\nrepo_protocolo = \"r\"\n") else { return };
+        let Some(tabla) = doc.get("respaldo_docs") else { return };
+        let cfg = RespaldoDocs::desde_tabla(tabla);
+        assert!(cfg.activo && cfg.repo_protocolo.as_deref() == Some("r") && cfg.repo_agentes.is_none());
+        assert_eq!(cfg.dir_espejo, "~/.local/share/sentinela/respaldos");
     }
 
     #[test]

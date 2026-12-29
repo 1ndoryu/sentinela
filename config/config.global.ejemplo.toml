@@ -213,3 +213,11 @@ permanente = false
 # [protocolo.excepciones]
 # skill-legacy = 21000
 
+# Respaldo versionado en repos privados de GitHub (SG-210f): protocolo + skills y docs vivos
+# de cada proyecto, con commit legible (delta de caracteres) y filtro de privacidad.
+# [respaldo_docs]
+# activo = true
+# repo_protocolo = "https://github.com/<usuario>/area-trabajo-respaldo.git"
+# repo_agentes = "https://github.com/<usuario>/agentes-respaldo.git"
+# dir_espejo = "~/.local/share/sentinela/respaldos"
+

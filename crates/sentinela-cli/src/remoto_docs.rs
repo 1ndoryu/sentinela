@@ -1,39 +1,20 @@
 //! Descubrimiento de archivos para `docs-sync`: protocolos del área y todas las skills instaladas.
 
 /// SG-62: archivos que `docs-sync` copia del portátil al taller: protocolos del área y todas
-/// las skills instaladas en `~/.agents/skills` (sin cachés ni artefactos de build).
+/// las skills instaladas en `~/.agents/skills` (sin cachés ni artefactos de build). SG-210f: el
+/// descubrimiento vive en `sentinela_taller::respaldo_docs::archivos_protocolo` para compartirlo
+/// con el respaldo versionado; aquí solo se traduce la ruta relativa al destino del taller.
 pub(crate) fn archivos_docs_sync(area: &std::path::Path, casa: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
-    let area = area.canonicalize().unwrap_or_else(|_| area.to_path_buf());
-    let casa = casa.canonicalize().unwrap_or_else(|_| casa.to_path_buf());
-    let mut archivos: Vec<(std::path::PathBuf, String)> = Vec::new();
-    for nombre in ["AGENTS.md", "AGENTS-detalle.md", "AGENTS-entornos.md"] {
-        archivos.push((area.join(nombre), format!("$HOME/taller/{nombre}")));
-    }
-    let skills = casa.join(".agents").join("skills");
-    if skills.is_dir() {
-        let mut de_skills = Vec::new();
-        archivos_skill(&skills, &skills, &mut de_skills);
-        de_skills.sort_by(|a, b| a.1.cmp(&b.1));
-        archivos.extend(de_skills);
-    }
-    archivos
-}
-
-fn archivos_skill(base: &std::path::Path, dir: &std::path::Path, out: &mut Vec<(std::path::PathBuf, String)>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
-    let mut entradas: Vec<_> = rd.flatten().collect();
-    entradas.sort_by_key(|e| e.file_name());
-    for e in entradas {
-        let ruta = e.path();
-        let nombre = e.file_name().to_string_lossy().into_owned();
-        if matches!(nombre.as_str(), "__pycache__" | ".git" | "node_modules" | "target") || nombre.ends_with(".pyc") { continue; }
-        if ruta.is_dir() {
-            archivos_skill(base, &ruta, out);
-        } else if ruta.is_file() {
-            let rel = ruta.strip_prefix(base).unwrap_or(&ruta).to_string_lossy().replace('\\', "/");
-            out.push((ruta, format!("$HOME/.agents/skills/{rel}")));
-        }
-    }
+    sentinela_taller::respaldo_docs::archivos_protocolo(area, casa)
+        .into_iter()
+        .map(|(local, rel)| {
+            let destino = match rel.strip_prefix("protocolo/") {
+                Some(nombre) => format!("$HOME/taller/{nombre}"),
+                None => format!("$HOME/.agents/{rel}"),
+            };
+            (local, destino)
+        })
+        .collect()
 }
 
 #[cfg(test)]
