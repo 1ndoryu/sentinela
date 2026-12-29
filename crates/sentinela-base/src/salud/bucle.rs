@@ -218,7 +218,8 @@ fn filas_cerradas(texto: &str) -> Vec<FilaCerrada<'_>> {
             Some(i) => celdas.get(i).map(|c| c.trim()).unwrap_or(""),
             None => celdas.iter().rev().nth(1).map(|c| c.trim()).unwrap_or(""),
         };
-        if !decision.contains("Cerrada") && !decision.contains("Cerrado") { continue; }
+        let decision_min = decision.to_ascii_lowercase();
+        if !decision_min.contains("cerrada") && !decision_min.contains("cerrado") { continue; }
         let foco = celdas.get(col_eje).map(|c| c.trim()).unwrap_or("");
         let es_hito = es_hito || foco.to_lowercase().contains("hito");
         salida.push(FilaCerrada { linea, eje: eje_de(foco), es_vuelta, es_hito });
@@ -459,6 +460,15 @@ mod pruebas {
         assert!(revisar_bucle_monocultivo(&raiz).is_empty(), "{:?}", revisar_bucle_monocultivo(&raiz));
         let _ = std::fs::remove_dir_all(&raiz);
         Ok(())
+    }
+
+    /// AREA-16 (2026-12-29): una fila con «cerrado» en minúscula también cuenta como cerrada.
+    #[test]
+    fn sg210e_cerrado_en_minusculas_cuenta_como_cerrada() {
+        let texto = "# Bitácora\n\n## 5. Registro de vueltas\n\n| Vuelta | Fecha | Commit | Foco | Decisión |\n|---|---|---|---|---|\n| `V1` | 2026-01-01 | `a` | guardia-y-anti-slop: x | Hito `H3` cerrado; siguiente `SG-1` |\n| `V2` | 2026-01-02 | `b` | taller-y-rendimiento: y | Cerrada |\n";
+        let filas = filas_cerradas(texto);
+        assert_eq!(filas.len(), 2, "la fila con «cerrado» en minúscula cuenta: {:?}", filas.iter().map(|f| f.eje.clone()).collect::<Vec<_>>());
+        assert_eq!(ultimas_vueltas(texto, 2).len(), 2);
     }
 
     /// SG-214: el recordatorio de monocultivo se salta si la fila anota `monocultivo-ok: <razón>`.
