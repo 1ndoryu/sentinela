@@ -2,7 +2,7 @@
 
 Qué mide `sentinela` frente a otras herramientas, cómo se mide y qué no se puede concluir.
 La metodología se fijó en `SG-201`; las cifras se publicaron en `SG-197` (hito de contraste,
-2026-12-28).
+2026-12-28) y se re-midieron en `H118` (2026-12-29).
 
 ## Qué se compara (y qué no)
 
@@ -113,6 +113,34 @@ suben entre +17 % y +152 % (salvo `CC Safety Net`, −42 %) mientras `sentinela`
 `scripts/bench/baseline_competidores.json` guarda esta medición como nueva referencia (con las
 cinco medianas por herramienta en `corridas_ms`).
 
+### C1..C4 — medición 2026-12-29 (H118)
+
+Cinco corridas completas de `bench_competidores.py` el 2026-12-29 sobre el mismo portátil
+(host `Wan`, Windows 11 10.0.26300, 8 CPU, `sentinela 1.0.0`, commit `a982d5b`) y las mismas
+versiones de herramientas. La máquina estaba menos cargada que el 2026-12-28: todas las
+herramientas bajan ~25–50 % y el orden relativo no cambia.
+
+| Herramienta | `C1` ms (mediana de 5) | Rango ms | `C2` hallazgos | `C3` bytes |
+|---|---:|---:|---:|---:|
+| `sentinela` | 54,9 | 53,3–87,3 | 8 | 2 487 |
+| `ast-grep` | 34,9 | 22,6–53,5 | 5 | 8 029 |
+| `ruff` | 34,6 | 25,2–45,7 | 1 | 794 |
+| `oxlint` | 117,6 | 90,1–668,8 | 1 | 695 |
+| `biome` | 162,7 | 101,0–646,7 | 3 | 1 083 |
+| `opengrep` | 13 577,7 | 9 610,2–26 066,8 | 2 | 4 766 |
+| `semgrep` | 7 227,3 | 6 126,9–9 394,3 | 2 | 5 002 |
+
+| Guardia (`C4`) | ms (mediana de 5) | Rango ms |
+|---|---:|---:|
+| `sentinela guardia` | 16,2 | 13,8–27,5 |
+| `CC Safety Net` | 135,5 | 115,4–174,0 |
+| `agent-damage-control` | 258,4 | 166,9–414,4 |
+
+`sentinela` sigue ~1,6× por detrás de `ast-grep` y `ruff` en la mediana (rangos solapados),
+por delante de `oxlint` y `biome` y ~130–250× por delante de `opengrep`/`semgrep`; la guardia
+sigue siendo la más rápida de las tres. `scripts/bench/baseline_competidores.json` no se tocó
+en `H118`: la referencia publicada sigue siendo la de `V110`.
+
 ### C5 — A/B por perfil de modelo
 
 Datos de `glory-harness/scripts/bench/datos/glory_harness.json` (2026-12-27, 6 tareas, 1
@@ -168,3 +196,6 @@ un wrapper `.py` (se invoca con el intérprete actual). `bench_v1.py --sin-l6` o
 - `SG-197` (hito de contraste): hecho — `C1..C4` re-medidos el 2026-12-28 (5 corridas, mediana y
   rango), `C5` releído, `baseline_competidores.json` actualizado y esta página enlazada desde
   `README.md` y `README.en.md`.
+- `H118` (hito de contraste, 2026-12-29): hecho — `C1..C4` re-medidos (5 corridas, mediana y
+  rango), `C5` releído sin cambios, investigación de `ast-grep` (0.51.4, MIT) anotada en el
+  frente de investigación del bucle; baseline sin cambios.
