@@ -21,6 +21,12 @@ pub enum HookComando {
         #[arg(long)]
         global: bool,
     },
+    /// Gate del `pre-commit` global: bloquea `Agente/`/`roadmap.md` sin excepción, `.md` sobre tope y `- [x]`; avisa `git push` con `ahead >= 8`.
+    PreCommit {
+        /// Repo; por defecto, el directorio actual.
+        #[arg(long)]
+        raiz: Option<String>,
+    },
     /// Gate en el `Stop` de Claude Code: exit 2 con el motivo si falta sello o `check --solo-nuevo` falla.
     StopClaude,
     /// Gate en el `Stop` de Codex: JSON `decision: block` con el motivo si falta sello o hay hallazgos nuevos.

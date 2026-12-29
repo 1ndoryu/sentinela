@@ -88,7 +88,7 @@ fn escribir_hooks_globales(dir: &Path) -> Result<()> {
                   [ \"$dentro\" = \"1\" ] || exit 0\n";
     let pre_commit = format!(
         "#!/bin/sh\n\
-         # Instalado por `sentinela hook install --global`. Bloquea secretos evidentes, datos personales y marcas legacy nuevas.\n\
+         # Instalado por `sentinela hook install --global`. Bloquea secretos evidentes, datos personales, marcas legacy nuevas, `Agente/`/`roadmap.md` sin excepción y `.md` sobre tope.\n\
          # Emergencia humana: SENTINELA_PASAR=1 git commit\n\
          [ -n \"$SENTINELA_PASAR\" ] && exit 0\n\
          {filtro}\
@@ -110,6 +110,7 @@ fn escribir_hooks_globales(dir: &Path) -> Result<()> {
            printf '%s\\n' \"$legacy\" >&2\n\
            exit 1\n\
          fi\n\
+         {cita} hook pre-commit --raiz \"$raiz\" || exit 1\n\
          exec {cita} privacidad --staged --raiz \"$raiz\"\n",
     );
     let pre_push = format!(
@@ -161,6 +162,97 @@ pub fn verificar_global() -> i32 {
         for n in faltan { eprintln!("sentinela: falta {n} en {}", dir.display()); }
         1
     }
+}
+
+/// `sentinela hook pre-commit --raiz <repo>`: gate del `pre-commit` global (SG-210d).
+///
+/// [por que existe] El `pre-commit` global ya bloquea secretos y marcas legacy; este gate impide
+/// que vuelvan a entrar `Agente/` o `roadmap.md` sin excepción motivada, valida los topes de los
+/// `.md` de `docs/`/`skills/` y del `roadmap.md` con excepción, y recuerda `git push` si el repo
+/// lleva `ahead >= 8`. Sin red: solo git local y disco.
+pub fn pre_commit(raiz: &Path) -> i32 {
+    if std::env::var("SENTINELA_PASAR").is_ok_and(|v| v == "1") {
+        return 0;
+    }
+    let (bloqueos, avisos) = revisar_pre_commit(raiz);
+    for aviso in &avisos {
+        eprintln!("sentinela hook: {aviso}");
+    }
+    if bloqueos.is_empty() {
+        return 0;
+    }
+    eprintln!("sentinela hook pre-commit: commit bloqueado:");
+    for b in &bloqueos {
+        eprintln!("  - {b}");
+    }
+    eprintln!("corrige lo anterior o usa SENTINELA_PASAR=1 como humano");
+    1
+}
+
+/// Tope de un `.md` de `docs/`/`skills/` en el `pre-commit` (mismo número que `md-largo`).
+const MD_MAX_PRINCIPAL: usize = 18_000;
+/// `ahead` desde el que el `pre-commit` recuerda `git push` por stderr (no bloquea).
+const AHEAD_RECORDAR: usize = 8;
+
+/// `(bloqueos, avisos)` del `pre-commit` para lo que está en staged en `raiz`.
+fn revisar_pre_commit(raiz: &Path) -> (Vec<String>, Vec<String>) {
+    let mut bloqueos: Vec<String> = Vec::new();
+    let mut avisos: Vec<String> = Vec::new();
+    let Ok(salida) = std::process::Command::new("git").arg("-C").arg(raiz)
+        .args(["diff", "--cached", "--name-only", "--diff-filter=ACMR"]).output() else {
+        return (bloqueos, avisos);
+    };
+    if !salida.status.success() {
+        return (bloqueos, avisos);
+    }
+    let staged: Vec<String> = String::from_utf8_lossy(&salida.stdout)
+        .lines()
+        .map(|l| l.trim().replace('\\', "/"))
+        .filter(|l| !l.is_empty())
+        .collect();
+    if staged.is_empty() {
+        return (bloqueos, avisos);
+    }
+    let excepciones = sentinela_core::excepciones::Excepciones::cargar(raiz);
+    let cubre = |regla: &'static str, ruta: &str| excepciones.cubre(&sentinela_core::hallazgo::Hallazgo::nuevo(regla, ruta, 1, ""));
+    let agente = staged.iter().filter(|r| *r == "Agente" || r.starts_with("Agente/")).count();
+    if agente > 0 && !cubre("carpeta-agente", "Agente/") {
+        bloqueos.push(format!(
+            "Agente/: {agente} archivo(s) en staged; es documentación local: sácalo del repo o registra una excepción motivada `carpeta-agente` en sentinela.toml"
+        ));
+    }
+    let roadmap_staged = staged.iter().any(|r| r == "roadmap.md");
+    if roadmap_staged && !cubre("carpeta-agente", "roadmap.md") {
+        bloqueos.push(
+            "roadmap.md en staged; es documentación local: sácalo del repo o registra una excepción motivada `carpeta-agente` en sentinela.toml".to_owned(),
+        );
+    }
+    for r in staged.iter().filter(|r| r.ends_with(".md") && (r.starts_with("docs/") || r.starts_with("skills/"))) {
+        let Ok(texto) = std::fs::read_to_string(raiz.join(r)) else { continue };
+        let caracteres = texto.chars().count();
+        if caracteres > MD_MAX_PRINCIPAL && !cubre("md-largo", r) {
+            bloqueos.push(format!("{r}: {caracteres} caracteres (tope {MD_MAX_PRINCIPAL}); compacta o registra una supresión motivada"));
+        }
+    }
+    if roadmap_staged && cubre("carpeta-agente", "roadmap.md") {
+        for (_, detalle) in crate::salud::planes::revisar_roadmap(raiz) {
+            if detalle.contains("caracteres (tope") || detalle.contains("tarea cerrada") {
+                bloqueos.push(format!("roadmap.md: {detalle}"));
+            }
+        }
+    }
+    if let Some(ahead) = commits_ahead(raiz).filter(|n| *n >= AHEAD_RECORDAR) {
+        avisos.push(format!("{ahead} commits sin empujar (ahead {ahead}): haz `git push`"));
+    }
+    (bloqueos, avisos)
+}
+
+/// Commits locales por delante del upstream (`None` sin upstream).
+fn commits_ahead(raiz: &Path) -> Option<usize> {
+    let salida = std::process::Command::new("git").arg("-C").arg(raiz)
+        .args(["rev-list", "--count", "@{u}..HEAD"]).output().ok()?;
+    if !salida.status.success() { return None; }
+    String::from_utf8_lossy(&salida.stdout).trim().parse().ok()
 }
 
 /// `sentinela hook verificar`: `0` si el estado actual tiene sello (o solo hay docs/scripts), `1` si no.
@@ -279,6 +371,7 @@ mod pruebas {
             assert!(texto.contains(&std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()));
         }
         assert!(commit.contains("privacidad --staged"));
+        assert!(commit.contains("hook pre-commit --raiz"), "el pre-commit global llama al gate SG-210d");
         assert!(commit.contains("config/settings\\.json"));
         assert!(push.contains("hook verificar --raiz"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -317,6 +410,73 @@ mod pruebas {
         let _ = std::fs::create_dir_all(base.join("scripts/ml"));
         std::fs::write(base.join("scripts/ml/correr_bench.py"), "print('ok')\n").ok();
         assert_eq!(verificar(&base), 0, "un script de herramientas no exige sello");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    fn git_ok(base: &Path, args: &[&str]) -> bool {
+        Command::new("git").arg("-C").arg(base).args(["-c", "user.email=t@t", "-c", "user.name=t"]).args(args).status().is_ok_and(|s| s.success())
+    }
+
+    #[test]
+    fn sg210d_pre_commit_bloquea_roadmap_y_agente_sin_excepcion() {
+        let Some(base) = repo("pc-agente") else { return };
+        if std::fs::create_dir_all(base.join("Agente")).is_err() { return; }
+        std::fs::write(base.join("Agente/nota.md"), "# nota\n").ok();
+        std::fs::write(base.join("roadmap.md"), "## Pendientes\n\n").ok();
+        if !git_ok(&base, &["add", "Agente/nota.md", "roadmap.md"]) { return; }
+        let (bloqueos, _) = revisar_pre_commit(&base);
+        assert!(bloqueos.iter().any(|b| b.contains("Agente/")), "{bloqueos:?}");
+        assert!(bloqueos.iter().any(|b| b.contains("roadmap.md")), "{bloqueos:?}");
+        assert_eq!(pre_commit(&base), 1, "sin excepción el commit se bloquea");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sg210d_pre_commit_con_excepcion_valida_topes_y_x() {
+        let Some(base) = repo("pc-excepcion") else { return };
+        let toml = "[[excepcion]]\nruta = \"roadmap.md\"\nregla = \"carpeta-agente\"\nmotivo = \"roadmap privado con excepción motivada de prueba\"\nduenio = \"pruebas\"\nhasta = \"2027-06-30\"\n";
+        std::fs::write(base.join("sentinela.toml"), toml).ok();
+        std::fs::write(base.join("roadmap.md"), "## Pendientes\n\n- [ ] `SG-1` — **Tarea.**\n").ok();
+        if !git_ok(&base, &["add", "roadmap.md"]) { return; }
+        let (bloqueos, _) = revisar_pre_commit(&base);
+        assert!(bloqueos.is_empty(), "con excepción y tope cabe: {bloqueos:?}");
+        let largo = format!("## Pendientes\n\n{}", "- [ ] `SG-1` — **Tarea.**\n".repeat(600));
+        std::fs::write(base.join("roadmap.md"), &largo).ok();
+        let _ = git_ok(&base, &["add", "roadmap.md"]);
+        let (bloqueos, _) = revisar_pre_commit(&base);
+        assert!(bloqueos.iter().any(|b| b.contains("caracteres (tope 14000)")), "{bloqueos:?}");
+        std::fs::write(base.join("roadmap.md"), "## Pendientes\n\n- [x] `SG-1` — **Hecha.**\n").ok();
+        let _ = git_ok(&base, &["add", "roadmap.md"]);
+        let (bloqueos, _) = revisar_pre_commit(&base);
+        assert!(bloqueos.iter().any(|b| b.contains("tarea cerrada")), "{bloqueos:?}");
+        if std::fs::create_dir_all(base.join("docs")).is_err() { return; }
+        std::fs::write(base.join("docs/guia.md"), "x".repeat(18_001)).ok();
+        let _ = git_ok(&base, &["add", "docs/guia.md"]);
+        let (bloqueos, _) = revisar_pre_commit(&base);
+        assert!(bloqueos.iter().any(|b| b.contains("docs/guia.md") && b.contains("18000")), "{bloqueos:?}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sg210d_pre_commit_avisa_git_push_con_ahead_8() {
+        let Some(base) = repo("pc-ahead") else { return };
+        let remoto = base.join("remoto.git");
+        if !Command::new("git").args(["init", "--bare", "-q"]).arg(&remoto).status().is_ok_and(|s| s.success()) { return; }
+        std::fs::write(base.join("nota.txt"), "0\n").ok();
+        let remoto_txt = remoto.to_string_lossy().into_owned();
+        if !git_ok(&base, &["add", "nota.txt"]) || !git_ok(&base, &["commit", "-qm", "base"]) { return; }
+        if !git_ok(&base, &["remote", "add", "origin", &remoto_txt]) || !git_ok(&base, &["push", "-q", "-u", "origin", "HEAD"]) { return; }
+        for i in 1..=8 {
+            std::fs::write(base.join("nota.txt"), format!("{i}\n")).ok();
+            let _ = git_ok(&base, &["add", "nota.txt"]);
+            let _ = git_ok(&base, &["commit", "-qm", &format!("c{i}")]);
+        }
+        std::fs::write(base.join("otro.txt"), "x\n").ok();
+        let _ = git_ok(&base, &["add", "otro.txt"]);
+        let (bloqueos, avisos) = revisar_pre_commit(&base);
+        assert!(bloqueos.is_empty(), "{bloqueos:?}");
+        assert!(avisos.iter().any(|a| a.contains("8 commits sin empujar")), "{avisos:?}");
+        assert_eq!(pre_commit(&base), 0, "el aviso de push no bloquea");
         let _ = std::fs::remove_dir_all(&base);
     }
 }

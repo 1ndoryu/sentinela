@@ -80,21 +80,51 @@ pub fn motivo(raiz: &Path) -> Option<String> {
     let version = env!("CARGO_PKG_VERSION");
     let huella = Huella::calcular(raiz, version).ok()?;
     let stack = Stack::detectar(raiz);
-    if huella.rutas.is_empty() || matches!(clasificador::clasificar(&huella.rutas, &stack, false), Nivel::Docs | Nivel::Scripts) {
+    let sin_codigo = huella.rutas.is_empty()
+        || matches!(clasificador::clasificar(&huella.rutas, &stack, false), Nivel::Docs | Nivel::Scripts);
+    if !sin_codigo {
+        let proyecto = crate::hook::proyecto_de(raiz);
+        if let Some(motivo) = hallazgos_nuevos(raiz, &huella.rutas) {
+            return Some(motivo);
+        }
+        match cache::leer(&proyecto, &huella.valor) {
+            Some(sello) if sello.cubre(sentinela_alcance::nivel::Etapa::Analisis, version) => {}
+            _ => return Some(format!(
+                "sentinela: el código actual no tiene sello ({} {}): corre `sentinela check` y `sentinela test` antes de terminar, o `SENTINELA_PASAR=1` como humano",
+                huella.corta(),
+                proyecto,
+            )),
+        }
+    }
+    invariantes_protocolo(raiz)
+}
+
+/// SG-210d: invariantes de protocolo en disco (sin red): `roadmap.md` (tope, secciones y `- [x]`),
+/// topes de la bitácora y los planes activos, plan terminado sin archivar, `bucle-hito`,
+/// `bucle-monocultivo` y `git-sin-push` (`ahead >= 5`).
+///
+/// [por que no bloquea un repo sin roadmap.md] Faltar ya lo reporta `problemas`; el finish no debe
+/// frenar a un proyecto que nunca lo tuvo, solo la invariante rota de un documento vivo.
+fn invariantes_protocolo(raiz: &Path) -> Option<String> {
+    let mut hallazgos: Vec<(String, String)> = Vec::new();
+    hallazgos.extend(crate::salud::planes::revisar_roadmap(raiz).into_iter().filter(|(_, d)| !d.starts_with("falta roadmap")));
+    hallazgos.extend(crate::salud::problemas::revisar_docs_protocolo(raiz));
+    hallazgos.extend(crate::salud::planes::revisar_planes(raiz).into_iter().filter(|(_, d)| d.starts_with("plan terminado")));
+    hallazgos.extend(crate::salud::bucle::revisar_bucle_hito(raiz));
+    hallazgos.extend(crate::salud::bucle::revisar_bucle_monocultivo(raiz));
+    hallazgos.extend(crate::salud::sync::revisar_sync_remoto(raiz).into_iter().filter(|(c, _)| c == "git-sin-push"));
+    if hallazgos.is_empty() {
         return None;
     }
-    let proyecto = crate::hook::proyecto_de(raiz);
-    if let Some(motivo) = hallazgos_nuevos(raiz, &huella.rutas) {
-        return Some(motivo);
+    let mut lineas: Vec<String> = hallazgos.iter().take(5).map(|(c, d)| format!("  [{c}] {d}")).collect();
+    if hallazgos.len() > 5 {
+        lineas.push(format!("  … {} hallazgos más", hallazgos.len() - 5));
     }
-    match cache::leer(&proyecto, &huella.valor) {
-        Some(sello) if sello.cubre(sentinela_alcance::nivel::Etapa::Analisis, version) => None,
-        _ => Some(format!(
-            "sentinela: el código actual no tiene sello ({} {}): corre `sentinela check` y `sentinela test` antes de terminar, o `SENTINELA_PASAR=1` como humano",
-            huella.corta(),
-            proyecto,
-        )),
-    }
+    Some(format!(
+        "sentinela: invariantes de protocolo pendientes ({}):\n{}\ncorre `sentinela problemas` para verlos y arreglarlos, o `SENTINELA_PASAR=1` como humano",
+        hallazgos.len(),
+        lineas.join("\n"),
+    ))
 }
 
 /// ¿El repo está bajo el protocolo? `sentinela.toml` propio o un ancestro con `AGENTS.md` y
@@ -278,6 +308,65 @@ mod pruebas {
         assert!(motivo_de_entrada(&entrada).is_none(), "el segundo Stop no vuelve a bloquear");
         let entrada = format!("{{\"cwd\":\"{cwd}\"}}");
         assert!(motivo_de_entrada(&entrada).is_some_and(|m| m.contains("no tiene sello")));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sg210d_stop_bloquea_roadmap_largo_y_pasa_al_compactar() {
+        let Some(base) = repo("roadmap") else { return };
+        std::fs::write(base.join("sentinela.toml"), "[proyecto]\nnombre = \"prueba\"\n").ok();
+        std::fs::write(base.join("roadmap.md"), "## Pendientes\n\n- [ ] `SG-1` — **Tarea.**\n").ok();
+        commit(&base, "base");
+        assert!(motivo(&base).is_none(), "roadmap válido y limpio pasa");
+        let largo = format!("## Pendientes\n\n{}", "- [ ] `SG-1` — **Tarea.**\n".repeat(600));
+        std::fs::write(base.join("roadmap.md"), &largo).ok();
+        let texto = motivo(&base).unwrap_or_default();
+        assert!(texto.contains("invariantes de protocolo"), "{texto}");
+        assert!(texto.contains("[roadmap]") && texto.contains("caracteres (tope 14000)"), "{texto}");
+        assert!(texto.contains("sentinela problemas"), "el motivo nombra el comando exacto: {texto}");
+        std::fs::write(base.join("roadmap.md"), "## Pendientes\n\n- [x] `SG-1` — **Hecha.**\n").ok();
+        let texto = motivo(&base).unwrap_or_default();
+        assert!(texto.contains("[roadmap]") && texto.contains("tarea cerrada"), "{texto}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sg210d_stop_bloquea_bucle_hito_y_plan_terminado() {
+        let Some(base) = repo("invariantes") else { return };
+        std::fs::write(base.join("sentinela.toml"), "[proyecto]\nnombre = \"prueba\"\n").ok();
+        let mut bit = String::from("## 5. Registro de vueltas\n\n| Vuelta | Fecha | Commit | Foco | Decisión |\n|---|---|---|---|---|\n");
+        for i in 1..=8 {
+            bit.push_str(&format!("| `V{i}` | 2026-01-0{i} | `abc` | otro-eje | Cerrada |\n"));
+        }
+        if std::fs::create_dir_all(base.join("Agente/documentacion")).is_err() { return; }
+        if std::fs::create_dir_all(base.join("Agente/planes")).is_err() { return; }
+        std::fs::write(base.join("Agente/documentacion/bucle-x-2026-01-01.md"), bit).ok();
+        std::fs::write(base.join("Agente/planes/plan-x-2026-01-01.md"), "- [x] Hecho.\n").ok();
+        std::fs::write(base.join("roadmap.md"), "## Planes activos\n\n- `plan-x-2026-01-01.md`\n").ok();
+        commit(&base, "base");
+        let texto = motivo(&base).unwrap_or_default();
+        assert!(texto.contains("[bucle-hito]"), "{texto}");
+        assert!(texto.contains("[planes]") && texto.contains("plan terminado sin archivar"), "{texto}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sg210d_stop_bloquea_git_sin_push() {
+        let Some(base) = repo("ahead") else { return };
+        let remoto = base.join("remoto.git");
+        let ok = Command::new("git").args(["init", "--bare", "-q"]).arg(&remoto).status().is_ok_and(|s| s.success());
+        if !ok { return; }
+        std::fs::write(base.join("sentinela.toml"), "[proyecto]\nnombre = \"prueba\"\n").ok();
+        commit(&base, "base");
+        let remoto_txt = remoto.to_string_lossy().into_owned();
+        let _ = Command::new("git").arg("-C").arg(&base).args(["remote", "add", "origin", &remoto_txt]).status();
+        let _ = Command::new("git").arg("-C").arg(&base).args(["push", "-q", "-u", "origin", "HEAD"]).status();
+        for i in 1..=5 {
+            std::fs::write(base.join("nota.txt"), format!("{i}\n")).ok();
+            commit(&base, &format!("c{i}"));
+        }
+        let texto = motivo(&base).unwrap_or_default();
+        assert!(texto.contains("[git-sin-push]") && texto.contains("sin empujar"), "{texto}");
         let _ = std::fs::remove_dir_all(&base);
     }
 }

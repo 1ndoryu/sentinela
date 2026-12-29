@@ -74,6 +74,7 @@ fn comando(cli: Cli) -> i32 {
         Comando::Hook(HookComando::Verificar { raiz: r, global }) => {
             if global { sentinela_base::hook::verificar_global() } else { sentinela_base::hook::verificar(&ruta(r)) }
         }
+        Comando::Hook(HookComando::PreCommit { raiz: r }) => sentinela_base::hook::pre_commit(&ruta(r)),
         Comando::Hook(HookComando::StopClaude) => hook_stop(sentinela_base::hook::stop::Harness::Claude),
         Comando::Hook(HookComando::StopCodex) => hook_stop(sentinela_base::hook::stop::Harness::Codex),
         Comando::Hook(HookComando::StopOpencode) => hook_stop(sentinela_base::hook::stop::Harness::Opencode),
