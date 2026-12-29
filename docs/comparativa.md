@@ -1,8 +1,8 @@
 # Comparativa con otras herramientas
 
 Qué mide `sentinela` frente a otras herramientas, cómo se mide y qué no se puede concluir.
-La metodología se fijó en `SG-201`; las cifras definitivas se publican en `SG-197` (hito de
-contraste).
+La metodología se fijó en `SG-201`; las cifras se publicaron en `SG-197` (hito de contraste,
+2026-12-28).
 
 ## Qué se compara (y qué no)
 
@@ -73,37 +73,51 @@ Las pruebas de las funciones de comparación viven en `scripts/bench/pruebas_ben
 
 ## Resultados
 
-### C1..C4 — línea base 2026-12-27 (V55)
+### C1..C4 — medición 2026-12-28 (V110)
 
-Medición única en el portátil (Windows x86_64) con las herramientas locales; pendiente de
-re-medición con versiones y hardware registrados en `SG-197`. En `C1` y `C3` gana el menor
-número; `C2` cuenta hallazgos y no ordena.
+Cinco corridas completas de `bench_competidores.py` el 2026-12-28 sobre el portátil de
+desarrollo (host `Wan`, Windows 11 10.0.26300, 8 CPU, `sentinela 0.1.0`, commit `f22d5d9`).
+Herramientas locales: `ast-grep` 0.51.4, `ruff` 0.17.8, `oxlint` 1.99.0, `biome` 2.6.12,
+`opengrep` 1.30.0, `semgrep` 1.190.0, `CC Safety Net` 2.12.1, `agent-damage-control` `5de34ee`
+y Node v24.13.0. Cada corrida reporta la mediana de 3 (10 en `C4`); la tabla publica la mediana
+de las 5 corridas y el rango mínimo–máximo entre corridas. El portátil estaba compartido con
+otros procesos (20–46 % de 8 CPU en las muestras), así que el rango es ancho: diferencias de
+menos de ~2× entre las herramientas rápidas no son concluyentes.
 
-| Herramienta | `C1` ms | `C2` hallazgos | `C3` bytes |
-|---|---:|---:|---:|
-| `sentinela` | 78,3 | 8 | 2 487 |
-| `ast-grep` | 31,5 | 5 | 8 029 |
-| `ruff` | 32,3 | 1 | 794 |
-| `oxlint` | 139,3 | 1 | 694 |
-| `biome` | 114,5 | 3 | 1 083 |
-| `opengrep` | 12 143,7 | 2 | 4 766 |
-| `semgrep` | 7 324,8 | 2 | 4 949 |
+| Herramienta | `C1` ms (mediana de 5) | Rango ms | `C2` hallazgos | `C3` bytes |
+|---|---:|---:|---:|---:|
+| `sentinela` | 81,2 | 44,3–122,5 | 8 | 2 487 |
+| `ast-grep` | 51,3 | 39,2–81,7 | 5 | 8 029 |
+| `ruff` | 50,9 | 32,4–163,9 | 1 | 794 |
+| `oxlint` | 176,5 | 139,5–439,6 | 1 | 695 |
+| `biome` | 149,7 | 127,3–186,5 | 3 | 1 083 |
+| `opengrep` | 18 034,2 | 11 628,9–35 144,3 | 2 | 4 766 |
+| `semgrep` | 8 551,6 | 7 171,6–15 388,5 | 2 | 5 001 |
 
-| Guardia (`C4`) | ms |
-|---|---:|
-| `sentinela guardia` | 16,4 |
-| `agent-damage-control` | 165,7 |
-| `CC Safety Net` | 399,2 |
+| Guardia (`C4`) | ms (mediana de 5) | Rango ms |
+|---|---:|---:|
+| `sentinela guardia` | 31,6 | 13,2–414,2 |
+| `CC Safety Net` | 231,4 | 116,2–1 584,3 |
+| `agent-damage-control` | 417,2 | 174,6–779,0 |
 
-`sentinela` pierde en latencia frente a `ast-grep` y `ruff` (2,5× y 2,4× más lento) y gana en
-tamaño de salida frente a todas menos `ruff`, `oxlint` y `biome`. La guardia es la más rápida de
-las tres medidas.
+`sentinela` queda en el mismo orden de magnitud que las herramientas rápidas: en la mediana es
+~1,6× más lento que `ast-grep` y `ruff` (con rangos solapados), más rápido que `oxlint` y `biome`
+en las cinco corridas, y ~100–220× más rápido que los motores de patrones (`opengrep`, `semgrep`).
+La guardia es la más rápida de las tres medidas en las cinco corridas.
+
+La línea base anterior (2026-12-27, V55) medía `sentinela` 78,3 ms, `ast-grep` 31,5, `ruff` 32,3,
+`oxlint` 139,3, `biome` 114,5, `opengrep` 12 143,7, `semgrep` 7 324,8, guardia 16,4,
+`CC Safety Net` 399,2 y `agent-damage-control` 165,7. Frente a ella, las herramientas externas
+suben entre +17 % y +152 % (salvo `CC Safety Net`, −42 %) mientras `sentinela` apenas cambia
+(+4 %): la diferencia es carga de la máquina, no una regresión del código.
+`scripts/bench/baseline_competidores.json` guarda esta medición como nueva referencia (con las
+cinco medianas por herramienta en `corridas_ms`).
 
 ### C5 — A/B por perfil de modelo
 
 Datos de `glory-harness/scripts/bench/datos/glory_harness.json` (2026-12-27, 6 tareas, 1
-repetición por tarea). Sin detalle por tarea en el JSON de origen: `ganancias_perdidas` es
-`null` y el neto es la diferencia de agregados.
+repetición por tarea), releídos el 2026-12-28 sin cambios. Sin detalle por tarea en el JSON de
+origen: `ganancias_perdidas` es `null` y el neto es la diferencia de agregados.
 
 | Perfil | Modelo | Razonamiento | OFF | ON | Neto | Veredicto | Tokens prompt ON/OFF | Llamadas ON/OFF |
 |---|---|---|---:|---:|---:|---|---:|---:|
@@ -116,8 +130,9 @@ repetición por tarea). Sin detalle por tarea en el JSON de origen: `ganancias_p
   3/6 sin él, gasta 40 % más de tokens de prompt y hace 34 llamadas más. Es el mismo binario que
   mejora con `deepseek-v4-flash`: el efecto depende del modelo y no se puede presentar como una
   mejora general.
-- **Nulo:** no hay todavía ninguna medición con detalle por tarea que permita separar ganancias de
-  pérdidas; hasta que `SG-197` lo mida, el neto publicado es de agregados.
+- **Nulo:** `SG-197` releyó el JSON de `glory-harness` el 2026-12-28 y sigue sin detalle por
+  tarea: `ganancias_perdidas` queda en `null` y el neto publicado es de agregados
+  (`on.pasan - off.pasan`).
 - **Sin datos:** `C5` a 1 repetición por tarea no permite intervalo de confianza; cualquier
   diferencia de ±1 tarea es ruido.
 
@@ -128,24 +143,28 @@ repetición por tarea). Sin detalle por tarea en el JSON de origen: `ganancias_p
 - El corpus de `C1..C4` es pequeño y congelado: mide latencia y tamaño de salida, no precisión.
 - `C5` mide un agente con un modelo concreto en un harness concreto (`glory-harness`); no
   extrapola a otros modelos, harnesses ni tareas.
-- Las cifras de `C1..C4` son de un portátil Windows; `SG-197` las re-mide en el taller con
-  versiones y hardware registrados.
+- Las cifras de `C1..C4` son de un portátil Windows compartido con otros procesos (20–46 % de
+  8 CPU en las muestras): la variación entre corridas es alta y se publica el rango. No son
+  cifras de un servidor dedicado ni de `dev66`, que no tiene estas herramientas instaladas.
 
 ## Cómo reproducir
 
 ```bash
 python3 scripts/bench/pruebas_bench_competidores.py
 python3 scripts/bench/bench_competidores.py --out /tmp/bench.json
-python3 scripts/bench/bench_v1.py --out /tmp/bench-v1.json
+python3 scripts/bench/bench_v1.py --sin-l6 --out /tmp/bench-v1.json
 ```
 
-`--bin`, `--tools`, `--node-tools`, `--ruff`, `--semgrep`, `--agent-damage-control`,
-`--glory-json`, `--baseline` y `--raiz` cambian las rutas; por defecto apuntan a las del
-portátil. En `SG-197` se corren en el taller con las herramientas instaladas allí.
+En Windows, `python` en lugar de `python3`. `--bin`, `--tools`, `--node-tools`, `--ruff`,
+`--semgrep`, `--agent-damage-control`, `--glory-json`, `--baseline` y `--raiz` cambian las rutas;
+por defecto apuntan a las del portátil (`C:/tmp/bench-tools*`). `--semgrep` acepta el ejecutable o
+un wrapper `.py` (se invoca con el intérprete actual). `bench_v1.py --sin-l6` omite `L6`
+(`up --sin-bd`), que toca el taller.
 
 ## Estado
 
 - `SG-201` (esta metodología): hecho — `bench_competidores.py` publica ganancias/pérdidas,
   coste/tokens y perfiles por modelo, y este documento fija las reglas.
-- `SG-197` (hito de contraste): pendiente — re-medir `C1..C5`, registrar versiones y hardware,
-  actualizar `baseline_competidores.json` si cambia y enlazar esta página desde `README.md`.
+- `SG-197` (hito de contraste): hecho — `C1..C4` re-medidos el 2026-12-28 (5 corridas, mediana y
+  rango), `C5` releído, `baseline_competidores.json` actualizado y esta página enlazada desde
+  `README.md` y `README.en.md`.

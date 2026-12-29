@@ -177,6 +177,8 @@ any particular workshop. Copy it to your skills folder (for example
   hook contract for external harnesses.
 - [docs/consumo-sentinela-core.md](docs/consumo-sentinela-core.md) — using `sentinela-core` as a
   library from another repository.
+- [docs/comparativa.md](docs/comparativa.md) — comparison with other tools: what is measured,
+  how, and what cannot be concluded (in Spanish).
 
 ## Development
 

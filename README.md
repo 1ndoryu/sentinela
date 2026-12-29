@@ -335,6 +335,13 @@ La feature `taller` (activa por defecto) añade los comandos de mando; `--no-def
 
 El repositorio incluye una skill genérica en [`skills/sentinela/SKILL.md`](skills/sentinela/SKILL.md): cubre el perfil público, la guardia, el taller opcional y el flujo de cierre sin rutas ni hosts de ningún taller concreto. Cópiala a tu carpeta de skills (por ejemplo `~/.agents/skills/sentinela/SKILL.md`) o pásala como contexto a tu harness.
 
+## Documentación
+
+- [docs/taller.md](docs/taller.md) — el taller: instalación, cascada, proyectos, pool y GPU.
+- [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md) — contrato del hook `PreToolUse` para harnesses externos.
+- [docs/consumo-sentinela-core.md](docs/consumo-sentinela-core.md) — usar `sentinela-core` como biblioteca desde otro repositorio.
+- [docs/comparativa.md](docs/comparativa.md) — comparativa con otras herramientas: qué se mide, cómo y qué no se puede concluir.
+
 ## Desarrollo
 
 - Ver `CONTRIBUTING-AGENTES.md`: una regla por archivo con fixtures `bueno.*`/`malo.*`, `sentinela check --all` en 0 antes de cada commit, commits pequeños por bloque en `main` (nada de `git add .`).

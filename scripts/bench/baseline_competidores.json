@@ -1,70 +1,102 @@
 {
   "version": "bench-competidores-v1",
-  "fecha": "2026-12-27",
-  "commit": "47fb8f1",
+  "fecha": "2026-12-28",
+  "commit": "f22d5d9",
+  "nota": "Mediana de 5 corridas completas el 2026-12-28 (cada una mediana de 3; 10 en C4) en el portátil (host Wan, Windows 11, 8 CPU) con 20-46 % de carga de fondo; corridas_ms lista las 5 medianas por corrida.",
+  "perfil_corrida": {
+    "fecha": "2026-12-28",
+    "host": "Wan",
+    "plataforma": "Windows-11-10.0.26300-SP0",
+    "cpu": 8,
+    "sentinela": "sentinela 0.1.0",
+    "commit": "f22d5d9",
+    "corridas": 5,
+    "carga_pct": "20-46",
+    "herramientas": {
+      "ast_grep": "0.51.4",
+      "ruff": "0.17.8",
+      "oxlint": "1.99.0",
+      "biome": "2.6.12",
+      "opengrep": "1.30.0",
+      "semgrep": "1.190.0",
+      "cc_safety_net": "2.12.1",
+      "agent_damage_control": "5de34ee",
+      "node": "v24.13.0"
+    }
+  },
   "C1_sentinela": {
-    "ms": 78.3,
+    "ms": 81.2,
     "rc": 1,
-    "bytes": 2487
+    "bytes": 2487,
+    "corridas_ms": [122.5, 87.7, 44.3, 68.9, 81.2]
   },
   "C3_sentinela_bytes": 2487,
   "C2_sentinela_hallazgos": 8,
   "C1_ast_grep": {
-    "ms": 31.5,
+    "ms": 51.3,
     "rc": 1,
-    "bytes": 8029
+    "bytes": 8029,
+    "corridas_ms": [71.7, 39.2, 42.6, 81.7, 51.3]
   },
   "C3_ast_grep_bytes": 8029,
   "C2_ast_grep_hallazgos": 5,
   "C1_ruff": {
-    "ms": 32.3,
+    "ms": 50.9,
     "rc": 1,
-    "bytes": 794
+    "bytes": 794,
+    "corridas_ms": [163.9, 50.9, 32.4, 117.1, 37.4]
   },
   "C3_ruff_bytes": 794,
   "C2_ruff_hallazgos": 1,
   "C1_oxlint": {
-    "ms": 139.3,
+    "ms": 176.5,
     "rc": 0,
-    "bytes": 694
+    "bytes": 695,
+    "corridas_ms": [150, 139.5, 188.5, 439.6, 176.5]
   },
-  "C3_oxlint_bytes": 694,
+  "C3_oxlint_bytes": 695,
   "C2_oxlint_hallazgos": 1,
   "C1_biome": {
-    "ms": 114.5,
+    "ms": 149.7,
     "rc": 1,
-    "bytes": 1083
+    "bytes": 1083,
+    "corridas_ms": [144.6, 149.7, 127.3, 184.5, 186.5]
   },
   "C3_biome_bytes": 1083,
   "C2_biome_hallazgos": 3,
   "C1_opengrep": {
-    "ms": 12143.7,
+    "ms": 18034.2,
     "rc": 0,
-    "bytes": 4766
+    "bytes": 4766,
+    "corridas_ms": [25277.4, 17743.7, 11628.9, 35144.3, 18034.2]
   },
   "C3_opengrep_bytes": 4766,
   "C2_opengrep_hallazgos": 2,
   "C1_semgrep": {
-    "ms": 7324.8,
+    "ms": 8551.6,
     "rc": 0,
-    "bytes": 4949
+    "bytes": 5001,
+    "corridas_ms": [14501.8, 7366.2, 8551.6, 7171.6, 15388.5]
   },
-  "C3_semgrep_bytes": 4949,
+  "C3_semgrep_bytes": 5001,
   "C2_semgrep_hallazgos": 2,
   "C4_guardia": {
-    "ms": 16.4,
+    "ms": 31.6,
     "rc": 75,
-    "bytes": 0
+    "bytes": 0,
+    "corridas_ms": [61.5, 13.2, 14.1, 31.6, 414.2]
   },
   "C4_cc_safety_net": {
-    "ms": 399.2,
+    "ms": 231.4,
     "rc": 0,
-    "bytes": 0
+    "bytes": 0,
+    "corridas_ms": [231.4, 116.2, 120.1, 290.8, 1584.3]
   },
   "C4_agent_damage_control": {
-    "ms": 165.7,
+    "ms": 417.2,
     "rc": 0,
-    "bytes": 0
+    "bytes": 0,
+    "corridas_ms": [545.8, 205.2, 174.6, 417.2, 779]
   },
   "C4_competidores": {
     "cc_safety_net": "2.12.1",

@@ -133,7 +133,8 @@ class CompararBaseline(unittest.TestCase):
             "C5_glory_harness": bench.resumen_ab("ab_sentinela", ResumenAb.AB),
         }
         comp = bench.comparar(actual, base)
-        self.assertEqual(comp["C1_sentinela"]["delta_ms"], 1.7)
+        self.assertEqual(comp["C1_sentinela"]["delta_ms"], round(80.0 - base["C1_sentinela"]["ms"], 1))
+        self.assertEqual(comp["C1_sentinela"]["ms_base"], base["C1_sentinela"]["ms"])
         self.assertEqual(comp["C5_glory_harness"]["on_pasan_actual"], 5)
         self.assertEqual(comp["C5_glory_harness"]["off_pasan_base"], 3)
 
