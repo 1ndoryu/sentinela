@@ -1,6 +1,6 @@
 # Roadmap — sentinela
 
-**Objetivo.** Consolidar `sentinela` (`beta 0.1.0` → `1.0`) sobre **dos pilares de igual prioridad**:
+**Objetivo.** Consolidar `sentinela` (`1.0.0` publicado 2026-12-29) sobre **dos pilares de igual prioridad**:
 1. **Acelerador del taller (velocidad diaria):** eliminar esperas largas al compilar, probar, levantar o correr cargas pesadas (`R:` local → 66 caliente → pool Colab CPU/GPU, Freestyle e Instabox sin colas muertas ni fugas de cuota), conservando `~/.config/sentinela/config.toml`.
 2. **Gate anti-AI-slop y guardrail open-source (`MIT OR Apache-2.0`) integrado en `glory-harness`:** capa pública cero-config y sin hardcodeos, contrastada contra alternativas abiertas (`C1..C5`) y embebida configurable en `glory-harness` para terminar tareas más rápido y sin AI slop.
 
@@ -38,11 +38,10 @@
 
 ## Siguiente bloque
 
-- **Después** V112 (SG-205: regla `css-especificacion-diseno-local` instalada). Próximo: `SG-198` (lanzamiento `v1.0.0`).
+- **Después** V113 (SG-198: lanzamiento `v1.0.0` publicado con binarios Linux/Windows y checksums). Próximo: `SG-199` (gate en `finish`).
 
 ## Pendientes
 
-- [ ] `SG-198` — **Lanzamiento `v1.0.0`.** Bump `Cargo.toml` `0.1.0` → `1.0.0`, `sentinela test --completa`, `self-install`, tag `v1.0.0`, release con binarios Linux/Windows, verificar descarga + `--version` = `1.0.0` + `check`, badge release y checklist final (CI verde, sin `Agente/` en públicos, respaldo, regla, comparativa, docs ES/EN); `sentinela close` y `goal.record`. · prioridad: alta · F7.
 - [ ] `SG-199` — **Gate en `finish` (Stop hook) para Claude Code/Codex/OpenCode.** `sentinela hook stop-claude`/`stop-codex`/`stop-opencode`: si hay cambios sin sello vigente o `check --solo-nuevo` falla sobre la revisión actual, rechazar el finish con el motivo y el comando exacto; reutiliza `Huella`/`cache::leer`/`hook verificar`; pruebas y docs. · prioridad: media · post-v1.0.0 · investigación.
 - [ ] `SG-200` — **`archivo-truncado` + `edit-mismatch`/`missing-path` (de Modulator).** Regla estática `archivo-truncado` en `sentinela-core` (JSON inválido; llaves/cadenas/comentarios abiertos en Rust/TS/JS/Python/Go; excluir `.jsx/.tsx/CSS/YAML/TOML`; >256 KiB no) y hook PostToolUse que, si un edit falla, devuelva las líneas numeradas alrededor del objetivo (≤2 KiB) o las cercanas si falta la ruta; pruebas y docs. · prioridad: media · post-v1.0.0 · investigación.
 
