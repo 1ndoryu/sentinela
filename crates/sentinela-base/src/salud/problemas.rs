@@ -90,6 +90,9 @@ pub fn problemas(proyecto: Option<&str>, json: bool, area: Option<&str>, todos: 
         }
         return problemas_todos(area, json);
     }
+    if let (None, Some(a)) = (proyecto, area) {
+        return crate::salud::protocolo_area::problemas_area(Path::new(a), json);
+    }
     let raiz = match raiz_de(proyecto, area) {
         Ok(r) => r,
         Err(e) => {

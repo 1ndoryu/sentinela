@@ -103,7 +103,7 @@ fn comando_taller(comando: Comando) -> i32 {
         Comando::Close { id, tarea, raiz: r } => sentinela_taller::cierre::ejecutar(
             &sentinela_taller::cierre::Opciones { id: id.as_deref(), tarea: &tarea, raiz: ruta(r) }),
         Comando::SelfInstall { host, dir, rollback } => mando::instalar::instalar(host, dir, rollback),
-        Comando::DocsSync { host } => mando::instalar::docs_sync(host),
+        Comando::DocsSync { host, verificar } => mando::instalar::docs_sync(host, verificar),
         Comando::Ignore { id, motivo } => uno(sentinela_taller::proyectos::ignorar(&id, &motivo)),
         Comando::Unignore { id } => uno(sentinela_taller::proyectos::designorar(&id)),
         Comando::Doctor { json, vivo } => sentinela_taller::diagnostico::doctor(json, vivo),

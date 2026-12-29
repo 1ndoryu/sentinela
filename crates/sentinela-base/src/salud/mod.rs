@@ -3,5 +3,6 @@
 pub mod bucle;
 pub mod planes;
 pub mod problemas;
+pub mod protocolo_area;
 pub mod sync;
 pub mod wip;

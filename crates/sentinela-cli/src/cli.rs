@@ -154,6 +154,9 @@ pub enum Comando {
         /// Host del taller; por defecto, el de la config.
         #[arg(long)]
         host: Option<String>,
+        /// Solo verifica los topes de `AGENTS*.md` y skills instaladas (SG-210e), sin copiar.
+        #[arg(long)]
+        verificar: bool,
     },
     /// Ignora un proyecto: no lo analiza ni lo gestiona hasta `unignore`.
     #[cfg_attr(not(feature = "taller"), command(hide = true))]

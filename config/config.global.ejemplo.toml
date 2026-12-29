@@ -201,3 +201,15 @@ tunel = false
 app_escritorio = false
 consume_artefacto = []
 permanente = false
+
+# Control de tamano del protocolo del area (SG-210e): AGENTS*.md y skills instaladas.
+# Topes en caracteres (por defecto 18000; aviso suave desde 15000 en skills).
+# [protocolo]
+# agents_max = 18000
+# skill_max = 18000
+# skill_aviso = 15000
+# Techos individuales motivados: fijan el tamano actual de una skill o AGENTS*.md
+# para que no pueda seguir creciendo sin compactar.
+# [protocolo.excepciones]
+# skill-legacy = 21000
+

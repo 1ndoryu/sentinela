@@ -102,7 +102,8 @@ pub fn motivo(raiz: &Path) -> Option<String> {
 /// SG-210d: invariantes de protocolo en disco (sin red): `roadmap.md` (tope, secciones y `- [x]`),
 /// topes de la bitácora y los planes activos, plan terminado sin archivar, `bucle-hito` y
 /// `git-sin-push` (`ahead >= 5`). SG-214: `bucle-monocultivo` es un recordatorio informativo y no
-/// frena el finish.
+/// frena el finish. SG-210e: un `AGENTS*.md` o `.md` de skill tocado hace < 10 min que quedó sobre
+/// su tope también frena.
 ///
 /// [por que no bloquea un repo sin roadmap.md] Faltar ya lo reporta `problemas`; el finish no debe
 /// frenar a un proyecto que nunca lo tuvo, solo la invariante rota de un documento vivo.
@@ -113,6 +114,11 @@ fn invariantes_protocolo(raiz: &Path) -> Option<String> {
     hallazgos.extend(crate::salud::planes::revisar_planes(raiz).into_iter().filter(|(_, d)| d.starts_with("plan terminado")));
     hallazgos.extend(crate::salud::bucle::revisar_bucle_hito(raiz));
     hallazgos.extend(crate::salud::sync::revisar_sync_remoto(raiz).into_iter().filter(|(c, _)| c == "git-sin-push"));
+    if let Some(area) = area_en_ancestros(raiz) {
+        let cfg = crate::salud::protocolo_area::ConfigProtocolo::cargar();
+        let casa = crate::salud::protocolo_area::casa_local();
+        hallazgos.extend(crate::salud::protocolo_area::recientes_sobre_tope(&area, &casa, &cfg, std::time::SystemTime::now()));
+    }
     if hallazgos.is_empty() {
         return None;
     }
@@ -368,6 +374,24 @@ mod pruebas {
         }
         let texto = motivo(&base).unwrap_or_default();
         assert!(texto.contains("[git-sin-push]") && texto.contains("sin empujar"), "{texto}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sg210e_stop_bloquea_agents_sobre_tope_reciente() {
+        let Some(base) = repo("agents") else { return };
+        std::fs::write(base.join("sentinela.toml"), "[proyecto]\nnombre = \"prueba\"\n").ok();
+        std::fs::write(base.join("roadmap.md"), "## Pendientes\n\n- [ ] `SG-1` — **Tarea.**\n").ok();
+        std::fs::write(base.join("AGENTS-detalle.md"), "## D9. Skills\n\n- `x` — y\n").ok();
+        commit(&base, "base");
+        assert!(motivo(&base).is_none(), "AGENTS.md pequeño pasa");
+        std::fs::write(base.join("AGENTS.md"), "a".repeat(18_100)).ok();
+        let texto = motivo(&base).unwrap_or_default();
+        assert!(texto.contains("[protocolo-area]"), "{texto}");
+        assert!(texto.contains("AGENTS.md") && texto.contains("exceso +100"), "{texto}");
+        assert!(texto.contains("compacta"), "el motivo pide compactar: {texto}");
+        std::fs::write(base.join("AGENTS.md"), "a".repeat(100)).ok();
+        assert!(motivo(&base).is_none(), "compactado vuelve a pasar");
         let _ = std::fs::remove_dir_all(&base);
     }
 }

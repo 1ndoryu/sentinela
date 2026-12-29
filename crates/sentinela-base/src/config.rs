@@ -132,7 +132,7 @@ pub fn umbrales_disco() -> UmbralesDisco {
 pub const CLAVES_RAIZ: &[&str] = &[
     "analisis", "taller", "disco", "guardia", "kaggle", "proyectos", "proyectos_ignorados", "plugins",
     // Lo que añade `config migrar --aplicar` con la config privada completa.
-    "sync", "bd", "dev_publico", "registro", "taller_proyectos", "overflow", "local_ram",
+    "sync", "bd", "dev_publico", "registro", "taller_proyectos", "overflow", "local_ram", "protocolo",
 ];
 
 /// Valida que el TOML sea una tabla y que todas sus claves raíz sean conocidas.
@@ -148,6 +148,31 @@ pub fn validar_claves_raiz(texto: &str) -> anyhow::Result<()> {
     }
     validar_guardia(&valor)?;
     validar_kaggle(&valor)?;
+    validar_protocolo(&valor)?;
+    Ok(())
+}
+
+/// SG-210e: valida `[protocolo]` (topes de `AGENTS*.md`/skills y techos motivados).
+fn validar_protocolo(valor: &toml::Value) -> anyhow::Result<()> {
+    let Some(tabla) = valor.get("protocolo") else { return Ok(()); };
+    let Some(tabla) = tabla.as_table() else { anyhow::bail!("[protocolo] debe ser una tabla"); };
+    let conocidas = ["agents_max", "skill_max", "skill_aviso", "excepciones"];
+    for clave in tabla.keys() {
+        if !conocidas.contains(&clave.as_str()) {
+            anyhow::bail!("clave desconocida en [protocolo]: '{clave}' (válidas: {conocidas:?})");
+        }
+    }
+    for clave in ["agents_max", "skill_max", "skill_aviso"] {
+        if let Some(v) = tabla.get(clave) {
+            if !v.as_integer().is_some_and(|n| n >= 1) { anyhow::bail!("[protocolo] {clave} debe ser entero >= 1"); }
+        }
+    }
+    if let Some(v) = tabla.get("excepciones") {
+        let Some(mapa) = v.as_table() else { anyhow::bail!("[protocolo.excepciones] debe ser una tabla"); };
+        for (clave, techo) in mapa {
+            if !techo.as_integer().is_some_and(|n| n >= 1) { anyhow::bail!("[protocolo.excepciones] {clave} debe ser entero >= 1"); }
+        }
+    }
     Ok(())
 }
 
@@ -248,6 +273,21 @@ mod pruebas {
             "[guardia]\ncuota_modo = \"raro\"\n",
             "[guardia]\ncuota_activa = \"si\"\n",
             "[guardia]\ninventada = 1\n",
+        ] {
+            assert!(validar_claves_raiz(malo).is_err(), "debió rechazar: {malo}");
+        }
+    }
+
+    #[test]
+    fn sg210e_config_doctor_valida_protocolo() {
+        assert!(validar_claves_raiz("[protocolo]\nagents_max = 18000\nskill_max = 18000\nskill_aviso = 15000\n[protocolo.excepciones]\npc-control = 26000\n").is_ok());
+        for malo in [
+            "[protocolo]\ninventada = 1\n",
+            "[protocolo]\nagents_max = 0\n",
+            "[protocolo]\nskill_aviso = \"si\"\n",
+            "[protocolo.excepciones]\npc-control = 0\n",
+            "[protocolo.excepciones]\npc-control = \"mucho\"\n",
+            "[protocolo]\nexcepciones = 3\n",
         ] {
             assert!(validar_claves_raiz(malo).is_err(), "debió rechazar: {malo}");
         }

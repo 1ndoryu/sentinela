@@ -132,3 +132,50 @@ fn publico_sin_config_no_exige_taller() -> Result<(), Box<dyn Error>> {
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn sg210e_problemas_area_y_docs_sync_verificar() -> Result<(), Box<dyn Error>> {
+    let raiz = std::env::temp_dir().join(format!("sentinela-area-cli-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&raiz);
+    let area = raiz.join("area");
+    let casa = raiz.join("casa");
+    std::fs::create_dir_all(&area)?;
+    std::fs::create_dir_all(casa.join(".agents").join("skills").join("sentinela"))?;
+    std::fs::write(area.join("AGENTS.md"), "a".repeat(100))?;
+    std::fs::write(area.join("AGENTS-detalle.md"), "## D9. Skills\n\n- `sentinela` — x\n")?;
+    std::fs::write(area.join("AGENTS-entornos.md"), "c")?;
+    std::fs::write(casa.join(".agents").join("skills").join("sentinela").join("SKILL.md"), "s")?;
+    let sin_config = raiz.join("no-existe.toml");
+    let correr = |args: &[&str]| -> Result<std::process::Output, Box<dyn Error>> {
+        let mut c = bin()?;
+        c.args(args)
+            .env("SENTINELA_CONFIG", &sin_config)
+            .env("SENTINELA_AREA", &area)
+            .env("HOME", &casa)
+            .env("USERPROFILE", &casa);
+        Ok(c.output()?)
+    };
+    let area_txt = area.to_string_lossy().into_owned();
+    let salida = correr(&["problemas", "--area", &area_txt])?;
+    let texto = String::from_utf8_lossy(&salida.stdout);
+    assert!(salida.status.success(), "problemas --area: {texto}");
+    assert!(texto.contains("AGENTS.md") && texto.contains("skills/sentinela/SKILL.md"), "{texto}");
+    std::fs::write(area.join("AGENTS.md"), "a".repeat(18_001))?;
+    let salida = correr(&["problemas", "--area", &area_txt])?;
+    let texto = String::from_utf8_lossy(&salida.stdout);
+    assert_eq!(salida.status.code(), Some(1), "{texto}");
+    assert!(texto.contains("EXCEDE +1"), "{texto}");
+    if cfg!(feature = "taller") {
+        let salida = correr(&["docs-sync", "--verificar"])?;
+        let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));
+        assert_eq!(salida.status.code(), Some(1), "docs-sync --verificar bloquea: {texto}");
+        assert!(texto.contains("exceso +1"), "{texto}");
+        std::fs::write(area.join("AGENTS.md"), "a".repeat(100))?;
+        let salida = correr(&["docs-sync", "--verificar"])?;
+        let texto = String::from_utf8_lossy(&salida.stdout);
+        assert!(salida.status.success(), "docs-sync --verificar OK: {texto}");
+        assert!(texto.contains("OK"), "{texto}");
+    }
+    let _ = std::fs::remove_dir_all(&raiz);
+    Ok(())
+}

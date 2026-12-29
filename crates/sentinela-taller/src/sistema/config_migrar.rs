@@ -151,7 +151,7 @@ pub fn generar(raiz: &Path) -> Result<String> {
     Ok(texto)
 }
 
-/// Lo que sentinela ya tenía y el origen no trae (`[guardia]`, carpetas ignoradas) se conserva.
+/// Lo que sentinela ya tenía y el origen no trae (`[guardia]`, carpetas ignoradas, `[protocolo]`) se conserva.
 ///
 /// [por que] La migración viene del taller viejo, que no sabe del guard: pisar `[guardia]` apagaría
 /// el interruptor que la usuaria encendió a mano.
@@ -162,7 +162,7 @@ pub fn conservar_secciones(texto: String, previa: &Path) -> String {
         toml::from_str::<toml::Value>(&actual),
     ) else { return texto };
     let mut cambiado = false;
-    for clave in ["guardia", "proyectos_ignorados"] {
+    for clave in ["guardia", "proyectos_ignorados", "protocolo"] {
         if doc.get(clave).is_none() {
             if let Some(valor) = viejo.get(clave).cloned() {
                 if let Some(tabla) = doc.as_table_mut() { tabla.insert(clave.to_owned(), valor); }
