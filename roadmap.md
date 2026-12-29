@@ -27,7 +27,7 @@
   3. **Implementar y pasar `canario-v1`:** test reproductor + `sentinela check` solo sobre lo tocado + canario local (perfil taller + perfil público si aplica; remoto solo si toca transporte/pool).
   4. **Verificar impacto:** re-medir antes → después; si no mejora, rompe el taller o degrada otro eje, revertir o ajustar antes de cerrar.
   5. **Cerrar y afinar:** registrar commit y deltas en la bitácora (compactando al superar ~35 vueltas), empujar a `origin/main` y añadir a `bench-v(K+1)` cualquier fallo real no cubierto.
-- **Hito de contraste (cada 5–8 vueltas acumuladas; vencido → obligatorio, hoy `SG-197`):**
+- **Hito de contraste (cada 5–8 vueltas acumuladas; vencido → obligatorio; último: `SG-197` en V110):**
   1. **Correr `bench-vK` + `bench-competidores` (`C1..C5`) + `auditar-flujo-taller` + muestreo de AI slop:** latencias y tokens propios y frente a alternativas abiertas, A/B `glory-harness` (ON vs OFF), logs del taller y auditoría de commits recientes para cazar slop.
   2. **Investigación y evolución del examen (`bench-v(K+1)`):** revisar técnicas/herramientas abiertas con licencia compatible (parsing rápido, reglas AST/léxicas anti-slop, hooks `PreToolUse`/`PostToolUse`, caching Rust, transporte `zstd`/SSH) y podar casos saturados.
   3. **Revisión estructural:** suite completa, `sentinela check --all`, `sentinela problemas --proyecto sentinela`, auditoría de hardcodeos en capa pública, `Cargo.lock` y sincronía portátil ↔ `dev66`.
@@ -38,11 +38,10 @@
 
 ## Siguiente bloque
 
-- **Después** V109 (guardia: scripts `.py` ligeros). Próximo: `SG-197` (comparativa) y `SG-198` (lanzamiento `v1.0.0`).
+- **Después** V110 (comparativa con otras herramientas). Próximo: `SG-198` (lanzamiento `v1.0.0`).
 
 ## Pendientes
 
-- [ ] `SG-197` — **Hito de contraste y comparativa pública.** Instalar en `dev66` las herramientas del bench que falten (o montar `R:`), correr `bench_v1.py` + `bench_competidores.py` (`C1..C5`, con `--baseline`), registrar versiones/hardware, actualizar `baseline_competidores.json` si cambia, publicar `docs/comparativa.md` (tabla honesta gana/pierde) enlazada desde README; no afirmar superioridad fuera de lo medido; metodología `SG-201`. · prioridad: alta · F6.
 - [ ] `SG-198` — **Lanzamiento `v1.0.0`.** Bump `Cargo.toml` `0.1.0` → `1.0.0`, `sentinela test --completa`, `self-install`, tag `v1.0.0`, release con binarios Linux/Windows, verificar descarga + `--version` = `1.0.0` + `check`, badge release y checklist final (CI verde, sin `Agente/` en públicos, respaldo, regla, comparativa, docs ES/EN); `sentinela close` y `goal.record`. · prioridad: alta · F7.
 - [ ] `SG-199` — **Gate en `finish` (Stop hook) para Claude Code/Codex/OpenCode.** `sentinela hook stop-claude`/`stop-codex`/`stop-opencode`: si hay cambios sin sello vigente o `check --solo-nuevo` falla sobre la revisión actual, rechazar el finish con el motivo y el comando exacto; reutiliza `Huella`/`cache::leer`/`hook verificar`; pruebas y docs. · prioridad: media · post-v1.0.0 · investigación.
 - [ ] `SG-203` — **Regla `css-especificacion-diseno-local` en `sentinela-core`.** Recuperar de Sentinel la detección de recetas visuales locales en clases interactivas (clases de rol menú/opción/item/panel/lista/dropdown/trigger, etc. con `cursor: pointer` y ≥2 propiedades de diseño), ignorando archivos receta canónicos y respetando `sentinel-disable-file`/`sentinela-ok`; fixtures malo/bueno, sugerencia, descripción de árbol y verificación de que detecta el CSS local de lowAn sin ruido en WANDORI-OS. · prioridad: alta · urgencia: normal.
