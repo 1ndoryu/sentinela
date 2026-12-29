@@ -38,7 +38,7 @@
 
 ## Siguiente bloque
 
-- **Después** V113 (SG-198: lanzamiento `v1.0.0` publicado con binarios Linux/Windows y checksums). Próximo: `SG-199` (gate en `finish`).
+- **Después** V114 (SG-206: regla `ui-input-numerico-crudo` instalada en portátil y 66). Próximo: `SG-199` (gate en `finish`).
 
 ## Pendientes
 
