@@ -44,5 +44,5 @@ pensadas para consumidores externos son:
 ## Verificación
 
 - `crates/sentinela-core/Cargo.toml` sin `.workspace = true`.
-- `cargo test -p sentinela-core --test sin_hardcodeos_taller core_manifiesto_autonomo` en verde.
+- `cargo test -p sentinela-core --test sin_hardcodeos_taller` en verde (incluye `base_sin_convenciones_fuera_del_modulo_de_protocolo`: las convenciones del protocolo solo viven en `sentinela-base/src/salud/protocolo_area.rs`).
 - Un consumidor con `vendor/sentinela-core` compila en Colab sin la ruta hermana.
