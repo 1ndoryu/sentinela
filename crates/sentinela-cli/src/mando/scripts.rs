@@ -464,8 +464,8 @@ mod pruebas {
         assert!(std::fs::create_dir_all(&scripts).is_ok());
         let cmd = |xs: &[&str]| vecs(xs);
         // Sin `scripts/build-interfaz.mjs` ni `build-windows.mjs` nada se bloquea.
-        assert!(bloqueo_build_manual_en_bases(&[dir.clone()], &cmd(&["npm", "run", "build"])).is_none());
-        assert!(bloqueo_xwin_manual_en_bases(&[dir.clone()], &cmd(&["cargo", "xwin", "check"])).is_none());
+        assert!(bloqueo_build_manual_en_bases(std::slice::from_ref(&dir), &cmd(&["npm", "run", "build"])).is_none());
+        assert!(bloqueo_xwin_manual_en_bases(std::slice::from_ref(&dir), &cmd(&["cargo", "xwin", "check"])).is_none());
         assert!(std::fs::write(scripts.join("build-interfaz.mjs"), "// build\n").is_ok());
         assert!(std::fs::write(scripts.join("build-windows.mjs"), "// windows\n").is_ok());
         // Directos: `tsc`/`vite`/`npm run build` manuales.
@@ -474,31 +474,31 @@ mod pruebas {
             vec!["npx", "vite", "build"], vec!["tsc", "-p", "."], vec!["bash", "-c", "cd web && vite build"],
             vec!["env", "X=1", "npm", "--prefix", "web", "run", "build"],
         ] {
-            assert!(bloqueo_build_manual_en_bases(&[dir.clone()], &cmd(&caso)).is_some(), "{caso:?}");
+            assert!(bloqueo_build_manual_en_bases(std::slice::from_ref(&dir), &cmd(&caso)).is_some(), "{caso:?}");
         }
         // El typecheck ligero y los scripts del proyecto no se bloquean.
         for caso in [
             vec!["tsc", "--noEmit"], vec!["npx", "tsc", "--noEmit"], vec!["npm", "run", "typecheck"],
             vec!["node", "scripts/build-interfaz.mjs"], vec!["node", "scripts/build-windows.mjs"], vec!["ls"],
         ] {
-            assert!(bloqueo_build_manual_en_bases(&[dir.clone()], &cmd(&caso)).is_none(), "{caso:?}");
+            assert!(bloqueo_build_manual_en_bases(std::slice::from_ref(&dir), &cmd(&caso)).is_none(), "{caso:?}");
         }
         // Un script que llama a `vite` directo se bloquea; el que pasa por build-windows.mjs no.
         assert!(std::fs::write(dir.join("directo.sh"), "#!/bin/sh\nnpx vite build\n").is_ok());
         assert!(std::fs::write(dir.join("por_script.sh"), "#!/bin/sh\nnode scripts/build-windows.mjs\n").is_ok());
-        assert!(bloqueo_build_manual_en_bases(&[dir.clone()], &cmd(&["bash", "directo.sh"])).is_some());
-        assert!(bloqueo_build_manual_en_bases(&[dir.clone()], &cmd(&["bash", "por_script.sh"])).is_none());
+        assert!(bloqueo_build_manual_en_bases(std::slice::from_ref(&dir), &cmd(&["bash", "directo.sh"])).is_some());
+        assert!(bloqueo_build_manual_en_bases(std::slice::from_ref(&dir), &cmd(&["bash", "por_script.sh"])).is_none());
         // `cargo xwin` manual se redirige a build-windows.mjs (directo o dentro de bash -c).
-        assert!(bloqueo_xwin_manual_en_bases(&[dir.clone()], &cmd(&["cargo", "xwin", "check", "-p", "x"])).is_some());
-        assert!(bloqueo_xwin_manual_en_bases(&[dir.clone()], &cmd(&["bash", "-c", "cargo xwin build"])).is_some());
-        assert!(bloqueo_xwin_manual_en_bases(&[dir.clone()], &cmd(&["cargo", "test"])).is_none());
-        assert!(bloqueo_xwin_manual_en_bases(&[dir.clone()], &cmd(&["node", "scripts/build-windows.mjs"])).is_none());
+        assert!(bloqueo_xwin_manual_en_bases(std::slice::from_ref(&dir), &cmd(&["cargo", "xwin", "check", "-p", "x"])).is_some());
+        assert!(bloqueo_xwin_manual_en_bases(std::slice::from_ref(&dir), &cmd(&["bash", "-c", "cargo xwin build"])).is_some());
+        assert!(bloqueo_xwin_manual_en_bases(std::slice::from_ref(&dir), &cmd(&["cargo", "test"])).is_none());
+        assert!(bloqueo_xwin_manual_en_bases(std::slice::from_ref(&dir), &cmd(&["node", "scripts/build-windows.mjs"])).is_none());
         // `_tmp_*.sh` con cargo build/test en --colab: vetado; el que no usa cargo pasa.
         assert!(std::fs::write(dir.join("_tmp_build.sh"), "#!/bin/sh\ncargo build --release\n").is_ok());
         assert!(std::fs::write(dir.join("_tmp_ok.sh"), "#!/bin/sh\necho listo\n").is_ok());
-        assert!(bloqueo_tmp_cargo_en_bases(&[dir.clone()], &cmd(&["bash", "_tmp_build.sh"])).is_some_and(|m| m.contains("sentinela cargo")));
-        assert!(bloqueo_tmp_cargo_en_bases(&[dir.clone()], &cmd(&["bash", "_tmp_ok.sh"])).is_none());
-        assert!(bloqueo_tmp_cargo_en_bases(&[dir.clone()], &cmd(&["bash", "directo.sh"])).is_none());
+        assert!(bloqueo_tmp_cargo_en_bases(std::slice::from_ref(&dir), &cmd(&["bash", "_tmp_build.sh"])).is_some_and(|m| m.contains("sentinela cargo")));
+        assert!(bloqueo_tmp_cargo_en_bases(std::slice::from_ref(&dir), &cmd(&["bash", "_tmp_ok.sh"])).is_none());
+        assert!(bloqueo_tmp_cargo_en_bases(std::slice::from_ref(&dir), &cmd(&["bash", "directo.sh"])).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
