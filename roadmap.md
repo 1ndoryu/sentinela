@@ -33,12 +33,11 @@
 
 ## Siguiente bloque
 
-- **Prioridad máxima (`SG-210`, `V119+`):** fases `SG-210a`..`SG-210g` del [plan de guardia mecánica](Agente/planes/plan-guardia-mecanica-bucles-2026-12-29.md). V139 cerró `SG-221` (fase 2: `plugin-base/scripts/build-windows.mjs` en una celda con `--traer`, interfaz por hash y tiempos por fase); `SG-210g` (F7) sigue a la espera de activar `[respaldo_docs]`; siguiente `SG-213` (en `gh/py-core` del bucle de glory-harness) y `SG-210`.
+- **Siguiente (`SG-213`, `V140+`):** `SG-210` cerrado en V140 (Wan decidió 2026-12-30: `[respaldo_docs]` solo configurado con `activo = false`, sin push automático en `docs-sync` ni `close`; plan archivado en `Agente/planes/completados/`) y `SG-221` cerrado en V138/V139; queda `SG-213` (en `gh/py-core` del bucle de glory-harness; revisar si existe rama `gh/*` antes de arrancarla aquí).
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
 
-- [ ] `SG-210` — **Guardia mecánica de protocolo, bucles, privacidad de `Agente/`+`roadmap.md`, tamaño de skills/`AGENTS*.md` y respaldo en GitHub.** Plan [plan-guardia-mecanica-bucles-2026-12-29.md](Agente/planes/plan-guardia-mecanica-bucles-2026-12-29.md) (7 fases; F1 V117 `8472ebe`, F2 V119 `5ae5da9`, F3 V120 `f1b1ba0`, F4 V122 `aa356da`, F5 V123 `31c59e1`/`4ac435f`, F6 V124 `5165712`, F7 V125 `9af0286` (falta activar `[respaldo_docs]`; plan sin archivar): hecho cuando el DoD esté verde y el plan archivado. · prioridad: alta · urgencia: inmediata · guardia-y-anti-slop.
 - [ ] `SG-213` — **Hook de edición con sentinela para Python (`Lenguaje::Py`) y aviso compacto al editar.** Plan [plan-hook-edicion-python-2026-12-29.md](Agente/planes/plan-hook-edicion-python-2026-12-29.md): `.py` como fuente (`#`, cadenas triples, `def`/`class` por indentación), `except` en `error-enmascarado`/`error-silenciado`, `codigo-incompleto` con `#`; sync del vendor en `glory-harness` y A/B con `GLORY_SENTINELA=1` en `bench-v2`. **Paralelo (`bucles-paralelos`):** el bucle de `glory-harness` puede hacer fases de `crates/sentinela-core/` en worktree `gh/<tema>`; revisar si existe rama `gh/*` antes de arrancarla aquí. · prioridad: media · guardia-y-anti-slop.
 
 
@@ -48,7 +47,6 @@
 
 ## Planes activos
 
-- `Agente/planes/plan-guardia-mecanica-bucles-2026-12-29.md` — `SG-210` — guardia mecánica de protocolo, bucles, skills/`AGENTS*.md` y respaldo en GitHub (fases `SG-210a`..`SG-210g`).
 - `Agente/planes/plan-hook-edicion-python-2026-12-29.md` — `SG-213` — hook de edición para Python (`Lenguaje::Py` en `sentinela-core`, `except`, vendor y A/B en `bench-v2`).
 - Bucle continuo general en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md) bajo la skill `bucle-mejora`.
 - Frente de investigación en [`Agente/documentacion/investigacion/`](Agente/documentacion/investigacion/README.md) — 1 vuelta cada 8 vueltas y en cada hito de contraste.
