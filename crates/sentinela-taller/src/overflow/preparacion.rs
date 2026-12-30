@@ -125,6 +125,24 @@ pub(super) fn base64_ascii(datos: &[u8]) -> String {
     s
 }
 
+/// SG-209: preflight de `cargo-xwin` en Colab. El caché de `/content/cargo` puede traer
+/// `cargo-xwin` en una VM nueva sin `lld`/`llvm`/`clang`, sin el target `x86_64-pc-windows-msvc`
+/// ni los symlinks `clang-cl`/`llvm-ar`; el `if [ ! -x cargo-xwin ]` anterior se lo saltaba todo
+/// y `cargo xwin` fallaba con un error opaco. Cada pieza se comprueba aparte y si falta algo se
+/// avisa por stderr con `[colab-prep] xwin: falta ...`.
+pub(super) fn xwin_setup() -> &'static str {
+    "export XWIN_CACHE_DIR=/content/xwin-cache; \
+     if ! command -v ld.lld >/dev/null 2>&1 || ! command -v clang >/dev/null 2>&1 || ! { command -v llvm-ar >/dev/null 2>&1 || command -v llvm-ar-18 >/dev/null 2>&1; }; then \
+       apt-get update -qq >/dev/null 2>&1 || sudo apt-get update -qq >/dev/null 2>&1; \
+       apt-get install -y -qq --no-install-recommends lld llvm clang >/dev/null 2>&1 || sudo apt-get install -y -qq --no-install-recommends lld llvm clang >/dev/null 2>&1; \
+     fi; \
+     command -v clang-cl >/dev/null 2>&1 || ln -sf \"$(command -v clang-cl-18 2>/dev/null || command -v clang)\" /content/cargo/bin/clang-cl 2>/dev/null || true; \
+     command -v llvm-ar >/dev/null 2>&1 || ln -sf \"$(command -v llvm-ar-18 2>/dev/null || command -v llvm-ar)\" /content/cargo/bin/llvm-ar 2>/dev/null || true; \
+     rustup target list --installed 2>/dev/null | grep -qx x86_64-pc-windows-msvc || rustup target add x86_64-pc-windows-msvc >/dev/null 2>&1 || true; \
+     if [ ! -x /content/cargo/bin/cargo-xwin ]; then cargo install --locked cargo-xwin --version 0.25.0 >/dev/null 2>&1 || true; fi; \
+     { command -v cargo-xwin >/dev/null 2>&1 && command -v clang-cl >/dev/null 2>&1 && command -v llvm-ar >/dev/null 2>&1; } || echo \"[colab-prep] xwin: falta cargo-xwin, clang-cl o llvm-ar; revisa apt/rustup\" >&2; "
+}
+
 #[cfg(test)]
 mod pruebas {
     /// SG-139: los marcadores y el saldo no pueden ser la causa; el error real manda.

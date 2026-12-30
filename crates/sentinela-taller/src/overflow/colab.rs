@@ -448,12 +448,7 @@ pub(crate) fn script_colab_remoto_con(id: &str, dir_local: &str, jobs: u64, plan
     let args = plan.args.iter().map(|a| cita(a)).collect::<Vec<_>>().join(" ");
         // SG-72 REV-30: `lld`/`llvm`/`clang` vienen de apt de la imagen Ubuntu 24.04 de la VM (sin pin: la imagen manda); Node, rustup y cargo-xwin van fijados con sha/version arriba/abajo.
     let xwin_setup = if es_xwin {
-        "if [ ! -x /content/cargo/bin/cargo-xwin ]; then \
-           apt-get update -qq >/dev/null 2>&1 || sudo apt-get update -qq >/dev/null 2>&1; \
-           apt-get install -y -qq --no-install-recommends lld llvm clang >/dev/null 2>&1 || sudo apt-get install -y -qq --no-install-recommends lld llvm clang >/dev/null 2>&1; \
-           rustup target add x86_64-pc-windows-msvc >/dev/null 2>&1; \
-           cargo install --locked cargo-xwin --version 0.25.0 >/dev/null 2>&1; \
-         fi; export XWIN_CACHE_DIR=/content/xwin-cache; "
+        super::preparacion::xwin_setup()
     } else {
         // SG-65: en Colab tambien ld.lld en builds Linux (xwin usa su propio enlazador arriba).
         "command -v ld.lld >/dev/null 2>&1 && export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=\"-C link-arg=-fuse-ld=lld\"; "

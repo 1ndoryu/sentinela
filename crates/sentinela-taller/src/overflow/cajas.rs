@@ -267,21 +267,32 @@ fn esperar_con_timeout(mut hijo: std::process::Child, timeout_s: u64, que: &str)
     }
 }
 
-fn correr_remoto(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, plan: &Plan, timeout_s: u64) -> anyhow::Result<(i32, String)> {
+/// SG-209: targets que la caja (Freestyle/Instabox) necesita antes de `cargo`: la VM de Freestyle
+/// no trae `wasm32-unknown-unknown` y `replica-wasm` fallaba sin una causa clara; se añade una vez
+/// y sin red si ya está.
+const TARGETS_CAJA: &str = "rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown || rustup target add wasm32-unknown-unknown >/dev/null 2>&1 || true; ";
+
+/// SG-209: script de `cargo` en una caja (separado de `correr_remoto` para poder probarlo).
+fn script_caja_cargo(w: &TrabajadorOverflow, plan: &Plan) -> String {
     let dir_local = plan.raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| plan.id.clone());
     let proyecto_dir = format!("{}/{}", w.workspace_dir.trim_end_matches('/'), dir_local);
     let target = format!("{}/{}", w.target_dir.trim_end_matches('/'), plan.id);
     let args = plan.args.iter().map(|a| cita(a)).collect::<Vec<_>>().join(" ");
-    let _ = hermanas_de(&plan.raiz, None);
-    let script = format!(
-        "export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR={} CARGO_HOME={} TMPDIR={} RUSTC_WRAPPER= CARGO_BUILD_JOBS={}; rm -rf {}; mkdir -p {} {} {} {}; tar -xzf {}/src.tar.gz -C {}; cd {}; cargo {args} 2>&1",
+    format!(
+        "export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR={} CARGO_HOME={} TMPDIR={} RUSTC_WRAPPER= CARGO_BUILD_JOBS={}; rm -rf {}; mkdir -p {} {} {} {}; tar -xzf {}/src.tar.gz -C {}; cd {}; {TARGETS_CAJA}cargo {args} 2>&1",
         cita(&target), cita(&w.cargo_home), cita(&w.tmp_dir), w.jobs,
         cita(&proyecto_dir),
         cita(&proyecto_dir), cita(&target), cita(&w.cargo_home), cita(&w.tmp_dir),
         cita(w.workspace_dir.trim_end_matches('/')), cita(w.workspace_dir.trim_end_matches('/')), cita(&proyecto_dir),
-    );
+    )
+}
+
+fn correr_remoto(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, plan: &Plan, timeout_s: u64) -> anyhow::Result<(i32, String)> {
+    let _ = hermanas_de(&plan.raiz, None);
+    let script = script_caja_cargo(w, plan);
     correr_script_largo(w, env, &script, timeout_s)
 }
+
 
 fn correr_script(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, script: &str) -> anyhow::Result<(i32, String)> {
     correr_script_largo(w, env, script, 120)
@@ -432,5 +443,29 @@ mod pruebas {
         let err = super::salida_con_timeout(&mut lento, 1, "prueba lenta").expect_err("debe cortar");
         assert!(err.to_string().contains("timeout"), "{err}");
         assert!(inicio.elapsed() < std::time::Duration::from_secs(4));
+    }
+
+    #[test]
+    fn sg209_caja_garantiza_wasm32_antes_de_cargo() {
+        use crate::paquete::cargo::Plan;
+        use crate::rutas::Rutas;
+        let w = crate::taller::TrabajadorOverflow { id: "freestyle-1".into(), tipo: "freestyle".into(), jobs: 4, ..Default::default() };
+        let plan = Plan {
+            id: "replica-wasm".into(),
+            raiz: std::path::PathBuf::from("/tmp/replica-wasm"),
+            rutas: Rutas { dir_remoto: String::new(), dir_logs: String::new(), target: String::new() },
+            args: vec!["build".into(), "--target".into(), "wasm32-unknown-unknown".into()],
+            env: Vec::new(),
+            prepath: Vec::new(),
+            nombre_bd: None,
+            base_bd: None,
+            semilla: None,
+            stall_s: None,
+        };
+        let s = super::script_caja_cargo(&w, &plan);
+        let rustup = s.find("rustup target add wasm32-unknown-unknown").unwrap_or(usize::MAX);
+        let cargo = s.find("cargo 'build'").unwrap_or(0);
+        assert!(rustup < cargo, "el target wasm32 se instala antes de cargo: {s}");
+        assert!(s.contains("rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown || rustup target add wasm32-unknown-unknown"), "{s}");
     }
 }

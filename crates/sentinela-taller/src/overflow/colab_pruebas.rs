@@ -446,3 +446,18 @@ __SENTINELA_COLAB_RC__=124
         let _ = std::fs::remove_file(&ruta);
     }
 
+    #[test]
+    fn sg209_xwin_preflight_cubre_vm_nueva_con_cargo_xwin_cacheado() {
+        let s = script_colab_remoto("replica-sonido", "replica-sonido", 8, &plan_demo(&["xwin", "build"]));
+        assert!(s.contains("export XWIN_CACHE_DIR=/content/xwin-cache"), "{s}");
+        assert!(s.contains("if ! command -v ld.lld"), "el apt ya no depende de que falte cargo-xwin: {s}");
+        assert!(s.contains("apt-get install -y -qq --no-install-recommends lld llvm clang"), "{s}");
+        assert!(s.contains("ln -sf \"$(command -v clang-cl-18 2>/dev/null || command -v clang)\" /content/cargo/bin/clang-cl"), "symlink clang-cl: {s}");
+        assert!(s.contains("ln -sf \"$(command -v llvm-ar-18 2>/dev/null || command -v llvm-ar)\" /content/cargo/bin/llvm-ar"), "symlink llvm-ar: {s}");
+        assert!(s.contains("rustup target list --installed 2>/dev/null | grep -qx x86_64-pc-windows-msvc || rustup target add x86_64-pc-windows-msvc"), "target windows siempre comprobado: {s}");
+        assert!(s.contains("cargo install --locked cargo-xwin --version 0.25.0"), "cargo-xwin fijado: {s}");
+        assert!(s.contains("[colab-prep] xwin: falta cargo-xwin, clang-cl o llvm-ar"), "aviso visible si falta algo: {s}");
+        let sin = script_colab_remoto("replica-sonido", "replica-sonido", 8, &plan_demo(&["build"]));
+        assert!(!sin.contains("cargo-xwin") && !sin.contains("XWIN_CACHE_DIR"), "sin xwin no se toca nada: {sin}");
+    }
+
