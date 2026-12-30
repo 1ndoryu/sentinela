@@ -70,7 +70,7 @@ pub(super) fn respuesta(bloqueo: Option<&super::Bloqueo>, modo: &str) -> String 
     }
 }
 
-fn ruta_hooks() -> Option<PathBuf> {
+pub(super) fn ruta() -> Option<PathBuf> {
     let casa = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
     Some(PathBuf::from(casa).join(".gemini").join("config").join("hooks.json"))
 }
@@ -112,7 +112,7 @@ pub(super) fn instalar_en(ruta: &Path) -> anyhow::Result<()> {
 }
 
 pub fn instalar() -> i32 {
-    let Some(ruta) = ruta_hooks() else {
+    let Some(ruta) = ruta() else {
         eprintln!("guardia: no se pudo resolver la carpeta de config del usuario");
         return 2;
     };

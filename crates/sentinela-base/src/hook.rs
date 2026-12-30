@@ -50,7 +50,7 @@ pub fn instalar(raiz: &Path) -> Result<()> {
 }
 
 /// Carpeta de los hooks globales: `~/.config/sentinela/git-hooks`.
-fn dir_hooks_globales() -> Result<std::path::PathBuf> {
+pub(crate) fn dir_hooks_globales() -> Result<std::path::PathBuf> {
     let casa = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
         .map(std::path::PathBuf::from)
         .ok_or_else(|| anyhow::anyhow!("sin HOME/USERPROFILE no sé dónde poner los hooks"))?;
@@ -74,9 +74,9 @@ pub fn instalar_global() -> Result<()> {
     Ok(())
 }
 
-/// Escribe `pre-commit` y `pre-push` en `dir` (sin tocar la config global de git).
-fn escribir_hooks_globales(dir: &Path) -> Result<()> {
-    std::fs::create_dir_all(dir)?;
+/// Contenido que este binario escribiría en los hooks globales (`pre-commit`, `pre-push`).
+/// [por que se separa de escribir] `guardia verificar` compara lo instalado con esto (SG-217).
+pub fn contenido_hooks_globales() -> Result<Vec<(&'static str, String)>> {
     let bin = std::env::current_exe().context("no se pudo saber la ruta del binario")?;
     let cita = crate::cita::cita(&bin.display().to_string());
     // Solo repos bajo area-trabajo: un ancestro con los dos documentos del protocolo.
@@ -125,7 +125,13 @@ fn escribir_hooks_globales(dir: &Path) -> Result<()> {
 \
          exec {cita} hook verificar --raiz \"$raiz\"\n",
     );
-    for (nombre, contenido) in [("pre-commit", pre_commit), ("pre-push", pre_push)] {
+    Ok(vec![("pre-commit", pre_commit), ("pre-push", pre_push)])
+}
+
+/// Escribe `pre-commit` y `pre-push` en `dir` (sin tocar la config global de git).
+fn escribir_hooks_globales(dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    for (nombre, contenido) in contenido_hooks_globales()? {
         let destino = crate::ruta::dentro(dir, nombre);
         std::fs::write(&destino, contenido)?;
         #[cfg(unix)]

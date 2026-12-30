@@ -518,6 +518,7 @@ mod hook;
 mod lectura_pura;
 mod payload;
 mod plugin;
+mod verificar;
 
 pub use antigravity::{hook as hook_antigravity, instalar as instalar_antigravity};
 pub use claude::instalar as instalar_claude;
@@ -531,6 +532,11 @@ pub use hook::{bloqueo_en_run, desenvolver_prefijos, hook_claude};
 
 /// `sentinela guardia instalar-opencode`: instala el plugin local y deja el siguiente paso.
 pub fn instalar_opencode() -> i32 { plugin::instalar() }
+
+/// `sentinela guardia verificar`: piezas de la guardia al día frente a lo que escribiría este binario (SG-217).
+pub fn verificar_guardianes() -> i32 { verificar::ejecutar() }
+
+pub use verificar::{revisar as revisar_guardianes, revisar_en as revisar_guardianes_en, Estado as EstadoGuardian, Pieza as PiezaGuardian, RutasGuardianes};
 
 #[cfg(test)]
 mod pruebas;

@@ -359,6 +359,25 @@ fn registrar_self_install(origen: &str, duracion_s: u64, bytes: u64, ok: bool) {
     sentinela_taller::uso::registrar_motor(origen, "sentinela", "self-install", if ok { "ok" } else { "fallo" }, duracion_s, 0, bytes, 0.0);
 }
 
+/// SG-217: `self-install` solo cambiaba el `.exe`: las piezas que instala el binario (hooks
+/// globales de git, plugin de OpenCode y hooks de Claude/Codex/Antigravity) llevan su plantilla
+/// embebida y se quedaban con la de un binario anterior. Se refrescan las que ya existían
+/// ejecutando el binario nuevo; las que el usuario no tenía no se instalan.
+fn refrescar_pegamento() {
+    let Some(casa) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) else { return };
+    let exe = std::path::PathBuf::from(casa).join("bin").join("sentinela.exe");
+    if !exe.is_file() { return; }
+    for pieza in sentinela_base::guardia::revisar_guardianes() {
+        if pieza.estado == sentinela_base::guardia::EstadoGuardian::NoInstalada { continue; }
+        let args: Vec<&str> = pieza.comando.split_whitespace().collect();
+        match std::process::Command::new(&exe).args(&args).output() {
+            Ok(s) if s.status.success() => println!("OK pegamento: {} ({})", pieza.nombre, pieza.comando),
+            Ok(s) => eprintln!("sentinela: no se pudo refrescar {} (código {:?})", pieza.nombre, s.status.code()),
+            Err(e) => eprintln!("sentinela: no se pudo ejecutar {} para {}: {e}", exe.display(), pieza.nombre),
+        }
+    }
+}
+
 pub fn self_install(host: &str, dir: &str, rollback: bool) -> i32 {
     if rollback {
         // Vuelta atrás: el `.prev` que dejó la última instalación vuelve a su sitio y se prueba.
@@ -388,7 +407,10 @@ pub fn self_install(host: &str, dir: &str, rollback: bool) -> i32 {
         if codigo == 0 {
             // SG-61: el mismo run trae el `.exe` de Windows; se instala aquí para que nadie copie
             // a mano un binario en uso.
-            return if instalar_exe_portatil(&run_id) { 0 } else { 1 };
+            if !instalar_exe_portatil(&run_id) { return 1; }
+            // SG-217: el binario nuevo refresca las piezas de la guardia que ya existían.
+            refrescar_pegamento();
+            return 0;
         }
         eprintln!("sentinela: el artefacto de GitHub no instaló (código {codigo}); compilo en el taller");
     }

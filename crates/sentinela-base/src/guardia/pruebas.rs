@@ -697,3 +697,74 @@ fn sg180_guardia_sin_config_usa_la_marca() {
     assert!(estado_de_marca("raro").is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn sg217_verificar_piezas_al_dia_y_desactualizadas() {
+    let dir = std::env::temp_dir().join(format!("sentinela-sg217-verificar-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let hooks = dir.join("git-hooks");
+    assert!(std::fs::create_dir_all(&hooks).is_ok());
+    for (nombre, contenido) in crate::hook::contenido_hooks_globales().unwrap_or_default() {
+        assert!(std::fs::write(hooks.join(nombre), contenido).is_ok());
+    }
+    let opencode = dir.join("opencode.js");
+    let claude = dir.join("claude.json");
+    let codex = dir.join("codex.json");
+    let antigravity = dir.join("antigravity.json");
+    assert!(std::fs::write(&opencode, PLUGIN_OPENCODE).is_ok());
+    assert!(super::claude::instalar_en(&claude).is_ok());
+    assert!(super::codex::instalar_en(&codex).is_ok());
+    assert!(super::antigravity::instalar_en(&antigravity).is_ok());
+    let rutas = |hooks_path: &str| RutasGuardianes {
+        hooks_dir: Some(hooks.clone()),
+        hooks_path: Some(hooks_path.to_owned()),
+        opencode: Some(opencode.clone()),
+        claude: Some(claude.clone()),
+        codex: Some(codex.clone()),
+        antigravity: Some(antigravity.clone()),
+    };
+    let estado = |r: &RutasGuardianes, nombre: &str| {
+        revisar_guardianes_en(r).into_iter().find(|p| p.nombre == nombre).map(|p| (p.estado, p.detalle))
+    };
+    let bueno = hooks.to_string_lossy().replace('\\', "/");
+    let todas = revisar_guardianes_en(&rutas(&bueno));
+    assert!(todas.iter().all(|p| p.estado == EstadoGuardian::AlDia), "{:?}", todas.iter().map(|p| (p.nombre, p.estado)).collect::<Vec<_>>());
+    // Un claude con solo el hook PreToolUse (binario anterior a SG-199) queda desactualizado.
+    assert!(std::fs::write(&claude, "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"sentinela guardia hook-claude\"}]}]}}").is_ok());
+    let c = estado(&rutas(&bueno), "claude").unwrap_or((EstadoGuardian::AlDia, String::new()));
+    assert_eq!(c.0, EstadoGuardian::Desactualizada);
+    assert!(c.1.contains("hook stop-claude"), "{}", c.1);
+    // Sin archivo de codex: no instalada (no es fallo).
+    assert!(std::fs::remove_file(&codex).is_ok());
+    assert_eq!(estado(&rutas(&bueno), "codex").map(|x| x.0), Some(EstadoGuardian::NoInstalada));
+    // El plugin de OpenCode con otro contenido: desactualizado.
+    assert!(std::fs::write(&opencode, "// viejo").is_ok());
+    assert_eq!(estado(&rutas(&bueno), "opencode").map(|x| x.0), Some(EstadoGuardian::Desactualizada));
+    // core.hooksPath apuntando a otra carpeta: hooks globales desactualizados.
+    let h = estado(&rutas("C:/otra/carpeta"), "hooks-globales").unwrap_or((EstadoGuardian::AlDia, String::new()));
+    assert_eq!(h.0, EstadoGuardian::Desactualizada);
+    assert!(h.1.contains("core.hooksPath"), "{}", h.1);
+    // Sin ningún hook escrito: no instalados.
+    assert!(std::fs::remove_file(hooks.join("pre-commit")).is_ok());
+    assert!(std::fs::remove_file(hooks.join("pre-push")).is_ok());
+    assert_eq!(estado(&rutas(&bueno), "hooks-globales").map(|x| x.0), Some(EstadoGuardian::NoInstalada));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sg217_adaptador_desactualizado_si_falta_un_comando() {
+    let dir = std::env::temp_dir().join(format!("sentinela-sg217-adaptador-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    let codex = dir.join("hooks.json");
+    assert!(std::fs::write(&codex, "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"sentinela guardia hook-codex\"}]}]}}").is_ok());
+    let r = RutasGuardianes { hooks_dir: None, hooks_path: None, opencode: None, claude: None, codex: Some(codex.clone()), antigravity: None };
+    let piezas = revisar_guardianes_en(&r);
+    let p = piezas.iter().find(|p| p.nombre == "codex").map(|p| (p.estado, p.detalle.clone(), p.comando)).unwrap_or((EstadoGuardian::AlDia, String::new(), ""));
+    assert_eq!(p.0, EstadoGuardian::Desactualizada);
+    assert!(p.1.contains("hook stop-codex"), "{}", p.1);
+    assert_eq!(p.2, "guardia instalar-codex");
+    // Las rutas ausentes son «no instalada», no fallo.
+    assert!(piezas.iter().filter(|p| p.nombre != "codex").all(|p| p.estado == EstadoGuardian::NoInstalada));
+    let _ = std::fs::remove_dir_all(&dir);
+}

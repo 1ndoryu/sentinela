@@ -50,6 +50,7 @@ pub fn doctor(json: bool, vivo: bool) -> i32 {
     let host = ajustes.as_ref().map(|a| a.host.clone()).unwrap_or_default();
     lista.push(comprobar_tuneles(&host));
     lista.push(comprobar_mutagen_sesiones());
+    lista.push(super::diagnostico_guardianes::comprobar_guardianes());
     if let Some(ajustes) = ajustes {
         let remotas = match remotas_o_cache(&ajustes, vivo) {
             Ok(remotas) => remotas,

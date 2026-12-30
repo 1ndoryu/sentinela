@@ -89,7 +89,11 @@ verificar() {
   if command -v cargo >/dev/null 2>&1; then probar 75 "cargo build" "cargo build"; fi
   if command -v cargo >/dev/null 2>&1; then probar 75 "SENTINELA_PASAR=1 no salta disco" "SENTINELA_PASAR=1 cargo build"; fi
   if command -v npm >/dev/null 2>&1; then probar 75 "npm test" "npm test"; fi
-  if command -v python >/dev/null 2>&1; then probar 75 "python pesado" "python script.py"; fi
+  if command -v python >/dev/null 2>&1; then
+    echo 'print(1)' > "$tmp/repo/script.py"
+    probar 0 "python script.py (ligero)" "python script.py"
+    probar 75 "python -c" "python -c 'print(1)'"
+  fi
   if command -v pip >/dev/null 2>&1; then probar 75 "pip install" "pip install no_existe"; fi
   if command -v taskkill >/dev/null 2>&1; then probar 75 "taskkill" "taskkill /F /IM no_existe_guardia_capy.exe"; fi
   if command -v pkill >/dev/null 2>&1; then probar 75 "pkill" "pkill -f no_existe_guardia_capy"; fi

@@ -27,6 +27,7 @@ pub fn guardia(accion: &str, comando: &[String]) -> i32 {
         };
     }
     match accion {
+        "verificar" => return sentinela_base::guardia::verificar_guardianes(),
         "instalar-opencode" => return sentinela_base::guardia::instalar_opencode(),
         "instalar-antigravity" => return sentinela_base::guardia::instalar_antigravity(),
         "instalar-claude" => return sentinela_base::guardia::instalar_claude(),

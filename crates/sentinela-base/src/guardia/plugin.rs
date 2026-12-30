@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 pub(super) const PLUGIN_OPENCODE: &str = include_str!("../../../../scripts/guardia-opencode.js");
 
 /// Ruta del plugin local: `~/.config/opencode/plugins/sentinela-guardia.js`.
-fn ruta_plugin() -> Option<PathBuf> {
+pub(super) fn ruta_plugin() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| {
         std::env::var_os("USERPROFILE")
             .or_else(|| std::env::var_os("HOME"))

@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-fn ruta_settings() -> Option<PathBuf> {
+pub(super) fn ruta() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(dir).join("settings.json"));
     }
@@ -89,7 +89,7 @@ pub(super) fn instalar_en(ruta: &Path) -> anyhow::Result<()> {
 }
 
 pub fn instalar() -> i32 {
-    let Some(ruta) = ruta_settings() else {
+    let Some(ruta) = ruta() else {
         eprintln!("guardia: no se pudo resolver la carpeta de config de Claude Code");
         return 2;
     };
