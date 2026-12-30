@@ -148,12 +148,15 @@ among the configured engines:
 - `sentinela test [--proyecto <id>] [--completa --motivo <m>] [--en-head] [FILTER]`: compiles and
   tests only what the scope requires, without repeating what is already green; the seal is signed
   in the workshop.
-- `sentinela run [--out <file>] [--stall-s N] [--espera-s N] [--colab] [--colab-gpu] -- <cmd>`:
+- `sentinela run [--out <file>] [--stall-s N] [--espera-s N] [--colab] [--colab-gpu] [--traer REMOTE:LOCAL] -- <cmd>`:
   one-off heavy command in the workshop with the replica up to date; `--out` leaves the full
   output in a file and the summary on stdout; `--stall-s` cuts a silent run; `--espera-s` sets the
   maximum wait for a Colab pool slot (300 s by default) and names the holders while waiting;
   `--colab --solo-subir` leaves the project (and its siblings) in the session without running
-  anything; in `--colab` the command shares `CARGO_TARGET_DIR=/content/target/<project>` with
+  anything; `--colab --traer REMOTE:LOCAL` (repeatable, remote path absolute in the VM) brings
+  files back in the same cell after the command: 1 MiB base64 chunks that sentinela writes to the
+  local destination checking size and sha256, without falling back to boxes or depending on a fixed
+  buffer (a failed download returns an error); in `--colab` the command shares `CARGO_TARGET_DIR=/content/target/<project>` with
   `sentinela cargo` (`PATH` with `release-rapido` and `release`), so a binary built by one is
   reused in the same session; a `.sh` with a direct `cargo` is not blocked in `--colab` (it is in
   the warm machine), but it warns that it does not inherit `--profile release-rapido`; with no

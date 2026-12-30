@@ -75,6 +75,10 @@ flowchart LR
   `/content/target/<id>`, `/content/ws/<dir>`, `/content/cargo` y `/content/rustup` a las de la
   caja (`/content/node22/bin` se deja: la caja usa su node). `--colab-gpu` y `--solo-subir` no
   caen a cajas; el aviso `[sentinela -> <caja> (caja) | run --colab | 0 bytes SSD]` nombra la caja.
+- **`run --colab --traer REMOTO:LOCAL`:** baja archivos de la VM en la misma celda que el comando
+  (repetible; la ruta remota es absoluta de la VM). La celda los emite en trozos base64 de 1 MiB
+  solo si el comando terminó en 0 y sentinela los escribe al destino local verificando tamaño y
+  sha256; con `--traer` no se cae a cajas y un fallo de bajada devuelve error (SG-221).
 - **`cm-heavy`** serializa el trabajo pesado en la máquina del taller (un solo build a la vez,
   `taller.slice`): al encolar muestra titular y ventana; `exit 75` es bloqueo deliberado, no un
   fallo.
@@ -99,7 +103,7 @@ flowchart LR
 | Calentar | `sentinela precalentar [proyecto\|--todos] [--instalar-cron]` | deja `_bin`, target y `dist` al día sin arrancar servicios |
 | Parar | `sentinela stop <id>` / `sentinela stop --ociosos` | `--ociosos` baja `--dev` no permanentes sin actividad >6 h |
 | Estado | `sentinela status [id]` / `sentinela doctor` / `sentinela cola` | RAM por proyecto, disco, titular de la cola |
-| Ejecutar | `sentinela run [--colab] [--colab-gpu] [--out <archivo>] [--espera-s N] -- <cmd>` | lecturas puras sin `cm-heavy`; con `--out` la salida completa va al archivo y stdout solo lleva el resumen; pesados CPU a Colab y GPU a `taller-gpu` (T4); `--colab --solo-subir` sube el proyecto y sus hermanas sin ejecutar comando; `--espera-s` ajusta la espera de pool (300 s por defecto) y muestra quién ocupa cada sesión; en `--colab` comparte `CARGO_TARGET_DIR=/content/target/<proyecto>` con `sentinela cargo` (reutiliza el binario en la misma sesión) y un `.sh` con `cargo` directo no se bloquea pero avisa de que no hereda `--profile release-rapido` |
+| Ejecutar | `sentinela run [--colab] [--colab-gpu] [--out <archivo>] [--espera-s N] [--traer REMOTO:LOCAL] -- <cmd>` | lecturas puras sin `cm-heavy`; con `--out` la salida completa va al archivo y stdout solo lleva el resumen; pesados CPU a Colab y GPU a `taller-gpu` (T4); `--colab --solo-subir` sube el proyecto y sus hermanas sin ejecutar comando; `--colab --traer` baja archivos de la VM al destino local (trozos de 1 MiB verificados por tamaño y sha256, misma celda); `--espera-s` ajusta la espera de pool (300 s por defecto) y muestra quién ocupa cada sesión; en `--colab` comparte `CARGO_TARGET_DIR=/content/target/<proyecto>` con `sentinela cargo` (reutiliza el binario en la misma sesión) y un `.sh` con `cargo` directo no se bloquea pero avisa de que no hereda `--profile release-rapido` |
 | Leer | `sentinela leer <archivo> [--tail N] [--resumen] [--max-linea N] [--completo]` | últimas líneas sin volcar archivos grandes al contexto; trunca líneas gigantes a 4096 B por defecto; `--completo` carga la línea entera solo si se pide |
 | App de escritorio | `sentinela app <id>` | `.exe` xwin; si el taller está ocupado, desborda a Colab |
 | Pool | `sentinela colab up\|status\|stop\|limpiar`, `sentinela ruta`, `sentinela uso --motores` | sesiones y telemetría del pool |
