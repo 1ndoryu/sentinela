@@ -9,6 +9,7 @@ use crate::area::{area_por_defecto, es_area};
 use crate::ficha::{Ficha, Modo, Registro};
 use crate::ruta;
 use crate::salud::planes::{revisar_planes, revisar_roadmap};
+use crate::salud::protocolo_area::{CARPETA_AGENTE, CARPETA_AGENTE_BARRA, CARPETA_DOCUMENTACION, CARPETA_PLANES, PREFIJO_BITACORA, ROADMAP};
 use crate::salud::wip;
 use crate::taller;
 
@@ -344,7 +345,7 @@ pub fn revisar_docs(raiz: &Path) -> Vec<(String, String)> {
     let mut salida = Vec::new();
     for ruta in archivos {
         let rel = ruta.strip_prefix(raiz).unwrap_or(&ruta).to_string_lossy().replace('\\', "/");
-        if rel == "roadmap.md" { continue; }
+        if rel == ROADMAP { continue; }
         if let Some(h) = md_largo(raiz, &ruta, &excepciones) { salida.push(h); }
     }
     salida
@@ -366,7 +367,7 @@ fn md_largo(raiz: &Path, ruta: &Path, excepciones: &sentinela_core::excepciones:
 pub fn revisar_docs_protocolo(raiz: &Path) -> Vec<(String, String)> {
     let excepciones = sentinela_core::excepciones::Excepciones::cargar(raiz);
     let mut archivos = Vec::new();
-    for (dir, prefijo) in [(raiz.join("Agente").join("documentacion"), "bucle-"), (raiz.join("Agente").join("planes"), "")] {
+    for (dir, prefijo) in [(crate::ruta::dentro(raiz, CARPETA_DOCUMENTACION), PREFIJO_BITACORA), (crate::ruta::dentro(raiz, CARPETA_PLANES), "")] {
         let Ok(entradas) = std::fs::read_dir(dir) else { continue };
         for e in entradas.flatten() {
             let p = e.path();
@@ -381,19 +382,19 @@ pub fn revisar_docs_protocolo(raiz: &Path) -> Vec<(String, String)> {
 /// SG-193/SG-210a: `Agente/` y `roadmap.md` rastreados en git son documentación local del
 /// protocolo que no se publica. Solo dispara con archivos rastreados: ignorado no está en `ls-files`.
 pub fn revisar_carpeta_agente(raiz: &Path) -> Vec<(String, String)> {
-    let Ok(salida) = git(raiz, &["ls-files", "Agente", "roadmap.md"]) else { return Vec::new() };
+    let Ok(salida) = git(raiz, &["ls-files", CARPETA_AGENTE, ROADMAP]) else { return Vec::new() };
     let excepciones = sentinela_core::excepciones::Excepciones::cargar(raiz);
     let (mut agente, mut roadmap) = (0usize, false);
     for linea in salida.lines() {
         let l = linea.trim();
-        if l == "roadmap.md" { roadmap = true; } else if l == "Agente" || l.starts_with("Agente/") { agente += 1; }
+        if l == ROADMAP { roadmap = true; } else if l.strip_prefix(CARPETA_AGENTE).is_some_and(|r| r.is_empty() || r.starts_with('/')) { agente += 1; }
     }
     let mut salida = Vec::new();
-    if agente > 0 && !excepciones.cubre(&sentinela_core::hallazgo::Hallazgo::nuevo("carpeta-agente", "Agente/", 1, "")) {
-        salida.push(("carpeta-agente".into(), format!("Agente/: {agente} archivos rastreados; saca `Agente/` del repo (`git rm -r --cached Agente`) y déjalo local e ignorado, o registra una excepción motivada si el repo es privado")));
+    if agente > 0 && !excepciones.cubre(&sentinela_core::hallazgo::Hallazgo::nuevo("carpeta-agente", CARPETA_AGENTE_BARRA, 1, "")) {
+        salida.push(("carpeta-agente".into(), format!("{CARPETA_AGENTE_BARRA}: {agente} archivos rastreados; saca `{CARPETA_AGENTE_BARRA}` del repo (`git rm -r --cached {CARPETA_AGENTE}`) y déjalo local e ignorado, o registra una excepción motivada si el repo es privado")));
     }
-    if roadmap && !excepciones.cubre(&sentinela_core::hallazgo::Hallazgo::nuevo("carpeta-agente", "roadmap.md", 1, "")) {
-        salida.push(("carpeta-agente".into(), "roadmap.md: rastreado en el repo; sácalo (`git rm --cached roadmap.md`), déjalo local e ignorado, o registra una excepción motivada si el repo es privado".into()));
+    if roadmap && !excepciones.cubre(&sentinela_core::hallazgo::Hallazgo::nuevo("carpeta-agente", ROADMAP, 1, "")) {
+        salida.push(("carpeta-agente".into(), format!("{ROADMAP}: rastreado en el repo; sácalo (`git rm --cached {ROADMAP}`), déjalo local e ignorado, o registra una excepción motivada si el repo es privado")));
     }
     salida
 }
@@ -405,7 +406,7 @@ fn recoger_md(dir: &Path, nivel: u32, salida: &mut Vec<PathBuf>) {
         let ruta = entrada.path();
         if ruta.is_dir() {
             let nombre = ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            if matches!(nombre.as_str(), ".git" | "node_modules" | "target" | "dist" | "glory-target" | "completados" | "Agente") || nombre.starts_with("backup") {
+            if matches!(nombre.as_str(), ".git" | "node_modules" | "target" | "dist" | "glory-target" | "completados" | CARPETA_AGENTE) || nombre.starts_with("backup") {
                 continue;
             }
             recoger_md(&ruta, nivel + 1, salida);

@@ -4,6 +4,8 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::salud::protocolo_area::{CARPETA_AGENTE_BARRA, ROADMAP};
+
 /// Umbral de WIP de código parado: `>= 2 h` sin último toque.
 pub const UMBRAL_WIP_SEGUNDOS: u64 = 2 * 3600;
 /// Umbral de rama o worktree huérfano: `>= 12 h` sin actividad.
@@ -32,7 +34,7 @@ pub struct WorktreeHuerfano {
 /// ¿La ruta es docs/roadmap que no bloquea el cierre?
 pub fn es_docs(ruta: &str) -> bool {
     let r = ruta.replace('\\', "/");
-    r == "roadmap.md" || r.starts_with("Agente/")
+    r == ROADMAP || r.starts_with(CARPETA_AGENTE_BARRA)
 }
 
 /// Rutas de `git status --porcelain` (una por línea), resolviendo renombrados.

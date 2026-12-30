@@ -13,6 +13,8 @@ absoluta del binario que lo instaló, el hook funciona igual desde cualquier she
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
+
+use crate::salud::protocolo_area::{CARPETA_AGENTE, CARPETA_AGENTE_BARRA, ROADMAP};
 use sentinela_alcance::{cache, clasificador, huella::Huella, nivel::Nivel, stack::Stack};
 
 pub mod stop;
@@ -86,9 +88,10 @@ fn escribir_hooks_globales(dir: &Path) -> Result<()> {
                     p=$(dirname \"$d\"); [ \"$p\" = \"$d\" ] && break; d=$p\n\
                   done\n\
                   [ \"$dentro\" = \"1\" ] || exit 0\n";
+    let comentario = format!("# Instalado por `sentinela hook install --global`. Bloquea secretos evidentes, datos personales, marcas legacy nuevas, `{CARPETA_AGENTE_BARRA}`/`{ROADMAP}` sin excepción y `.md` sobre tope.");
     let pre_commit = format!(
         "#!/bin/sh\n\
-         # Instalado por `sentinela hook install --global`. Bloquea secretos evidentes, datos personales, marcas legacy nuevas, `Agente/`/`roadmap.md` sin excepción y `.md` sobre tope.\n\
+         {comentario}\n\
          # Emergencia humana: SENTINELA_PASAR=1 git commit\n\
          [ -n \"$SENTINELA_PASAR\" ] && exit 0\n\
          {filtro}\
@@ -215,17 +218,17 @@ fn revisar_pre_commit(raiz: &Path) -> (Vec<String>, Vec<String>) {
     }
     let excepciones = sentinela_core::excepciones::Excepciones::cargar(raiz);
     let cubre = |regla: &'static str, ruta: &str| excepciones.cubre(&sentinela_core::hallazgo::Hallazgo::nuevo(regla, ruta, 1, ""));
-    let agente = staged.iter().filter(|r| *r == "Agente" || r.starts_with("Agente/")).count();
-    if agente > 0 && !cubre("carpeta-agente", "Agente/") {
+    let agente = staged.iter().filter(|r| *r == CARPETA_AGENTE || r.starts_with(CARPETA_AGENTE_BARRA)).count();
+    if agente > 0 && !cubre("carpeta-agente", CARPETA_AGENTE_BARRA) {
         bloqueos.push(format!(
-            "Agente/: {agente} archivo(s) en staged; es documentación local: sácalo del repo o registra una excepción motivada `carpeta-agente` en sentinela.toml"
+            "{CARPETA_AGENTE_BARRA}: {agente} archivo(s) en staged; es documentación local: sácalo del repo o registra una excepción motivada `carpeta-agente` en sentinela.toml"
         ));
     }
-    let roadmap_staged = staged.iter().any(|r| r == "roadmap.md");
-    if roadmap_staged && !cubre("carpeta-agente", "roadmap.md") {
-        bloqueos.push(
-            "roadmap.md en staged; es documentación local: sácalo del repo o registra una excepción motivada `carpeta-agente` en sentinela.toml".to_owned(),
-        );
+    let roadmap_staged = staged.iter().any(|r| r == ROADMAP);
+    if roadmap_staged && !cubre("carpeta-agente", ROADMAP) {
+        bloqueos.push(format!(
+            "{ROADMAP} en staged; es documentación local: sácalo del repo o registra una excepción motivada `carpeta-agente` en sentinela.toml"
+        ));
     }
     for r in staged.iter().filter(|r| r.ends_with(".md") && (r.starts_with("docs/") || r.starts_with("skills/"))) {
         let Ok(texto) = std::fs::read_to_string(raiz.join(r)) else { continue };
@@ -234,10 +237,10 @@ fn revisar_pre_commit(raiz: &Path) -> (Vec<String>, Vec<String>) {
             bloqueos.push(format!("{r}: {caracteres} caracteres (tope {MD_MAX_PRINCIPAL}); compacta o registra una supresión motivada"));
         }
     }
-    if roadmap_staged && cubre("carpeta-agente", "roadmap.md") {
+    if roadmap_staged && cubre("carpeta-agente", ROADMAP) {
         for (_, detalle) in crate::salud::planes::revisar_roadmap(raiz) {
             if detalle.contains("caracteres (tope") || detalle.contains("tarea cerrada") {
-                bloqueos.push(format!("roadmap.md: {detalle}"));
+                bloqueos.push(format!("{ROADMAP}: {detalle}"));
             }
         }
     }

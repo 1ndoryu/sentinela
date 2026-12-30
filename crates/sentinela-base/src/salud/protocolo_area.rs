@@ -80,6 +80,26 @@ impl ConfigProtocolo {
     }
 }
 
+/// Convenciones del protocolo del área (SG-216): los únicos literales de convención que pueden
+/// vivir fuera de `ConfigBucle`. `crates/sentinela-core/tests/sin_hardcodeos_taller.rs` impide que
+/// reaparezcan en el resto de `sentinela-base` (usa estas constantes o la config).
+pub const ROADMAP: &str = "roadmap.md";
+pub const CARPETA_AGENTE: &str = "Agente";
+pub const CARPETA_AGENTE_BARRA: &str = "Agente/";
+pub const CARPETA_DOCUMENTACION: &str = "Agente/documentacion";
+pub const CARPETA_PLANES: &str = "Agente/planes";
+pub const CARPETA_COMPLETADOS: &str = "Agente/completados";
+pub const PREFIJO_BITACORA: &str = "bucle-";
+pub const SECCION_CONTEXTO: &str = "Contexto";
+pub const SECCION_SIGUIENTE: &str = "Siguiente bloque";
+pub const SECCION_PENDIENTES: &str = "Pendientes";
+pub const SECCION_BLOQUEOS: &str = "Bloqueos";
+pub const SECCION_PLANES: &str = "Planes activos";
+/// Secciones fijas del `roadmap.md` (con la variante `Siguiente bloque ejecutable`).
+pub const SECCIONES_ROADMAP: &[&str] = &[SECCION_CONTEXTO, SECCION_SIGUIENTE, "Siguiente bloque ejecutable", SECCION_PENDIENTES, SECCION_BLOQUEOS, SECCION_PLANES];
+/// Descripción de la regla `carpeta-agente` para `sentinela reglas`.
+pub const DESCRIPCION_CARPETA_AGENTE: &str = "Carpeta `Agente/` o `roadmap.md` rastreados en git (documentación local que no se publica)";
+
 /// Convenciones del bucle (`[protocolo.bucle]`, SG-215): qué bitácora se lee, qué tabla de vueltas
 /// y qué marcas. Los valores por defecto son los de la skill `bucle-mejora` + `roadmap.md` del
 /// área; otro proyecto puede declarar los suyos en `config.toml` sin tocar código. Un valor vacío
@@ -124,8 +144,8 @@ pub struct ConfigBucle {
 impl Default for ConfigBucle {
     fn default() -> Self {
         Self {
-            carpeta: "Agente/documentacion".into(),
-            prefijo_archivo: "bucle-".into(),
+            carpeta: CARPETA_DOCUMENTACION.into(),
+            prefijo_archivo: PREFIJO_BITACORA.into(),
             sufijo_archivo: ".md".into(),
             excluir: "historico".into(),
             seccion: "Registro de vueltas".into(),
@@ -144,9 +164,9 @@ impl Default for ConfigBucle {
                 "· decision de wan", "espera humana:", "decisión de la usuaria:", "decision de la usuaria:",
                 "decisión de wan:", "decision de wan:", "pendiente de decisión", "pendiente de decision", "espera:",
             ].iter().map(|m| (*m).to_owned()).collect(),
-            roadmap: "roadmap.md".into(),
-            seccion_pendientes: "Pendientes".into(),
-            seccion_bloqueos: "Bloqueos".into(),
+            roadmap: ROADMAP.into(),
+            seccion_pendientes: SECCION_PENDIENTES.into(),
+            seccion_bloqueos: SECCION_BLOQUEOS.into(),
         }
     }
 }

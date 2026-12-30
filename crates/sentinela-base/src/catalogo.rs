@@ -5,7 +5,7 @@ const DIAGNOSTICO: &[&str] = &["carpeta-agente", "git-push-aviso", "git-sin-push
 
 fn descripcion_diagnostico(nombre: &str) -> &'static str {
     match nombre {
-        "carpeta-agente" => "Carpeta `Agente/` o `roadmap.md` rastreados en git (documentación local que no se publica)",
+        "carpeta-agente" => crate::salud::protocolo_area::DESCRIPCION_CARPETA_AGENTE,
         "git-push-aviso" => "Aviso informativo: 3 o 4 commits sin empujar",
         "git-sin-push" => "Commits locales sin empujar (>= 5)",
         "git-sin-remoto" => "Aviso informativo: repo sin remoto y >= 5 commits",

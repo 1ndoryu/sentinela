@@ -2,16 +2,16 @@
 
 use std::path::{Path, PathBuf};
 
-const SECCIONES: &[&str] = &["Contexto", "Siguiente bloque", "Siguiente bloque ejecutable", "Pendientes", "Bloqueos", "Planes activos"];
+use crate::salud::protocolo_area::{CARPETA_COMPLETADOS, CARPETA_PLANES, ROADMAP, SECCIONES_ROADMAP, SECCION_PENDIENTES, SECCION_SIGUIENTE};
 
 /// Tope del roadmap por caracteres (V87): el conteo por líneas dejaba pasar bitácoras enormes.
 pub const ROADMAP_MAX_CARACTERES: usize = 14_000;
 
 /// Roadmap: secciones del protocolo, líneas pendientes bien formadas y tope de 14.000 caracteres.
 pub fn revisar_roadmap(raiz: &Path) -> Vec<(String, String)> {
-    let ruta = raiz.join("roadmap.md");
+    let ruta = raiz.join(ROADMAP);
     let Ok(texto) = std::fs::read_to_string(&ruta) else {
-        return vec![("roadmap".into(), "falta roadmap.md".into())];
+        return vec![("roadmap".into(), format!("falta {ROADMAP}"))];
     };
     let mut salida = Vec::new();
     let caracteres = texto.chars().count();
@@ -20,13 +20,13 @@ pub fn revisar_roadmap(raiz: &Path) -> Vec<(String, String)> {
     for linea in texto.lines() {
         if let Some(titulo) = linea.strip_prefix("## ") {
             seccion = titulo.trim().to_owned();
-            if !SECCIONES.contains(&seccion.as_str()) {
+            if !SECCIONES_ROADMAP.contains(&seccion.as_str()) {
                 salida.push(("roadmap".into(), format!("sección fuera del protocolo: «{seccion}»")));
             }
         } else if linea.starts_with("- [ ]") && !pendiente_valida(linea) {
             salida.push(("roadmap".into(), format!("pendiente sin formato: {}", linea.trim())));
-        } else if matches!(seccion.as_str(), "Pendientes" | "Siguiente bloque") && tarea_cerrada(linea) {
-            salida.push(("roadmap".into(), "tarea cerrada `[x]` dejada en roadmap.md: muévela a Agente/completados/".into()));
+        } else if matches!(seccion.as_str(), SECCION_PENDIENTES | SECCION_SIGUIENTE) && tarea_cerrada(linea) {
+            salida.push(("roadmap".into(), format!("tarea cerrada `[x]` dejada en {ROADMAP}: muévela a {CARPETA_COMPLETADOS}/")));
         }
     }
     salida
@@ -51,9 +51,9 @@ fn pendiente_valida(linea: &str) -> bool {
 /// Sin esto, un plan sin checklist o abandonado no salía en ningún informe y el paso del
 /// tiempo lo volvía invisible. Solo se reporta; el cierre decide si bloquea (solo lo tocado).
 pub fn revisar_planes(raiz: &Path) -> Vec<(String, String)> {
-    let dir = raiz.join("Agente").join("planes");
+    let dir = crate::ruta::dentro(raiz, CARPETA_PLANES);
     let Ok(entradas) = std::fs::read_dir(&dir) else { return Vec::new(); };
-    let roadmap = std::fs::read_to_string(raiz.join("roadmap.md")).unwrap_or_default();
+    let roadmap = std::fs::read_to_string(raiz.join(ROADMAP)).unwrap_or_default();
     let hoy = dias_hoy();
     let mut archivos: Vec<PathBuf> = entradas.flatten().map(|e| e.path())
         .filter(|p| p.extension().map(|x| x == "md").unwrap_or(false) && p.is_file()).collect();
@@ -61,7 +61,7 @@ pub fn revisar_planes(raiz: &Path) -> Vec<(String, String)> {
     let mut salida = Vec::new();
     for ruta in archivos {
         let nombre = ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let rel = format!("Agente/planes/{nombre}");
+        let rel = format!("{CARPETA_PLANES}/{nombre}");
         let texto = std::fs::read_to_string(&ruta).unwrap_or_default();
         let (mut marcados, mut abiertos) = (0usize, 0usize);
         for linea in texto.lines() {
@@ -72,7 +72,7 @@ pub fn revisar_planes(raiz: &Path) -> Vec<(String, String)> {
         if marcados == 0 {
             salida.push(("planes".into(), format!("plan sin checklist: {rel}")));
         } else if abiertos == 0 {
-            salida.push(("planes".into(), format!("plan terminado sin archivar: {rel} (muévelo a Agente/planes/completados/)")));
+            salida.push(("planes".into(), format!("plan terminado sin archivar: {rel} (muévelo a {CARPETA_PLANES}/completados/)")));
         }
         if !roadmap.contains(&nombre) {
             salida.push(("planes".into(), format!("plan sin enlazar en el roadmap: {rel}")));
