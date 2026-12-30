@@ -46,17 +46,24 @@ pub fn hallazgos(raiz: &Path, rutas: &[String], _completa: bool) -> Vec<Hallazgo
     let con_nativo = primitivas_con_nativo(&base, rutas);
     if con_nativo.is_empty() || css_estiliza_nativo(raiz, &base) { return Vec::new(); }
     let mut salida = Vec::new();
-    for (ruta, vista, marcas) in con_nativo {
-        for (linea, tipo) in marcas {
-            if apoyo::suprimida(&ruta, &vista, REGLA, linea) { continue; }
-            salida.push(Hallazgo::nuevo(REGLA, &ruta, linea, mensaje_primitiva(&tipo)));
+    for p in con_nativo {
+        for (linea, tipo) in p.marcas {
+            if apoyo::suprimida(&p.ruta, &p.vista, REGLA, linea) { continue; }
+            salida.push(Hallazgo::nuevo(REGLA, &p.ruta, linea, mensaje_primitiva(&tipo)));
         }
     }
     salida
 }
 
-/// Primitivas TS/JS de la pasada que contienen un input nativo: ruta, vista y marcas.
-fn primitivas_con_nativo(base: &Path, rutas: &[String]) -> Vec<(String, Vista, Vec<(usize, String)>)> {
+/// Primitiva de la pasada con input nativo: ruta, vista y marcas.
+struct PrimitivaNativa {
+    ruta: String,
+    vista: Vista,
+    marcas: Vec<(usize, String)>,
+}
+
+/// Primitivas TS/JS de la pasada que contienen un input nativo.
+fn primitivas_con_nativo(base: &Path, rutas: &[String]) -> Vec<PrimitivaNativa> {
     let mut salida = Vec::new();
     for ruta in rutas {
         if !es_primitiva(ruta) || !es_fuente_ui(ruta) { continue; }
@@ -65,7 +72,7 @@ fn primitivas_con_nativo(base: &Path, rutas: &[String]) -> Vec<(String, Vista, V
         let Ok(texto) = std::fs::read_to_string(&absoluta) else { continue };
         let vista = Vista::nueva(Lenguaje::de(Path::new(ruta)), texto);
         let marcas = marcas(&vista);
-        if !marcas.is_empty() { salida.push((ruta.clone(), vista, marcas)); }
+        if !marcas.is_empty() { salida.push(PrimitivaNativa { ruta: ruta.clone(), vista, marcas }); }
     }
     salida
 }
