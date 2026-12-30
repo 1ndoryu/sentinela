@@ -108,6 +108,7 @@ optional `taller` layer, on by default).
 - **Hooks per harness:** `sentinela guardia instalar-claude|instalar-codex|instalar-opencode|instalar-antigravity`
   installs the matching `PreToolUse` hook; `sentinela guardia hook-claude` (and its variants) is
   the hook that evaluates the command. The adapters are idempotent and need no `config.toml`.
+- `sentinela guardia verificar`: compares the global git hooks, the OpenCode plugin and the Claude/Codex/Antigravity hooks with what this binary would write (`OK`, `DESACTUALIZADA` or `no instalada`; exits `1` if any is outdated). `sentinela self-install` refreshes the pieces already installed and `sentinela doctor` adds the `guardianes` check.
 - **Login shells:** `scripts/guardia-capy.sh instalar|verificar|desinstalar` adds the block to
   `~/.bash_profile` and the `~/bin/git` wrapper; `scripts/guardia.ps1` does the same interception
   in PowerShell.

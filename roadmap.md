@@ -33,7 +33,7 @@
 
 ## Siguiente bloque
 
-- **Prioridad máxima (`SG-210`, `V119+`):** fases `SG-210a`..`SG-210g` del [plan de guardia mecánica](Agente/planes/plan-guardia-mecanica-bucles-2026-12-29.md). V130 cerró `SG-208`; `SG-210g` (F7) sigue a la espera de activar `[respaldo_docs]`; siguiente `SG-217` y `SG-200` P2.
+- **Prioridad máxima (`SG-210`, `V119+`):** fases `SG-210a`..`SG-210g` del [plan de guardia mecánica](Agente/planes/plan-guardia-mecanica-bucles-2026-12-29.md). V131 cerró `SG-217`; `SG-210g` (F7) sigue a la espera de activar `[respaldo_docs]`; siguiente `SG-200` P2 y `SG-209`.
 
 ## Pendientes
 
@@ -42,7 +42,6 @@
 - [ ] `SG-209` — **Reparar el preflight silencioso de `cargo-xwin` en VMs nuevas de Colab.** `cargo-xwin`, target `x86_64-pc-windows-msvc` y symlinks `clang-cl`/`llvm-ar`; añadir `rustup target add wasm32-unknown-unknown` en `freestyle-1`; pruebas. · prioridad: media · taller-y-rendimiento.
 - [ ] `SG-211` — **Guardia en Capy (`PreToolUse` plugin) y bloqueo de builds UI/`xwin` a mano en Colab.** Capy soporta hooks `PreToolUse` vía plugin (`plugin.json` `extensions["ai.capy"].hooks` → `hooks.js` → `sentinela guardia comprobar`, aprobado en `Settings → Devices`). (P1) En `sentinela run --colab` y `cargo`: bloquear con `exit 75` `tsc`/`vite`/`npm run build` manuales si existe `scripts/build-interfaz.mjs` (salvo desde `build-windows.mjs`), redirigir `cargo xwin` manual a `node scripts/build-windows.mjs` si existe y vetar `_tmp_*.sh` con `cargo build/test`. (P2) Plugin mínimo de Capy (`capy-plugin/`) que pase comandos shell por `sentinela guardia` y documentar su instalación. Hecho cuando `P1` tenga tests + `self-install` verde y `P2` bloquee comandos vetados en una sesión Capy real. · prioridad: alta · guardia-y-anti-slop.
 - [ ] `SG-213` — **Hook de edición con sentinela para Python (`Lenguaje::Py`) y aviso compacto al editar.** Plan [plan-hook-edicion-python-2026-12-29.md](Agente/planes/plan-hook-edicion-python-2026-12-29.md): `.py` como fuente (`#`, cadenas triples, `def`/`class` por indentación), `except` en `error-enmascarado`/`error-silenciado`, `codigo-incompleto` con `#`; sync del vendor en `glory-harness` y A/B con `GLORY_SENTINELA=1` en `bench-v2`. **Paralelo (`bucles-paralelos`):** el bucle de `glory-harness` puede hacer fases de `crates/sentinela-core/` en worktree `gh/<tema>`; revisar si existe rama `gh/*` antes de arrancarla aquí. · prioridad: media · guardia-y-anti-slop.
-- [ ] `SG-217` — **Detectar guardianes desactualizados y refrescar el pegamento de la guardia en `self-install`.** Hoy solo cambia el binario: los hooks globales generados (`~/.config/sentinela/git-hooks/`) y el plugin de OpenCode (copia en `~/.config/opencode/plugins/sentinela-guardia.js`; estaba sin el gate SG-199) exigen `hook install --global`/`guardia instalar-opencode` manuales; `guardia-capy.sh verificar` prueba `python script.py` (ligero desde V109) esperando 75. Reinstalar piezas cambiadas, que `doctor`/`guardia verificar` detecten guardianes desactualizados (piezas vs repo y binario vs último release) y corregir la verificación. · prioridad: media · guardia-y-anti-slop.
 
 ## Bloqueos
 

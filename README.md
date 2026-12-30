@@ -66,6 +66,7 @@ Ese build compila el perfil público sin la feature `taller` (activa por defecto
 | `sentinela problemas [--proyecto <id>] [--area <carpeta>] [--todos]` | Revisa roadmap, Git, excepciones y deuda; `--area` sin proyecto audita los `AGENTS*.md` del área y las skills instaladas; `--todos` resume trabajo en curso y ramas/worktrees viejos |
 | `sentinela alcance` | Calcula el alcance de un cambio por `git diff` y su huella |
 | `sentinela guardia comprobar -- <cmd>` | Evalúa un comando antes de ejecutarlo (`0` permitido, `75` bloqueado) |
+| `sentinela guardia verificar` | Compara los hooks globales, el plugin de OpenCode y los hooks de Claude/Codex/Antigravity con lo que escribiría este binario (`1` si alguna está desactualizada) |
 | `sentinela guardia on\|off\|estado\|modo <aviso\|bloqueo>` | Activa, desactiva o consulta la guardia local |
 | `sentinela guardia instalar-<harness>` | Instala el hook `PreToolUse` en Claude Code, Codex, OpenCode o Antigravity |
 | `sentinela hook install` / `--global` | Instala el hook `pre-push` que exige sello verde |
@@ -185,7 +186,7 @@ Los instaladores de Claude Code y Codex añaden además el gate en el finish (`h
 `experimental.idle`: si el código no tiene sello o `check --solo-nuevo` falla, el agente recibe el
 motivo y el comando exacto antes de terminar.
 
-Los cuatro adaptadores son idempotentes y no necesitan `config.toml`. La guía completa —contrato de entrada/salida, rutas de configuración, verificación y desinstalación— está en [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md).
+Los cuatro adaptadores son idempotentes y no necesitan `config.toml`. `sentinela guardia verificar` revisa las piezas instaladas frente a lo que escribiría el binario y `sentinela self-install` refresca las que ya existían. La guía completa —contrato de entrada/salida, rutas de configuración, verificación y desinstalación— está en [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md).
 
 ### Guardia en shells de login
 
@@ -281,6 +282,7 @@ Lo que no se gana: `C1` frente a `ast-grep` y `ruff` (~1,6× más lento en la me
 |---|---|
 | `sentinela guardia on\|off\|estado\|modo <aviso\|bloqueo>` | Enciende, apaga o consulta el guard global de comandos pesados |
 | `sentinela guardia comprobar -- <cmd>` | Evalúa un comando antes de ejecutarlo (`0` permitido, `75` bloqueado) |
+| `sentinela guardia verificar` | Compara los hooks globales, el plugin de OpenCode y los hooks de Claude/Codex/Antigravity con lo que escribiría este binario (`1` si alguna está desactualizada) |
 | `sentinela guardia instalar-claude\|codex\|opencode\|antigravity` | Instala el hook `PreToolUse` en el harness (y el gate `Stop` en Claude Code y Codex) |
 | `sentinela privacidad [--staged\|--todo\|--historial]` | Busca datos personales en lo que se va a comitear, en el árbol o en el historial |
 | `sentinela leer <archivo> [--tail N] [--resumen] [--completo] [--max-linea N]` | Lector seguro de archivos grandes: últimas N líneas truncadas |

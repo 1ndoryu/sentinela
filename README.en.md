@@ -65,6 +65,7 @@ exit code `2` when the binary was built without that feature.
 | `sentinela problemas [--proyecto <id>] [--area <dir>] [--todos]` | Checks roadmap, Git, exceptions and debt; `--area` without a project audits the area's `AGENTS*.md` and installed skills; `--todos` adds work in progress and old branches/worktrees |
 | `sentinela alcance` | Computes the scope of a change from `git diff` and its fingerprint |
 | `sentinela guardia comprobar -- <cmd>` | Evaluates a command before running it (`0` allowed, `75` blocked) |
+| `sentinela guardia verificar` | Checks the global hooks, the OpenCode plugin and the Claude/Codex/Antigravity hooks against what this binary would write (`1` if any is outdated) |
 | `sentinela guardia on\|off\|estado\|modo <aviso\|bloqueo>` | Enables, disables or queries the local guard |
 | `sentinela guardia instalar-<harness>` | Installs the `PreToolUse` hook in Claude Code, Codex, OpenCode or Antigravity |
 | `sentinela hook install` / `--global` | Installs the `pre-push` hook that requires a green seal |
@@ -130,6 +131,8 @@ tools on the laptop. The human escape hatch is `SENTINELA_PASAR=1` and is logged
   `experimental.idle`: when the code has no seal or `check --solo-nuevo` fails, the agent gets the
   reason and the exact command before finishing. Contract, paths, verification and uninstall:
   [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md).
+- **Outdated pieces:** `sentinela guardia verificar` reports which installed pieces differ from what
+  this binary would write, and `sentinela self-install` refreshes the ones already installed.
 - **Login shells:** `bash -lc` does not read `~/.bashrc`; `scripts/guardia-capy.sh
   instalar|verificar|desinstalar` adds the block to `~/.bash_profile` and the `~/bin/git` wrapper;
   `scripts/guardia.ps1` does the same interception in PowerShell.
