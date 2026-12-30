@@ -22,6 +22,7 @@ set -e; set -o pipefail; %%ENV_COLAB%%; \
            crear && colab upload -s %%ses%% "$TAR" /content/src.tar.gz >/dev/null 2>&1; \
          fi; fi; BYTES_SUBIDOS=0; if [ "$SUBE" = 1 ]; then BYTES_SUBIDOS=$BYTES; fi; echo "__SENTINELA_COLAB_BYTES_SUBIDOS__=$BYTES_SUBIDOS"; echo "__SENTINELA_COLAB_UPLOAD_S__=$(( $(date +%s) - U0 ))"; echo "$SHA" > "$BASE/colab-src-%%ses_lock%%.sha"; \
          %%capa_ref%%\
+         %%capa_dist%%\
          rm -f "$TAR"; \
          printf '%s' %%b64%% | base64 -d > "$SCR"; crear; \
          correr_celda() { cat "$SCR" | PYTHONUNBUFFERED=1 stdbuf -oL -eL timeout -k 10 %%timeout_s%% colab exec -s %%ses%% --timeout 0; }; \

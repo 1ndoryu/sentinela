@@ -135,7 +135,7 @@ among the configured engines:
 - `sentinela cargo [--proyecto <id>] [--env=K=V] [--prepath=<dir>] [--en-head] <cargo args…>`:
   routes on its own and prints `[sentinela -> …]`; logs to `motores.log`; if `--release` (or
   `--profile release`) detects `lto = "fat"` in `[profile.release]` and `[profile.release-rapido]`
-  exists, it warns and suggests `--profile release-rapido` (~7 min of LTO in Colab).
+  exists, it warns and suggests `--profile release-rapido` (~7 min of LTO in Colab). `--env=K=V` is also exported inside the Colab cell, and a project's `[build].distFront` folder travels as a separate layer (`/content/dist-<id>.tar.gz`) because the ignores keep it out of the tar (SG-208).
 - `sentinela test [--proyecto <id>] [--completa --motivo <m>] [--en-head] [FILTER]`: compiles and
   tests only what the scope requires, without repeating what is already green; the seal is signed
   in the workshop.

@@ -14,6 +14,7 @@ use crate::taller::{OverflowCfg, TrabajadorOverflow};
 
 use super::Clase;
 use super::colab_cli::ssh_taller;
+use super::colab_dist::{capa_dist_cmd, capa_dist_subida, dist_front_de, entorno_plan};
 use super::preparacion::{base64_ascii, extraer_marcador_i32, extraer_marcador_u64};
 
 pub use super::colab_cli::ejecutar_cli;
@@ -38,7 +39,9 @@ pub(crate) fn ejecutar_en_colab(
     }
     let dir_local = plan.raiz.file_name().map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| plan.id.clone());
-    let script = script_dev66(&ctx.ajustes.dir_remoto, &dir_local, hermanas, exclusiones, w, plan, timeout_s, stall_efectivo(plan.stall_s, stall_cfg));
+    let dist = dist_front_de(ctx, &plan.id);
+    let dest = DestinoColab { dir_remoto: &ctx.ajustes.dir_remoto, id: &plan.id, dir_local: &dir_local, hermanas, exclusiones, servir_ref: servir_ref_en_run(exclusiones), dist: dist.as_deref() };
+    let script = script_dev66(&dest, w, plan, timeout_s, stall_efectivo(plan.stall_s, stall_cfg));
     let mut cmd = ssh_taller(&ctx.ajustes.host);
     cmd.arg(format!("bash -lc {}", cita(&script)));
     let (codigo, cola) = super::transmitir(cmd)?;
@@ -325,7 +328,7 @@ fn correr_run_en_colab_int(
     let seguro = super::estado::sanitiza_segmento(id);
     let linea = if solo_subir { linea_solo_subir() } else { super::preparacion::reescribir_rutas_target(&crate::cita::unir(comando), &seguro) };
     let remoto = script_colab_shell(id, &dir_local, colab_w.jobs, "", "", &linea);
-    let dest = DestinoColab { dir_remoto: &ctx.ajustes.dir_remoto, id, dir_local: &dir_local, hermanas: &hermanas, exclusiones: &excl, servir_ref: servir_ref_en_run(&excl) };
+    let dest = DestinoColab { dir_remoto: &ctx.ajustes.dir_remoto, id, dir_local: &dir_local, hermanas: &hermanas, exclusiones: &excl, servir_ref: servir_ref_en_run(&excl), dist: None };
     let script = script_dev66_con(&dest, &colab_w, &remoto, timeout_s, stall_efectivo(None, ctx.taller.overflow.stall_s));
     let mut cmd = ssh_taller(&ctx.ajustes.host);
     cmd.arg(format!("bash -lc {}", cita(&script)));
@@ -377,21 +380,9 @@ fn correr_run_en_colab_int(
 
 
 // Destino, trabajador y plan ya vienen agrupados; partir la firma escondería el contrato de la plantilla (SG-76).
-#[allow(clippy::too_many_arguments)]
-fn script_dev66(
-    dir_remoto: &str,
-    dir_local: &str,
-    hermanas: &[String],
-    exclusiones: &[String],
-    w: &TrabajadorOverflow,
-    plan: &Plan,
-    timeout_s: u64,
-    stall_s: u64,
-) -> String {
-    let remoto = script_colab_remoto(&plan.id, dir_local, w.jobs, plan);
-    let servir_ref = servir_ref_en_run(exclusiones);
-    let dest = DestinoColab { dir_remoto, id: &plan.id, dir_local, hermanas, exclusiones, servir_ref };
-    script_dev66_con(&dest, w, &remoto, timeout_s, stall_s)
+fn script_dev66(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, plan: &Plan, timeout_s: u64, stall_s: u64) -> String {
+    let remoto = script_colab_remoto_con(&plan.id, dest.dir_local, w.jobs, plan, dest.dist);
+    script_dev66_con(dest, w, &remoto, timeout_s, stall_s)
 }
 
 struct DestinoColab<'a> {
@@ -401,6 +392,7 @@ struct DestinoColab<'a> {
     hermanas: &'a [String],
     exclusiones: &'a [String],
     servir_ref: bool,
+    dist: Option<&'a str>,
 }
 
 fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &str, timeout_s: u64, stall_s: u64) -> String {
@@ -419,6 +411,7 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
         let ref_rel = cita(&dir_ref);
         format!("REFTAR=\"/tmp/sentinela-colab-ref-{id_s}_$$.tar.gz\"; if [ -d {ref_abs} ]; then tar -cf - --sort=name --directory={} {ref_rel} | gzip -n > \"$REFTAR\"; RSHA=$(sha256sum \"$REFTAR\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_REF_SHA__=$RSHA\"; R0=$(date +%s); RB=$(stat -c%s \"$REFTAR\"); SUBER=1; if [ -f \"$BASE/colab-ref-{ses_lock}.sha\" ] && [ \"$(cat \"$BASE/colab-ref-{ses_lock}.sha\")\" = \"$RSHA\" ] && [ \"$RB\" -ge 5242880 ]; then printf \"!bash -lc 'test -f /content/ref.tar.gz && test -f /content/.sentinela-ref-%s.ok && echo SENTINELA_REF_OK'\\n\" \"$RSHA\" | timeout 120 colab exec -s {ses} --timeout 0 2>/dev/null | grep -q SENTINELA_REF_OK && SUBER=0; fi; if [ \"$RB\" -lt 5242880 ]; then SUBER=1; fi; if [ \"$SUBER\" = 1 ]; then if ! colab upload -s {ses} \"$REFTAR\" /content/ref.tar.gz >/dev/null 2>&1; then crear && colab upload -s {ses} \"$REFTAR\" /content/ref.tar.gz >/dev/null 2>&1; fi; fi; echo \"__SENTINELA_COLAB_REF_S__=$(( $(date +%s) - R0 ))\"; echo \"$RSHA\" > \"$BASE/colab-ref-{ses_lock}.sha\"; rm -f \"$REFTAR\"; fi; ", cita(dest.dir_remoto), id_s = super::estado::sanitiza_segmento(dest.id), ses_lock = super::estado::sanitiza_segmento(sesion), ses = cita(sesion))
     } else { String::new() };
+    let capa_dist = dest.dist.map(|d| capa_dist_subida(dest.dir_remoto, dest.dir_local, dest.id, sesion, d)).unwrap_or_default();
     // SG-72 REV-16/37: la plantilla `dev66` vive en `scripts/colab-dev66.sh` con marcadores `%%…%%`.
     let crear_flags = match w.gpu.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
         Some(g) => format!("--gpu {}", cita(g)),
@@ -431,6 +424,7 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
         .replace("%%excl%%", &excl)
         .replace("%%tops_txt%%", &tops_txt)
         .replace("%%capa_ref%%", &capa_ref)
+        .replace("%%capa_dist%%", &capa_dist)
         .replace("%%timeout_s%%", &timeout_s.to_string())
         .replace("%%b64%%", &cita(&b64_remoto))
         .replace("%%id_s%%", &super::estado::sanitiza_segmento(dest.id))
@@ -441,9 +435,16 @@ fn script_dev66_con(dest: &DestinoColab<'_>, w: &TrabajadorOverflow, remoto: &st
 }
 
 /// Script puro ejecutado dentro de la VM Colab (CPU High-RAM u GPU según el trabajador).
+#[cfg(test)]
 pub(crate) fn script_colab_remoto(id: &str, dir_local: &str, jobs: u64, plan: &Plan) -> String {
+    script_colab_remoto_con(id, dir_local, jobs, plan, None)
+}
+
+/// SG-208: `dist` = carpeta `[build].distFront` que viaja en capa aparte (los ignores la sacan del tar).
+pub(crate) fn script_colab_remoto_con(id: &str, dir_local: &str, jobs: u64, plan: &Plan, dist: Option<&str>) -> String {
     let es_xwin = plan.args.iter().any(|a| a == "xwin" || a.contains("x86_64-pc-windows"));
     let sqlx = if plan.raiz.join(".sqlx").is_dir() { "export SQLX_OFFLINE=true; " } else { "" };
+    let entorno = format!("{sqlx}{}", entorno_plan(plan));
     let args = plan.args.iter().map(|a| cita(a)).collect::<Vec<_>>().join(" ");
         // SG-72 REV-30: `lld`/`llvm`/`clang` vienen de apt de la imagen Ubuntu 24.04 de la VM (sin pin: la imagen manda); Node, rustup y cargo-xwin van fijados con sha/version arriba/abajo.
     let xwin_setup = if es_xwin {
@@ -462,7 +463,8 @@ pub(crate) fn script_colab_remoto(id: &str, dir_local: &str, jobs: u64, plan: &P
     } else { "" };
     // SG-95: targets del plan (wasm32 siempre) instalados una vez por VM, sin red si ya estan.
     let targets_setup = super::preparacion::targets_de_plan(&plan.args).iter().map(|t| format!("rustup target list --installed 2>/dev/null | grep -qx {t} || rustup target add {t} >/dev/null 2>&1 || true; ")).collect::<String>();
-    script_colab_shell(id, dir_local, jobs, &format!("{xwin_setup}{clippy_setup}{targets_setup}"), sqlx, &format!("cargo {args}"))
+    let prefijo = dist.map(|d| capa_dist_cmd(id, dir_local, d)).unwrap_or_default();
+    script_colab_shell(id, dir_local, jobs, &format!("{xwin_setup}{clippy_setup}{targets_setup}"), &entorno, &format!("{prefijo}cargo {args}"))
 }
 
 fn script_colab_shell(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sqlx: &str, cmd_linea: &str) -> String {

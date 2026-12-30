@@ -101,7 +101,7 @@
     #[test]
     fn colab_gpu_crea_sesion_con_gpu_y_no_high_mem() {
         let w = TrabajadorOverflow { id: "colab-gpu".into(), tipo: "colab-gpu".into(), maquina: "taller-gpu".into(), gpu: Some("T4".into()), jobs: 4, ..Default::default() };
-        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false, dist: None };
         let s = script_dev66_con(&dest, &w, "echo ok", 60, 240);
         assert!(s.contains("colab new -s 'taller-gpu' --gpu 'T4'"), "la sesion GPU debe crearse con --gpu T4: {s}");
         assert!(!s.contains("colab new -s 'taller-gpu' --high-mem"), "la sesion GPU no debe pedir --high-mem");
@@ -129,7 +129,7 @@
     #[test]
     fn sg68_timeout_configurado_y_glibc_en_vivo() {
         let w = crate::taller::TrabajadorOverflow { maquina: "taller-cpu".to_owned(), ..Default::default() };
-        let dest = super::DestinoColab { dir_remoto: "/home/dev/taller", id: "x", dir_local: "x", hermanas: &[], exclusiones: &[], servir_ref: false };
+        let dest = super::DestinoColab { dir_remoto: "/home/dev/taller", id: "x", dir_local: "x", hermanas: &[], exclusiones: &[], servir_ref: false, dist: None };
         let script = super::script_dev66_con(&dest, &w, "true", 1200, 240);
         assert!(script.contains("SENTINELA_COLAB_STALL_S=240"), "stall_s de config llega a la plantilla: {script}");
         assert!(script.contains("timeout -k 10 1200 colab exec"), "sin suelo de 3600: respeta timeout_s=1200");
@@ -186,7 +186,7 @@
     #[test]
     fn script_colab_serializa_creacion_con_candado() {
         let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
-        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false, dist: None };
         let s = script_dev66_con(&dest, &w, "echo ok", 60, 240);
         assert!(s.contains("colab-crear-taller-cpu.lock"));
         assert!(s.contains("flock 9"));
@@ -200,7 +200,7 @@
     #[test]
     fn sg51_tar_determinista_y_subida_saltable_por_hash() {
         let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
-        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false, dist: None };
         let s = script_dev66_con(&dest, &w, "echo ok", 60, 240);
         assert!(s.contains("-c --sort=name"));
         assert!(s.contains("sha256sum"));
@@ -215,7 +215,7 @@
         // Fase 0 (2026-12-23): t_fetch ~2 s (sentinela) frente a ~120 s de subir
         // la cache de 346 MB por sesion fría; ninguna capa supera 2x su subida.
         let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
-        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false };
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &[], servir_ref: false, dist: None };
         let s = script_dev66_con(&dest, &w, "echo ok", 60, 240);
         assert!(!s.contains("CACHE_TAR"));
         assert!(!s.contains("colab-cache"));
@@ -225,7 +225,7 @@
         assert!(!remoto.contains("CSHA_R"));
         assert!(remoto.contains("/content/node22/bin/node"));
         let excl_ref = vec!["ref".to_owned()];
-        let dest_ref = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &excl_ref, servir_ref: true };
+        let dest_ref = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &excl_ref, servir_ref: true, dist: None };
         let sref = script_dev66_con(&dest_ref, &w, "echo ok", 60, 240);
         assert!(sref.contains("/content/ref.tar.gz") && sref.contains(".sentinela-ref-") && sref.contains("colab-ref-"), "falta la capa ref");
         assert!(!s.contains("ref.tar.gz"), "sin servir_ref no debe subir ref");
@@ -282,7 +282,7 @@
         assert!(plantilla.contains("test -f /content/src.tar.gz && test -f /content/.sentinela-src-%s.ok"), "la cache remota de src debe exigir el tar");
         let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
         let excl = vec!["ref".to_owned()];
-        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &excl, servir_ref: true };
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &excl, servir_ref: true, dist: None };
         let s = script_dev66_con(&dest, &w, "echo ok", 60, 240);
         assert!(s.contains("\"$RB\" -lt 5242880"), "ref pequeno debe subirse aunque el sha local coincida");
         assert!(s.contains("test -f /content/ref.tar.gz && test -f /content/.sentinela-ref-%s.ok"), "la cache remota de ref debe exigir el tar");
@@ -295,7 +295,7 @@
         assert!(!plantilla.contains("if [ \"$SUBE\" = 1 ] && [ \"$BYTES\" -ge 5242880 ]"), "no debe saltarse la verificacion remota cuando SUBE=0");
         let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), jobs: 8, ..Default::default() };
         let excl = vec!["ref".to_owned()];
-        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &excl, servir_ref: true };
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "replica-sonido", dir_local: "replica-sonido", hermanas: &[], exclusiones: &excl, servir_ref: true, dist: None };
         let s = script_dev66_con(&dest, &w, "echo ok", 60, 240);
         assert!(s.contains("] && [ \"$RB\" -ge 5242880 ]; then printf"), "ref grande con sha coincidente debe verificar el remoto");
         assert!(!s.contains("if [ \"$SUBER\" = 1 ] && [ \"$RB\" -ge 5242880 ]"), "no debe saltarse la verificacion remota de ref cuando SUBER=0");
@@ -394,3 +394,55 @@ __SENTINELA_COLAB_RC__=124
         assert_eq!(cajas.first().map(|w| w.id.as_str()), Some("freestyle-1"), "la primera caja es la de menor prioridad");
         assert!(cajas.iter().all(|w| w.tipo == "freestyle" || w.tipo == "instabox"), "las Colab no entran como cajas");
     }
+    #[test]
+    fn sg208_plan_env_llega_a_colab() {
+        let mut p = plan_demo(&["check"]);
+        p.env = vec![
+            "RUSTFLAGS=-C target-feature=+crt-static --remap-path-prefix=/content=/build".into(),
+            "SQLX_OFFLINE=true".into(),
+            "1MALA=x".into(),
+        ];
+        let s = script_colab_remoto("replica-sonido", "replica-sonido", 8, &p);
+        assert!(s.contains("export RUSTFLAGS='\\''-C target-feature=+crt-static --remap-path-prefix=/content=/build'\\''; "), "el valor va citado dentro de la celda: {s}");
+        assert!(s.contains("export SQLX_OFFLINE='\\''true'\\''; "), "el valor de --env va citado como en la 66: {s}");
+        assert!(!s.contains("1MALA"), "un nombre invalido no llega a la celda: {s}");
+        let sin = script_colab_remoto("replica-sonido", "replica-sonido", 8, &plan_demo(&["check"]));
+        assert!(!sin.contains("export RUSTFLAGS"), "sin --env no se inventa entorno: {sin}");
+    }
+
+    #[test]
+    fn sg208_dist_front_viaja_como_capa_aparte() {
+        let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), maquina: "taller-cpu".into(), jobs: 8, ..Default::default() };
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "granulador-vst", dir_local: "granulador-vst", hermanas: &[], exclusiones: &["interfaz/dist".to_owned()], servir_ref: false, dist: Some("interfaz/dist") };
+        let s = script_dev66_con(&dest, &w, "echo ok", 60, 240);
+        assert!(s.contains("/content/dist-granulador-vst.tar.gz"), "{s}");
+        assert!(s.contains("colab-dist-taller-cpu-granulador-vst.sha"), "{s}");
+        assert!(s.contains("tar -cf - --sort=name --directory='~/taller' 'granulador-vst/interfaz/dist'"), "{s}");
+        assert!(s.contains(".sentinela-dist-granulador-vst-%s.ok"), "{s}");
+        let sin = DestinoColab { dist: None, ..dest };
+        let s2 = script_dev66_con(&sin, &w, "echo ok", 60, 240);
+        assert!(!s2.contains("dist-granulador-vst.tar.gz"), "sin distFront no hay capa dist: {s2}");
+        let celda = script_colab_remoto_con("granulador-vst", "granulador-vst", 8, &plan_demo(&["xwin", "build"]), Some("interfaz/dist"));
+        assert!(celda.contains("if [ -f /content/dist-granulador-vst.tar.gz ]"), "{celda}");
+        assert!(celda.contains("tar -xzf /content/dist-granulador-vst.tar.gz -C /content/ws"), "{celda}");
+        assert!(celda.contains("\"/content/ws/granulador-vst/interfaz/dist\""), "{celda}");
+        let dist_pos = celda.find("dist-granulador-vst.tar.gz").unwrap_or(usize::MAX);
+        let cargo_pos = celda.find("cargo '\\''xwin").unwrap_or(0);
+        assert!(dist_pos < cargo_pos, "la capa se extrae antes de cargo: {celda}");
+        let sin_dist = script_colab_remoto("granulador-vst", "granulador-vst", 8, &plan_demo(&["xwin", "build"]));
+        assert!(!sin_dist.contains("dist-granulador-vst.tar.gz"), "{sin_dist}");
+    }
+
+    #[test]
+    fn sg208_plantilla_renderizada_pasa_bash_n() {
+        let w = TrabajadorOverflow { id: "colab-1".into(), tipo: "colab".into(), maquina: "taller-cpu".into(), jobs: 8, ..Default::default() };
+        let dest = DestinoColab { dir_remoto: "~/taller", id: "granulador-vst", dir_local: "granulador-vst", hermanas: &[], exclusiones: &["interfaz/dist".to_owned()], servir_ref: false, dist: Some("interfaz/dist") };
+        let s = script_dev66_con(&dest, &w, "echo ok", 60, 240);
+        let ruta = std::env::temp_dir().join(format!("sentinela-sg208-dev66-{}.sh", std::process::id()));
+        if std::fs::write(&ruta, &s).is_err() { return; }
+        if let Ok(salida) = std::process::Command::new("bash").args(["-n"]).arg(&ruta).output() {
+            assert!(salida.status.success(), "bash -n: {}", String::from_utf8_lossy(&salida.stderr));
+        }
+        let _ = std::fs::remove_file(&ruta);
+    }
+

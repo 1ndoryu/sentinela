@@ -14,6 +14,7 @@ mod cajas;
 mod cajas_run;
 pub mod colab;
 pub mod colab_cli;
+mod colab_dist;
 pub mod creditos;
 pub(super) mod preparacion;
 pub(crate) mod estado;
