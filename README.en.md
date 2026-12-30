@@ -164,9 +164,10 @@ tools on the laptop. The human escape hatch is `SENTINELA_PASAR=1` and is logged
 - **Truncated files:** `archivo-truncado` flags JSON that ends early and unclosed braces, strings, or comments in Rust, TS/JS, Python, and Go (skips `.tsx`, `.jsx`, `.css`, `.yaml`, `.yml`, `.toml` and files over 256 KiB); the recipe asks to rewrite the whole file or restore its last version.
 - **Python:** `sentinela-core` also analyzes `.py` files (`#` comments, triple-quoted strings,
   `def`/`class` by indentation): `error-enmascarado` (`except` returning `True`/`[]`/`None`/`0`
-  without logging or re-raising), `error-silenciado` (`except: pass` or `…`), `codigo-incompleto`
-  (`# TODO`), `anidacion-excesiva` (more than 4 indentation levels), `funcion-larga` (limit 70)
-  and `parametros-excesivos` (9 or more); `escaneados` reports `py=`.
+  without logging or re-raising), `error-silenciado` (`except: pass` or `…`), `except-desnudo`
+  (bare `except:`), `codigo-incompleto` (`# TODO`), `anidacion-excesiva` (more than 4 indentation
+  levels), `funcion-larga` (limit 70) and `parametros-excesivos` (9 or more); `escaneados`
+  reports `py=`.
 - **`Agente/` out of public repos:** `carpeta-agente` warns if `Agente/` is tracked in Git (local
   protocol documentation is not published); ignored locally it does not fire, a private repo that
   tracks it registers a motivated exception, and `sentinela close` blocks if the diff touches it.
