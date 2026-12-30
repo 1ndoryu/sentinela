@@ -237,6 +237,7 @@ pub struct RunArgs {
     pub proyecto: Option<String>,
     pub area: Option<String>,
     pub solo_subir: bool,
+    pub traer: Vec<String>,
 }
 
 /// Nombre del proyecto desde el directorio actual (sin `.git`, sirve en cualquier repo).
@@ -278,6 +279,11 @@ pub fn run(a: &RunArgs) -> i32 {
         eprintln!("sentinela: falta el comando; ejemplo: sentinela run -- npm run build");
         return 2;
     }
+    // SG-221: `--traer remoto:local` baja archivos de la VM en el mismo viaje que el comando.
+    let descargas = match sentinela_taller::overflow::descargas_de(en_colab, solo_subir, &a.traer) {
+        Ok(d) => d,
+        Err(msg) => { eprintln!("sentinela run: {msg}"); return 2; }
+    };
     if !en_colab {
         if let Some(msg) = bloqueo_run(comando) {
             eprintln!("{msg}");
@@ -323,7 +329,7 @@ pub fn run(a: &RunArgs) -> i32 {
             eprintln!("sentinela: la réplica de {id} no se pudo sincronizar antes de --colab: {e}");
             return 2;
         }
-        return sentinela_taller::overflow::colab::correr_run_en_colab(&ctx, &id, &raiz, comando, a.salida.as_deref().map(std::path::Path::new), colab_gpu, solo_subir);
+        return sentinela_taller::overflow::colab::correr_run_en_colab(&ctx, &id, &raiz, comando, a.salida.as_deref().map(std::path::Path::new), colab_gpu, solo_subir, &descargas);
     }
     // La réplica al día antes de compilar: un `cargo` sobre un árbol viejo da errores que no existen.
     // SG-26: una lectura pura sobre `/var/tmp` no depende del árbol sincronizado.
@@ -523,5 +529,12 @@ mod pruebas {
         assert!(c(&["env", "X=1", "ssh", "dev66", "ls"]).is_some());
         assert!(c(&["timeout", "5", "tail", "-5", "/tmp/x"]).is_none());
         assert!(c(&["env", "X=1", "grep", "-n", "x", "archivo"]).is_none());
+    }
+
+    /// SG-221: `--traer` exige `--colab` y no va con `--solo-subir`.
+    #[test]
+    fn sg221_traer_exige_colab() {
+        assert_eq!(super::run(&super::RunArgs { comando: vecs(&["true"]), traer: vec!["/content/a:/tmp/a".into()], ..Default::default() }), 2);
+        assert_eq!(super::run(&super::RunArgs { colab: true, solo_subir: true, traer: vec!["/content/a:/tmp/a".into()], ..Default::default() }), 2);
     }
 }

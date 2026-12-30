@@ -134,6 +134,7 @@ fn clasificar_salida_colab(codigo: i32, cola: &str) -> Clase {
 }
 
 /// A0.3: ejecuta un comando arbitrario (`sentinela run --colab -- ...`) sobre árbol local en Colab Pro (8 vCPU).
+#[allow(clippy::too_many_arguments)]
 pub fn correr_run_en_colab(
     ctx: &Contexto,
     id: &str,
@@ -142,10 +143,11 @@ pub fn correr_run_en_colab(
     salida: Option<&std::path::Path>,
     gpu: bool,
     solo_subir: bool,
+    descargas: &[super::Descarga],
 ) -> i32 {
     // SG-131: las sesiones vivas se consultan una vez para todo el reintento entre workers.
     let vivas = super::colab_cli::nombres_sesiones_vivas(&ctx.ajustes);
-    correr_run_en_colab_int(ctx, id, raiz, comando, salida, gpu, &vivas, Vec::new(), solo_subir)
+    correr_run_en_colab_int(ctx, id, raiz, comando, salida, gpu, &vivas, Vec::new(), solo_subir, descargas)
 }
 
 fn etiqueta_slot(gpu: bool) -> &'static str {
@@ -252,6 +254,22 @@ fn limitar_al_tope(colab_ws: Vec<TrabajadorOverflow>, max_activas: u64, gpu: boo
     colab_ws.into_iter().filter(|w| en_tope.iter().any(|id| id == &w.id)).collect()
 }
 
+/// SG-221: transmite la salida de `run --colab` (con `--out` y/o `--traer`); `Err(())` → código 2.
+fn transmitir_run(cmd: std::process::Command, salida: Option<&std::path::Path>, descargas: &[super::Descarga]) -> Result<(i32, String, usize, bool), ()> {
+    if !descargas.is_empty() {
+        let (c, s, cola, ok) = super::transmitir_con_traer(cmd, salida, true, descargas).map_err(|_| ())?;
+        let max = if let Some(ruta) = salida { super::resumen_salida(ruta, &s); s.linea_max } else { 0 };
+        return Ok((c, cola, max, ok));
+    }
+    if let Some(ruta) = salida {
+        let (c, s, cola) = super::transmitir_a_fichero(cmd, ruta, true).map_err(|_| ())?;
+        super::resumen_salida(ruta, &s);
+        return Ok((c, cola, s.linea_max, true));
+    }
+    let (c, cola) = super::transmitir(cmd).map_err(|_| ())?;
+    Ok((c, cola, 0, true))
+}
+
 /// SG-131: un intento de `run --colab` en un worker; ante infra y con otro viable, reintenta ahi.
 #[allow(clippy::too_many_arguments)]
 fn correr_run_en_colab_int(
@@ -264,6 +282,7 @@ fn correr_run_en_colab_int(
     vivas: &Option<Vec<String>>,
     probados: Vec<String>,
     solo_subir: bool,
+    descargas: &[super::Descarga],
 ) -> i32 {
     if !transporte::host_permitido(&ctx.ajustes.host, &ctx.ajustes.host) {
         eprintln!("sentinela run --colab: host '{}' no permitido", ctx.ajustes.host);
@@ -306,7 +325,8 @@ fn correr_run_en_colab_int(
         // SG-204: sin hueco Colab, `run --colab` cae a cajas (freestyle/instabox) antes de esperar.
         if elegido.is_none() && !cajas_probadas {
             cajas_probadas = true;
-            if cae_a_cajas(gpu, solo_subir) {
+            // SG-221: con `--traer` no se cae a cajas: la bajada corre en la misma celda que el comando.
+            if descargas.is_empty() && cae_a_cajas(gpu, solo_subir) {
                 if let Some(rc) = correr_run_en_cajas(ctx, id, raiz, comando, salida) { return rc; }
             }
         }
@@ -327,17 +347,16 @@ fn correr_run_en_colab_int(
     let timeout_s = colab_w.timeout_s.unwrap_or(ctx.taller.overflow.timeout_s);
     let seguro = super::estado::sanitiza_segmento(id);
     let linea = if solo_subir { linea_solo_subir() } else { super::preparacion::reescribir_rutas_target(&crate::cita::unir(comando), &seguro) };
-    let remoto = script_colab_shell(id, &dir_local, colab_w.jobs, "", "", &linea);
+    let remoto = script_colab_shell_con(id, &dir_local, colab_w.jobs, "", "", &linea, &bloque_traer(descargas));
     let dest = DestinoColab { dir_remoto: &ctx.ajustes.dir_remoto, id, dir_local: &dir_local, hermanas: &hermanas, exclusiones: &excl, servir_ref: servir_ref_en_run(&excl), dist: None };
     let script = script_dev66_con(&dest, &colab_w, &remoto, timeout_s, stall_efectivo(None, ctx.taller.overflow.stall_s));
     let mut cmd = ssh_taller(&ctx.ajustes.host);
     cmd.arg(format!("bash -lc {}", cita(&script)));
     let inicio = Instant::now();
     eprintln!("[sentinela -> {} (colab) | run --colab | 0 bytes SSD]", colab_w.id);
-    let mut linea_max_salida = 0usize;
-    let (codigo, cola) = match salida {
-        Some(ruta) => match super::transmitir_a_fichero(cmd, ruta, true) { Ok((c, s, cola)) => { linea_max_salida = s.linea_max; super::resumen_salida(ruta, &s); (c, cola) } Err(_) => return 2 },
-        None => match super::transmitir(cmd) { Ok(v) => v, Err(_) => return 2 },
+    let (codigo, cola, linea_max_salida, traer_ok) = match transmitir_run(cmd, salida, descargas) {
+        Ok(v) => v,
+        Err(()) => return 2,
     };
     super::creditos::guardar_colab_si_presente(&cola);
     let dur = inicio.elapsed().as_secs();
@@ -347,6 +366,8 @@ fn correr_run_en_colab_int(
     let cache_s = extraer_marcador_u64(&cola, "__SENTINELA_COLAB_CACHE_S__=").unwrap_or(0);
     registrar_glibc_vm(&colab_w.id, id, &cola);
     let clase = clasificar_salida_colab(codigo, &cola);
+    // SG-221: un comando verde con una descarga fallida no puede devolver 0.
+    let clase = if !traer_ok && matches!(clase, Clase::Codigo(0)) { Clase::Codigo(1) } else { clase };
     if solo_subir && matches!(clase, Clase::Codigo(0)) {
         eprintln!("sentinela run --colab: {id} subido a /content/ws/{} en {} (sin ejecutar comando)", dir_local.replace('\'', ""), colab_w.id);
     }
@@ -372,7 +393,7 @@ fn correr_run_en_colab_int(
             probados.push(colab_w.id.clone());
             // SG-149: soltar el slot antes de reintentar; si no, el reintento retenia los dos.
             drop(_slot);
-            return correr_run_en_colab_int(ctx, id, raiz, comando, salida, gpu, vivas, probados, solo_subir);
+            return correr_run_en_colab_int(ctx, id, raiz, comando, salida, gpu, vivas, probados, solo_subir, descargas);
         }
     }
     registrar_motor_run(&colab_w, id, &cmd_ref.join(" "), clase, &causa, dur)
@@ -462,10 +483,32 @@ pub(crate) fn script_colab_remoto_con(id: &str, dir_local: &str, jobs: u64, plan
     script_colab_shell(id, dir_local, jobs, &format!("{xwin_setup}{clippy_setup}{targets_setup}"), &entorno, &format!("{prefijo}cargo {args}"))
 }
 
+/// SG-221: bloque de la celda que baja los archivos de `--traer` en trozos base64 de 1 MiB.
+///
+/// Corre tras el comando y solo si terminó en 0 (un build fallido no debe bajar artefactos viejos);
+/// cada trozo va como una línea suelta que `transmitir_con_traer` decodifica al vuelo al destino local.
+fn bloque_traer(descargas: &[super::Descarga]) -> String {
+    if descargas.is_empty() { return String::new(); }
+    let mut s = String::from("if [ \"$RC\" = 0 ]; then ");
+    for (i, d) in descargas.iter().enumerate() {
+        let remoto = cita(&d.remoto);
+        s.push_str(&format!(
+            "F={remoto}; if [ -f \"$F\" ]; then S=$(stat -c %s \"$F\"); H=$(sha256sum \"$F\" | cut -d' ' -f1); echo \"__SENTINELA_COLAB_TRAER__=INI {i} $S $H\"; base64 -w 1048576 \"$F\"; echo \"__SENTINELA_COLAB_TRAER__=FIN {i}\"; else echo \"__SENTINELA_COLAB_TRAER__=ERR {i} no existe en la VM\"; fi; "
+        ));
+    }
+    s.push_str("fi; ");
+    s
+}
+
 fn script_colab_shell(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sqlx: &str, cmd_linea: &str) -> String {
+    script_colab_shell_con(id, dir_local, jobs, xwin_setup, sqlx, cmd_linea, "")
+}
+
+/// SG-221: como `script_colab_shell` con el bloque `traer` (`--traer`) al final de la celda.
+fn script_colab_shell_con(id: &str, dir_local: &str, jobs: u64, xwin_setup: &str, sqlx: &str, cmd_linea: &str, traer: &str) -> String {
     let seguro = super::estado::sanitiza_segmento(id);
     let dir = dir_local.replace('\'', "");
-    format!("!bash -lc {}", cita(&format!("{}{}", celda_preambulo(&seguro, jobs, xwin_setup, sqlx), celda_cierre(&dir, cmd_linea))))
+    format!("!bash -lc {}", cita(&format!("{}{}", celda_preambulo(&seguro, jobs, xwin_setup, sqlx), celda_cierre(&dir, cmd_linea, traer))))
 }
 
 fn celda_preambulo(seguro: &str, jobs: u64, xwin_setup: &str, sqlx: &str) -> String {
@@ -494,12 +537,12 @@ fn celda_bootstrap() -> String {
              fi;".to_owned()
 }
 
-fn celda_cierre(dir: &str, cmd_linea: &str) -> String {
+fn celda_cierre(dir: &str, cmd_linea: &str, traer: &str) -> String {
     format!(
              "echo \"[colab-prep] src\" >&2; SHA_R=$(sha256sum /content/src.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$SHA_R\" ] && [ -f \"/content/.sentinela-src-$SHA_R.ok\" ] && [ -d \"/content/ws/{dir}\" ]; then echo \"__SENTINELA_COLAB_SRC_CACHE__=1\" >&2; else rm -rf /content/ws/{dir}; tar -xzf /content/src.tar.gz -C /content/ws && touch \"/content/.sentinela-src-$SHA_R.ok\"; fi; \
              echo \"[colab-prep] ref\" >&2; if [ -f /content/ref.tar.gz ]; then RSHA_R=$(sha256sum /content/ref.tar.gz 2>/dev/null | cut -d' ' -f1); if [ -n \"$RSHA_R\" ] && {{ [ ! -f \"/content/.sentinela-ref-$RSHA_R.ok\" ] || [ ! -d \"/content/ws/{dir}/ref\" ]; }}; then rm -rf /content/ws/{dir}/ref; tar -xzf /content/ref.tar.gz -C /content/ws && touch \"/content/.sentinela-ref-$RSHA_R.ok\" && echo \"__SENTINELA_COLAB_REF_EXTRACT__=1\" >&2; fi; fi; \
              echo \"__SENTINELA_COLAB_GLIBC__=$(ldd --version 2>/dev/null | head -1)\" >&2; \
-             echo \"[colab-prep] cmd\" >&2; cd /content/ws/{dir} && {{ : > /tmp/sentinela-out; rm -f /tmp/sentinela-rc; {{ {cmd_linea} 2>&1 | tee /tmp/sentinela-out; }} & CMD_PID=$!; ( S=; trap 'kill $S 2>/dev/null; exit 0' TERM; while kill -0 $CMD_PID 2>/dev/null; do sleep 30 & S=$!; wait $S; echo \"[colab] vivo: el comando sigue ($SECONDSs)\" >&2; done ) & LATIDO=$!; wait $CMD_PID; RC=$?; kill $LATIDO 2>/dev/null; wait $LATIDO 2>/dev/null; echo \"$RC\" > /tmp/sentinela-rc; echo \"__SENTINELA_COLAB_RC__=$RC\" >&2; }}"
+             echo \"[colab-prep] cmd\" >&2; cd /content/ws/{dir} && {{ : > /tmp/sentinela-out; rm -f /tmp/sentinela-rc; {{ {cmd_linea} 2>&1 | tee /tmp/sentinela-out; }} & CMD_PID=$!; ( S=; trap 'kill $S 2>/dev/null; exit 0' TERM; while kill -0 $CMD_PID 2>/dev/null; do sleep 30 & S=$!; wait $S; echo \"[colab] vivo: el comando sigue ($SECONDSs)\" >&2; done ) & LATIDO=$!; wait $CMD_PID; RC=$?; kill $LATIDO 2>/dev/null; wait $LATIDO 2>/dev/null; echo \"$RC\" > /tmp/sentinela-rc; echo \"__SENTINELA_COLAB_RC__=$RC\" >&2; {traer}}}"
     )
 }
 

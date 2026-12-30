@@ -394,7 +394,8 @@ fn ruta_tar_temporal(ctx: &Contexto, nombre: &str) -> PathBuf {
 
 pub(super) mod salida;
 pub(super) use salida::transmitir;
-pub use salida::{resumen_salida, transmitir_a_fichero, StatsSalida};
+pub(super) use salida::transmitir_con_traer;
+pub use salida::{descargas_de, resumen_salida, transmitir_a_fichero, Descarga, StatsSalida};
 
 #[cfg(test)]
 mod pruebas {

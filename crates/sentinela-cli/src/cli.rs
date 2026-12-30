@@ -556,12 +556,12 @@ pub enum Comando {
         /// Sube el proyecto (y sus hermanas) a la sesión Colab sin ejecutar ningún comando (SG-202 P2).
         #[arg(long = "solo-subir")]
         solo_subir: bool,
+        /// Baja archivos de la VM Colab al terminar el comando (`remoto:local`, repetible; solo con `--colab`, SG-221).
+        #[arg(long = "traer", value_name = "REMOTO:LOCAL")] traer: Vec<String>,
         /// Proyecto del taller; por defecto, el del directorio actual.
-        #[arg(long)]
-        proyecto: Option<String>,
+        #[arg(long)] proyecto: Option<String>,
         /// Área de trabajo; por defecto se busca hacia arriba.
-        #[arg(long)]
-        area: Option<String>,
+        #[arg(long)] area: Option<String>,
     },
         /// Enciende, apaga o consulta el guard global de comandos pesados (§3.13); la cuota de pesados locales se ajusta en `[guardia]` y el guard de disco (`R:` con sesión/espacio/RAM) es duro y no lo salta `SENTINELA_PASAR=1`.
     Guardia {

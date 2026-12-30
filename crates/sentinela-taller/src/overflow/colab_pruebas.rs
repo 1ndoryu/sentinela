@@ -461,3 +461,31 @@ __SENTINELA_COLAB_RC__=124
         assert!(!sin.contains("cargo-xwin") && !sin.contains("XWIN_CACHE_DIR"), "sin xwin no se toca nada: {sin}");
     }
 
+    /// SG-221: el bloque `--traer` baja los archivos tras el comando solo si terminó en 0, en trozos de 1 MiB.
+    #[test]
+    fn sg221_bloque_traer_emite_marcadores_y_trocea() {
+        let descargas = vec![crate::overflow::Descarga {
+            remoto: "/content/target/separador-vst/x86_64-pc-windows-msvc/release/separador_vst.dll".into(),
+            local: PathBuf::from("C:/tmp/separador-vst/win/separador_vst.dll"),
+        }];
+        let bloque = super::bloque_traer(&descargas);
+        assert!(bloque.starts_with("if [ \"$RC\" = 0 ]; then "), "{bloque}");
+        assert!(bloque.contains("__SENTINELA_COLAB_TRAER__=INI 0 $S $H"), "{bloque}");
+        assert!(bloque.contains("base64 -w 1048576"), "{bloque}");
+        assert!(bloque.contains("__SENTINELA_COLAB_TRAER__=FIN 0"), "{bloque}");
+        assert!(bloque.contains("__SENTINELA_COLAB_TRAER__=ERR 0 no existe en la VM"), "{bloque}");
+        assert!(super::bloque_traer(&[]).is_empty());
+        let celda = super::script_colab_shell_con("x", "x", 8, "", "", "true", &bloque);
+        assert!(celda.contains("__SENTINELA_COLAB_TRAER__=INI 0"), "la celda lleva el bloque traer: {celda}");
+        let sin = super::script_colab_shell("x", "x", 8, "", "", "true");
+        assert!(!sin.contains("__SENTINELA_COLAB_TRAER__"), "sin --traer no hay bloque");
+        let script = format!("{}{}", super::celda_preambulo("x", 8, "", ""), super::celda_cierre("x", "true", &bloque));
+        let ruta = std::env::temp_dir().join(format!("sentinela-sg221-celda-{}.sh", std::process::id()));
+        if std::fs::write(&ruta, &script).is_ok() {
+            if let Ok(salida) = std::process::Command::new("bash").args(["-n"]).arg(&ruta).output() {
+                assert!(salida.status.success(), "bash -n: {}", String::from_utf8_lossy(&salida.stderr));
+            }
+            let _ = std::fs::remove_file(&ruta);
+        }
+    }
+
