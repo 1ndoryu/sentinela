@@ -25,7 +25,7 @@ argument-hint: "sentinela <subcomando>"
 
 ## Gate de calidad
 
-- `sentinela check [rutas] [--all] [--todos] [--solo-nuevo] [--json] [--alcance <manifiesto>] [--en-taller]`: analiza el árbol y devuelve `0` si está limpio o `1` si hay hallazgos; `--all` exige cero en todo el repo; `--solo-nuevo` solo bloquea lo añadido o modificado; `--todos` barre todos los proyectos activos.
+- `sentinela check [rutas] [--all] [--todos] [--solo-nuevo] [--json] [--sarif] [--alcance <manifiesto>] [--en-taller]`: analiza el árbol y devuelve `0` si está limpio o `1` si hay hallazgos; `--all` exige cero en todo el repo; `--solo-nuevo` solo bloquea lo añadido o modificado; `--todos` barre todos los proyectos activos.
 - `sentinela reglas` / `sentinela explicar <regla>`: lista las reglas con su familia y explica una con ejemplos y cómo se arregla.
 - `sentinela reglas --para-agentes`: hoja compacta (≤3k tokens) con todas las reglas para meter en el contexto de un agente.
 - `sentinela problemas [--proyecto <id>] [--area <carpeta>] [--todos] [--json]`: problemas de protocolo (roadmap, git, excepciones, target, deuda, ramas/worktrees); separa lo bloqueante de lo informativo. Con `--area` y sin `--proyecto` audita el área (topes de `AGENTS*.md` y de cada skill instalada, desincronía con D9 y avisos); con `--proyecto` suma lo del proyecto.

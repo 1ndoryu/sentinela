@@ -167,7 +167,7 @@ tools on the laptop. The human escape hatch is `SENTINELA_PASAR=1` and is logged
   tracks it registers a motivated exception, and `sentinela close` blocks if the diff touches it.
 - **`check` modes:** `--all` (zero findings in the whole tree), `--todos` (global sweep in one
   remote session), `--solo-nuevo` (only findings on added or modified lines), `--alcance
-  <manifest>`, `--json`, `--en-taller`.
+  <manifest>`, `--json`, `--sarif` (SARIF 2.1.0 for CI), `--en-taller`.
 
 ## Comparison with other tools
 

@@ -28,6 +28,8 @@ pub struct Opciones {
     pub tocados_stdin: bool,
     pub raiz: PathBuf,
     pub json: bool,
+    /// SG-219: mismo resultado que `--json` en SARIF 2.1.0 (CI y GitHub code scanning).
+    pub sarif: bool,
     pub rutas: Vec<String>,
     /// Manifiesto de alcance del portátil: aporta huella, proyecto y rutas.
     pub alcance: Option<PathBuf>,
@@ -46,8 +48,8 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
     }
     // El barrido global no se combina con una sola raíz ni con rutas sueltas.
     if opciones.todos {
-        if !opciones.rutas.is_empty() || opciones.tocados_stdin || opciones.alcance.is_some() {
-            eprintln!("sentinela: --todos no se combina con rutas, --touched-stdin ni --alcance");
+        if !opciones.rutas.is_empty() || opciones.tocados_stdin || opciones.alcance.is_some() || opciones.sarif {
+            eprintln!("sentinela: --todos no se combina con rutas, --touched-stdin, --alcance ni --sarif");
             return 2;
         }
         #[cfg(feature = "taller")]
@@ -125,17 +127,19 @@ fn analisis_local(opciones: &Opciones) -> i32 {
     for aviso in &resultado.avisos {
         eprintln!("sentinela: {aviso}");
     }
-    println!("{}", resultado.escaneados);
+    if opciones.sarif { eprintln!("sentinela: {}", resultado.escaneados); } else { println!("{}", resultado.escaneados); }
     if resultado.callados > 0 {
         eprintln!("sentinela: {} hallazgos callados por sentinela.toml", resultado.callados);
     }
 
-    if opciones.json {
+    if opciones.sarif {
+        imprimir_sarif(&resultado);
+    } else if opciones.json {
         imprimir_json(&resultado);
     } else {
         imprimir_compacto(&resultado);
     }
-    avisar_estado_repo(&opciones.raiz, opciones.json);
+    avisar_estado_repo(&opciones.raiz, opciones.json || opciones.sarif);
     if resultado.hallazgos.is_empty() { 0 } else { 1 }
 }
 
@@ -259,7 +263,7 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     // V106: con el arbol entero (--all, manifiesto sin rutas) tampoco: el sello es del cambio.
     let completa = manifiesto.rutas.is_empty();
     if se_responde_sin_analizar(&plan, opciones.solo_nuevo, completa) {
-        println!("{}", plan.resumen_analisis());
+        if opciones.sarif { imprimir_sarif(&Resultado::default()); } else { println!("{}", plan.resumen_analisis()); }
         return 0;
     }
 
@@ -298,8 +302,8 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         return 2;
     }
     if heredados > 0 { eprintln!("sentinela: --solo-nuevo: {heredados} hallazgos heredados fuera del diff no bloquean"); }
-    println!("{}", resultado.escaneados);
-    if opciones.json { imprimir_json(&resultado); } else { imprimir_compacto(&resultado); }
+    if opciones.sarif { eprintln!("sentinela: {}", resultado.escaneados); } else { println!("{}", resultado.escaneados); }
+    if opciones.sarif { imprimir_sarif(&resultado); } else if opciones.json { imprimir_json(&resultado); } else { imprimir_compacto(&resultado); }
 
     // Solo un verde se firma: cachear un rojo lo convertiría en un rojo fantasma.
     // Y solo una pasada completa firma el sello: --solo-nuevo no cubre la huella entera (SG-129).
@@ -335,7 +339,7 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     // --all o un manifiesto sin rutas es el arbol entero: el sello del cambio no lo contesta.
     let completa = opciones.todo || manifiesto.rutas.is_empty();
     if se_responde_sin_analizar(&plan, opciones.solo_nuevo, completa) {
-        println!("{}", plan.resumen_analisis());
+        if opciones.sarif { imprimir_sarif(&Resultado::default()); } else { println!("{}", plan.resumen_analisis()); }
         return 0;
     }
     #[cfg(feature = "taller")]
@@ -352,9 +356,10 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         let destino = crate::remoto::ruta_remota(&manifiesto.proyecto);
         // La réplica se cita: `PROYECTO TASKS` tiene espacio y `--raiz` es un solo argumento.
         let sub = format!(
-            "check --en-taller --alcance {destino} --raiz {}{json}{solo}",
+            "check --en-taller --alcance {destino} --raiz {}{json}{sarif}{solo}",
             sentinela_base::cita::cita(&replicas),
             json = if opciones.json { " --json" } else { "" },
+            sarif = if opciones.sarif { " --sarif" } else { "" },
             solo = if opciones.solo_nuevo { " --solo-nuevo" } else { "" },
         );
         let orden = crate::remoto::orden_con_manifiesto(&destino, &sub);
@@ -372,7 +377,7 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
                 manifiesto.nivel, &[Etapa::Analisis], version,
             );
         }
-        avisar_estado_repo(&opciones.raiz, opciones.json);
+        avisar_estado_repo(&opciones.raiz, opciones.json || opciones.sarif);
         codigo
     }
     #[cfg(not(feature = "taller"))]
@@ -394,7 +399,9 @@ fn se_responde_sin_analizar(plan: &sentinela_alcance::plan::Plan, solo_nuevo: bo
 /// en este cambio, pero tampoco se firma el sello. La huella es la del arbol de codigo entero y
 /// esa pasada no lo miro; firmarla daria un verde que nadie comprobo (lo destapo V106).
 fn responder_sin_fuentes(opciones: &Opciones) -> i32 {
-    if opciones.json {
+    if opciones.sarif {
+        imprimir_sarif(&Resultado::default());
+    } else if opciones.json {
         println!(
             "{}",
             serde_json::json!({"escaneados": "0", "archivos": 0, "bytes": 0, "hallazgos": [], "avisos": []})
@@ -458,6 +465,15 @@ fn imprimir_json(resultado: &Resultado) {
         avisos: &resultado.avisos,
     };
     match serde_json::to_string_pretty(&salida) {
+        Ok(texto) => println!("{texto}"),
+        Err(e) => eprintln!("sentinela: no se pudo serializar: {e}"),
+    }
+}
+
+/// SG-219: el mismo resultado que `--json`, en SARIF 2.1.0 (stdout limpio: solo el documento).
+fn imprimir_sarif(resultado: &Resultado) {
+    let documento = sentinela_core::sarif::documento(&resultado.hallazgos, env!("CARGO_PKG_VERSION"));
+    match serde_json::to_string_pretty(&documento) {
         Ok(texto) => println!("{texto}"),
         Err(e) => eprintln!("sentinela: no se pudo serializar: {e}"),
     }

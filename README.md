@@ -218,7 +218,7 @@ El wrapper `~/bin/git` es necesario cuando el harness define su propio `git()` d
 - **Sello y cierre:** `sentinela check` y `sentinela test` emiten un sello por huella del cambio; `sentinela close <id> --tarea <ID>` exige árbol limpio, tarea fuera del roadmap y sello vigente de la misma huella; el hook `pre-push` bloquea el push sin sello verde.
 - **Topes de `.md`:** `md-largo` mide caracteres, no líneas: roadmap ≤ 14.000 y planes/documentación ≤ 18.000. Un documento histórico que los supere necesita una excepción motivada en `sentinela.toml`.
 - **`Agente/` fuera de lo público:** `carpeta-agente` avisa si `Agente/` está rastreado en Git (la documentación local del protocolo no se publica). Ignorado localmente no marca; un repo privado que lo rastree registra una excepción motivada en `sentinela.toml`, y `sentinela close` bloquea si el diff toca `Agente/`.
-- **Modos de `check`:** `--all` (cero hallazgos en todo el árbol), `--todos` (barrido global en una sola sesión remota), `--solo-nuevo` (solo bloquean hallazgos en líneas añadidas o modificadas), `--alcance <manifiesto>`, `--json`, `--en-taller`.
+- **Modos de `check`:** `--all` (cero hallazgos en todo el árbol), `--todos` (barrido global en una sola sesión remota), `--solo-nuevo` (solo bloquean hallazgos en líneas añadidas o modificadas), `--alcance <manifiesto>`, `--json`, `--sarif` (SARIF 2.1.0 para CI), `--en-taller`.
 
 ## Comparativa con otras herramientas
 
@@ -238,7 +238,7 @@ Lo que no se gana: `C1` frente a `ast-grep` y `ruff` (~1,6× más lento en la me
 
 | Comando | Para qué |
 |---|---|
-| `sentinela check [rutas] [--all] [--todos] [--solo-nuevo] [--json]` | Analiza el árbol y falla si hay hallazgos; `--all` exige cero en todo |
+| `sentinela check [rutas] [--all] [--todos] [--solo-nuevo] [--json] [--sarif]` | Analiza el árbol y falla si hay hallazgos; `--all` exige cero en todo; `--sarif` sale en SARIF 2.1.0 para CI |
 | `sentinela test [filtro] [--completa --motivo <m>] [--en-head]` | Compila y prueba en el taller solo lo que el alcance exige, sin repetir lo ya verde |
 | `sentinela close <id> --tarea <ID>` | Cierra la tarea: árbol limpio, tarea fuera del roadmap y sello vigente |
 | `sentinela alcance` | Calcula el alcance del cambio y deja el manifiesto (solo portátil) |

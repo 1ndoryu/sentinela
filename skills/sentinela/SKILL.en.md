@@ -44,8 +44,8 @@ optional `taller` layer, on by default).
 
 ## Quality gate
 
-- `sentinela check [paths] [--all] [--todos] [--solo-nuevo] [--json] [--alcance <manifest>]
-  [--en-taller]`: analyzes the tree and returns `0` if clean or `1` if there are findings; `--all`
+- `sentinela check [paths] [--all] [--todos] [--solo-nuevo] [--json] [--sarif] [--alcance
+  <manifest>] [--en-taller]`: analyzes the tree and returns `0` if clean or `1` if there are findings; `--all`
   demands zero in the whole repo; `--solo-nuevo` only blocks added or modified lines; `--todos`
   sweeps every active project.
 - `sentinela reglas` / `sentinela explicar <rule>`: lists the rules with their family and explains

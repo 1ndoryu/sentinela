@@ -56,8 +56,8 @@ fn main() {
 /// `main` de cien líneas esconde el despacho entre la lógica de cada rama.
 fn comando(cli: Cli) -> i32 {
     match cli.comando {
-        Comando::Check { all, todos, tocados_stdin, raiz: r, json, solo_nuevo, rutas, alcance, en_taller } => check::ejecutar(
-            &check::Opciones { todo: all, todos, tocados_stdin, raiz: ruta(r), json, rutas,
+        Comando::Check { all, todos, tocados_stdin, raiz: r, json, sarif, solo_nuevo, rutas, alcance, en_taller } => check::ejecutar(
+            &check::Opciones { todo: all, todos, tocados_stdin, raiz: ruta(r), json, sarif, rutas,
                 alcance: alcance.map(PathBuf::from), en_taller, solo_nuevo }),
         Comando::Alcance { raiz: r, proyecto, completo, completa, motivo, nivel, salida } => {
             let r = ruta(r);

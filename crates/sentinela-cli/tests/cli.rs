@@ -239,3 +239,72 @@ fn sg210f_respaldo_docs_cli_dry_run_sin_push_y_push() -> Result<(), Box<dyn Erro
     let _ = std::fs::remove_dir_all(&raiz);
     Ok(())
 }
+
+/// SG-219: `--sarif` serializa los mismos hallazgos que `--json` (8 en el corpus, 0 en limpio).
+#[test]
+fn sg219_sarif_coincide_con_json() -> Result<(), Box<dyn Error>> {
+    let corpus = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/bench/fixtures/corpus");
+    let dir = std::env::temp_dir().join(format!("sentinela-sarif-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    for entrada in std::fs::read_dir(&corpus)? {
+        let entrada = entrada?;
+        if entrada.path().is_file() { std::fs::copy(entrada.path(), dir.join(entrada.file_name()))?; }
+    }
+    let sin_config = dir.join("no-existe.toml");
+    let correr = |args: &[&str]| -> Result<std::process::Output, Box<dyn Error>> {
+        let mut c = bin()?;
+        c.args(args).env("SENTINELA_CONFIG", &sin_config).env("SENTINELA_AREA", &dir);
+        Ok(c.output()?)
+    };
+    let raiz = dir.to_string_lossy().into_owned();
+    let json = correr(&["check", "--all", "--en-taller", "--raiz", &raiz, "--json"])?;
+    assert_eq!(json.status.code(), Some(1), "corpus con hallazgos: {}", String::from_utf8_lossy(&json.stderr));
+    let texto = String::from_utf8_lossy(&json.stdout).into_owned();
+    let datos: serde_json::Value = serde_json::from_str(&texto[texto.find('{').ok_or("json sin objeto")?..])?;
+    let hallazgos = datos["hallazgos"].as_array().ok_or("json sin hallazgos")?;
+    assert_eq!(hallazgos.len(), 8, "el corpus da 8 hallazgos en --json");
+    let sarif = correr(&["check", "--all", "--en-taller", "--raiz", &raiz, "--sarif"])?;
+    assert_eq!(sarif.status.code(), Some(1), "--sarif conserva la salida: {}", String::from_utf8_lossy(&sarif.stderr));
+    let salida_sarif = String::from_utf8_lossy(&sarif.stdout).into_owned();
+    assert!(salida_sarif.starts_with('{'), "stdout de --sarif debe ser solo el documento: {:?}", &salida_sarif[..salida_sarif.len().min(300)]);
+    let doc: serde_json::Value = serde_json::from_str(&salida_sarif)?;
+    assert_eq!(doc["version"], "2.1.0");
+    let run = &doc["runs"][0];
+    assert_eq!(run["tool"]["driver"]["name"], "sentinela");
+    let resultados = run["results"].as_array().ok_or("sarif sin results")?;
+    assert_eq!(resultados.len(), hallazgos.len(), "un resultado SARIF por hallazgo");
+    for (h, r) in hallazgos.iter().zip(resultados) {
+        assert_eq!(r["ruleId"], h["regla"]);
+        assert_eq!(r["level"], "error");
+        assert_eq!(r["message"]["text"], h["mensaje"]);
+        let fisica = &r["locations"][0]["physicalLocation"];
+        assert_eq!(fisica["artifactLocation"]["uri"], h["ruta"]);
+        assert_eq!(fisica["region"]["startLine"], h["linea"]);
+    }
+    let reglas = run["tool"]["driver"]["rules"].as_array().ok_or("sarif sin rules")?;
+    let mut ids: Vec<&str> = Vec::new();
+    for r in reglas {
+        let id = r["id"].as_str().ok_or("regla sin id")?;
+        assert_eq!(r["name"].as_str(), Some(id));
+        assert!(!ids.contains(&id), "regla duplicada en rules: {id}");
+        ids.push(id);
+    }
+    for h in hallazgos {
+        let regla = h["regla"].as_str().ok_or("hallazgo sin regla")?;
+        assert!(ids.contains(&regla), "falta la regla {regla} en tool.driver.rules");
+    }
+    let limpio = dir.join("limpio");
+    std::fs::create_dir_all(limpio.join("src"))?;
+    std::fs::write(limpio.join("src/main.rs"), "fn main() {}\n")?;
+    let raiz_limpia = limpio.to_string_lossy().into_owned();
+    let sarif_limpio = correr(&["check", "--all", "--en-taller", "--raiz", &raiz_limpia, "--sarif"])?;
+    assert_eq!(sarif_limpio.status.code(), Some(0), "árbol limpio: {}", String::from_utf8_lossy(&sarif_limpio.stderr));
+    let salida_limpia = String::from_utf8_lossy(&sarif_limpio.stdout).into_owned();
+    assert!(salida_limpia.starts_with('{'), "stdout limpio de --sarif: {:?}", &salida_limpia[..salida_limpia.len().min(300)]);
+    let doc_limpio: serde_json::Value = serde_json::from_str(&salida_limpia)?;
+    assert_eq!(doc_limpio["runs"][0]["results"].as_array().map(Vec::len), Some(0));
+    assert_eq!(doc_limpio["runs"][0]["tool"]["driver"]["rules"].as_array().map(Vec::len), Some(0));
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

@@ -21,7 +21,7 @@ pub fn linea(codigo: i32) -> &'static str {
 /// Comandos que no llevan la línea: los que transmiten salida en vivo, los que emiten JSON puro y
 /// los que corre Git en cada `push` con un presupuesto de milisegundos.
 fn excluido(args: &[String]) -> bool {
-    if args.iter().any(|a| a == "--json") { return true; }
+    if args.iter().any(|a| a == "--json" || a == "--sarif") { return true; }
     matches!(
         args.first().map(String::as_str),
         // `guardia` lee el JSON de `PreToolUse` por stdin: el envoltorio lo tapaba con /dev/null.
@@ -132,6 +132,7 @@ mod pruebas {
     #[test]
     fn json_y_passthrough_quedan_fuera() {
         assert!(excluido(&["check".into(), "--all".into(), "--json".into()]));
+        assert!(excluido(&["check".into(), "--all".into(), "--sarif".into()]), "SG-219: SARIF es JSON puro");
         assert!(excluido(&["run".into(), "--".into(), "npm".into()]));
         assert!(excluido(&["--version".into()]));
         assert!(!excluido(&["check".into(), "--all".into()]));

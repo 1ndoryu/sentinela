@@ -85,6 +85,16 @@ El hook local escribe `.git/hooks/pre-push` y lo deja ejecutable. Si el repo tie
 detecta, **no pisa los hooks globales** y pide usar `--global` o quitar `core.hooksPath` con
 `git config --unset core.hooksPath`.
 
+### SARIF para CI
+
+`sentinela check --sarif` imprime el mismo resultado que `--json` como SARIF 2.1.0: un `run` con
+`tool.driver.rules[]` (id, nombre, descripción y arreglo de cada regla presente) y `results[]` con
+regla, nivel `error`, ruta, línea y mensaje. El stdout queda solo con el documento (la línea de
+`escaneados` y los avisos van a stderr) para subirlo tal cual a GitHub code scanning
+(`github/codeql-action/upload-sarif`) o a cualquier consumidor de SARIF. No se combina con `--json`
+ni con `--todos`, conserva el código de salida (`0` limpio, `1` con hallazgos) y no cambia la
+salida por defecto.
+
 ## 7. Gate en el finish (`Stop`)
 
 El hook `pre-push` mide lo que sale del portátil; el gate del finish mide lo que el agente da por

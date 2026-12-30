@@ -45,6 +45,9 @@ pub enum Comando {
         /// Salida JSON completa para el tablero.
         #[arg(long)]
         json: bool,
+        /// Salida SARIF 2.1.0 para CI y GitHub code scanning (no se combina con --json).
+        #[arg(long, conflicts_with = "json")]
+        sarif: bool,
         /// Solo bloquean hallazgos en lineas anadidas/modificadas del diff (SG-129).
         #[arg(long = "solo-nuevo")]
         solo_nuevo: bool,
