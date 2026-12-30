@@ -1,8 +1,9 @@
 # Integración de `sentinela` con harnesses externos
 
 Guía del perfil público: no requiere `config.toml`, SSH ni servicios externos. Cubre los
-hooks `PreToolUse` de Claude Code, Codex, OpenCode y Antigravity, el hook `pre-push` de Git, el
-gate en el finish (`Stop`) y los hechos de runtime tras un edit fallido (`PostToolUse`).
+hooks `PreToolUse` de Claude Code, Codex, OpenCode y Antigravity, el plugin de hooks de Capy, el
+hook `pre-push` de Git, el gate en el finish (`Stop`) y los hechos de runtime tras un edit
+fallido (`PostToolUse`).
 
 ## 1. Contrato de la guardia
 
@@ -156,3 +157,27 @@ La respuesta va por `stderr` con exit `2` (Claude Code se lo muestra al agente) 
 Si tu harness no es uno de los cuatro, puedes integrar `sentinela-core` directamente:
 [consumo de `sentinela-core`](consumo-sentinela-core.md). Expone el análisis en
 memoria y la evaluación portátil de comandos sin depender del binario.
+## 11. Capy (plugin de hooks)
+
+Capy admite hooks `PreToolUse` (`beforeTool`) en plugins con `plugin.json` →
+`extensions["ai.capy"].hooks`. El repo trae uno mínimo en [`capy-plugin/`](../capy-plugin/):
+`beforeTool` con matcher `bash` que pasa el comando a `sentinela guardia hook-claude` (el mismo
+JSON que Claude Code: `tool_name`, `tool_input.command` y `cwd`) y bloquea con el motivo que
+devuelve por `stderr` cuando el binario sale `2` (modo `bloqueo`). Si `sentinela` no está en la
+máquina, `bash` sale `127` y el comando pasa: el hook nunca bloquea por su cuenta.
+
+Instalación (el plugin se guarda desde un hilo de Capy; el binario no lo instala):
+
+1. Desde un hilo de Capy con el repo a mano: `tools.plugin.save({ path: "<repo>/capy-plugin" })`
+   valida `plugin.json` y compila `hooks.js`; devuelve `review_path` (`/settings/mcp/add/<id>`).
+2. Abre esa página en Capy, revisa el hook y añádelo como **Only me** (ámbito de usuario). En un
+   dispositivo emparejado hay que aprobar esa versión del plugin en `Settings → Devices`; un
+   cambio en cualquier archivo del plugin pide aprobación nueva.
+3. Abre un hilo nuevo y prueba un comando vetado (p. ej. `git push --force` o `cargo build`): el
+   hook lo bloquea con el motivo de la guardia. `sentinela guardia off` lo deja pasar sin tocar
+   el plugin.
+
+El plugin no sustituye a `scripts/guardia-capy.sh`: ese bloque de `~/.bash_profile` cubre los
+shells de login; el plugin cubre el `bash` de Capy aunque el comando no pase por un shell de
+login. El escape humano sigue siendo `SENTINELA_PASAR=1` (lo lee `hook-claude`, también desde el
+plugin).

@@ -171,8 +171,121 @@ pub(super) fn bloqueo_lectura_pura_colab(comando: &[String], texto: &str, colab_
     Some(format!("sentinela run --colab: `{texto}` es lectura pura; usa `{sugerencia}`"))
 }
 
+/// SG-211: primer base con `rel` como archivo real (p. ej. `scripts/build-interfaz.mjs`).
+fn base_con_archivo(bases: &[std::path::PathBuf], rel: &str) -> Option<std::path::PathBuf> {
+    bases.iter().filter_map(|b| b.join(rel).canonicalize().ok()).find(|p| p.is_file())
+}
+
+/// SG-211: tokens de un segmento sin comillas (`FOO=1`, `env`, `timeout 5` los quita desenvolver).
+fn tokens_de(segmento: &str) -> Vec<String> {
+    segmento.split_whitespace().map(|t| t.trim_matches(|c| c == '"' || c == '\'').to_owned()).collect()
+}
+
+/// SG-211: ¿el segmento es un `tsc`/`vite`/`npm run build` manual? `tsc --noEmit` es typecheck.
+fn segmento_build_manual(segmento: &str) -> bool {
+    let tokens = tokens_de(segmento);
+    let resto = desenvolver_prefijos(&tokens);
+    let Some(primero) = resto.first() else { return false };
+    let nombre = binario_base(primero);
+    if nombre == "tsc" { return !resto.iter().any(|t| t == "--noEmit"); }
+    if nombre == "vite" { return true; }
+    if matches!(nombre.as_str(), "npx" | "pnpx" | "bunx") {
+        return resto[1..].iter().find(|t| !t.starts_with('-')).is_some_and(|t| {
+            let b = binario_base(t);
+            b == "vite" || (b == "tsc" && !resto.iter().any(|x| x == "--noEmit"))
+        });
+    }
+    if matches!(nombre.as_str(), "npm" | "pnpm" | "yarn" | "bun") {
+        if resto.windows(2).any(|w| w[0] == "run" && (w[1] == "build" || w[1].starts_with("build:"))) { return true; }
+        return resto[1..].iter().find(|t| !t.starts_with('-')).is_some_and(|t| matches!(t.as_str(), "build" | "build:web" | "build:interfaz"));
+    }
+    false
+}
+
+/// SG-211: ¿el texto del script lanza `tsc`/`vite`/`npm run build` a mano?
+fn texto_build_manual(texto: &str) -> bool {
+    lineas_utiles(texto).any(|linea| segmentos_shell(linea).iter().any(|s| segmento_build_manual(s)))
+}
+
+/// SG-211: texto de un script del comando resuelto contra las bases del proyecto.
+fn leer_script(ruta: &str, bases: &[std::path::PathBuf]) -> Option<String> {
+    let p = std::path::Path::new(ruta);
+    let candidato = if p.is_absolute() {
+        p.canonicalize().ok()
+    } else {
+        bases.iter().filter_map(|base| base.join(p).canonicalize().ok()).next()
+    }?;
+    std::fs::read_to_string(candidato).ok()
+}
+
+/// SG-211: `tsc`/`vite`/`npm run build` a mano con `scripts/build-interfaz.mjs` en el proyecto;
+/// salvo que el comando o el script usen `build-interfaz.mjs` o `build-windows.mjs`.
+fn bloqueo_build_manual_en_bases(bases: &[std::path::PathBuf], comando: &[String]) -> Option<String> {
+    let raiz = base_con_archivo(bases, "scripts/build-interfaz.mjs")?;
+    let directo = segmentos_shell(&comando.join(" ")).iter().any(|s| segmento_build_manual(s));
+    let en_script = scripts_del_comando(comando, 0).iter().any(|ruta| {
+        leer_script(ruta, bases).is_some_and(|texto| {
+            !texto_invoca(&texto, &["build-interfaz.mjs", "build-windows.mjs"]) && texto_build_manual(&texto)
+        })
+    });
+    (directo || en_script).then(|| format!(
+        "guardia: no lances `tsc`/`vite`/`npm run build` a mano con `scripts/build-interfaz.mjs` en el proyecto ({}); usa `node scripts/build-interfaz.mjs` (o `node scripts/build-windows.mjs` para Windows)",
+        raiz.display()
+    ))
+}
+
+/// SG-211: `cargo xwin` a mano con `scripts/build-windows.mjs` en el proyecto.
+fn bloqueo_xwin_manual_en_bases(bases: &[std::path::PathBuf], comando: &[String]) -> Option<String> {
+    let raiz = base_con_archivo(bases, "scripts/build-windows.mjs")?;
+    let xwin = segmentos_shell(&comando.join(" ")).iter().any(|segmento| {
+        let tokens = tokens_de(segmento);
+        let resto = desenvolver_prefijos(&tokens);
+        let nombre = resto.first().map(|t| binario_base(t)).unwrap_or_default();
+        (nombre == "cargo" && resto.get(1).map(String::as_str) == Some("xwin"))
+            || nombre == "cargo-xwin"
+            || (matches!(nombre.as_str(), "bash" | "sh")
+                && resto.windows(2).any(|w| binario_base(&w[0]) == "cargo" && w[1] == "xwin"))
+    });
+    xwin.then(|| format!(
+        "guardia: `cargo xwin` a mano con `scripts/build-windows.mjs` en el proyecto ({}); usa `node scripts/build-windows.mjs`",
+        raiz.display()
+    ))
+}
+
+/// SG-211: `_tmp_*.sh` con `cargo build`/`cargo test` en `--colab`: usa `sentinela cargo`.
+fn bloqueo_tmp_cargo_en_bases(bases: &[std::path::PathBuf], comando: &[String]) -> Option<String> {
+    for ruta in scripts_del_comando(comando, 0) {
+        let nombre = binario_base(&ruta);
+        if !(nombre.starts_with("_tmp_") && nombre.ends_with(".sh")) { continue; }
+        let Some(texto) = leer_script(&ruta, bases) else { continue };
+        if texto_invoca(&texto, &["cargo build", "cargo test"]) {
+            return Some(format!("sentinela run --colab: no uses `{nombre}` con `cargo build`/`cargo test`; usa `sentinela cargo …` (pool) o `sentinela cargo --en-head …`"));
+        }
+    }
+    None
+}
+
+/// SG-211: bloqueos de builds manuales (interfaz y Windows) en `sentinela run`.
+pub(super) fn bloqueo_builds_manual(comando: &[String], proyecto: &Option<String>, area: &Option<String>) -> Option<String> {
+    let bases = bases_script(proyecto, area);
+    bloqueo_build_manual_en_bases(&bases, comando).or_else(|| bloqueo_xwin_manual_en_bases(&bases, comando))
+}
+
+/// SG-211: `sentinela cargo xwin …` se redirige a `scripts/build-windows.mjs` si existe.
+pub(super) fn bloqueo_xwin_cargo(args: &[String], proyecto: &Option<String>, area: &Option<String>) -> Option<String> {
+    let (_, _, resto) = sentinela_taller::paquete::cargo::partir_completa(args);
+    let (_, _, proyecto_flag, cargo_args, _, _) = sentinela_taller::paquete::cargo::partir_flags(&resto).ok()?;
+    let mut comando = vec!["cargo".to_owned()];
+    comando.extend(cargo_args);
+    let id = proyecto.clone().or(proyecto_flag);
+    bloqueo_xwin_manual_en_bases(&bases_script(&id, area), &comando)
+}
+
 /// SG-202 P2: bloqueos de comando en `--colab` (salida base64, node envuelto, lectura pura).
 pub(super) fn bloqueos_colab(comando: &[String], sin_out: bool, proyecto: &Option<String>, area: &Option<String>, colab_gpu: bool) -> Option<String> {
+    // SG-211: builds manuales de interfaz/Windows y `_tmp_*.sh` con cargo no corren en la sesion Colab.
+    if let Some(msg) = bloqueo_builds_manual(comando, proyecto, area) { return Some(msg); }
+    if let Some(msg) = bloqueo_tmp_cargo_en_bases(&bases_script(proyecto, area), comando) { return Some(msg); }
     // SG-116: en --colab un script local que vuelca base64/binario a stdout se bloquea (salvo --out).
     if sin_out {
         if let Some(msg) = bloqueo_salida_script(comando, proyecto, area) {
@@ -342,6 +455,73 @@ mod pruebas {
         let aviso = aviso_script_cargo_colab(&cmd, &proyecto, &area);
         assert!(aviso.as_deref().is_some_and(|m| m.contains("release-rapido")), "{aviso:?}");
         assert!(aviso_script_cargo_colab(&vecs(&["bash", "-c", "echo hola"]), &proyecto, &area).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn sg211_bloquea_builds_manuales_si_existen_los_scripts() {
+        let dir = std::env::temp_dir().join(format!("sentinela-sg211-build-{}", std::process::id()));
+        let scripts = dir.join("scripts");
+        assert!(std::fs::create_dir_all(&scripts).is_ok());
+        let cmd = |xs: &[&str]| vecs(xs);
+        // Sin `scripts/build-interfaz.mjs` ni `build-windows.mjs` nada se bloquea.
+        assert!(bloqueo_build_manual_en_bases(&[dir.clone()], &cmd(&["npm", "run", "build"])).is_none());
+        assert!(bloqueo_xwin_manual_en_bases(&[dir.clone()], &cmd(&["cargo", "xwin", "check"])).is_none());
+        assert!(std::fs::write(scripts.join("build-interfaz.mjs"), "// build\n").is_ok());
+        assert!(std::fs::write(scripts.join("build-windows.mjs"), "// windows\n").is_ok());
+        // Directos: `tsc`/`vite`/`npm run build` manuales.
+        for caso in [
+            vec!["npm", "run", "build"], vec!["pnpm", "run", "build:web"], vec!["yarn", "build"],
+            vec!["npx", "vite", "build"], vec!["tsc", "-p", "."], vec!["bash", "-c", "cd web && vite build"],
+            vec!["env", "X=1", "npm", "--prefix", "web", "run", "build"],
+        ] {
+            assert!(bloqueo_build_manual_en_bases(&[dir.clone()], &cmd(&caso)).is_some(), "{caso:?}");
+        }
+        // El typecheck ligero y los scripts del proyecto no se bloquean.
+        for caso in [
+            vec!["tsc", "--noEmit"], vec!["npx", "tsc", "--noEmit"], vec!["npm", "run", "typecheck"],
+            vec!["node", "scripts/build-interfaz.mjs"], vec!["node", "scripts/build-windows.mjs"], vec!["ls"],
+        ] {
+            assert!(bloqueo_build_manual_en_bases(&[dir.clone()], &cmd(&caso)).is_none(), "{caso:?}");
+        }
+        // Un script que llama a `vite` directo se bloquea; el que pasa por build-windows.mjs no.
+        assert!(std::fs::write(dir.join("directo.sh"), "#!/bin/sh\nnpx vite build\n").is_ok());
+        assert!(std::fs::write(dir.join("por_script.sh"), "#!/bin/sh\nnode scripts/build-windows.mjs\n").is_ok());
+        assert!(bloqueo_build_manual_en_bases(&[dir.clone()], &cmd(&["bash", "directo.sh"])).is_some());
+        assert!(bloqueo_build_manual_en_bases(&[dir.clone()], &cmd(&["bash", "por_script.sh"])).is_none());
+        // `cargo xwin` manual se redirige a build-windows.mjs (directo o dentro de bash -c).
+        assert!(bloqueo_xwin_manual_en_bases(&[dir.clone()], &cmd(&["cargo", "xwin", "check", "-p", "x"])).is_some());
+        assert!(bloqueo_xwin_manual_en_bases(&[dir.clone()], &cmd(&["bash", "-c", "cargo xwin build"])).is_some());
+        assert!(bloqueo_xwin_manual_en_bases(&[dir.clone()], &cmd(&["cargo", "test"])).is_none());
+        assert!(bloqueo_xwin_manual_en_bases(&[dir.clone()], &cmd(&["node", "scripts/build-windows.mjs"])).is_none());
+        // `_tmp_*.sh` con cargo build/test en --colab: vetado; el que no usa cargo pasa.
+        assert!(std::fs::write(dir.join("_tmp_build.sh"), "#!/bin/sh\ncargo build --release\n").is_ok());
+        assert!(std::fs::write(dir.join("_tmp_ok.sh"), "#!/bin/sh\necho listo\n").is_ok());
+        assert!(bloqueo_tmp_cargo_en_bases(&[dir.clone()], &cmd(&["bash", "_tmp_build.sh"])).is_some_and(|m| m.contains("sentinela cargo")));
+        assert!(bloqueo_tmp_cargo_en_bases(&[dir.clone()], &cmd(&["bash", "_tmp_ok.sh"])).is_none());
+        assert!(bloqueo_tmp_cargo_en_bases(&[dir.clone()], &cmd(&["bash", "directo.sh"])).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sg211_cargo_xwin_y_colab_usan_los_scripts_del_proyecto() {
+        let dir = std::env::temp_dir().join(format!("sentinela-sg211-cargo-{}", std::process::id()));
+        let proy = dir.join("mi-proy");
+        let scripts = proy.join("scripts");
+        assert!(std::fs::create_dir_all(&scripts).is_ok());
+        assert!(std::fs::write(scripts.join("build-windows.mjs"), "// windows\n").is_ok());
+        let area = Some(dir.display().to_string());
+        let proyecto = Some("mi-proy".to_owned());
+        let xwin = vecs(&["xwin", "check", "-p", "x"]);
+        assert!(bloqueo_xwin_cargo(&xwin, &proyecto, &area).is_some_and(|m| m.contains("build-windows.mjs")));
+        assert!(bloqueo_xwin_cargo(&vecs(&["--env=A=1", "xwin", "build"]), &proyecto, &area).is_some());
+        assert!(bloqueo_xwin_cargo(&vecs(&["test", "-p", "x"]), &proyecto, &area).is_none());
+        assert!(bloqueo_xwin_cargo(&xwin, &Some("otro".to_owned()), &area).is_none());
+        // En --colab, `cargo xwin` a mano se bloquea con el mismo mensaje.
+        let cmd = vecs(&["cargo", "xwin", "check"]);
+        assert!(bloqueos_colab(&cmd, true, &proyecto, &area, false).is_some_and(|m| m.contains("build-windows.mjs")));
+        // `_tmp_*.sh` con cargo test en --colab se veta.
+        assert!(std::fs::write(proy.join("_tmp_prueba.sh"), "#!/bin/sh\ncargo test\n").is_ok());
+        assert!(bloqueos_colab(&vecs(&["bash", "_tmp_prueba.sh"]), true, &proyecto, &area, false).is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,0 +1,9 @@
+{
+  "name": "sentinela-guardia",
+  "description": "Pasa los comandos Bash de Capy por `sentinela guardia` antes de ejecutarlos",
+  "extensions": {
+    "ai.capy": {
+      "hooks": "./hooks.js"
+    }
+  }
+}

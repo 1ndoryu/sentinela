@@ -14,7 +14,7 @@ pub mod bloqueo;
 #[cfg(feature = "taller")]
 pub mod instalar;
 pub mod preparar;
-use scripts::{aviso_script_cargo_colab, bloqueo_script, bloqueos_colab};
+use scripts::{aviso_script_cargo_colab, bloqueo_builds_manual, bloqueo_script, bloqueo_xwin_cargo, bloqueos_colab};
 
 use sentinela_taller::ciclo::{self, arranque, Informe};
 use sentinela_taller::contexto::Contexto;
@@ -160,6 +160,7 @@ pub fn puertos(json: bool, area: &Option<String>) -> i32 {
 /// `cargo <args…>`: compila en el taller con el entorno del taller y devuelve su código tal cual.
 /// Con `en_head`, ejecuta cargo en un worktree limpio de HEAD sin tocar el árbol sucio.
 pub fn cargo(args: &[String], env: &[String], prepath: &[String], proyecto: &Option<String>, area: &Option<String>, en_head: bool) -> i32 {
+    if let Some(msg) = bloqueo_xwin_cargo(args, proyecto, area) { eprintln!("{msg}"); return 75; }
     if en_head { return cargo_en_head(args, env, prepath); }
     let ctx = match contexto(area) { Ok(c) => c, Err(c) => return c };
     if let Err(e) = ctx.exigir_taller() {
@@ -286,6 +287,7 @@ pub fn run(a: &RunArgs) -> i32 {
             eprintln!("{msg}");
             return 75;
         }
+        if let Some(msg) = bloqueo_builds_manual(comando, &a.proyecto, &a.area) { eprintln!("{msg}"); return 75; }
         if let Some(msg) = sentinela_base::guardia::bloqueo_en_run(comando) {
             eprintln!("{msg}");
             return 75;

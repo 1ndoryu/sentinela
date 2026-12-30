@@ -114,6 +114,8 @@ optional `taller` layer, on by default).
   Claude Code gets `hooks.PostToolUse`/`PostToolUseFailure` → `sentinela hook post-claude`);
   `sentinela guardia hook-claude` (and its variants) is
   the hook that evaluates the command. The adapters are idempotent and need no `config.toml`.
+  In Capy, `capy-plugin/` is a hook plugin (`beforeTool` → `sentinela guardia hook-claude`) added
+  from the review page that `tools.plugin.save` returns.
 - `sentinela guardia verificar`: compares the global git hooks, the OpenCode plugin and the Claude/Codex/Antigravity hooks with what this binary would write (`OK`, `DESACTUALIZADA` or `no instalada`; exits `1` if any is outdated). `sentinela self-install` refreshes the pieces already installed and `sentinela doctor` adds the `guardianes` check.
 - **Login shells:** `scripts/guardia-capy.sh instalar|verificar|desinstalar` adds the block to
   `~/.bash_profile` and the `~/bin/git` wrapper; `scripts/guardia.ps1` does the same interception

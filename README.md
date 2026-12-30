@@ -181,6 +181,7 @@ La guardia limita los comandos pesados locales (`cargo`/`rustc`, `npm` pesado, `
 | Codex | `sentinela guardia instalar-codex` | `sentinela guardia hook-codex` en `PreToolUse` (matcher `Bash`) |
 | OpenCode | `sentinela guardia instalar-opencode` | Plugin local que invoca `sentinela guardia hook-claude` |
 | Antigravity | `sentinela guardia instalar-antigravity` | `sentinela guardia hook-antigravity` en `PreToolUse` |
+| Capy | `capy-plugin/` (plugin de hooks; se guarda con `tools.plugin.save`) | `beforeTool` (matcher `bash`) → `sentinela guardia hook-claude` |
 
 Los instaladores de Claude Code y Codex añaden además el gate en el finish (`hooks.Stop` →
 `sentinela hook stop-claude` / `stop-codex`), y el plugin de OpenCode lo engancha en
@@ -190,7 +191,7 @@ motivo y el comando exacto antes de terminar. El instalador de Claude Code añad
 falla, el agente recibe las líneas actuales numeradas alrededor del objetivo (≤2 KiB) o las
 entradas cercanas del directorio si falta la ruta.
 
-Los cuatro adaptadores son idempotentes y no necesitan `config.toml`. `sentinela guardia verificar` revisa las piezas instaladas frente a lo que escribiría el binario y `sentinela self-install` refresca las que ya existían. La guía completa —contrato de entrada/salida, rutas de configuración, verificación y desinstalación— está en [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md).
+Los adaptadores de Claude Code, Codex, OpenCode y Antigravity son idempotentes y no necesitan `config.toml`; el plugin de Capy se añade desde la página de revisión que devuelve `tools.plugin.save` (`/settings/mcp/add/<id>`) y no depende del binario para instalarse. `sentinela guardia verificar` revisa las piezas instaladas frente a lo que escribiría el binario y `sentinela self-install` refresca las que ya existían. La guía completa —contrato de entrada/salida, rutas de configuración, verificación y desinstalación— está en [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md).
 
 ### Guardia en shells de login
 

@@ -134,7 +134,10 @@ tools on the laptop. The human escape hatch is `SENTINELA_PASAR=1` and is logged
   `hooks.PostToolUse` and `hooks.PostToolUseFailure` with `sentinela hook post-claude`: when an
   edit fails, the agent gets the current lines numbered around the target (≤2 KiB) or the nearby
   directory entries when the path is missing. Contract, paths, verification and uninstall:
-  [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md).
+  [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md). Capy's hook
+  plugin lives in [`capy-plugin/`](capy-plugin/): a `beforeTool` hook (matcher `bash`) that sends
+  the command to `sentinela guardia hook-claude` and blocks with its reason when it exits `2`;
+  save it from a Capy thread with `tools.plugin.save` and add it from the review page.
 - **Outdated pieces:** `sentinela guardia verificar` reports which installed pieces differ from what
   this binary would write, and `sentinela self-install` refreshes the ones already installed.
 - **Login shells:** `bash -lc` does not read `~/.bashrc`; `scripts/guardia-capy.sh
