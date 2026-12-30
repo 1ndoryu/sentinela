@@ -159,7 +159,6 @@ pub(crate) const MARCA_TRAER: &str = "__SENTINELA_COLAB_TRAER__=";
 
 /// Estado de una descarga en curso mientras llegan sus trozos base64.
 struct EnCurso {
-    idx: usize,
     bytes: u64,
     sha: String,
     escrito: u64,
@@ -201,13 +200,13 @@ fn atender_marca_traer(
                 if !padre.as_os_str().is_empty() { let _ = std::fs::create_dir_all(padre); }
             }
             match std::fs::File::create(&d.local) {
-                Ok(archivo) => Some(EnCurso { idx, bytes, sha, escrito: 0, archivo, error: false }),
+                Ok(archivo) => Some(EnCurso { bytes, sha, escrito: 0, archivo, error: false }),
                 Err(_) => { ok[idx] = false; cola.push_back(format!("[traer] no se pudo crear {}", d.local.display())); None }
             }
         }
         "FIN" => {
-            let Some(c) = en_curso else { return None };
-            let EnCurso { bytes, sha, escrito, mut archivo, error, .. } = c;
+            let c = en_curso?;
+            let EnCurso { bytes, sha, escrito, mut archivo, error } = c;
             let _ = archivo.flush(); drop(archivo);
             let bien = !error && escrito == bytes && crate::transporte::sha256_local(&d.local).is_ok_and(|h| h == sha);
             ok[idx] = bien;
