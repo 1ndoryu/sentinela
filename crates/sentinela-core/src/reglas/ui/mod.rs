@@ -10,6 +10,7 @@ centralizar igualmente; declararlo en `sentinela.toml` solo sirve para excepcion
 
 pub mod indice;
 pub mod input_numerico_crudo;
+pub mod primitiva_nativa;
 pub mod primitiva_cruda;
 pub mod primitiva_duplicada;
 

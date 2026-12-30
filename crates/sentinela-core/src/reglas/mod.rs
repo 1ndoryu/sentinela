@@ -95,6 +95,7 @@ pub fn agregadas(raiz: &std::path::Path, rutas: &[String], completa: bool) -> Ve
     salida.extend(rust::axum_ruta_sintaxis::hallazgos(raiz, rutas));
     salida.extend(seguridad::tauri_seguridad::hallazgos(raiz, rutas, completa));
     salida.extend(ui::input_numerico_crudo::hallazgos_html(raiz, rutas, completa));
+    salida.extend(ui::primitiva_nativa::hallazgos(raiz, rutas, completa));
     salida.extend(universal::integridad::archivo_truncado::hallazgos(raiz, rutas, completa));
     salida
 }
