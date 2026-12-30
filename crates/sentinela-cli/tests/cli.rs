@@ -240,7 +240,7 @@ fn sg210f_respaldo_docs_cli_dry_run_sin_push_y_push() -> Result<(), Box<dyn Erro
     Ok(())
 }
 
-/// SG-219: `--sarif` serializa los mismos hallazgos que `--json` (8 en el corpus, 0 en limpio).
+/// SG-219: `--sarif` serializa los mismos hallazgos que `--json` (9 en el corpus con `python_slop.py`, 0 en limpio).
 #[test]
 fn sg219_sarif_coincide_con_json() -> Result<(), Box<dyn Error>> {
     let corpus = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/bench/fixtures/corpus");
@@ -263,7 +263,7 @@ fn sg219_sarif_coincide_con_json() -> Result<(), Box<dyn Error>> {
     let texto = String::from_utf8_lossy(&json.stdout).into_owned();
     let datos: serde_json::Value = serde_json::from_str(&texto[texto.find('{').ok_or("json sin objeto")?..])?;
     let hallazgos = datos["hallazgos"].as_array().ok_or("json sin hallazgos")?;
-    assert_eq!(hallazgos.len(), 8, "el corpus da 8 hallazgos en --json");
+    assert_eq!(hallazgos.len(), 9, "el corpus da 9 hallazgos en --json");
     let sarif = correr(&["check", "--all", "--en-taller", "--raiz", &raiz, "--sarif"])?;
     assert_eq!(sarif.status.code(), Some(1), "--sarif conserva la salida: {}", String::from_utf8_lossy(&sarif.stderr));
     let salida_sarif = String::from_utf8_lossy(&sarif.stdout).into_owned();
