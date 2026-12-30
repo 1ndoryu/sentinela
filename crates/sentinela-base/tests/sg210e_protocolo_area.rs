@@ -100,3 +100,24 @@ fn sg210e_recientes_sobre_tope_solo_archivos_tocados() {
     assert!(recientes.is_empty(), "un archivo viejo ya sobre tope no frena el finish: {recientes:?}");
     let _ = std::fs::remove_dir_all(&raiz);
 }
+
+/// SG-215: `[protocolo.bucle]` se lee de la tabla del protocolo; vacío o ausente cae al defecto.
+#[test]
+fn sg215_config_bucle_desde_tabla_y_defectos() {
+    use sentinela_base::salud::protocolo_area::ConfigBucle;
+    let d = ConfigBucle::default();
+    assert_eq!(d.carpeta, "Agente/documentacion");
+    assert_eq!(d.seccion, "Registro de vueltas");
+    assert_eq!(d.prefijo_vuelta, "V");
+    assert_eq!(d.columna_eje, vec!["eje".to_owned(), "foco".to_owned()]);
+    let Ok(v) = toml::from_str::<toml::Value>("[bucle]\ncarpeta = \"docs\"\nseccion = \"Vueltas\"\ncolumna_eje = \"eje\"\nprefijo_vuelta = \"R\"\nmarca_ok = \"\"\nmarcas_espera = [\"en pausa\"]\n") else { return; };
+    let cfg = ConfigProtocolo::desde_tabla(&v);
+    assert_eq!(cfg.bucle.carpeta, "docs");
+    assert_eq!(cfg.bucle.seccion, "Vueltas");
+    assert_eq!(cfg.bucle.columna_eje, vec!["eje".to_owned()]);
+    assert_eq!(cfg.bucle.prefijo_vuelta, "R");
+    assert_eq!(cfg.bucle.marca_ok, "monocultivo-ok", "vacío cae al defecto");
+    assert_eq!(cfg.bucle.marcas_espera, vec!["en pausa".to_owned()]);
+    assert_eq!(cfg.bucle.roadmap, "roadmap.md");
+    assert_eq!(cfg.agents_max, ConfigProtocolo::default().agents_max);
+}

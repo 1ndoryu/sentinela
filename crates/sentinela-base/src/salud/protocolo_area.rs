@@ -22,6 +22,11 @@ pub struct ConfigProtocolo {
     pub aviso: usize,
     /// `(clave, techo en caracteres)`: la clave es el archivo (`AGENTS.md`) o la skill (`iso-glow`).
     pub excepciones: Vec<(String, usize)>,
+    /// Convenciones del bucle (`[protocolo.bucle]`, SG-215): dónde está la bitácora, cómo se llama
+    /// la tabla de vueltas, sus columnas y marcas. Los valores por defecto son los de la skill
+    /// `bucle-mejora` y el `roadmap.md` del área; otro proyecto declara los suyos sin tocar código.
+    /// El eje de una fila es el texto de su columna de eje antes del primer `separador_eje`.
+    pub bucle: ConfigBucle,
 }
 
 impl Default for ConfigProtocolo {
@@ -31,6 +36,7 @@ impl Default for ConfigProtocolo {
             skill_max: SKILL_MAX_CARACTERES,
             aviso: SKILL_AVISO_CARACTERES,
             excepciones: Vec::new(),
+            bucle: ConfigBucle::default(),
         }
     }
 }
@@ -64,12 +70,131 @@ impl ConfigProtocolo {
             skill_max: entero("skill_max", defecto.skill_max),
             aviso: entero("skill_aviso", defecto.aviso),
             excepciones,
+            bucle: tabla.get("bucle").map_or_else(ConfigBucle::default, ConfigBucle::desde_tabla),
         }
     }
 
     /// Techo individual motivado para `clave`, si existe.
     pub fn techo(&self, clave: &str) -> Option<usize> {
         self.excepciones.iter().find(|(k, _)| k == clave).map(|(_, n)| *n)
+    }
+}
+
+/// Convenciones del bucle (`[protocolo.bucle]`, SG-215): qué bitácora se lee, qué tabla de vueltas
+/// y qué marcas. Los valores por defecto son los de la skill `bucle-mejora` + `roadmap.md` del
+/// área; otro proyecto puede declarar los suyos en `config.toml` sin tocar código. Un valor vacío
+/// o ausente cae al defecto. Contrato fijo: el pendiente es `- [ ] \`ID\` — …` y el eje de una fila
+/// es el texto de su columna de eje antes del primer `separador_eje`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigBucle {
+    /// Carpeta de la bitácora, relativa a la raíz del proyecto (`Agente/documentacion`).
+    pub carpeta: String,
+    /// Prefijo y sufijo del archivo de la bitácora activa (`bucle-` y `.md`).
+    pub prefijo_archivo: String,
+    pub sufijo_archivo: String,
+    /// Se excluye el archivo cuyo nombre (en minúsculas) contenga esta marca (`historico`).
+    pub excluir: String,
+    /// Título de la sección de la tabla de vueltas, sin `## ` (`Registro de vueltas`).
+    pub seccion: String,
+    /// Marcas de la cabecera de la tabla: columna del eje (`eje,foco`), de decisión (`decisi`) y
+    /// de la vuelta (`vuelta`).
+    pub columna_eje: Vec<String>,
+    pub columna_decision: Vec<String>,
+    pub columna_vuelta: String,
+    /// Prefijos de la celda de la vuelta: vuelta corta (`V`) y Hito de Contraste (`H`).
+    pub prefijo_vuelta: String,
+    pub prefijo_hito: String,
+    /// Palabras que marcan un Hito en el eje (`hito`), una fila de Preparación (`preparaci`) y el
+    /// separador entre eje y detalle (`:`).
+    pub marca_hito: String,
+    pub marca_preparacion: String,
+    pub separador_eje: String,
+    /// Marca en la fila que salta el recordatorio de monocultivo (`monocultivo-ok`) y en la línea
+    /// del pendiente que declara dependencia (`depende-de:`).
+    pub marca_ok: String,
+    pub marca_depende: String,
+    /// Marcas (en minúsculas) de un pendiente en espera de una persona (`· espera humana`, …).
+    pub marcas_espera: Vec<String>,
+    /// Archivo y secciones del roadmap (`roadmap.md`, `Pendientes`, `Bloqueos`).
+    pub roadmap: String,
+    pub seccion_pendientes: String,
+    pub seccion_bloqueos: String,
+}
+
+impl Default for ConfigBucle {
+    fn default() -> Self {
+        Self {
+            carpeta: "Agente/documentacion".into(),
+            prefijo_archivo: "bucle-".into(),
+            sufijo_archivo: ".md".into(),
+            excluir: "historico".into(),
+            seccion: "Registro de vueltas".into(),
+            columna_eje: vec!["eje".into(), "foco".into()],
+            columna_decision: vec!["decisi".into()],
+            columna_vuelta: "vuelta".into(),
+            prefijo_vuelta: "V".into(),
+            prefijo_hito: "H".into(),
+            marca_hito: "hito".into(),
+            marca_preparacion: "preparaci".into(),
+            separador_eje: ":".into(),
+            marca_ok: "monocultivo-ok".into(),
+            marca_depende: "depende-de:".into(),
+            marcas_espera: [
+                "· espera humana", "· decisión de la usuaria", "· decision de la usuaria", "· decisión de wan",
+                "· decision de wan", "espera humana:", "decisión de la usuaria:", "decision de la usuaria:",
+                "decisión de wan:", "decision de wan:", "pendiente de decisión", "pendiente de decision", "espera:",
+            ].iter().map(|m| (*m).to_owned()).collect(),
+            roadmap: "roadmap.md".into(),
+            seccion_pendientes: "Pendientes".into(),
+            seccion_bloqueos: "Bloqueos".into(),
+        }
+    }
+}
+
+impl ConfigBucle {
+    /// Lee `[protocolo.bucle]` de `config.toml`; sin config o sin la tabla, los valores por defecto.
+    pub fn cargar() -> Self {
+        let Ok(texto) = std::fs::read_to_string(crate::config::ruta_config()) else { return Self::default() };
+        let Ok(valor) = toml::from_str::<toml::Value>(&texto) else { return Self::default() };
+        valor.get("protocolo").and_then(|p| p.get("bucle")).map_or_else(Self::default, Self::desde_tabla)
+    }
+
+    /// Construye la config desde la tabla `[protocolo.bucle]` (vacío o inválido cae al defecto).
+    pub fn desde_tabla(tabla: &toml::Value) -> Self {
+        let d = Self::default();
+        let texto = |clave: &str, def: &str| tabla.get(clave).and_then(toml::Value::as_str)
+            .map(str::trim).filter(|s| !s.is_empty()).map_or_else(|| def.to_owned(), str::to_owned);
+        let lista = |clave: &str, def: &[String]| {
+            let mut salida: Vec<String> = Vec::new();
+            match tabla.get(clave) {
+                Some(toml::Value::Array(a)) => salida.extend(a.iter().filter_map(toml::Value::as_str)
+                    .map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty())),
+                Some(toml::Value::String(s)) => salida.extend(s.split(',').map(|p| p.trim().to_lowercase()).filter(|p| !p.is_empty())),
+                _ => {}
+            }
+            if salida.is_empty() { def.to_vec() } else { salida }
+        };
+        Self {
+            carpeta: texto("carpeta", &d.carpeta).replace('\\', "/"),
+            prefijo_archivo: texto("prefijo_archivo", &d.prefijo_archivo),
+            sufijo_archivo: texto("sufijo_archivo", &d.sufijo_archivo),
+            excluir: texto("excluir", &d.excluir).to_lowercase(),
+            seccion: texto("seccion", &d.seccion),
+            columna_eje: lista("columna_eje", &d.columna_eje),
+            columna_decision: lista("columna_decision", &d.columna_decision),
+            columna_vuelta: texto("columna_vuelta", &d.columna_vuelta).to_lowercase(),
+            prefijo_vuelta: texto("prefijo_vuelta", &d.prefijo_vuelta),
+            prefijo_hito: texto("prefijo_hito", &d.prefijo_hito),
+            marca_hito: texto("marca_hito", &d.marca_hito).to_lowercase(),
+            marca_preparacion: texto("marca_preparacion", &d.marca_preparacion).to_lowercase(),
+            separador_eje: texto("separador_eje", &d.separador_eje),
+            marca_ok: texto("marca_ok", &d.marca_ok).to_lowercase(),
+            marca_depende: texto("marca_depende", &d.marca_depende).to_lowercase(),
+            marcas_espera: lista("marcas_espera", &d.marcas_espera),
+            roadmap: texto("roadmap", &d.roadmap),
+            seccion_pendientes: texto("seccion_pendientes", &d.seccion_pendientes),
+            seccion_bloqueos: texto("seccion_bloqueos", &d.seccion_bloqueos),
+        }
     }
 }
 
