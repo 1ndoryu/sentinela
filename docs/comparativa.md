@@ -172,7 +172,9 @@ worktree list, rev-list) aunque la raíz no sea un repositorio: 15,8 + 16,6 + 15
 en línea con `H118`. La guardia sigue siendo la más rápida de las tres (15,1 ms, ~8,5× `CC Safety
 Net` y ~11× `agent-damage-control`). `scripts/bench/baseline_competidores.json` no se tocó: la
 referencia publicada sigue siendo la de `V110`. Tarea derivada: `SG-218` (omitir el aviso fuera de
-un repo Git).
+un repo Git). **Corregida en V127** (`c1ab03a`): `en_repo_git` mira `.git` en la raíz y sus
+ancestros sin lanzar `git`; `C1` baja a 63,3 ms en el bench (mediana de 3) y 50,6 ms en 5
+corridas directas (49,2–58,6), en línea con `H118`.
 
 ### C5 — A/B por perfil de modelo
 

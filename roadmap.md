@@ -33,7 +33,7 @@
 
 ## Siguiente bloque
 
-- **Prioridad máxima (`SG-210`, `V119+`):** fases `SG-210a`..`SG-210g` del [plan de guardia mecánica](Agente/planes/plan-guardia-mecanica-bucles-2026-12-29.md). V125 cerró `SG-210g` (F7; falta activar `[respaldo_docs]`); siguiente `SG-215`..`SG-217`, `SG-218` y `SG-200` P2.
+- **Prioridad máxima (`SG-210`, `V119+`):** fases `SG-210a`..`SG-210g` del [plan de guardia mecánica](Agente/planes/plan-guardia-mecanica-bucles-2026-12-29.md). V127 cerró `SG-218`; `SG-210g` (F7) sigue a la espera de activar `[respaldo_docs]`; siguiente `SG-215`..`SG-217` y `SG-200` P2.
 
 ## Pendientes
 
@@ -46,7 +46,6 @@
 - [ ] `SG-215` — **Reglas `bucle-*` agnósticas: auditar su hardcodeo a convenciones de `bucle-mejora`.** Wan (2026-12-29): `salud/bucle.rs` incrusta `Agente/documentacion/bucle-*.md`, la sección `## 5. Registro de vueltas`, sus columnas, prefijos `V`/`H` y marcadores (`monocultivo-ok`, `depende-de:`); si el skill cambia, la regla falla en silencio y parece de plugin, no universal. Investigar: parametrizar en `[protocolo]` (glob, sección, columnas), aislar en capa/plugin de protocolo o documentar el contrato; pruebas. · prioridad: media · guardia-y-anti-slop.
 - [ ] `SG-216` — **Meta-guardia de hardcodeo: vigilar convenciones específicas en las reglas.** Extender `sin_hardcodeos_taller`/`check` para marcar en `sentinela-base` literales de convención de un solo proyecto (`Agente/…`, títulos de sección, columnas, marcadores como `monocultivo-ok`) fuera de un módulo de protocolo declarado; revisar `salud/*` y `hook/*`. · prioridad: media · guardia-y-anti-slop.
 - [ ] `SG-217` — **Detectar guardianes desactualizados y refrescar el pegamento de la guardia en `self-install`.** Hoy solo cambia el binario: los hooks globales generados (`~/.config/sentinela/git-hooks/`) y el plugin de OpenCode (copia en `~/.config/opencode/plugins/sentinela-guardia.js`; estaba sin el gate SG-199) exigen `hook install --global`/`guardia instalar-opencode` manuales; `guardia-capy.sh verificar` prueba `python script.py` (ligero desde V109) esperando 75. Reinstalar piezas cambiadas, que `doctor`/`guardia verificar` detecten guardianes desactualizados (piezas vs repo y binario vs último release) y corregir la verificación. · prioridad: media · guardia-y-anti-slop.
-- [ ] `SG-218` — **`check` sin `git` fuera de repos: `aviso_estado_repo` solo dentro de un repo Git.** H126: 3 `git` (~48 ms) suben `C1` 54,9→108,4 ms; saltar sin `.git`; prueba y `self-install`. · prioridad: media · guardia-y-anti-slop.
 
 ## Bloqueos
 
