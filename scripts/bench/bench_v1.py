@@ -5,19 +5,25 @@ import argparse
 import json
 import statistics
 import subprocess
+import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from carga import carga_entre, muestra  # noqa: E402
 
 
 def medir(comando, cwd, repeticiones):
     tiempos = []
     codigo = 0
+    antes = muestra()
     for _ in range(repeticiones):
         inicio = time.perf_counter()
         proceso = subprocess.run(comando, cwd=cwd, capture_output=True, text=True, timeout=180)
         tiempos.append((time.perf_counter() - inicio) * 1000)
         codigo = proceso.returncode
-    return {"ms": round(statistics.median(tiempos), 1), "rc": codigo, "corridas": [round(t, 1) for t in tiempos]}
+    carga = carga_entre(antes, muestra())
+    return {"ms": round(statistics.median(tiempos), 1), "rc": codigo, "corridas": [round(t, 1) for t in tiempos], "carga": carga}
 
 
 def main():

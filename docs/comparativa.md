@@ -65,7 +65,8 @@ Reglas fijadas antes de medir; si una medición las incumple, no se publica como
   `neto`, `veredicto` y `coste` (delta y ratio ON/OFF de pass@1, tokens, llamadas y tiempo).
 - `C5_perfiles`: todos los perfiles A/B de `bench_v2` (`ab_sentinela*`), cada uno con su modelo,
   proveedor, razonamiento, veredicto y coste.
-- `perfil_corrida`: fecha, host, plataforma, CPU, versión de `sentinela` y commit con que se midió.
+- `perfil_corrida`: fecha, host, plataforma, CPU, versión de `sentinela`, commit y `carga` (CPU ocupada % en
+  Windows o carga media, y procesos vivos) con que se midió.
 - `comparacion_baseline`: delta contra `scripts/bench/baseline_competidores.json`.
 
 Las pruebas de las funciones de comparación viven en `scripts/bench/pruebas_bench_competidores.py`
@@ -200,7 +201,8 @@ En Windows, `python` en lugar de `python3`. `--bin`, `--tools`, `--node-tools`, 
 `--semgrep`, `--agent-damage-control`, `--glory-json`, `--baseline` y `--raiz` cambian las rutas;
 por defecto apuntan a las del portátil (`C:/tmp/bench-tools*`). `--semgrep` acepta el ejecutable o
 un wrapper `.py` (se invoca con el intérprete actual). `bench_v1.py --sin-l6` omite `L6`
-(`up --sin-bd`), que toca el taller.
+(`up --sin-bd`), que toca el taller. Cada escenario de `bench_v1.py` lleva `carga` (CPU ocupada % entre
+el inicio y el fin de sus repeticiones, y procesos vivos) para leer la varianza entre corridas (H134).
 
 ## Estado
 

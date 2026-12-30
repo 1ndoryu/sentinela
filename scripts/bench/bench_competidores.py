@@ -20,6 +20,9 @@ import time
 from datetime import date
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from carga import carga_entre, muestra  # noqa: E402
+
 
 def correr(comando, cwd, env=None, timeout=120):
     inicio = time.perf_counter()
@@ -250,8 +253,8 @@ def version_sentinela(binario, cwd):
 
 
 
-def perfil_corrida(binario, raiz):
-    """Hardware, fecha, commit y versión del binario con que se midió (para publicar el perfil)."""
+def perfil_corrida(binario, raiz, antes=None):
+    """Hardware, fecha, commit, versión del binario y carga con que se midió (para publicar el perfil)."""
     return {
         "fecha": date.today().isoformat(),
         "host": platform.node() or "desconocido",
@@ -259,6 +262,7 @@ def perfil_corrida(binario, raiz):
         "cpu": os.cpu_count(),
         "sentinela": version_sentinela(binario, raiz),
         "commit": version_git(raiz),
+        "carga": carga_entre(antes, muestra()),
     }
 
 
@@ -399,6 +403,7 @@ def comparar_baseline(args, resultados):
 def main():
     args = crear_parser().parse_args()
     raiz = Path(args.raiz)
+    antes = muestra()
     corpus = raiz / "scripts" / "bench" / "fixtures" / "corpus"
     temp = Path(tempfile.mkdtemp(prefix="sentinela-bench-"))
     shutil.copytree(corpus, temp / "corpus")
@@ -419,7 +424,7 @@ def main():
     medir_guardia(args, raiz, resultados)
     medir_c4_competidores(args, node_tools, raiz, resultados)
     medir_glory(args, resultados)
-    resultados["perfil_corrida"] = perfil_corrida(args.bin, raiz)
+    resultados["perfil_corrida"] = perfil_corrida(args.bin, raiz, antes)
     comparar_baseline(args, resultados)
     texto = json.dumps(resultados, indent=2, ensure_ascii=False)
     print(texto)

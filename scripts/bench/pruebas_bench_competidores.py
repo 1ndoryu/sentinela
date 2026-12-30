@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_competidores as bench  # noqa: E402
+import carga  # noqa: E402
 
 
 class GananciasPerdidas(unittest.TestCase):
@@ -145,9 +146,23 @@ class PerfilCorrida(unittest.TestCase):
 
     def test_perfil_corrida_tiene_campos(self):
         p = bench.perfil_corrida("binario-que-no-existe-xyz", Path(__file__).resolve().parent)
-        for campo in ("fecha", "host", "plataforma", "cpu", "sentinela", "commit"):
+        for campo in ("fecha", "host", "plataforma", "cpu", "sentinela", "commit", "carga"):
             self.assertIn(campo, p)
         self.assertEqual(p["sentinela"], "desconocida")
+
+
+
+class Carga(unittest.TestCase):
+    def test_carga_entre_devuelve_campos(self):
+        foto = carga.carga_entre(carga.muestra(), carga.muestra())
+        for campo in ("cpu_ocupada_pct", "carga_media", "procesos"):
+            self.assertIn(campo, foto)
+        self.assertTrue(foto["procesos"] is None or foto["procesos"] >= 1)
+
+    def test_cpu_ocupada_por_delta(self):
+        self.assertEqual(carga.cpu_ocupada((10, 100), (60, 200)), 50.0)
+        self.assertIsNone(carga.cpu_ocupada(None, None))
+        self.assertIsNone(carga.cpu_ocupada((0, 10), (0, 10)))
 
 
 if __name__ == "__main__":
