@@ -318,6 +318,14 @@ fn con_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     0
 }
 
+/// V140: el portátil solo firma `analisis` si el alcance trae fuentes. Un manifiesto de solo docs
+/// (o config) lo contesta el taller con `responder_sin_fuentes` sin firmar; firmarlo aquí daría
+/// un verde que nadie comprobó.
+fn firma_analisis(manifiesto: &Manifiesto, raiz: &std::path::Path) -> bool {
+    manifiesto.rutas.is_empty()
+        || !descubrir::filtrar_tocados(raiz, manifiesto.rutas.iter().cloned()).is_empty()
+}
+
 /// Calcula en el portátil, deja el manifiesto en el taller y corre allí `check --alcance`.
 fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     let manifiesto = match Manifiesto::leer(ruta) {
@@ -371,7 +379,7 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         let codigo = crate::remoto::delegar_manifiesto(&ajustes.host, &orden, &manifiesto);
         // Verde remoto = sello en el portátil también: la réplica ya lo escribió, esta copia evita el
         // ssh de la próxima vez. Si fallara el guardado, la corrida sigue siendo válida.
-        if codigo == 0 {
+        if codigo == 0 && firma_analisis(&manifiesto, &opciones.raiz) {
             let _ = cache::anotar(
                 &manifiesto.proyecto, &manifiesto.huella, &manifiesto.commit, &manifiesto.rama,
                 manifiesto.nivel, &[Etapa::Analisis], version,
@@ -527,6 +535,23 @@ mod pruebas {
             huella, nivel: sentinela_alcance::nivel::Nivel::Completo,
             stack: sentinela_alcance::stack::Stack::default(), pendientes: vec![], cubiertas,
         }
+    }
+
+    /// V140: un alcance sin fuentes (solo docs o config) no firma `analisis` en el portátil.
+    #[test]
+    fn v140_sin_fuentes_no_firma_analisis() {
+        let raiz = std::env::temp_dir().join(format!("sentinela-v140-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(raiz.join("docs"));
+        let _ = std::fs::write(raiz.join("docs/a.md"), "# a\n");
+        let _ = std::fs::write(raiz.join("a.rs"), "fn main() {}\n");
+        let man = |rutas: Vec<String>| sentinela_alcance::Manifiesto {
+            huella: "a".repeat(64), commit: "c".into(), rama: "main".into(), proyecto: "p".into(),
+            nivel: sentinela_alcance::nivel::Nivel::Completo, version: "1.0.0".into(), rutas, lineas_nuevas: Default::default(),
+        };
+        assert!(!super::firma_analisis(&man(vec!["docs/a.md".into()]), &raiz));
+        assert!(super::firma_analisis(&man(vec!["a.rs".into()]), &raiz));
+        assert!(super::firma_analisis(&man(vec![]), &raiz));
+        let _ = std::fs::remove_dir_all(&raiz);
     }
 
     /// V106: con --all o --solo-nuevo un sello que cubre el analisis no contesta la pasada.
