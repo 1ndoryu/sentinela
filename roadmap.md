@@ -33,12 +33,11 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`SG-213` F3, `V143+`):** `SG-213` F1-F2 integradas en V142 (merge `a0f0904` de `gh/py-core`; rama y worktree retirados): `Lenguaje::Py` en `sentinela-core` (`lenguaje`, `vista`, `estructura`, `apoyo`, `memoria`, `motor` con `py=`; reglas `error-enmascarado`/`error-silenciado`/`codigo-incompleto`/`anidacion-excesiva`/`funcion-larga`/`parametros-excesivos`); quedan F3 (`SG-213c`, memoria y hook de edición) y F4 (`SG-213d`, vendor en `glory-harness` + A/B `bench-v2`). `SG-222` cerrado en V142.
+- **Siguiente (`V144+`):** sin pendientes accionables (`SG-222` y `SG-213` cerradas en V142/V143); próximo Hito de Contraste ~`V149` (último `H141` en V141); `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo. Candidatos del frente (hipótesis `H141`): reglas Python `shell=True`/`== None`/`except:` desnudo, `--fix` con niveles de seguridad y validar `sentinela-ok` sin uso.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
 
-- [ ] `SG-213` — **Hook de edición con sentinela para Python (`Lenguaje::Py`) y aviso compacto al editar.** Plan [plan-hook-edicion-python-2026-12-29.md](Agente/planes/plan-hook-edicion-python-2026-12-29.md): `.py` como fuente (`#`, cadenas triples, `def`/`class` por indentación), `except` en `error-enmascarado`/`error-silenciado`, `codigo-incompleto` con `#`; sync del vendor en `glory-harness` y A/B con `GLORY_SENTINELA=1` en `bench-v2`. F1-F2 (léxico/estructura y reglas) integradas en V142 (`a0f0904` + `66f0392`); quedan F3 (`SG-213c`: `memoria` y hook de edición en `glory-harness`) y F4 (`SG-213d`: vendor en `glory-harness` y A/B con `GLORY_SENTINELA=1` en `bench-v2`). · prioridad: media · guardia-y-anti-slop.
 
 
 ## Bloqueos
@@ -47,6 +46,5 @@
 
 ## Planes activos
 
-- `Agente/planes/plan-hook-edicion-python-2026-12-29.md` — `SG-213` — hook de edición para Python (`Lenguaje::Py` en `sentinela-core`, `except`, vendor y A/B en `bench-v2`); F1-F2 integradas en V142, siguiente F3 (`SG-213c`).
 - Bucle continuo general en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md) bajo la skill `bucle-mejora`.
 - Frente de investigación en [`Agente/documentacion/investigacion/`](Agente/documentacion/investigacion/README.md) — 1 vuelta cada 8 vueltas y en cada hito de contraste.
