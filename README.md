@@ -316,6 +316,7 @@ No hace falta `config.toml` para los comandos del perfil público. El taller usa
 - `[kaggle]` — motor GPU manual: `activo`, `slug_prefijo`, `gpu_por_defecto` y `token_path` (`~/.kaggle/access_token`).
 - `[plugins.<nombre>]` — plugins personales.
 - `[protocolo]` y `[protocolo.excepciones]` — topes de `AGENTS*.md` del área y de las skills instaladas (`agents_max`, `skill_max`, `skill_aviso`) y techos motivados por archivo o skill.
+- `[protocolo.bucle]` — convenciones de las reglas `bucle-*`: carpeta y prefijo/sufijo de la bitácora, sección y columnas de la tabla de vueltas, prefijos `V`/`H`, marcas (`monocultivo-ok`, `depende-de:`, …), `roadmap` y sus secciones; por defecto, las de la skill `bucle-mejora`.
 - `[respaldo_docs]` — respaldo versionado en GitHub privado: `activo`, `repo_protocolo`, `repo_agentes`, `dir_espejo`.
 
 Variables de entorno útiles:

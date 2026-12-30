@@ -93,7 +93,7 @@ El taller es la capa que convierte el binario en un acelerador de compilación y
 
 ## Configuración
 
-No hace falta `config.toml` para el perfil público. El taller usa `~/.config/sentinela/config.toml` (permisos `0600`, nunca en el repo); el ejemplo versionado es `config/config.global.ejemplo.toml`. Secciones principales: `[analisis]`, `[taller]`, `[disco]`, `[guardia]`, `[local_ram]`, `[overflow]` y `[[overflow.trabajadores]]`, `[sync]`, `[bd]`, `[registro]`, `[dev_publico]`, `[kaggle]`, `[plugins.<nombre>]`, `[protocolo]` (topes de `AGENTS*.md`/skills y `[protocolo.excepciones]`) y `[respaldo_docs]` (respaldo versionado).
+No hace falta `config.toml` para el perfil público. El taller usa `~/.config/sentinela/config.toml` (permisos `0600`, nunca en el repo); el ejemplo versionado es `config/config.global.ejemplo.toml`. Secciones principales: `[analisis]`, `[taller]`, `[disco]`, `[guardia]`, `[local_ram]`, `[overflow]` y `[[overflow.trabajadores]]`, `[sync]`, `[bd]`, `[registro]`, `[dev_publico]`, `[kaggle]`, `[plugins.<nombre>]`, `[protocolo]` (topes de `AGENTS*.md`/skills, `[protocolo.excepciones]` y `[protocolo.bucle]` con las convenciones de las reglas `bucle-*`) y `[respaldo_docs]` (respaldo versionado).
 
 Variables de entorno útiles: `SENTINELA_CONFIG` (ruta alternativa), `SENTINELA_AREA` (raíz del área), `SENTINELA_PASAR=1` (escape humano auditado), `SENTINELA_ESTADO` (directorio de estado), `SENTINELA_USO_LOG` (log de uso/motores), `SENTINELA_BIN` (binario a invocar en reinstalaciones).
 

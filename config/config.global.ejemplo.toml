@@ -212,6 +212,28 @@ permanente = false
 # para que no pueda seguir creciendo sin compactar.
 # [protocolo.excepciones]
 # skill-legacy = 21000
+# Convenciones de las reglas bucle-* (SG-215): bitacora, tabla de vueltas y marcas.
+# Por defecto, las de la skill bucle-mejora y roadmap.md; vacio o ausente cae al defecto.
+# [protocolo.bucle]
+# carpeta = "Agente/documentacion"
+# prefijo_archivo = "bucle-"
+# sufijo_archivo = ".md"
+# excluir = "historico"
+# seccion = "Registro de vueltas"
+# columna_eje = ["eje", "foco"]
+# columna_decision = ["decisi"]
+# columna_vuelta = "vuelta"
+# prefijo_vuelta = "V"
+# prefijo_hito = "H"
+# marca_hito = "hito"
+# marca_preparacion = "preparaci"
+# separador_eje = ":"
+# marca_ok = "monocultivo-ok"
+# marca_depende = "depende-de:"
+# marcas_espera = ["· espera humana", "pendiente de decisión", "espera:"]
+# roadmap = "roadmap.md"
+# seccion_pendientes = "Pendientes"
+# seccion_bloqueos = "Bloqueos"
 
 # Respaldo versionado en repos privados de GitHub (SG-210f): protocolo + skills y docs vivos
 # de cada proyecto, con commit legible (delta de caracteres) y filtro de privacidad.

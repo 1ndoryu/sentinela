@@ -106,8 +106,10 @@ Rechaza cuando el repo está bajo el protocolo (`sentinela.toml` propio o un anc
 - Quedan invariantes de protocolo en disco (mismo criterio que `sentinela close`, sin red):
   `roadmap.md` o la bitácora/planes activos sobre su tope, secciones o `- [x]` inválidos, plan
   terminado sin archivar, `bucle-hito` (`>= 8` vueltas sin hito), `git-sin-push` (`ahead >= 5`) o
-  un `AGENTS*.md`/skill tocado hace menos de 10 minutos que quedó sobre su tope. El motivo lista
-  hasta cinco hallazgos y pide `sentinela problemas`.
+  un `AGENTS*.md`/skill tocado hace menos de 10 minutos que quedó sobre su tope. Las reglas
+  `bucle-*` leen la bitácora, la tabla de vueltas y el `roadmap.md` con las convenciones de
+  `[protocolo.bucle]` (por defecto `Agente/documentacion/bucle-*.md` y `Registro de vueltas`). El
+  motivo lista hasta cinco hallazgos y pide `sentinela problemas`.
 
 Deja pasar los cambios que solo tocan docs o scripts de herramientas, los repos fuera del
 protocolo y el segundo `Stop` de la misma vuelta (`stop_hook_active: true`), para no hacer bucle.

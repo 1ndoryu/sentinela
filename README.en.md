@@ -180,8 +180,8 @@ and `sentinela config doctor` validates the keys. Main sections: `[analisis]`, `
 `[disco]`, `[guardia]`, `[local_ram]`, `[overflow]` and `[[overflow.trabajadores]]`, `[sync]`,
 `[bd]`, `[registro]` and `[proyectos.<id>]`, `[dev_publico]`, `[kaggle]` (manual GPU engine:
 `activo`, `slug_prefijo`, `gpu_por_defecto`, `token_path`), `[plugins.<nombre>]`, `[protocolo]`
-(limits of `AGENTS*.md`/skills and `[protocolo.excepciones]`) and `[respaldo_docs]` (versioned
-backup).
+(limits of `AGENTS*.md`/skills, `[protocolo.excepciones]` and `[protocolo.bucle]` with the
+`bucle-*` rules' conventions) and `[respaldo_docs]` (versioned backup).
 
 Environment variables: `SENTINELA_CONFIG` (alternative config path), `SENTINELA_AREA` (workspace
 root), `SENTINELA_PASAR=1` (audited human escape hatch of the guard), `SENTINELA_ESTADO` (state

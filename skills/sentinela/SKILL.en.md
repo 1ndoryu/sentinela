@@ -210,7 +210,8 @@ No `config.toml` is needed for the public profile. The workshop uses
 is `config/config.global.ejemplo.toml`. Main sections: `[analisis]`, `[taller]`, `[disco]`,
 `[guardia]`, `[local_ram]`, `[overflow]` and `[[overflow.trabajadores]]`, `[sync]`, `[bd]`,
 `[registro]`, `[dev_publico]`, `[kaggle]`, `[plugins.<nombre>]`, `[protocolo]` (limits of
-`AGENTS*.md`/skills and `[protocolo.excepciones]`) and `[respaldo_docs]` (versioned backup).
+`AGENTS*.md`/skills, `[protocolo.excepciones]` and `[protocolo.bucle]` for the `bucle-*` rules)
+and `[respaldo_docs]` (versioned backup).
 
 Useful environment variables: `SENTINELA_CONFIG` (alternative path), `SENTINELA_AREA` (area
 root), `SENTINELA_PASAR=1` (audited human escape hatch), `SENTINELA_ESTADO` (state directory),
