@@ -38,6 +38,7 @@
 
 ## Pendientes
 
+- [ ] `SG-222` — **Cobertura de `ui-primitiva-cruda` en TypeScript vanilla (DOM por `createEl`).** En WANDORI-OS los controles se crean con `createEl('input', …)`/`createEl('button', …)` dentro de `.ts`; el índice UI solo lee `.tsx/.jsx`, así que un `<input>` crudo en `features/settings/social-links.ts` pasó el gate sin aviso y salió un control sin el componente propio `createInput`. Añadir detección de fábricas DOM (`createEl`/`createElement` con `input|button|select|textarea`) para `.ts`, con test de regresión y excepciones graduales por proyecto si el barrido inicial descubre deuda heredada. · prioridad: media · urgencia: normal
 - [ ] `SG-213` — **Hook de edición con sentinela para Python (`Lenguaje::Py`) y aviso compacto al editar.** Plan [plan-hook-edicion-python-2026-12-29.md](Agente/planes/plan-hook-edicion-python-2026-12-29.md): `.py` como fuente (`#`, cadenas triples, `def`/`class` por indentación), `except` en `error-enmascarado`/`error-silenciado`, `codigo-incompleto` con `#`; sync del vendor en `glory-harness` y A/B con `GLORY_SENTINELA=1` en `bench-v2`. **Paralelo (`bucles-paralelos`):** el bucle de `glory-harness` puede hacer fases de `crates/sentinela-core/` en worktree `gh/<tema>`; revisar si existe rama `gh/*` antes de arrancarla aquí. · prioridad: media · guardia-y-anti-slop.
 
 
