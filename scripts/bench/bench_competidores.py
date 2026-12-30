@@ -59,21 +59,28 @@ def medir_stdin(comando, cwd, entrada, repeticiones=10):
     }
 
 
+def _git_short(padre):
+    """Commit corto del repo en `padre`, o `presente` si git no responde."""
+    try:
+        proceso = subprocess.run(
+            ["git", "-C", str(padre), "rev-parse", "--short", "HEAD"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"aviso: git rev-parse fallo en {padre}: {e}", file=sys.stderr)
+        return "presente"
+    if proceso.returncode != 0:
+        return "presente"
+    return proceso.stdout.strip() or "presente"
+
+
 def version_git(ruta):
     actual = ruta if ruta.is_dir() else ruta.parent
     for padre in [actual, *actual.parents]:
         if (padre / ".git").exists():
-            try:
-                proceso = subprocess.run(
-                    ["git", "-C", str(padre), "rev-parse", "--short", "HEAD"],
-                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
-                )
-                if proceso.returncode == 0:
-                    return proceso.stdout.strip()
-            except (OSError, subprocess.SubprocessError):
-                pass
-            break
+            return _git_short(padre)
     return "presente"
+
 
 
 def comparar(resultados, base):
@@ -234,11 +241,13 @@ def version_sentinela(binario, cwd):
             [binario, "--version"], cwd=cwd, capture_output=True, text=True,
             encoding="utf-8", errors="replace", timeout=30,
         )
-        if proceso.returncode == 0 and proceso.stdout.strip():
-            return proceso.stdout.strip().splitlines()[0]
-    except (OSError, subprocess.SubprocessError):
-        pass
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"aviso: no se pudo ejecutar {binario} --version: {e}", file=sys.stderr)
+        return "desconocida"
+    if proceso.returncode == 0 and proceso.stdout.strip():
+        return proceso.stdout.strip().splitlines()[0]
     return "desconocida"
+
 
 
 def perfil_corrida(binario, raiz):
@@ -253,7 +262,7 @@ def perfil_corrida(binario, raiz):
     }
 
 
-def main():
+def crear_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bin", default="sentinela")
     parser.add_argument("--tools", default="C:/tmp/bench-tools/bin")
@@ -261,114 +270,85 @@ def main():
     parser.add_argument("--glory-json", default="../glory-harness/scripts/bench/datos/glory_harness.json")
     parser.add_argument("--ruff", default="C:/tmp/bench-tools-ruff/bin/ruff.exe")
     parser.add_argument("--semgrep", default="")
-    parser.add_argument(
-        "--agent-damage-control",
-        default="C:/tmp/agent-damage-control/claude/damage-control/bash-tool-damage-control.py",
-    )
+    parser.add_argument("--agent-damage-control", default="C:/tmp/agent-damage-control/claude/damage-control/bash-tool-damage-control.py")
     parser.add_argument("--baseline", default=str(Path(__file__).with_name("baseline_competidores.json")))
     parser.add_argument("--raiz", default=str(Path(__file__).resolve().parents[2]))
     parser.add_argument("--out")
-    args = parser.parse_args()
-    raiz = Path(args.raiz)
-    corpus = raiz / "scripts" / "bench" / "fixtures" / "corpus"
-    reglas = raiz / "scripts" / "bench" / "fixtures" / "sg-rules.yml"
-    tools = Path(args.tools)
-    node_tools = Path(args.node_tools)
-    temp = Path(tempfile.mkdtemp(prefix="sentinela-bench-"))
-    shutil.copytree(corpus, temp / "corpus")
-    trabajo = temp / "corpus"
-    env = dict(os.environ)
-    env["SENTINELA_CONFIG"] = str(temp / "no-existe.toml")
-    resultados = {}
-    sentinela = medir([args.bin, "check", "--all", "--en-taller", "--raiz", str(trabajo), "--json"], raiz, env)
-    resultados["C1_sentinela"] = {k: sentinela[k] for k in ("ms", "rc", "bytes")}
-    resultados["C3_sentinela_bytes"] = sentinela["bytes"]
+    return parser
+
+
+def contar_json(texto, campo=None, desde_llave=False):
+    """Cuenta elementos del JSON de stdout (`campo` si es objeto); None si no parsea."""
     try:
-        datos = json.loads(sentinela["stdout"][sentinela["stdout"].index("{"):])
-        resultados["C2_sentinela_hallazgos"] = len(datos.get("hallazgos", []))
-    except (ValueError, json.JSONDecodeError):
-        resultados["C2_sentinela_hallazgos"] = None
+        datos = json.loads(texto[texto.index("{"):] if desde_llave else texto)
+    except (ValueError, json.JSONDecodeError) as e:
+        print(f"aviso: salida JSON ilegible: {e}", file=sys.stderr)
+        return None
+    if campo is None:
+        return len(datos)
+    return len(datos.get(campo, []))
+
+
+def medir_cli(comando, raiz, resultados, clave, campo=None, desde_llave=False, env=None):
+    """Mide un CLI: C1 (ms/rc/bytes), C3 (bytes) y C2 (hallazgos del JSON)."""
+    res = medir(comando, raiz, env)
+    resultados[f"C1_{clave}"] = {k: res[k] for k in ("ms", "rc", "bytes")}
+    resultados[f"C3_{clave}_bytes"] = res["bytes"]
+    resultados[f"C2_{clave}_hallazgos"] = contar_json(res["stdout"], campo, desde_llave)
+
+
+def medir_ast_grep(tools, reglas, trabajo, raiz, resultados):
     sg = tools / "sg.exe"
-    if sg.exists():
-        sg_res = medir([str(sg), "scan", "--inline-rules", reglas.read_text(encoding="utf-8"), "--json", str(trabajo)], raiz)
-        resultados["C1_ast_grep"] = {k: sg_res[k] for k in ("ms", "rc", "bytes")}
-        resultados["C3_ast_grep_bytes"] = sg_res["bytes"]
-        try:
-            resultados["C2_ast_grep_hallazgos"] = len(json.loads(sg_res["stdout"]))
-        except (ValueError, json.JSONDecodeError):
-            resultados["C2_ast_grep_hallazgos"] = None
-    else:
+    if not sg.exists():
         resultados["C1_ast_grep"] = {"ausente": str(sg)}
+        return
+    comando = [str(sg), "scan", "--inline-rules", reglas.read_text(encoding="utf-8"), "--json", str(trabajo)]
+    medir_cli(comando, raiz, resultados, "ast_grep")
+
+
+def medir_ruff(args, tools, trabajo, raiz, resultados):
     ruff = Path(args.ruff)
     if not ruff.exists():
         ruff = tools / "ruff.exe"
-    if ruff.exists():
-        ruff_res = medir([str(ruff), "check", "--output-format", "json", str(trabajo)], raiz)
-        resultados["C1_ruff"] = {k: ruff_res[k] for k in ("ms", "rc", "bytes")}
-        resultados["C3_ruff_bytes"] = ruff_res["bytes"]
-        try:
-            resultados["C2_ruff_hallazgos"] = len(json.loads(ruff_res["stdout"]))
-        except (ValueError, json.JSONDecodeError):
-            resultados["C2_ruff_hallazgos"] = None
-    else:
+    if not ruff.exists():
         resultados["C1_ruff"] = {"ausente": str(ruff)}
-    oxlint = node_tools / "node_modules" / ".bin" / "oxlint.cmd"
-    if oxlint.exists():
-        ox = medir([str(oxlint), "--format", "json", str(trabajo)], raiz)
-        resultados["C1_oxlint"] = {k: ox[k] for k in ("ms", "rc", "bytes")}
-        resultados["C3_oxlint_bytes"] = ox["bytes"]
-        try:
-            resultados["C2_oxlint_hallazgos"] = len(json.loads(ox["stdout"]).get("diagnostics", []))
-        except (ValueError, json.JSONDecodeError):
-            resultados["C2_oxlint_hallazgos"] = None
-    else:
-        resultados["C1_oxlint"] = {"ausente": str(oxlint)}
-    biome = node_tools / "node_modules" / ".bin" / "biome.cmd"
-    if biome.exists():
-        bi = medir([str(biome), "check", "--reporter=json", str(trabajo)], raiz)
-        resultados["C1_biome"] = {k: bi[k] for k in ("ms", "rc", "bytes")}
-        resultados["C3_biome_bytes"] = bi["bytes"]
-        try:
-            resultados["C2_biome_hallazgos"] = len(json.loads(bi["stdout"]).get("diagnostics", []))
-        except (ValueError, json.JSONDecodeError):
-            resultados["C2_biome_hallazgos"] = None
-    else:
-        resultados["C1_biome"] = {"ausente": str(biome)}
-    opengrep = node_tools / "node_modules" / ".bin" / "opengrep.cmd"
-    if opengrep.exists():
-        og = medir([str(opengrep), "scan", "--json", "--config", "auto", str(trabajo)], raiz)
-        resultados["C1_opengrep"] = {k: og[k] for k in ("ms", "rc", "bytes")}
-        resultados["C3_opengrep_bytes"] = og["bytes"]
-        try:
-            resultados["C2_opengrep_hallazgos"] = len(json.loads(og["stdout"]).get("results", []))
-        except (ValueError, json.JSONDecodeError):
-            resultados["C2_opengrep_hallazgos"] = None
-    else:
-        resultados["C1_opengrep"] = {"ausente": str(opengrep)}
+        return
+    medir_cli([str(ruff), "check", "--output-format", "json", str(trabajo)], raiz, resultados, "ruff")
+
+
+def medir_node(node_tools, nombre, resto, trabajo, raiz, resultados, clave, campo):
+    """CLI de `node_modules/.bin` (`resto` = argumentos previos al corpus)."""
+    ruta = node_tools / "node_modules" / ".bin" / nombre
+    if not ruta.exists():
+        resultados[f"C1_{clave}"] = {"ausente": str(ruta)}
+        return
+    medir_cli([str(ruta), *resto, str(trabajo)], raiz, resultados, clave, campo=campo)
+
+
+def medir_semgrep(args, trabajo, raiz, resultados):
     semgrep = Path(args.semgrep) if args.semgrep else None
     if semgrep is None:
         encontrado = shutil.which("semgrep")
         if encontrado:
             semgrep = Path(encontrado)
-    if semgrep and semgrep.exists():
-        comando_semgrep = [str(semgrep)] if semgrep.suffix.lower() != ".py" else [sys.executable, str(semgrep)]
-        sm = medir([*comando_semgrep, "scan", "--json", "--config", "auto", str(trabajo)], raiz)
-        resultados["C1_semgrep"] = {k: sm[k] for k in ("ms", "rc", "bytes")}
-        resultados["C3_semgrep_bytes"] = sm["bytes"]
-        try:
-            resultados["C2_semgrep_hallazgos"] = len(json.loads(sm["stdout"]).get("results", []))
-        except (ValueError, json.JSONDecodeError):
-            resultados["C2_semgrep_hallazgos"] = None
-    else:
+    if not semgrep or not semgrep.exists():
         resultados["C1_semgrep"] = {"ausente": str(semgrep) if semgrep else "semgrep"}
+        return
+    lanzador = [str(semgrep)] if semgrep.suffix.lower() != ".py" else [sys.executable, str(semgrep)]
+    medir_cli([*lanzador, "scan", "--json", "--config", "auto", str(trabajo)], raiz, resultados, "semgrep", campo="results")
+
+
+def medir_guardia(args, raiz, resultados):
     guardia = medir([args.bin, "guardia", "comprobar", "cargo build"], raiz, repeticiones=10)
     resultados["C4_guardia"] = {"ms": guardia["ms"], "rc": guardia["rc"], "bytes": guardia["bytes"]}
+
+
+def medir_c4_competidores(args, node_tools, raiz, resultados):
     competidores = {}
     ccsn = node_tools / "node_modules" / ".bin" / "cc-safety-net.cmd"
     if ccsn.exists():
         entrada = '{"toolCall":{"name":"run_command","args":{"CommandLine":"cargo build"}},"cwd":"C:/tmp"}'
-        c4 = medir_stdin([str(ccsn), "hook", "-ac"], raiz, entrada, repeticiones=10)
-        resultados["C4_cc_safety_net"] = c4
+        resultados["C4_cc_safety_net"] = medir_stdin([str(ccsn), "hook", "-ac"], raiz, entrada, repeticiones=10)
         competidores["cc_safety_net"] = "2.12.1"
     else:
         competidores["cc_safety_net"] = "ausente"
@@ -382,36 +362,71 @@ def main():
     else:
         competidores["agent_damage_control"] = "ausente"
     resultados["C4_competidores"] = competidores
+
+
+def medir_glory(args, resultados):
+    """C5: resumen A/B de `glory_harness.json` si el repo vecino lo trae."""
     glory = Path(args.glory_json)
-    if glory.exists():
-        try:
-            datos = json.loads(glory.read_text(encoding="utf-8"))
-            bench_v2 = datos.get("bench_v2")
-            perfiles = bench_v2 if isinstance(bench_v2, dict) else {}
-            perfiles = {k: v for k, v in perfiles.items() if k.startswith("ab_sentinela") and isinstance(v, dict)}
-            if perfiles:
-                resumenes = {k: resumen_ab(k, v) for k, v in sorted(perfiles.items())}
-                resultados["C5_glory_harness"] = resumenes.get("ab_sentinela") or next(iter(resumenes.values()))
-                resultados["C5_perfiles"] = resumenes
-            else:
-                resultados["C5_glory_harness"] = {"pendiente": "sin ab_sentinela en glory_harness.json"}
-        except (OSError, ValueError, json.JSONDecodeError) as e:
-            resultados["C5_glory_harness"] = {"error": str(e)}
-    else:
+    if not glory.exists():
         resultados["C5_glory_harness"] = {"pendiente": f"no existe {glory}"}
-    resultados["perfil_corrida"] = perfil_corrida(args.bin, raiz)
+        return
+    try:
+        datos = json.loads(glory.read_text(encoding="utf-8"))
+        bench_v2 = datos.get("bench_v2")
+        perfiles = bench_v2 if isinstance(bench_v2, dict) else {}
+        perfiles = {k: v for k, v in perfiles.items() if k.startswith("ab_sentinela") and isinstance(v, dict)}
+        if not perfiles:
+            resultados["C5_glory_harness"] = {"pendiente": "sin ab_sentinela en glory_harness.json"}
+            return
+        resumenes = {k: resumen_ab(k, v) for k, v in sorted(perfiles.items())}
+        resultados["C5_glory_harness"] = resumenes.get("ab_sentinela") or next(iter(resumenes.values()))
+        resultados["C5_perfiles"] = resumenes
+    except (OSError, ValueError, json.JSONDecodeError) as e:
+        resultados["C5_glory_harness"] = {"error": str(e)}
+
+
+def comparar_baseline(args, resultados):
     base = Path(args.baseline) if args.baseline else None
-    if base and base.exists():
-        try:
-            datos_base = json.loads(base.read_text(encoding="utf-8"))
-            resultados["comparacion_baseline"] = comparar(resultados, datos_base)
-        except (OSError, ValueError, json.JSONDecodeError) as e:
-            resultados["comparacion_baseline"] = {"error": str(e)}
+    if not base or not base.exists():
+        return
+    try:
+        datos_base = json.loads(base.read_text(encoding="utf-8"))
+        resultados["comparacion_baseline"] = comparar(resultados, datos_base)
+    except (OSError, ValueError, json.JSONDecodeError) as e:
+        resultados["comparacion_baseline"] = {"error": str(e)}
+
+
+def main():
+    args = crear_parser().parse_args()
+    raiz = Path(args.raiz)
+    corpus = raiz / "scripts" / "bench" / "fixtures" / "corpus"
+    temp = Path(tempfile.mkdtemp(prefix="sentinela-bench-"))
+    shutil.copytree(corpus, temp / "corpus")
+    trabajo = temp / "corpus"
+    env = dict(os.environ)
+    env["SENTINELA_CONFIG"] = str(temp / "no-existe.toml")
+    resultados = {}
+    comando = [args.bin, "check", "--all", "--en-taller", "--raiz", str(trabajo), "--json"]
+    medir_cli(comando, raiz, resultados, "sentinela", campo="hallazgos", desde_llave=True, env=env)
+    reglas = raiz / "scripts" / "bench" / "fixtures" / "sg-rules.yml"
+    medir_ast_grep(Path(args.tools), reglas, trabajo, raiz, resultados)
+    medir_ruff(args, Path(args.tools), trabajo, raiz, resultados)
+    node_tools = Path(args.node_tools)
+    medir_node(node_tools, "oxlint.cmd", ["--format", "json"], trabajo, raiz, resultados, "oxlint", "diagnostics")
+    medir_node(node_tools, "biome.cmd", ["check", "--reporter=json"], trabajo, raiz, resultados, "biome", "diagnostics")
+    medir_node(node_tools, "opengrep.cmd", ["scan", "--json", "--config", "auto"], trabajo, raiz, resultados, "opengrep", "results")
+    medir_semgrep(args, trabajo, raiz, resultados)
+    medir_guardia(args, raiz, resultados)
+    medir_c4_competidores(args, node_tools, raiz, resultados)
+    medir_glory(args, resultados)
+    resultados["perfil_corrida"] = perfil_corrida(args.bin, raiz)
+    comparar_baseline(args, resultados)
     texto = json.dumps(resultados, indent=2, ensure_ascii=False)
     print(texto)
     if args.out:
         Path(args.out).write_text(texto + "\n", encoding="utf-8")
     shutil.rmtree(temp, ignore_errors=True)
+
 
 
 if __name__ == "__main__":
