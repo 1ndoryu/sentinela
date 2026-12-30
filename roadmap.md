@@ -33,7 +33,7 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V145+`):** sin pendientes accionables (`SG-222` y `SG-213` cerradas en V142/V143; V144 regla Python `except-desnudo`); próximo Hito de Contraste ~`V149` (último `H141` en V141); `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo. Candidatos del frente (hipótesis `H141`): reglas Python `shell=True`/`== None`, `--fix` con niveles de seguridad y validar `sentinela-ok` sin uso.
+- **Siguiente (`V146+`):** sin pendientes accionables (`SG-222` y `SG-213` cerradas en V142/V143; V144 `except-desnudo`; V145 `doctor`/`resumen_todos` en hilos: doctor 10,2→3,9 s, `problemas --todos` 4,7→1,3 s); próximo Hito de Contraste ~`V149` (último `H141` en V141); `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo. Candidatos del frente (hipótesis `H141`): reglas Python `shell=True`/`== None`, `--fix` con niveles de seguridad y validar `sentinela-ok` sin uso.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
