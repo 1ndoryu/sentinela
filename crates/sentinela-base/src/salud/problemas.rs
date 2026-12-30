@@ -204,17 +204,18 @@ pub fn raices_de_proyectos(area: &Path) -> Vec<(String, PathBuf)> {
 
 /// Resumen de huérfanos por proyecto para `--todos` (puro: recibe raíces y reloj).
 pub fn resumen_todos(raices: &[(String, PathBuf)], ahora: SystemTime) -> Vec<ProyectoHuerfano> {
-    let mut salida = Vec::new();
-    for (id, raiz) in raices {
+    // V145: cada proyecto corre sus `git` en su hilo; en serie el barrido pasa de 4 s en OneDrive.
+    let por_proyecto = |(id, raiz): &(String, PathBuf)| {
         let hallazgos = revisar_git_huerfanos(raiz, ahora, true);
-        if hallazgos.is_empty() { continue; }
-        salida.push(ProyectoHuerfano {
-            proyecto: id.clone(),
-            ruta: raiz.display().to_string(),
+        (!hallazgos.is_empty()).then(|| ProyectoHuerfano {
+            proyecto: id.clone(), ruta: raiz.display().to_string(),
             hallazgos: hallazgos.into_iter().map(|(categoria, detalle)| HallazgoHuerfano { categoria, detalle }).collect(),
-        });
-    }
-    salida
+        })
+    };
+    std::thread::scope(|s| {
+        let hechos: Vec<_> = raices.iter().map(|r| s.spawn(|| por_proyecto(r))).collect();
+        hechos.into_iter().filter_map(|h| h.join().ok().flatten()).collect()
+    })
 }
 
 /// Hallazgo de WIP de código parado (`>= 2 h` desde el último toque).

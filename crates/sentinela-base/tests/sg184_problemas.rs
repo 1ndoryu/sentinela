@@ -181,3 +181,22 @@ fn sg218_aviso_estado_repo_fuera_de_repo_no_lanza_git() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&repo_dir);
 }
+
+#[test]
+fn v145_resumen_todos_en_hilos_conserva_orden() {
+    let (Some(a), Some(b)) = (repo("hilos-a"), repo("hilos-b")) else { return; };
+    let sucio = b.join("viejo.rs");
+    if std::fs::write(&sucio, "fn x() {}").is_err() || !fijar_edad(&sucio, 3 * 3600) {
+        let _ = std::fs::remove_dir_all(&a);
+        let _ = std::fs::remove_dir_all(&b);
+        return;
+    }
+    let fantasma = std::env::temp_dir().join(format!("sentinela-problemas-fantasma-{}", std::process::id()));
+    let raices = vec![("B".to_owned(), b.clone()), ("A".to_owned(), a.clone()), ("FANTASMA".to_owned(), fantasma)];
+    let proyectos = resumen_todos(&raices, SystemTime::now());
+    assert_eq!(proyectos.len(), 1, "{proyectos:?}");
+    assert_eq!(proyectos[0].proyecto, "B");
+    assert!(proyectos[0].hallazgos.iter().any(|h| h.detalle.contains("WIP de código >= 2 h")), "{:?}", proyectos[0].hallazgos);
+    let _ = std::fs::remove_dir_all(&a);
+    let _ = std::fs::remove_dir_all(&b);
+}

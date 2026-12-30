@@ -37,20 +37,12 @@ pub fn doctor(json: bool, vivo: bool) -> i32 {
     } else {
         None
     };
-    let mut lista = vec![comprobar_config()];
-    lista.extend(super::pool::comprobar_aceleracion());
-    lista.push(comprobar_fichas());
-    lista.push(comprobar_huerfanos());
-    lista.push(comprobar_ram_local());
-    if let Some(ajustes) = &ajustes {
-        if let Ok(taller) = crate::taller::leer(ajustes) {
-            lista.push(super::kaggle::comprobar(&taller.kaggle));
-        }
-    }
+    // V145: los checks locales son E/S independientes y en serie suman ~10 s en el portátil;
+    // `locales_en_paralelo` los corre en hilos y los devuelve en el mismo orden de siempre.
+    let kaggle = ajustes.as_ref().and_then(|a| crate::taller::leer(a).ok()).map(|t| t.kaggle);
     let host = ajustes.as_ref().map(|a| a.host.clone()).unwrap_or_default();
-    lista.push(comprobar_tuneles(&host));
-    lista.push(comprobar_mutagen_sesiones());
-    lista.push(super::diagnostico_guardianes::comprobar_guardianes());
+    let mut lista = vec![comprobar_config()];
+    lista.extend(locales_en_paralelo(&host, kaggle.as_ref()));
     if let Some(ajustes) = ajustes {
         let remotas = match remotas_o_cache(&ajustes, vivo) {
             Ok(remotas) => remotas,
@@ -65,6 +57,36 @@ pub fn doctor(json: bool, vivo: bool) -> i32 {
     }
     imprimir(&lista, json);
     if lista.iter().all(|c| c.ok) { 0 } else { 1 }
+}
+
+/// V145: comprobaciones locales de `doctor` en hilos. Son E/S independientes (git por proyecto
+/// del área, recorridos de carpetas de las fichas, powershell de ssh y mutagen): en serie suman
+/// ~10 s en el portátil y en paralelo manda la más lenta. El orden de salida no cambia.
+fn locales_en_paralelo(host: &str, kaggle: Option<&crate::taller::KaggleCfg>) -> Vec<Comprobacion> {
+    let caida = |nombre: &str| Comprobacion {
+        nombre: nombre.to_owned(),
+        ok: false,
+        detalle: "hilo de comprobación abortado".to_owned(),
+    };
+    std::thread::scope(|s| {
+        let acel = s.spawn(super::pool::comprobar_aceleracion);
+        let fichas = s.spawn(comprobar_fichas);
+        let huerfanos = s.spawn(comprobar_huerfanos);
+        let ram = s.spawn(comprobar_ram_local);
+        let tuneles = s.spawn(|| comprobar_tuneles(host));
+        let mutagen = s.spawn(comprobar_mutagen_sesiones);
+        let guardianes = s.spawn(super::diagnostico_guardianes::comprobar_guardianes);
+        let mut lista = Vec::new();
+        lista.extend(acel.join().unwrap_or_default());
+        lista.push(fichas.join().unwrap_or_else(|_| caida("fichas")));
+        lista.push(huerfanos.join().unwrap_or_else(|_| caida("huerfanos")));
+        lista.push(ram.join().unwrap_or_else(|_| caida("ram-r")));
+        if let Some(k) = kaggle { lista.push(super::kaggle::comprobar(k)); }
+        lista.push(tuneles.join().unwrap_or_else(|_| caida("tuneles")));
+        lista.push(mutagen.join().unwrap_or_else(|_| caida("mutagen_sesiones")));
+        lista.push(guardianes.join().unwrap_or_else(|_| caida("guardianes")));
+        lista
+    })
 }
 
 /// V8: usa la caché remota si está vigente; si no, consulta el taller y la renueva.
