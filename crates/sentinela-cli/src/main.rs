@@ -78,6 +78,7 @@ fn comando(cli: Cli) -> i32 {
         Comando::Hook(HookComando::StopClaude) => hook_stop(sentinela_base::hook::stop::Harness::Claude),
         Comando::Hook(HookComando::StopCodex) => hook_stop(sentinela_base::hook::stop::Harness::Codex),
         Comando::Hook(HookComando::StopOpencode) => hook_stop(sentinela_base::hook::stop::Harness::Opencode),
+        Comando::Hook(HookComando::PostClaude) => hook_post(),
         Comando::Sonda { registrar } => sentinela_infra::sonda::ejecutar(registrar),
         Comando::Privacidad { staged, todo, historial, raiz: r, config } => {
             mando_publico::privacidad(staged, todo, historial, &r, &config)
@@ -255,6 +256,16 @@ fn hook_stop(harness: sentinela_base::hook::stop::Harness) -> i32 {
         return 0;
     }
     sentinela_base::hook::stop::stop(&entrada, harness)
+}
+
+/// `sentinela hook post-claude`: hechos de runtime si un edit falló (SG-200 P2).
+fn hook_post() -> i32 {
+    use std::io::Read as _;
+    let mut entrada = String::new();
+    if std::io::stdin().read_to_string(&mut entrada).is_err() {
+        return 0;
+    }
+    sentinela_base::hook::post::post_claude(&entrada)
 }
 
 /// Error de uso o de contrato con `1`; los comandos de gestión usan este código.

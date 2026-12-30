@@ -17,6 +17,7 @@ use anyhow::{bail, Context, Result};
 use crate::salud::protocolo_area::{CARPETA_AGENTE, CARPETA_AGENTE_BARRA, ROADMAP};
 use sentinela_alcance::{cache, clasificador, huella::Huella, nivel::Nivel, stack::Stack};
 
+pub mod post;
 pub mod stop;
 
 /// Nombre del hook que se instala.

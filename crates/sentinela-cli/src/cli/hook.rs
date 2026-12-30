@@ -33,4 +33,6 @@ pub enum HookComando {
     StopCodex,
     /// Gate al cerrar sesión en OpenCode: JSON `decision: block` o `allow` por stdout.
     StopOpencode,
+    /// Hechos de runtime tras un `Edit`/`Write` fallido (PostToolUse de Claude Code): líneas actuales numeradas alrededor del objetivo, o entradas cercanas si falta la ruta.
+    PostClaude,
 }

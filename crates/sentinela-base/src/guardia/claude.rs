@@ -21,6 +21,31 @@ fn es_hook_stop(comando: &str) -> bool {
     partes.windows(2).any(|w| w == ["hook", "stop-claude"])
 }
 
+/// SG-200 P2: hechos de runtime tras un edit fallido (`sentinela hook post-claude`).
+fn es_hook_post(comando: &str) -> bool {
+    let partes: Vec<&str> = comando.split_whitespace().collect();
+    partes.windows(2).any(|w| w == ["hook", "post-claude"])
+}
+
+/// Añade un evento de hook con un grupo si no existe ya uno con ese comando; `true` si cambió.
+fn asegurar_evento(
+    hooks_obj: &mut serde_json::Map<String, serde_json::Value>,
+    evento: &str,
+    ruta: &Path,
+    es: fn(&str) -> bool,
+    grupo: serde_json::Value,
+) -> anyhow::Result<bool> {
+    let lista = hooks_obj.entry(evento).or_insert_with(|| serde_json::json!([]));
+    let arr = lista
+        .as_array_mut()
+        .ok_or_else(|| anyhow::anyhow!("{}: {evento} debe ser una lista", ruta.display()))?;
+    if arr.iter().any(|g| grupo_tiene(g, es)) {
+        return Ok(false);
+    }
+    arr.push(grupo);
+    Ok(true)
+}
+
 fn grupo_tiene(grupo: &serde_json::Value, es: fn(&str) -> bool) -> bool {
     grupo
         .get("hooks")
@@ -73,6 +98,16 @@ pub(super) fn instalar_en(ruta: &Path) -> anyhow::Result<()> {
             "hooks": [{"type": "command", "command": "sentinela hook stop-claude", "timeout": 30}]
         }));
         cambio = true;
+    }
+    // SG-200 P2: hechos de runtime si un edit falla (PostToolUse y PostToolUseFailure).
+    for evento in ["PostToolUse", "PostToolUseFailure"] {
+        let grupo = serde_json::json!({
+            "matcher": "Edit|MultiEdit|Write|NotebookEdit",
+            "hooks": [{"type": "command", "command": "sentinela hook post-claude", "timeout": 10}]
+        });
+        if asegurar_evento(hooks_obj, evento, ruta, es_hook_post, grupo)? {
+            cambio = true;
+        }
     }
     if !cambio {
         return Ok(());

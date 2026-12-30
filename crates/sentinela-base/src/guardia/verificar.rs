@@ -62,7 +62,7 @@ pub fn revisar_en(r: &RutasGuardianes) -> Vec<Pieza> {
     vec![
         hooks_globales(r),
         opencode(r),
-        adaptador("claude", r.claude.as_deref(), &["guardia hook-claude", "hook stop-claude"], "guardia instalar-claude"),
+        adaptador("claude", r.claude.as_deref(), &["guardia hook-claude", "hook stop-claude", "hook post-claude"], "guardia instalar-claude"),
         adaptador("codex", r.codex.as_deref(), &["guardia hook-codex", "hook stop-codex"], "guardia instalar-codex"),
         adaptador("antigravity", r.antigravity.as_deref(), &["guardia hook-antigravity"], "guardia instalar-antigravity"),
     ]

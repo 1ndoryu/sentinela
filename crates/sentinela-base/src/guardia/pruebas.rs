@@ -665,6 +665,9 @@ fn sg179_instalar_claude_anade_hook_sin_duplicar() {
     assert_eq!(v.get("otro").and_then(|x| x.as_i64()), Some(1));
     assert_eq!(v.pointer("/hooks/PreToolUse").and_then(|x| x.as_array()).map(Vec::len), Some(1));
     assert_eq!(v.pointer("/hooks/Stop/0/hooks/0/command").and_then(|x| x.as_str()), Some("sentinela hook stop-claude"));
+    assert_eq!(v.pointer("/hooks/PostToolUse/0/matcher").and_then(|x| x.as_str()), Some("Edit|MultiEdit|Write|NotebookEdit"));
+    assert_eq!(v.pointer("/hooks/PostToolUse/0/hooks/0/command").and_then(|x| x.as_str()), Some("sentinela hook post-claude"));
+    assert_eq!(v.pointer("/hooks/PostToolUseFailure/0/hooks/0/command").and_then(|x| x.as_str()), Some("sentinela hook post-claude"));
     let nueva = dir.join("nueva.json");
     assert!(super::claude::instalar_en(&nueva).is_ok());
     assert!(super::claude::instalar_en(&nueva).is_ok());
@@ -674,6 +677,9 @@ fn sg179_instalar_claude_anade_hook_sin_duplicar() {
     assert_eq!(n.pointer("/hooks/PreToolUse").and_then(|x| x.as_array()).map(Vec::len), Some(1));
     assert_eq!(n.pointer("/hooks/Stop/0/hooks/0/command").and_then(|x| x.as_str()), Some("sentinela hook stop-claude"));
     assert_eq!(n.pointer("/hooks/Stop").and_then(|x| x.as_array()).map(Vec::len), Some(1), "SG-199: Stop sin duplicar");
+    assert_eq!(n.pointer("/hooks/PostToolUse/0/hooks/0/command").and_then(|x| x.as_str()), Some("sentinela hook post-claude"));
+    assert_eq!(n.pointer("/hooks/PostToolUse").and_then(|x| x.as_array()).map(Vec::len), Some(1), "SG-200: PostToolUse sin duplicar");
+    assert_eq!(n.pointer("/hooks/PostToolUseFailure").and_then(|x| x.as_array()).map(Vec::len), Some(1), "SG-200: PostToolUseFailure sin duplicar");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
