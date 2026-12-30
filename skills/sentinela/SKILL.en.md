@@ -67,6 +67,10 @@ optional `taller` layer, on by default).
   missing, `check --solo-nuevo` fails or protocol invariants remain on disk (roadmap or
   log/plans over their limit, finished plan not archived, `bucle-hito`, `git-sin-push` or an
   `AGENTS*.md`/skill touched <10 min ago over its limit).
+- `sentinela hook post-claude`: runtime facts after a failed `Edit`/`Write` (Claude Code
+  PostToolUse/PostToolUseFailure); when the tool failed it prints to stderr (exit 2) the current
+  lines numbered around the target, or the nearby directory entries when the path is missing
+  (≤2 KiB); with no failure it exits `0` silently.
 
 ### Rules and exceptions
 
@@ -106,7 +110,9 @@ optional `taller` layer, on by default).
   session (mounted, with enough space and free RAM); on any other disk it is rejected with `75`.
   Remote engines do not go through the local guard.
 - **Hooks per harness:** `sentinela guardia instalar-claude|instalar-codex|instalar-opencode|instalar-antigravity`
-  installs the matching `PreToolUse` hook; `sentinela guardia hook-claude` (and its variants) is
+  installs the matching `PreToolUse` hook (Claude Code and Codex also get `hooks.Stop`, and
+  Claude Code gets `hooks.PostToolUse`/`PostToolUseFailure` → `sentinela hook post-claude`);
+  `sentinela guardia hook-claude` (and its variants) is
   the hook that evaluates the command. The adapters are idempotent and need no `config.toml`.
 - `sentinela guardia verificar`: compares the global git hooks, the OpenCode plugin and the Claude/Codex/Antigravity hooks with what this binary would write (`OK`, `DESACTUALIZADA` or `no instalada`; exits `1` if any is outdated). `sentinela self-install` refreshes the pieces already installed and `sentinela doctor` adds the `guardianes` check.
 - **Login shells:** `scripts/guardia-capy.sh instalar|verificar|desinstalar` adds the block to

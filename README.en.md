@@ -70,6 +70,7 @@ exit code `2` when the binary was built without that feature.
 | `sentinela guardia instalar-<harness>` | Installs the `PreToolUse` hook in Claude Code, Codex, OpenCode or Antigravity |
 | `sentinela hook install` / `--global` | Installs the `pre-push` hook that requires a green seal |
 | `sentinela hook stop-claude\|stop-codex\|stop-opencode` | Finish gate: rejects with the reason and the exact command when the seal is missing, `check --solo-nuevo` fails or protocol invariants remain (roadmap/log/plan limits, `bucle-hito`, `git-sin-push`, `AGENTS*.md`/skill over its limit) |
+| `sentinela hook post-claude` | Runtime facts after a failed `Edit`/`Write` (Claude Code PostToolUse): current lines numbered around the target, or nearby directory entries when the path is missing (≤2 KiB) |
 | `sentinela leer <file> --tail N` | Reads the last lines without dumping large files into the context |
 | `sentinela privacidad --staged` | Checks that what is staged for commit carries no personal data |
 | `sentinela plugin [<name>]` | Lists or runs personal plugins declared in `[plugins.<name>]` of `config.toml` |
@@ -129,7 +130,10 @@ tools on the laptop. The human escape hatch is `SENTINELA_PASAR=1` and is logged
   adapters are idempotent and need no `config.toml`. Claude Code and Codex also get the finish gate
   (`hooks.Stop` → `sentinela hook stop-claude` / `stop-codex`) and the OpenCode plugin hooks it on
   `experimental.idle`: when the code has no seal or `check --solo-nuevo` fails, the agent gets the
-  reason and the exact command before finishing. Contract, paths, verification and uninstall:
+  reason and the exact command before finishing. The Claude Code installer also adds
+  `hooks.PostToolUse` and `hooks.PostToolUseFailure` with `sentinela hook post-claude`: when an
+  edit fails, the agent gets the current lines numbered around the target (≤2 KiB) or the nearby
+  directory entries when the path is missing. Contract, paths, verification and uninstall:
   [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md).
 - **Outdated pieces:** `sentinela guardia verificar` reports which installed pieces differ from what
   this binary would write, and `sentinela self-install` refreshes the ones already installed.

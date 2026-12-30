@@ -1,8 +1,8 @@
 # Integración de `sentinela` con harnesses externos
 
 Guía del perfil público: no requiere `config.toml`, SSH ni servicios externos. Cubre los
-hooks `PreToolUse` de Claude Code, Codex, OpenCode y Antigravity, el hook `pre-push` de Git y el
-gate en el finish (`Stop`).
+hooks `PreToolUse` de Claude Code, Codex, OpenCode y Antigravity, el hook `pre-push` de Git, el
+gate en el finish (`Stop`) y los hechos de runtime tras un edit fallido (`PostToolUse`).
 
 ## 1. Contrato de la guardia
 
@@ -121,7 +121,25 @@ con `sentinela hook stop-claude` y `sentinela guardia instalar-codex` añade `ho
 `ctx.session.hook("experimental.idle", …)`: si el gate responde `block`, devuelve el motivo al
 agente con `ctx.session.synthetic` una sola vez por sesión.
 
-## 8. Verificación y desinstalación
+## 8. Hechos de runtime tras un edit fallido (`PostToolUse`)
+
+`sentinela guardia instalar-claude` añade `hooks.PostToolUse` y `hooks.PostToolUseFailure` con el
+matcher `Edit|MultiEdit|Write|NotebookEdit` y el comando `sentinela hook post-claude`. El hook lee
+el JSON del evento por `stdin` (`tool_name`, `tool_input` con `file_path`/`old_string`, `cwd` y
+`error` o `tool_response`) y solo actúa si la herramienta falló y es de edición o escritura:
+
+- **`edit-mismatch`:** si el archivo existe y `old_string` no coincide, devuelve las líneas
+  actuales numeradas alrededor de la línea más parecida; si aparece varias veces, lista las líneas
+  donde aparece y pide más contexto; si coincide una sola vez, dice la línea y que falló por otro
+  motivo.
+- **`missing-path`:** si la ruta no existe, lista las entradas cercanas de la carpeta existente
+  más próxima (o indica qué carpeta falta).
+
+La respuesta va por `stderr` con exit `2` (Claude Code se lo muestra al agente) y se recorta a
+2 KiB. Un edit que pasó, una herramienta que no edita o un JSON ilegible salen `0` en silencio;
+`SENTINELA_PASAR=1` es el escape humano.
+
+## 9. Verificación y desinstalación
 
 - Verifica que el hook responde antes de confiar en él:
   `sentinela guardia comprobar -- <comando>` y una prueba real con el harness.
@@ -133,7 +151,7 @@ agente con `ctx.session.synthetic` una sola vez por sesión.
 - Si un comando legítimo queda bloqueado, usa `SENTINELA_PASAR=1` de forma puntual y revisa
   `guardia-bloqueos.log` para ajustar la política.
 
-## 9. Como biblioteca
+## 10. Como biblioteca
 
 Si tu harness no es uno de los cuatro, puedes integrar `sentinela-core` directamente:
 [consumo de `sentinela-core`](consumo-sentinela-core.md). Expone el análisis en

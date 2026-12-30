@@ -71,6 +71,7 @@ Ese build compila el perfil público sin la feature `taller` (activa por defecto
 | `sentinela guardia instalar-<harness>` | Instala el hook `PreToolUse` en Claude Code, Codex, OpenCode o Antigravity |
 | `sentinela hook install` / `--global` | Instala el hook `pre-push` que exige sello verde |
 | `sentinela hook stop-claude\|stop-codex\|stop-opencode` | Gate en el finish: rechaza con el motivo y el comando exacto si falta sello, `check --solo-nuevo` falla o quedan invariantes de protocolo (topes de roadmap/bitácora/planes, `bucle-hito`, `git-sin-push`, `AGENTS*.md`/skill sobre tope) |
+| `sentinela hook post-claude` | Hechos de runtime tras un `Edit`/`Write` fallido (PostToolUse de Claude Code): líneas actuales numeradas alrededor del objetivo o entradas cercanas si falta la ruta (≤2 KiB) |
 | `sentinela leer <archivo> --tail N` | Lee las últimas líneas sin volcar archivos grandes al contexto |
 | `sentinela privacidad --staged` | Comprueba que lo preparado para commit no lleva datos personales |
 | `sentinela plugin [<nombre>]` | Lista o ejecuta plugins personales declarados en `[plugins.<nombre>]` de `config.toml` |
@@ -184,7 +185,10 @@ La guardia limita los comandos pesados locales (`cargo`/`rustc`, `npm` pesado, `
 Los instaladores de Claude Code y Codex añaden además el gate en el finish (`hooks.Stop` →
 `sentinela hook stop-claude` / `stop-codex`), y el plugin de OpenCode lo engancha en
 `experimental.idle`: si el código no tiene sello o `check --solo-nuevo` falla, el agente recibe el
-motivo y el comando exacto antes de terminar.
+motivo y el comando exacto antes de terminar. El instalador de Claude Code añade también
+`hooks.PostToolUse` y `hooks.PostToolUseFailure` con `sentinela hook post-claude`: si un edit
+falla, el agente recibe las líneas actuales numeradas alrededor del objetivo (≤2 KiB) o las
+entradas cercanas del directorio si falta la ruta.
 
 Los cuatro adaptadores son idempotentes y no necesitan `config.toml`. `sentinela guardia verificar` revisa las piezas instaladas frente a lo que escribiría el binario y `sentinela self-install` refresca las que ya existían. La guía completa —contrato de entrada/salida, rutas de configuración, verificación y desinstalación— está en [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md).
 
@@ -241,6 +245,7 @@ Lo que no se gana: `C1` frente a `ast-grep` y `ruff` (~1,6× más lento en la me
 | `sentinela problemas [--proyecto <id>] [--area <carpeta>] [--todos] [--json]` | Problemas de protocolo: roadmap, git, excepciones, target, deuda; `--area` sin proyecto audita `AGENTS*.md` y skills instaladas |
 | `sentinela hook install [--global]` / `verificar` | Hook `pre-push` que bloquea el push sin sello verde |
 | `sentinela hook stop-claude\|stop-codex\|stop-opencode` | Gate en el finish del harness: rechaza con el motivo y el comando exacto si falta sello o quedan invariantes de protocolo |
+| `sentinela hook post-claude` | PostToolUse de Claude Code: si un edit falla, líneas actuales numeradas alrededor del objetivo o entradas cercanas si falta la ruta (≤2 KiB) |
 
 ### Taller y compilación
 
