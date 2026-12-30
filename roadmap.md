@@ -33,13 +33,12 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`SG-213`, `V140+`):** `SG-210` cerrado en V140 (Wan decidió 2026-12-30: `[respaldo_docs]` solo configurado con `activo = false`, sin push automático en `docs-sync` ni `close`; plan archivado en `Agente/planes/completados/`) y `SG-221` cerrado en V138/V139; queda `SG-213` (en `gh/py-core` del bucle de glory-harness; revisar si existe rama `gh/*` antes de arrancarla aquí).
+- **Siguiente (`SG-213` F3, `V143+`):** `SG-213` F1-F2 integradas en V142 (merge `a0f0904` de `gh/py-core`; rama y worktree retirados): `Lenguaje::Py` en `sentinela-core` (`lenguaje`, `vista`, `estructura`, `apoyo`, `memoria`, `motor` con `py=`; reglas `error-enmascarado`/`error-silenciado`/`codigo-incompleto`/`anidacion-excesiva`/`funcion-larga`/`parametros-excesivos`); quedan F3 (`SG-213c`, memoria y hook de edición) y F4 (`SG-213d`, vendor en `glory-harness` + A/B `bench-v2`). `SG-222` cerrado en V142.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
 
-- [ ] `SG-222` — **Cobertura de `ui-primitiva-cruda` en TypeScript vanilla (DOM por `createEl`).** En WANDORI-OS los controles se crean con `createEl('input', …)`/`createEl('button', …)` dentro de `.ts`; el índice UI solo lee `.tsx/.jsx`, así que un `<input>` crudo en `features/settings/social-links.ts` pasó el gate sin aviso y salió un control sin el componente propio `createInput`. Añadir detección de fábricas DOM (`createEl`/`createElement` con `input|button|select|textarea`) para `.ts`, con test de regresión y excepciones graduales por proyecto si el barrido inicial descubre deuda heredada. · prioridad: media · urgencia: normal
-- [ ] `SG-213` — **Hook de edición con sentinela para Python (`Lenguaje::Py`) y aviso compacto al editar.** Plan [plan-hook-edicion-python-2026-12-29.md](Agente/planes/plan-hook-edicion-python-2026-12-29.md): `.py` como fuente (`#`, cadenas triples, `def`/`class` por indentación), `except` en `error-enmascarado`/`error-silenciado`, `codigo-incompleto` con `#`; sync del vendor en `glory-harness` y A/B con `GLORY_SENTINELA=1` en `bench-v2`. **Paralelo (`bucles-paralelos`):** el bucle de `glory-harness` puede hacer fases de `crates/sentinela-core/` en worktree `gh/<tema>`; revisar si existe rama `gh/*` antes de arrancarla aquí. · prioridad: media · guardia-y-anti-slop.
+- [ ] `SG-213` — **Hook de edición con sentinela para Python (`Lenguaje::Py`) y aviso compacto al editar.** Plan [plan-hook-edicion-python-2026-12-29.md](Agente/planes/plan-hook-edicion-python-2026-12-29.md): `.py` como fuente (`#`, cadenas triples, `def`/`class` por indentación), `except` en `error-enmascarado`/`error-silenciado`, `codigo-incompleto` con `#`; sync del vendor en `glory-harness` y A/B con `GLORY_SENTINELA=1` en `bench-v2`. F1-F2 (léxico/estructura y reglas) integradas en V142 (`a0f0904` + `66f0392`); quedan F3 (`SG-213c`: `memoria` y hook de edición en `glory-harness`) y F4 (`SG-213d`: vendor en `glory-harness` y A/B con `GLORY_SENTINELA=1` en `bench-v2`). · prioridad: media · guardia-y-anti-slop.
 
 
 ## Bloqueos
@@ -48,6 +47,6 @@
 
 ## Planes activos
 
-- `Agente/planes/plan-hook-edicion-python-2026-12-29.md` — `SG-213` — hook de edición para Python (`Lenguaje::Py` en `sentinela-core`, `except`, vendor y A/B en `bench-v2`).
+- `Agente/planes/plan-hook-edicion-python-2026-12-29.md` — `SG-213` — hook de edición para Python (`Lenguaje::Py` en `sentinela-core`, `except`, vendor y A/B en `bench-v2`); F1-F2 integradas en V142, siguiente F3 (`SG-213c`).
 - Bucle continuo general en [`Agente/documentacion/bucle-sentinela-2026-12-25.md`](Agente/documentacion/bucle-sentinela-2026-12-25.md) bajo la skill `bucle-mejora`.
 - Frente de investigación en [`Agente/documentacion/investigacion/`](Agente/documentacion/investigacion/README.md) — 1 vuelta cada 8 vueltas y en cada hito de contraste.
