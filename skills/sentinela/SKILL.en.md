@@ -81,7 +81,7 @@ optional `taller` layer, on by default).
   security rules admit no exception.
 - `.sentinelaignore` (`.gitignore` syntax) excludes foreign or legacy folders; a subfolder with
   an empty `.sentinelaignore` is ignored entirely.
-- `.md` limits: roadmap ≤ 14,000 characters; plans and documentation ≤ 18,000 (`md-largo`). If a
+- `.md` limits: roadmap ≤ 22,000 characters; plans and documentation ≤ 18,000 (`md-largo`). If a
   historical document exceeds them, register a motivated exception in `sentinela.toml`. The
   area's `AGENTS*.md` and the installed skills have their own limit (`[protocolo]`: 18,000 by
   default, warning at 15,000) with motivated per-file or per-skill ceilings in

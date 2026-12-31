@@ -34,7 +34,7 @@ Public-profile binaries (without the `taller` feature) for Linux x86_64 and Wind
 | Linux x86_64 | `sentinela-linux-x86_64.tar.gz` | `sha256sum -c sentinela-linux-x86_64.tar.gz.sha256` |
 | Windows x86_64 | `sentinela-windows-x86_64.zip` | `Get-FileHash -Algorithm SHA256 sentinela-windows-x86_64.zip` |
 
-Each archive contains the binary, `README.md` and the `LICENSE-MIT` and `LICENSE-APACHE` files.
+Each archive contains the binary, `README.md`, `LICENSE-MIT` and `LICENSE-APACHE`.
 
 ## Quick start
 
@@ -50,10 +50,9 @@ cargo build --release -p sentinela-cli --no-default-features
 ./target/release/sentinela guardia comprobar -- git reset --hard
 ```
 
-That build compiles the public profile without the `taller` feature (on by default). If you
-already have `sentinela` on your `PATH`, use `sentinela` instead of
-`./target/release/sentinela`. Commands that need the workshop answer with a clear message and
-exit code `2` when the binary was built without that feature.
+That build compiles the public profile without the `taller` feature (on by default); with
+`sentinela` on your `PATH`, use it instead of `./target/release/sentinela`. Commands that need
+the workshop answer with a clear message and exit code `2`.
 
 ## What you can do without configuration
 
@@ -68,7 +67,7 @@ exit code `2` when the binary was built without that feature.
 | `sentinela guardia verificar` | Checks the global hooks, the OpenCode plugin and the Claude/Codex/Antigravity hooks against what this binary would write (`1` if any is outdated) |
 | `sentinela guardia on\|off\|estado\|modo <aviso\|bloqueo>` | Enables, disables or queries the local guard |
 | `sentinela guardia instalar-<harness>` | Installs the `PreToolUse` hook in Claude Code, Codex, OpenCode or Antigravity |
-| `sentinela hook install` / `--global` | Installs the `pre-push` hook that requires a green seal |
+| `sentinela hook install` / `--global` | Installs the `pre-commit` (protocol limits, `Agente/`/`roadmap.md`) and `pre-push` (seal) hooks |
 | `sentinela hook stop-claude\|stop-codex\|stop-opencode` | Finish gate: rejects with the reason and the exact command when the seal is missing, `check --solo-nuevo` fails or protocol invariants remain (roadmap/log/plan limits, `bucle-hito`, `git-sin-push`, `AGENTS*.md`/skill over its limit) |
 | `sentinela hook post-claude` | Runtime facts after a failed `Edit`/`Write` (Claude Code PostToolUse): current lines numbered around the target, or nearby directory entries when the path is missing (≤2 KiB) |
 | `sentinela leer <file> --tail N` | Reads the last lines without dumping large files into the context |
@@ -131,9 +130,8 @@ tools on the laptop. The human escape hatch is `SENTINELA_PASAR=1` and is logged
   (`hooks.Stop` → `sentinela hook stop-claude` / `stop-codex`) and the OpenCode plugin hooks it on
   `experimental.idle`: when the code has no seal or `check --solo-nuevo` fails, the agent gets the
   reason and the exact command before finishing. The Claude Code installer also adds
-  `hooks.PostToolUse` and `hooks.PostToolUseFailure` with `sentinela hook post-claude`: when an
-  edit fails, the agent gets the current lines numbered around the target (≤2 KiB) or the nearby
-  directory entries when the path is missing. Contract, paths, verification and uninstall:
+  `hooks.PostToolUse` and `hooks.PostToolUseFailure` with `sentinela hook post-claude` (see the
+  command table). Contract, paths, verification and uninstall:
   [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md). Capy's hook
   plugin lives in [`capy-plugin/`](capy-plugin/): a `beforeTool` hook (matcher `bash`) that sends
   the command to `sentinela guardia hook-claude` and blocks with its reason when it exits `2`;
@@ -157,9 +155,11 @@ tools on the laptop. The human escape hatch is `SENTINELA_PASAR=1` and is logged
 - **Seal and close:** `sentinela check` and `sentinela test` emit a seal per change fingerprint;
   `sentinela close <id> --tarea <ID>` requires a clean tree, the task out of the roadmap and a
   current seal for the same fingerprint; the `pre-push` hook blocks a push without a green seal.
-- **`.md` limits:** `md-largo` measures characters, not lines: roadmap ≤ 14,000 and
+- **`.md` limits:** `md-largo` measures characters, not lines: roadmap ≤ 22,000 and
   plans/documentation ≤ 18,000; a historical document that exceeds them needs a motivated
-  exception in `sentinela.toml`.
+  exception in `sentinela.toml`. `check` does not evaluate them: `check --all` warns (and the
+  `pre-commit` hook blocks) when the roadmap or a live `.md` exceeds its limit; `sentinela
+  problemas` lists them.
 - **Native numeric inputs:** `ui-input-numerico-crudo` flags `<input type="number">` and `<input type="range">` in TS/JS/HTML outside the primitives folders (`primitivas/`, `primitives/`, `components/ui/`, `componentes/ui/`, `sistema-os/`) and points to the project's primitive (`primitivas/campo-numero.ts` or `primitivas/slider.ts`).
 - **Truncated files:** `archivo-truncado` flags JSON that ends early and unclosed braces, strings, or comments in Rust, TS/JS, Python, and Go (skips `.tsx`, `.jsx`, `.css`, `.yaml`, `.yml`, `.toml` and files over 256 KiB); the recipe asks to rewrite the whole file or restore its last version.
 - **Python:** `sentinela-core` also analyzes `.py` files (`#` comments, triple-quoted strings,

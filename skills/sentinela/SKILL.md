@@ -40,7 +40,7 @@ argument-hint: "sentinela <subcomando>"
 - Una regla = un archivo en `crates/sentinela-core/src/reglas/` más fixtures `bueno.<ext>` y `malo.<ext>` en `crates/sentinela-core/tests/fixtures/<regla>/`.
 - Excepciones motivadas en `sentinela.toml` del repo: `[[excepcion]]` con `ruta`, `regla`, `motivo`, `duenio` y `hasta` (`YYYY-MM-DD`). Sin regla, dueño o caducidad se rechaza; las reglas de seguridad no admiten excepción.
 - `.sentinelaignore` (sintaxis `.gitignore`) excluye carpetas ajenas o legacy; una subcarpeta con `.sentinelaignore` vacío queda ignorada entera.
-- Topes de `.md`: roadmap ≤ 14.000 caracteres; planes y documentación ≤ 18.000 (`md-largo`). Si un documento histórico los supera, registra una excepción motivada en `sentinela.toml`. Los `AGENTS*.md` del área y las skills instaladas tienen su propio tope (`[protocolo]`: 18.000 por defecto, aviso a 15.000) con techos motivados por archivo o skill en `[protocolo.excepciones]` (un techo solo impide crecer más, nunca sube el tope).
+- Topes de `.md`: roadmap ≤ 22.000 caracteres; planes y documentación ≤ 18.000 (`md-largo`). Si un documento histórico los supera, registra una excepción motivada en `sentinela.toml`. Los `AGENTS*.md` del área y las skills instaladas tienen su propio tope (`[protocolo]`: 18.000 por defecto, aviso a 15.000) con techos motivados por archivo o skill en `[protocolo.excepciones]` (un techo solo impide crecer más, nunca sube el tope).
 - `carpeta-agente`: avisa si `Agente/` está rastreado en Git (documentación local del protocolo que no se publica). Ignorado localmente no marca; un repo privado que lo rastree registra una excepción motivada en `sentinela.toml`, y `sentinela close` bloquea si el diff toca `Agente/`.
 
 ## Guardia

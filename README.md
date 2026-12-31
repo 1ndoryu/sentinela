@@ -69,7 +69,7 @@ Ese build compila el perfil público sin la feature `taller` (activa por defecto
 | `sentinela guardia verificar` | Compara los hooks globales, el plugin de OpenCode y los hooks de Claude/Codex/Antigravity con lo que escribiría este binario (`1` si alguna está desactualizada) |
 | `sentinela guardia on\|off\|estado\|modo <aviso\|bloqueo>` | Activa, desactiva o consulta la guardia local |
 | `sentinela guardia instalar-<harness>` | Instala el hook `PreToolUse` en Claude Code, Codex, OpenCode o Antigravity |
-| `sentinela hook install` / `--global` | Instala el hook `pre-push` que exige sello verde |
+| `sentinela hook install` / `--global` | Instala los hooks `pre-commit` (topes de protocolo, `Agente/`/`roadmap.md`) y `pre-push` (sello verde) |
 | `sentinela hook stop-claude\|stop-codex\|stop-opencode` | Gate en el finish: rechaza con el motivo y el comando exacto si falta sello, `check --solo-nuevo` falla o quedan invariantes de protocolo (topes de roadmap/bitácora/planes, `bucle-hito`, `git-sin-push`, `AGENTS*.md`/skill sobre tope) |
 | `sentinela hook post-claude` | Hechos de runtime tras un `Edit`/`Write` fallido (PostToolUse de Claude Code): líneas actuales numeradas alrededor del objetivo o entradas cercanas si falta la ruta (≤2 KiB) |
 | `sentinela leer <archivo> --tail N` | Lee las últimas líneas sin volcar archivos grandes al contexto |
@@ -217,7 +217,7 @@ El wrapper `~/bin/git` es necesario cuando el harness define su propio `git()` d
 - **Archivos truncados:** `archivo-truncado` marca JSON que termina antes de tiempo y llaves, cadenas o comentarios abiertos en Rust, TS/JS, Python y Go (excluye `.tsx`, `.jsx`, `.css`, `.yaml`, `.yml`, `.toml` y archivos de más de 256 KiB); la receta pide reescribir el archivo completo o restaurar su última versión.
 - **Python:** `sentinela-core` analiza también `.py` (comentarios `#`, cadenas triples, `def`/`class` por indentación): `error-enmascarado` (`except` que devuelve `True`/`[]`/`None`/`0` sin log ni re-raise), `error-silenciado` (`except: pass` o `…`), `except-desnudo` (`except:` sin tipo), `subprocess-shell` (`subprocess` con `shell=True`) y `comparacion-none` (`== None`/`!= None`), `codigo-incompleto` (`# TODO`), `anidacion-excesiva` (más de 4 niveles de indentación), `funcion-larga` (tope 70) y `parametros-excesivos` (9 o más); `escaneados` publica `py=`.
 - **Sello y cierre:** `sentinela check` y `sentinela test` emiten un sello por huella del cambio; `sentinela close <id> --tarea <ID>` exige árbol limpio, tarea fuera del roadmap y sello vigente de la misma huella; el hook `pre-push` bloquea el push sin sello verde.
-- **Topes de `.md`:** `md-largo` mide caracteres, no líneas: roadmap ≤ 14.000 y planes/documentación ≤ 18.000. Un documento histórico que los supere necesita una excepción motivada en `sentinela.toml`.
+- **Topes de `.md`:** `md-largo` mide caracteres, no líneas: roadmap ≤ 22.000 y planes/documentación ≤ 18.000. Un documento histórico que los supere necesita una excepción motivada en `sentinela.toml`. `check` no los evalúa como regla: `check --all` avisa al final (y el hook `pre-commit` bloquea) si el roadmap o un `.md` vivo superan su tope; `sentinela problemas` los lista.
 - **`Agente/` fuera de lo público:** `carpeta-agente` avisa si `Agente/` está rastreado en Git (la documentación local del protocolo no se publica). Ignorado localmente no marca; un repo privado que lo rastree registra una excepción motivada en `sentinela.toml`, y `sentinela close` bloquea si el diff toca `Agente/`.
 - **Modos de `check`:** `--all` (cero hallazgos en todo el árbol), `--todos` (barrido global en una sola sesión remota), `--solo-nuevo` (solo bloquean hallazgos en líneas añadidas o modificadas), `--alcance <manifiesto>`, `--json`, `--sarif` (SARIF 2.1.0 para CI), `--en-taller`. El `--json` añade `reemplazo` (la línea corregida exacta) cuando la regla puede calcular el arreglo (`comparacion-none` hoy).
 
@@ -245,7 +245,7 @@ Lo que no se gana: `C1` frente a `ast-grep` y `ruff` (~2,3–2,6× más lento en
 | `sentinela alcance` | Calcula el alcance del cambio y deja el manifiesto (solo portátil) |
 | `sentinela reglas` / `sentinela explicar <regla>` | Lista las reglas y explica una con ejemplos |
 | `sentinela problemas [--proyecto <id>] [--area <carpeta>] [--todos] [--json]` | Problemas de protocolo: roadmap, git, excepciones, target, deuda; `--area` sin proyecto audita `AGENTS*.md` y skills instaladas |
-| `sentinela hook install [--global]` / `verificar` | Hook `pre-push` que bloquea el push sin sello verde |
+| `sentinela hook install [--global]` / `verificar` | Hooks `pre-commit` (topes de protocolo y `Agente/`/`roadmap.md`) y `pre-push` (bloquea sin sello verde) |
 | `sentinela hook stop-claude\|stop-codex\|stop-opencode` | Gate en el finish del harness: rechaza con el motivo y el comando exacto si falta sello o quedan invariantes de protocolo |
 | `sentinela hook post-claude` | PostToolUse de Claude Code: si un edit falla, líneas actuales numeradas alrededor del objetivo o entradas cercanas si falta la ruta (≤2 KiB) |
 
