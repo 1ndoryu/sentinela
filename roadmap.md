@@ -33,7 +33,7 @@
 
 ## Siguiente bloque
 
-- **En curso (`V158`):** `taller-y-rendimiento` — `revisar_git_huerfanos` con las tres consultas en paralelo y base por `origin/HEAD` en una consulta (doctor y `problemas --todos` bajan a la mitad). Después: `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)) e hipótesis `H153` (1)-(3) (`guardia explicar`, intención + id de regla en los bloqueos, lectura de secretos bloqueada); próximo Hito de Contraste ~`V159`; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
+- **Siguiente (`V159`):** Hito de Contraste (5 vueltas desde `H153`: V154..V158): `bench-v1` + `bench-competidores`, investigación acotada, evolución del examen y revisión estructural. Después: `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)), hipótesis `H153` (1)-(3) (`guardia explicar`, intención + id de regla en los bloqueos, lectura de secretos bloqueada) e hipótesis `V158` (1)-(2); `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
