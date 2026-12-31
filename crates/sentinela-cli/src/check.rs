@@ -85,11 +85,15 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
     analisis_local(opciones)
 }
 
-/// SG-210c: línea informativa al final de `check` (WIP >= 2 h, worktree >= 12 h o ahead >= 5);
-/// no cambia el código de salida. Con `--json` va por stderr para no romper el JSON.
-fn avisar_estado_repo(raiz: &std::path::Path, json: bool) {
-    let Some(aviso) = sentinela_base::salud::sync::aviso_estado_repo(raiz) else { return; };
-    if json { eprintln!("sentinela: {aviso}"); } else { println!("{aviso}"); }
+/// SG-210c/SG-224: líneas informativas al final de `check` (WIP >= 2 h, worktree >= 12 h o
+/// ahead >= 5; con `--all`, topes de docs/roadmap que bloquea el hook `pre-commit`); no cambian
+/// el código de salida. Con `--json` van por stderr para no romper el JSON.
+fn avisar_estado_repo(raiz: &std::path::Path, json: bool, completa: bool) {
+    let mut avisos: Vec<String> = sentinela_base::salud::sync::aviso_estado_repo(raiz).into_iter().collect();
+    if completa { avisos.extend(sentinela_base::salud::sync::aviso_topes_protocolo(raiz)); }
+    for aviso in avisos {
+        if json { eprintln!("sentinela: {aviso}"); } else { println!("{aviso}"); }
+    }
 }
 
 /// Pasada sobre el árbol de este equipo: la del taller y la de un portátil sin git.
@@ -139,7 +143,7 @@ fn analisis_local(opciones: &Opciones) -> i32 {
     } else {
         imprimir_compacto(&resultado);
     }
-    avisar_estado_repo(&opciones.raiz, opciones.json || opciones.sarif);
+    avisar_estado_repo(&opciones.raiz, opciones.json || opciones.sarif, completa);
     if resultado.hallazgos.is_empty() { 0 } else { 1 }
 }
 
@@ -385,7 +389,7 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
                 manifiesto.nivel, &[Etapa::Analisis], version,
             );
         }
-        avisar_estado_repo(&opciones.raiz, opciones.json || opciones.sarif);
+        avisar_estado_repo(&opciones.raiz, opciones.json || opciones.sarif, completa);
         codigo
     }
     #[cfg(not(feature = "taller"))]

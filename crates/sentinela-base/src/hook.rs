@@ -241,13 +241,13 @@ fn revisar_pre_commit(raiz: &Path) -> (Vec<String>, Vec<String>) {
         let Ok(texto) = std::fs::read_to_string(raiz.join(r)) else { continue };
         let caracteres = texto.chars().count();
         if caracteres > MD_MAX_PRINCIPAL && !cubre("md-largo", r) {
-            bloqueos.push(format!("{r}: {caracteres} caracteres (tope {MD_MAX_PRINCIPAL}); compacta o registra una supresión motivada"));
+            bloqueos.push(format!("{r}: {caracteres} caracteres (tope {MD_MAX_PRINCIPAL}); compacta o registra una supresión motivada (diagnóstico de `sentinela problemas`, fuera de `check`)"));
         }
     }
     if roadmap_staged && cubre("carpeta-agente", ROADMAP) {
         for (_, detalle) in crate::salud::planes::revisar_roadmap(raiz) {
             if detalle.contains("caracteres (tope") || detalle.contains("tarea cerrada") {
-                bloqueos.push(format!("{ROADMAP}: {detalle}"));
+                bloqueos.push(format!("{ROADMAP}: {detalle} (diagnóstico de `sentinela problemas`, fuera de `check`)"));
             }
         }
     }
@@ -454,7 +454,7 @@ mod pruebas {
         std::fs::write(base.join("roadmap.md"), &largo).ok();
         let _ = git_ok(&base, &["add", "roadmap.md"]);
         let (bloqueos, _) = revisar_pre_commit(&base);
-        assert!(bloqueos.iter().any(|b| b.contains("caracteres (tope 22000)")), "{bloqueos:?}");
+        assert!(bloqueos.iter().any(|b| b.contains("caracteres (tope 22000)") && b.contains("sentinela problemas")), "{bloqueos:?}");
         std::fs::write(base.join("roadmap.md"), "## Pendientes\n\n- [x] `SG-1` — **Hecha.**\n").ok();
         let _ = git_ok(&base, &["add", "roadmap.md"]);
         let (bloqueos, _) = revisar_pre_commit(&base);
@@ -463,7 +463,7 @@ mod pruebas {
         std::fs::write(base.join("docs/guia.md"), "x".repeat(18_001)).ok();
         let _ = git_ok(&base, &["add", "docs/guia.md"]);
         let (bloqueos, _) = revisar_pre_commit(&base);
-        assert!(bloqueos.iter().any(|b| b.contains("docs/guia.md") && b.contains("18000")), "{bloqueos:?}");
+        assert!(bloqueos.iter().any(|b| b.contains("docs/guia.md") && b.contains("18000") && b.contains("sentinela problemas")), "{bloqueos:?}");
         let _ = std::fs::remove_dir_all(&base);
     }
 

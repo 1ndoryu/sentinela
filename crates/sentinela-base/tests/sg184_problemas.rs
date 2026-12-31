@@ -200,3 +200,20 @@ fn v145_resumen_todos_en_hilos_conserva_orden() {
     let _ = std::fs::remove_dir_all(&a);
     let _ = std::fs::remove_dir_all(&b);
 }
+
+#[test]
+fn sg224_aviso_topes_protocolo_resume_roadmap_y_docs() {
+    use sentinela_base::salud::sync::aviso_topes_protocolo;
+    let Some(dir) = repo("sg224") else { return; };
+    assert!(aviso_topes_protocolo(&dir).is_none(), "sin roadmap ni docs sobre tope: sin aviso");
+    let largo = format!("## Pendientes\n\n{}", "- [ ] `SG-1` — **Tarea.**\n".repeat(900));
+    if std::fs::write(dir.join("roadmap.md"), &largo).is_err() { let _ = std::fs::remove_dir_all(&dir); return; }
+    let aviso = aviso_topes_protocolo(&dir).unwrap_or_default();
+    assert!(aviso.contains("roadmap.md") && aviso.contains("tope 22000") && aviso.contains("sentinela problemas"), "{aviso}");
+    if std::fs::create_dir_all(dir.join("docs")).is_err() { let _ = std::fs::remove_dir_all(&dir); return; }
+    if std::fs::write(dir.join("docs/guia.md"), "x".repeat(18_001)).is_err() { let _ = std::fs::remove_dir_all(&dir); return; }
+    let aviso = aviso_topes_protocolo(&dir).unwrap_or_default();
+    assert!(aviso.contains("docs/guia.md") && aviso.contains("tope 18000"), "{aviso}");
+    assert!(aviso.contains("no evalúa los topes"), "{aviso}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

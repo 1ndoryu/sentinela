@@ -1,9 +1,10 @@
-//! SG-210c: commits sin empujar (`git-push-aviso`, `git-sin-push`, `git-sin-remoto`) y la línea
-//! informativa de estado del repo que imprime `sentinela check`.
+//! SG-210c: commits sin empujar (`git-push-aviso`, `git-sin-push`, `git-sin-remoto`) y las líneas
+//! informativas de estado del repo y de topes de protocolo que imprime `sentinela check`.
 
 use std::path::Path;
 use std::time::SystemTime;
 
+use crate::salud::protocolo_area::ROADMAP;
 use crate::salud::wip;
 
 /// Aviso de `git push` pendiente desde este número de commits (`ahead`).
@@ -59,6 +60,21 @@ pub fn aviso_estado_repo(raiz: &Path) -> Option<String> {
         partes.push(format!("{ahead} commits sin push (ahead {ahead})"));
     }
     (!partes.is_empty()).then(|| format!("aviso: {}", partes.join("; ")))
+}
+
+/// SG-224: diagnósticos de protocolo que el hook `pre-commit` bloquea y `check` no evalúa (tope
+/// del roadmap, `[x]` en el roadmap y `md-largo` de docs vivos). Una línea para el final de
+/// `check --all`: remite a `sentinela problemas` y evita el «check verde, commit bloqueado».
+pub fn aviso_topes_protocolo(raiz: &Path) -> Option<String> {
+    let mut partes: Vec<String> = crate::salud::planes::revisar_roadmap(raiz).into_iter()
+        .filter(|(_, d)| d.contains("caracteres (tope") || d.contains("tarea cerrada"))
+        .map(|(_, d)| if d.contains("caracteres (tope") { format!("{ROADMAP}: {d}") } else { d }).collect();
+    let docs = crate::salud::problemas::revisar_docs(raiz).into_iter().chain(crate::salud::problemas::revisar_docs_protocolo(raiz));
+    partes.extend(docs.map(|(_, d)| d));
+    if partes.is_empty() { return None; }
+    let mut muestra: Vec<String> = partes.iter().take(2).map(|d| d.split(';').next().unwrap_or(d).to_owned()).collect();
+    if partes.len() > muestra.len() { muestra.push(format!("y {} más", partes.len() - muestra.len())); }
+    Some(format!("aviso: {} — diagnóstico de `sentinela problemas`: `check` no evalúa los topes de docs/roadmap y el hook pre-commit los bloquea", muestra.join("; ")))
 }
 
 /// ¿`raiz` está dentro de un repo Git? Mira `.git` en `raiz` y sus ancestros sin lanzar `git`.
