@@ -35,6 +35,7 @@ pub const TODAS: &[&dyn Regla] = &[
     &universal::emoji_en_codigo::EmojiEnCodigo,
     &universal::git_add_all::GitAddAll,
     &universal::higiene::supresion_sin_justificacion::SupresionSinJustificacion,
+    &universal::higiene::supresion_sin_uso::SupresionSinUso,
     &universal::higiene::test_desactivado_o_vacio::TestDesactivadoOVacio,
     &universal::estructura::fan_out_excesivo::FanOutExcesivo,
     &universal::estructura::cast_doble_inseguro::CastDobleInseguro,
