@@ -33,7 +33,7 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V159`):** Hito de Contraste (5 vueltas desde `H153`: V154..V158): `bench-v1` + `bench-competidores`, investigación acotada, evolución del examen y revisión estructural. Después: `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)), hipótesis `H153` (1)-(3) (`guardia explicar`, intención + id de regla en los bloqueos, lectura de secretos bloqueada) e hipótesis `V158` (1)-(2); `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
+- **Siguiente (`V160+`):** `H159` cerrado (Hito de Contraste en V159: `bench-v1` ×2 + competidores ×5 bajo carga, `C1 104,6 ms`, `C4 17,1 ms`, `C2 11`, `C3 3 272 B`; investigación de autofix seguro → `H159` (3)). Después: `check --fix` opt-in seguro (H159 (1)), nivel `--fix-inseguro` (H159 (2)), campo `seguridad` por hallazgo en `--json` (H159 (3)); hipótesis `H153` (1)-(3) y `V158` (1)-(2); `DEPUP-2026-12-31` la lleva la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
