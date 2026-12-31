@@ -30,7 +30,7 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V165+`):** `V165` = `SG-226` (`doctor` honesto: túnel de proyecto parado y `R:` inactivo por disco pasan a aviso con motivo). Después: `SG-227`..`SG-229`, `ALTA-MUTAGEN-2026-12-31`, `check --fix` opt-in (H159 (1)-(3)), hipótesis `H153` y `V158`; `DEPUP-2026-12-31` es de la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a Wan (plugin Capy). Antes: `V164` cerrada (`SG-225`: `normalizar_eol` en `plugin.rs`/`verificar.rs` y `.gitattributes` `eol=lf` para `scripts/guardia-opencode.js`; `4ceb774`, sello `7e8267c81615`, build-exe 53029252711); `V163` cerrada (`SG-230`, `fce8564`, sello `eb7cf6dbe28e`); `V162` cerrada (`AUDTALLER-2026-12-31`, `c5f796b`).
+- **Siguiente (`V165+`):** `V165` en curso = `SG-226` (`doctor` honesto: túnel de proyecto parado y `R:` inactivo por disco pasan a aviso con motivo). Después: `SG-227`..`SG-229`, `ALTA-MUTAGEN-2026-12-31`, `check --fix` opt-in (H159 (1)-(3)), hipótesis `H153` y `V158`; `DEPUP-2026-12-31` es de la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a Wan (plugin Capy). Antes: `V164` cerrada (`SG-225`: `normalizar_eol` en `plugin.rs`/`verificar.rs` y `.gitattributes` `eol=lf` para `scripts/guardia-opencode.js`; `4ceb774`, sello `7e8267c81615`, build-exe 53029252711); `V163` cerrada (`SG-230`, `fce8564`, sello `eb7cf6dbe28e`); `V162` cerrada (`AUDTALLER-2026-12-31`, `c5f796b`).
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
