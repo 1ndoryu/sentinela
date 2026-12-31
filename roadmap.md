@@ -33,7 +33,7 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V153+`):** V152 cerrada (`guardia-y-anti-slop`: campo `reemplazo` por hallazgo en `--json` para `comparacion-none`, línea corregida exacta; `8addd8e` + `17cafc8`; sello completo `ef1a55db3ea6`). Próximo Hito de Contraste ~`V153` (bench-v1 + competidores ×5 + investigación `CC Safety Net` + revisión estructural); después `SG-223` (`run --out` con stderr de systemd), `SG-224` (`check` no ve `md-largo`), `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)) y `H141` (3) validar `sentinela-ok` sin uso; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
+- **En curso (`V153`):** Hito de Contraste docs-only (eje `competencia-y-benchmarks`): `bench_v1.py --sin-l6` ×2 con `carga`, `bench_competidores.py --semgrep …` ×5, investigación `CC Safety Net` en `Agente/documentacion/investigacion/`, revisión estructural y filas `V150`..`V152` al histórico; fila `H153` en la bitácora. Después: `SG-223` (`run --out` con stderr de systemd), `SG-224` (`check` no ve `md-largo`), `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)) y `H141` (3) validar `sentinela-ok` sin uso; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
