@@ -33,10 +33,13 @@
 
 ## Siguiente bloque
 
-- **En curso (`V152`):** `guardia-y-anti-slop` — hipótesis `H147` (2) / `H118` (2): `reemplazo` por hallazgo en `--json` (línea corregida exacta cuando la regla puede calcularla; `comparacion-none` primero); campo opcional `reemplazo` en `Hallazgo` (se omite si es `None`), helper `con_reemplazo`, tests y README es/en. Después: Hito de Contraste ~`V153` y `--fix` opt-in con niveles de seguridad; candidatos `H141` (validar `sentinela-ok` sin uso); `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
+- **Siguiente (`V153+`):** V152 cerrada (`guardia-y-anti-slop`: campo `reemplazo` por hallazgo en `--json` para `comparacion-none`, línea corregida exacta; `8addd8e` + `17cafc8`; sello completo `ef1a55db3ea6`). Próximo Hito de Contraste ~`V153` (bench-v1 + competidores ×5 + investigación `CC Safety Net` + revisión estructural); después `SG-223` (`run --out` con stderr de systemd), `SG-224` (`check` no ve `md-largo`), `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)) y `H141` (3) validar `sentinela-ok` sin uso; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
+
+- [ ] `SG-223` — **`sentinela run --out` no debe meter stderr de infraestructura en la salida capturada.** `transmitir_a_fichero` añade el stderr completo tras el stdout (SG-135) y `cm-heavy` → `systemd-run --user --scope` escribe «Running as unit: run-…; invocation ID: …»: un binario por `--out` (p. ej. `tar -czf -` de lowAn) sale con basura al final (reporte de AREA-16, V63 de lowAn). Criterio: `systemd-run --quiet` o filtrar esa línea, con prueba de que `--out` de un binario sale intacto.
+- [ ] `SG-224` — **`check --all` verde no dice nada de `md-largo`/tope de roadmap y el hook sí bloquea.** Reporte de AREA-16 (V63 de lowAn): el hook pre-commit bloqueó `roadmap.md` por 26 632 > 22 000 con `check --all` OK; `md-largo` y el tope de roadmap son diagnóstico de `problemas`/hook, no regla de `check`. Criterio: que no se contradigan (aviso en `check --all` o mensaje del hook que remita a `sentinela problemas`) y doc en README/AGENTS.
 
 
 
