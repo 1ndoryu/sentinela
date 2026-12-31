@@ -30,7 +30,7 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V167+`):** `V167` en curso = `SG-228` (`overflow.log`: causas pobres; `causa_en_cola` debe preferir `error:`/`-->` sobre `warning:` y no dejar «sin causa legible» si hay marcadores). Después: `SG-229` (telemetría del precompilado frío), `ALTA-MUTAGEN-2026-12-31`, `check --fix` opt-in (H159 (1)-(3)), hipótesis `H153` y `V158`; `DEPUP-2026-12-31` es de la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a Wan (plugin Capy). Antes: `V166` cerrada (`SG-227`: 17 sesiones Mutagen `halted-on-root-deletion` terminadas; `doctor` sin sesiones detenidas; sin cambio de código); `V165` cerrada (`SG-226`: `doctor` honesto, `450db30`, sello `ea7c301f9c4e`); `V164` cerrada (`SG-225`, `4ceb774`, sello `7e8267c81615`).
+- **Siguiente (`V168+`):** `V168` = `SG-229` (telemetría del precompilado frío en Colab: registrar intento/resultado con motivo en `overflow.log`/`cola`). Después: `ALTA-MUTAGEN-2026-12-31`, `check --fix` opt-in (H159 (1)-(3)), hipótesis `H153` y `V158`; `DEPUP-2026-12-31` es de la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a Wan (plugin Capy). Antes: `V167` cerrada (`SG-228`: `causa_en_cola` prefiere `error:`/`-->` y usa el diagnóstico `colab: error:`; `3dab523`, sello `6e128d5f8576`, build-exe 53047487767); `V166` cerrada (`SG-227`, solo ops); `V165` cerrada (`SG-226`, `450db30`, sello `ea7c301f9c4e`).
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
@@ -39,8 +39,6 @@
 
 
 
-
-- [ ] `SG-228` — **`overflow.log`: causas pobres.** 7 días: `infra:celda sin causa legible` 144, `warning: build failed` 32, `infra:salida truncada` 28. `causa_en_cola` debe preferir `error:`/`-->` sobre `warning:` y no dejar «sin causa legible» si hay marcadores. Hecho cuando bajen, con prueba. · prioridad: baja · urgencia: normal
 
 - [ ] `SG-229` — **Telemetría del precompilado frío en Colab.** `overflow.log` no tiene filas de `precompilar` (0 en 7 días): registrar intento/resultado (motivo si deniega) con prueba. Hecho cuando un `up` con binario frío deje fila visible en `overflow.log`/`cola`. · prioridad: baja · urgencia: normal
 
