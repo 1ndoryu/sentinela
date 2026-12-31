@@ -1,5 +1,11 @@
 
     #[test]
+    fn la_plantilla_colab_se_embebe_sin_cr() {
+        let plantilla = include_str!("../../../../scripts/colab-dev66.sh");
+        assert!(!plantilla.contains('\r'), "colab-dev66.sh se embebió con CRLF; revisa .gitattributes y core.autocrlf");
+    }
+
+    #[test]
     fn sg72_plantilla_dev66_pasa_bash_n() {
         let ruta = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/colab-dev66.sh");
         assert!(ruta.is_file(), "falta la plantilla en {} (include_str! la necesita al compilar)", ruta.display());

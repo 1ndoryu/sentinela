@@ -1,0 +1,3 @@
+# Los scripts de shell se ejecutan en Linux (la plantilla de Colab se embebe con include_str! en el
+# binario): con core.autocrlf=true en Windows un checkout los dejaría en CRLF y rompería `run --colab`.
+*.sh text eol=lf
