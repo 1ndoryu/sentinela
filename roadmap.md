@@ -33,7 +33,7 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V152+`):** V151 cerrada (`competencia-y-benchmarks`, docs-only: `docs/comparativa.md` con la medición H147 y C2 actual, README es/en con las cifras de H147 y arreglo del encabezado `C5` roto). Próximo Hito de Contraste ~`V153` (bench-v1 + competidores ×5 + investigación `CC Safety Net` + revisión estructural); candidatos del frente: hipótesis `H147` (`--fix` opt-in con niveles de seguridad, `reemplazo` por hallazgo en `--json`) e `H141` (validar `sentinela-ok` sin uso); `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
+- **En curso (`V152`):** `guardia-y-anti-slop` — hipótesis `H147` (2) / `H118` (2): `reemplazo` por hallazgo en `--json` (línea corregida exacta cuando la regla puede calcularla; `comparacion-none` primero); campo opcional `reemplazo` en `Hallazgo` (se omite si es `None`), helper `con_reemplazo`, tests y README es/en. Después: Hito de Contraste ~`V153` y `--fix` opt-in con niveles de seguridad; candidatos `H141` (validar `sentinela-ok` sin uso); `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
