@@ -5,6 +5,12 @@ use std::path::{Path, PathBuf};
 /// Plugin versionado en `scripts/guardia-opencode.js`.
 pub(super) const PLUGIN_OPENCODE: &str = include_str!("../../../../scripts/guardia-opencode.js");
 
+/// Saltos LF: un checkout Windows con `core.autocrlf` puede dejar el fuente en CRLF y
+/// `include_str!` lo embebería así; comparar con el instalado no debe depender del EOL (SG-225).
+pub(super) fn normalizar_eol(texto: &str) -> String {
+    texto.replace("\r\n", "\n")
+}
+
 /// Ruta del plugin local: `~/.config/opencode/plugins/sentinela-guardia.js`.
 pub(super) fn ruta_plugin() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| {
@@ -21,10 +27,11 @@ pub(super) fn instalar_en(ruta: &Path) -> anyhow::Result<()> {
         std::fs::create_dir_all(padre)
             .map_err(|e| anyhow::anyhow!("no se pudo crear {}: {e}", padre.display()))?;
     }
-    std::fs::write(ruta, PLUGIN_OPENCODE)
+    let contenido = normalizar_eol(PLUGIN_OPENCODE);
+    std::fs::write(ruta, &contenido)
         .map_err(|e| anyhow::anyhow!("no se pudo escribir {}: {e}", ruta.display()))?;
     let escrito = std::fs::read_to_string(ruta).unwrap_or_default();
-    if escrito != PLUGIN_OPENCODE {
+    if normalizar_eol(&escrito) != contenido {
         anyhow::bail!("la verificación del plugin en {} falló", ruta.display());
     }
     Ok(())

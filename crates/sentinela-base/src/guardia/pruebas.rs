@@ -1,6 +1,6 @@
 use super::*;
 use super::hook::hook_claude_con;
-use super::plugin::{PLUGIN_OPENCODE, instalar_en as instalar_opencode_en};
+use super::plugin::{normalizar_eol, PLUGIN_OPENCODE, instalar_en as instalar_opencode_en};
 
 fn vec_tokens(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| (*s).to_owned()).collect()
@@ -305,7 +305,7 @@ fn el_plugin_de_opencode_se_instala_con_sus_tres_hooks() {
     let ruta = dir.join("plugins").join("sentinela-guardia.js");
     let _ = std::fs::remove_dir_all(&dir);
     assert!(instalar_opencode_en(&ruta).is_ok());
-    assert_eq!(std::fs::read_to_string(&ruta).unwrap_or_default(), PLUGIN_OPENCODE);
+    assert_eq!(normalizar_eol(&std::fs::read_to_string(&ruta).unwrap_or_default()), normalizar_eol(PLUGIN_OPENCODE));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -772,5 +772,27 @@ fn sg217_adaptador_desactualizado_si_falta_un_comando() {
     assert_eq!(p.2, "guardia instalar-codex");
     // Las rutas ausentes son «no instalada», no fallo.
     assert!(piezas.iter().filter(|p| p.nombre != "codex").all(|p| p.estado == EstadoGuardian::NoInstalada));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sg225_opencode_tolera_crlf_y_escribe_lf() {
+    let dir = std::env::temp_dir().join(format!("sentinela-sg225-eol-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let ruta = dir.join("sentinela-guardia.js");
+    let lf = normalizar_eol(PLUGIN_OPENCODE);
+    let crlf = lf.replace('\n', "\r\n");
+    assert!(crlf.contains("\r\n") && !lf.contains('\r'), "el plugin debe tener saltos que normalizar");
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    assert!(std::fs::write(&ruta, &crlf).is_ok());
+    let rutas = RutasGuardianes { hooks_dir: None, hooks_path: None, opencode: Some(ruta.clone()), claude: None, codex: None, antigravity: None };
+    let pieza = |r: &RutasGuardianes| revisar_guardianes_en(r).into_iter().find(|p| p.nombre == "opencode").map(|p| p.estado);
+    assert_eq!(pieza(&rutas), Some(EstadoGuardian::AlDia), "un plugin instalado en CRLF cuenta como al día");
+    assert!(std::fs::write(&ruta, "// otro plugin\n").is_ok());
+    assert_eq!(pieza(&rutas), Some(EstadoGuardian::Desactualizada), "contenido distinto sigue desactualizado");
+    assert!(instalar_opencode_en(&ruta).is_ok());
+    let escrito = std::fs::read_to_string(&ruta).unwrap_or_default();
+    assert_eq!(escrito, lf);
+    assert!(!escrito.contains('\r'), "instalar deja el plugin en LF");
     let _ = std::fs::remove_dir_all(&dir);
 }

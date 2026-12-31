@@ -142,9 +142,10 @@ fn opencode(r: &RutasGuardianes) -> Pieza {
     let Some(ruta) = &r.opencode else {
         return pieza("opencode", Estado::NoInstalada, "sin carpeta de config del usuario".to_owned(), comando);
     };
+    let esperado = super::plugin::normalizar_eol(super::plugin::PLUGIN_OPENCODE);
     match std::fs::read_to_string(ruta) {
         Err(_) => pieza("opencode", Estado::NoInstalada, format!("sin {}", ruta.display()), comando),
-        Ok(actual) if actual == super::plugin::PLUGIN_OPENCODE => pieza("opencode", Estado::AlDia, ruta.display().to_string(), comando),
+        Ok(actual) if super::plugin::normalizar_eol(&actual) == esperado => pieza("opencode", Estado::AlDia, ruta.display().to_string(), comando),
         Ok(_) => pieza("opencode", Estado::Desactualizada, format!("{} no coincide con el plugin de este binario", ruta.display()), comando),
     }
 }
