@@ -33,7 +33,7 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V156+`):** V155 cerrada (`guardia-y-anti-slop`: `SG-224` — `check --all` avisa al final de los topes de docs/roadmap con `aviso_topes_protocolo` y el hook `pre-commit` remite a `sentinela problemas`; README es/en y skills con el tope real 22.000; `5692c5a` + `709e479`; sello completo `ebedd5cea8c4`). Después: `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)), `H141` (3) validar `sentinela-ok` sin uso e hipótesis `H153` (1)-(3) (`guardia explicar`, intención + id de regla en los bloqueos, lectura de secretos bloqueada); próximo Hito de Contraste ~`V159`; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
+- **En curso (`V156`):** `guardia-y-anti-slop` — `H141` (3): regla nueva `supresion-sin-uso` que marca `sentinela-ok(<regla>)` sin uso, mal formado o con regla desconocida (como `RUF100` de Ruff), con testigos `malo`/`bueno` y hoja `--para-agentes` ≤3k tokens. Cierra cuando `check --all` queda en 0 hallazgos nuevos, la suite pasa y el binario se instala. Después: `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)) e hipótesis `H153` (1)-(3) (`guardia explicar`, intención + id de regla en los bloqueos, lectura de secretos bloqueada); próximo Hito de Contraste ~`V159`; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
