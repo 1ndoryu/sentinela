@@ -139,7 +139,7 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
         let Some(boton) = prep.botones.get(i).or_else(|| prep.botones.first()) else {
             anyhow::bail!("la ficha no declara botón para el puerto {p}");
         };
-        let orden = crate::comandos::orden_up(&rutas.dir_remoto, &rutas.dir_logs, &rutas.target, &ficha.id, *p, boton, &prep.env, permanente)?;
+        let orden = crate::comandos::orden_up(&rutas.dir_remoto, &ctx.ajustes.dir_remoto, &rutas.dir_logs, &rutas.target, &ficha.id, *p, boton, &prep.env, permanente)?;
         super::remoto(&ctx.ajustes, &orden)?;
     }
     crate::uso::registrar_motor("66", id, "tmux", "ok", t_tmux.elapsed().as_secs(), 0, 0, 0.0);

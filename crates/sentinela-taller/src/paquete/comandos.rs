@@ -224,7 +224,7 @@ fn prefijo_env(env: &std::collections::BTreeMap<String, String>) -> String {
 /// registro que el vigilante resucite por su cuenta.
 #[allow(clippy::too_many_arguments)]
 pub fn orden_up(
-    dir_remoto: &str, dir_logs: &str, target: &str, proyecto: &str, puerto: u16,
+    dir_remoto: &str, dir_base: &str, dir_logs: &str, target: &str, proyecto: &str, puerto: u16,
     boton: &Argv, env: &std::collections::BTreeMap<String, String>, supervisar: bool,
 ) -> anyhow::Result<String> {
     if boton.is_empty() {
@@ -248,9 +248,9 @@ pub fn orden_up(
         ),
     ];
     if supervisar {
-        let ruta = ruta_registro_con(dir_remoto, &sesion);
+        let ruta = ruta_registro_con(dir_base, &sesion);
         partes.push(format!(
-            "mkdir -p {} && printf '%s' {} > {} && chmod 600 {}", cita_remota(&dir_supervisar_remoto(dir_remoto))?,
+            "mkdir -p {} && printf '%s' {} > {} && chmod 600 {}", cita_remota(&dir_supervisar_remoto(dir_base))?,
             cita(&contenido_registro(proyecto, puerto, &sesion, dir_remoto, &argumento)),
             cita_remota(&ruta)?, cita_remota(&ruta)?,
         ));
@@ -544,6 +544,16 @@ mod pruebas {
         assert!(o.contains("/usr/local/bin/cm-heavy cargo build"), "{o}");
         let npm = orden_precompilar("~/taller/x", "~/taller/x/logs", "/var/tmp/t", "x", &vec!["npm".into(), "run".into(), "build".into()], &env, "cm-heavy", false);
         assert!(!npm.contains("cm-heavy npm"));
+    }
+
+    #[test]
+    fn el_registro_va_a_la_carpeta_del_taller_y_no_a_la_del_proyecto() -> anyhow::Result<()> {
+        let env = std::collections::BTreeMap::new();
+        let boton = vec!["npm".to_owned(), "run".to_owned(), "dev".to_owned()];
+        let o = orden_up("/home/dev/taller/WANDORI-OS", "/home/dev/taller", "/home/dev/taller/_logs/WANDORI-OS", "/var/tmp/t", "WANDORI-OS", 3177, &boton, &env, true)?;
+        assert!(o.contains("$HOME/.local/share/taller/supervisar/dev-WANDORI-OS-3177.sh"), "{o}");
+        assert!(!o.contains(".local/share/WANDORI-OS/supervisar"), "{o}");
+        Ok(())
     }
 
     #[test]

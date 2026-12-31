@@ -132,8 +132,9 @@ fn instalar_cron_nocturno(ctx: &Contexto) -> Informe {
 
 /// `sentinela stop --ociosos`: baja sesiones `tmux` `--dev` no permanentes sin actividad.
 pub fn parar_ociosos(ctx: &Contexto) -> Informe {
-    let interior = "for s in $(tmux list-sessions -F '#{session_name}' 2>/dev/null); do printf '%s\\t%s\\t%s\\n' \"$s\" \"$(tmux display-message -p -t \"$s\" '#{session_activity}' 2>/dev/null)\" \"$(tmux display-message -p -t \"$s\" '#{pane_start_command}' 2>/dev/null)\"; done; echo __REGISTROS__; ls ~/.local/share/taller/supervisar 2>/dev/null";
-    let orden = format!("bash -lc {}", cita(interior));
+    let registros = crate::comandos::dir_supervisar_remoto(&ctx.ajustes.dir_remoto);
+    let interior = format!("for s in $(tmux list-sessions -F '#{{session_name}}' 2>/dev/null); do printf '%s\\t%s\\t%s\\n' \"$s\" \"$(tmux display-message -p -t \"$s\" '#{{session_activity}}' 2>/dev/null)\" \"$(tmux display-message -p -t \"$s\" '#{{pane_start_command}}' 2>/dev/null)\"; done; echo __REGISTROS__; ls {registros} 2>/dev/null");
+    let orden = format!("bash -lc {}", cita(&interior));
     let salida = match transporte::correr(&ctx.ajustes.host, &orden, &[], &ctx.ajustes) {
         Ok(s) => s,
         Err(e) => return Informe::mal(format!("stop --ociosos: {e}")),
