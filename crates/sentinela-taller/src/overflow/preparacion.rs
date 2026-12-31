@@ -32,8 +32,35 @@ pub(crate) fn tras_pool(r: &SalidaRun, descargado: bool) -> TrasPool {
         Clase::Codigo(0) => TrasPool::CaerALa66("sin binario publicado".to_owned()),
         Clase::Codigo(n) => TrasPool::FalloDeCodigo { rc: n, detalle: if r.detalle.is_empty() { r.causa.clone() } else { r.detalle.join("\n") } },
         Clase::Infra => TrasPool::CaerALa66(format!("infra: {}", r.causa)),
-        Clase::CuotaAgotada => TrasPool::CaerALa66("cuota agotada".to_owned()),
+        Clase::CuotaAgotada => TrasPool::CaerALa66(if r.causa.is_empty() { "cuota agotada".to_owned() } else { format!("cuota agotada: {}", r.causa) }),
     }
+}
+
+/// COLABGLIBC: ¿la puerta de glibc deja bajar el precompilar frío a Colab? La glibc de la VM sale
+/// de `overflow.log` o de una sonda al momento; si deniega, se avisa en el `up` (antes callaba).
+pub(crate) fn colab_frio_permite(id: &str, ajustes: &crate::config::Ajustes, dev66: Option<(u32, u32)>) -> bool {
+    let vm = super::estado::ultima_glibc_vm().or_else(|| super::colab_cli::glibc_vm_ahora(ajustes));
+    match crate::comandos::motivo_denegacion_colab(vm, dev66) {
+        None => true,
+        Some(motivo) => {
+            eprintln!("[up {id}] precompilar: Colab omitido por glibc ({motivo}); sigo en {} con cm-heavy", ajustes.host);
+            false
+        }
+    }
+}
+
+/// COLABGLIBC: resultado de `run --colab` cuando no hubo hueco en el pool: sin sesiones vivas
+/// (consulta fiable y ningún worker vivo) se dice eso y el llamante cae a la 66 sin esperar.
+pub(crate) fn sin_hueco_pool(sin_vivas: bool, espera_s: u64, titulares: String) -> SalidaRun {
+    let causa = if sin_vivas { "sin sesiones Colab vivas".to_owned() } else { format!("pool ocupado tras {espera_s} s") };
+    eprintln!("sentinela run --colab: {causa} ({titulares}); {}", if sin_vivas { "cae a la 66 sin esperar" } else { "reintenta en unos minutos o sube --espera-s" });
+    SalidaRun { rc: 75, clase: Clase::CuotaAgotada, causa, detalle: Vec::new() }
+}
+
+/// COLABGLIBC: ¿la consulta de sesiones vivas salió bien y ninguno de estos workers está vivo?
+/// Entonces esperar no crea la sesión: tras probar cajas se sale al instante (antes: 300 s mudos).
+pub(super) fn sin_sesiones_vivas(vivas: &Option<Vec<String>>, workers: &[crate::taller::TrabajadorOverflow], gpu: bool) -> bool {
+    !gpu && vivas.is_some() && workers.iter().all(|w| !super::colab_cli::sesion_viva_ok(w, vivas))
 }
 
 /// SG-47/SG-105/SG-148: clase de un resultado de celda Colab (movida de colab.rs en V160).

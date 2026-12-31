@@ -94,6 +94,48 @@ pub fn extraer_nombres_sesiones(texto: &str) -> Vec<String> {
     salida
 }
 
+/// COLABGLIBC: marca con la que la sonda de glibc de una sesión viaja en la salida de `colab up`.
+const MARCA_GLIBC: &str = "__SENTINELA_GLIBC_VM__=";
+
+/// COLABGLIBC: sonda de la glibc de una sesión Colab viva (`ldd --version` dentro de la VM).
+pub(super) fn sonda_glibc(sesion: &str) -> String {
+    format!(
+        "echo \"{MARCA_GLIBC}{sesion} $(printf \"!bash -lc 'ldd --version 2>/dev/null | head -1'\\n\" | timeout 40 colab exec -s {} --timeout 0 2>/dev/null | tail -1)\"",
+        cita(sesion),
+    )
+}
+
+/// COLABGLIBC: pares (sesión, glibc) que dejó la sonda en la salida de `colab up` o de un sondeo.
+pub(super) fn glibcs_de_salida(texto: &str) -> Vec<(String, (u32, u32))> {
+    let mut out = Vec::new();
+    for linea in texto.lines() {
+        let Some(resto) = linea.trim().strip_prefix(MARCA_GLIBC) else { continue };
+        let Some((sesion, version)) = resto.trim().split_once(' ') else { continue };
+        if let Some(v) = crate::comandos::version_glibc(version) { out.push((sesion.to_owned(), v)); }
+    }
+    out
+}
+
+/// COLABGLIBC: deja en `overflow.log` la glibc que reportó la sonda de `colab up`.
+fn registrar_glibc_sonda(cola: &str) {
+    for (sesion, (a, b)) in glibcs_de_salida(cola) {
+        super::estado::registrar_glibc(&sesion, "-", &format!("{a}.{b}"));
+    }
+}
+
+/// COLABGLIBC: glibc de la VM para la puerta del precompilar frío: la última medida en
+/// `overflow.log` o, si no hay ninguna, una sonda en vivo a la primera sesión Colab viva (y queda
+/// registrada). `None` = no se pudo medir; la puerta deniega y el `up` lo avisa.
+pub fn glibc_vm_ahora(ajustes: &crate::config::Ajustes) -> Option<(u32, u32)> {
+    if let Some(v) = super::estado::ultima_glibc_vm() { return Some(v); }
+    let vivas = nombres_sesiones_vivas(ajustes)?;
+    let orden = format!("bash -lc {}", cita(&format!("{ENV_COLAB}; {}", sonda_glibc(vivas.first()?))));
+    let salida = transporte::correr(&ajustes.host, &orden, &[], ajustes).ok()?;
+    let medido = glibcs_de_salida(&salida.stdout).into_iter().next()?;
+    super::estado::registrar_glibc(&medido.0, "-", &format!("{}.{}", medido.1.0, medido.1.1));
+    Some(medido.1)
+}
+
 /// SG-131: ¿la sesion del trabajador esta viva? Sin lista fiable (`None`) o sin maquina declarada
 /// se da por buena; a un trabajador de caja nunca se le aplica el filtro de sesiones.
 pub fn sesion_viva_ok(w: &TrabajadorOverflow, vivas: &Option<Vec<String>>) -> bool {
@@ -178,8 +220,8 @@ pub fn ejecutar_cli(accion: &str) -> i32 {
                        {acciones} \
                     ) 9>\"$HOME/.local/share/sentinela/colab-crear.lock\"; \
                      date +%s > \"$HOME/.local/share/sentinela/colab-actividad.ts\"; \
-                     colab status -s {}; colab usage",
-                    sesiones[0]
+                     colab status -s {}; colab usage; {}",
+                    sesiones[0], sonda_glibc(&sesiones[0])
                 ))
             )
         },
@@ -203,6 +245,7 @@ pub fn ejecutar_cli(accion: &str) -> i32 {
         return transporte::correr_heredando(&ajustes, &orden).unwrap_or(1);
     };
     super::creditos::guardar_colab_si_presente(&cola);
+    registrar_glibc_sonda(&cola);
     if gpu_ocupada { 1 } else { codigo }
 }
 

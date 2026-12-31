@@ -342,6 +342,17 @@ pub fn glibc_vm_permite(vm: Option<(u32, u32)>, dev66: Option<(u32, u32)>) -> bo
     matches!((vm, dev66), (Some(v), Some(d)) if d >= v)
 }
 
+/// COLABGLIBC: por qué la puerta de glibc no deja bajar el precompilar frío a Colab (`None` = pasa).
+/// El `up` avisa el motivo: una denegación callada parecía un fallo del pool.
+pub fn motivo_denegacion_colab(vm: Option<(u32, u32)>, dev66: Option<(u32, u32)>) -> Option<String> {
+    if glibc_vm_permite(vm, dev66) { return None; }
+    Some(match (vm, dev66) {
+        (None, _) => "sin medida de la glibc de la VM de Colab".to_owned(),
+        (Some((a, b)), None) => format!("la 66 no reportó su glibc (la VM tiene {a}.{b})"),
+        (Some((a, b)), Some((c, d))) => format!("la VM tiene glibc {a}.{b} y la 66 {c}.{d}"),
+    })
+}
+
 pub fn version_glibc(texto: &str) -> Option<(u32, u32)> {
     let mut hallada = None;
     let caracteres: Vec<char> = texto.chars().collect();
@@ -498,6 +509,14 @@ mod pruebas {
         assert!(!super::glibc_vm_permite(Some((2, 40)), Some((2, 39))));
         assert!(!super::glibc_vm_permite(None, Some((2, 39))));
         assert!(!super::glibc_vm_permite(Some((2, 39)), None));
+    }
+
+    #[test]
+    fn v161_motivo_denegacion_colab_dice_por_que() {
+        assert_eq!(super::motivo_denegacion_colab(Some((2, 39)), Some((2, 39))), None);
+        assert_eq!(super::motivo_denegacion_colab(Some((2, 40)), Some((2, 39))).as_deref(), Some("la VM tiene glibc 2.40 y la 66 2.39"));
+        assert_eq!(super::motivo_denegacion_colab(None, Some((2, 39))).as_deref(), Some("sin medida de la glibc de la VM de Colab"));
+        assert_eq!(super::motivo_denegacion_colab(Some((2, 39)), None).as_deref(), Some("la 66 no reportó su glibc (la VM tiene 2.39)"));
     }
     use super::*;
 

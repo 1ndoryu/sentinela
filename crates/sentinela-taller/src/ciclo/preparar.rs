@@ -309,8 +309,8 @@ fn ejecutar_precompilar(
         return Ok((Vec::new(), false));
     }
     // Frío en Colab (SG-63 Fase 2): una sola orden de build, target frío en la 66 y glibc
-    // compatible (la de la 66 no más vieja que la de la VM, medida en la Fase 0).
-    if frio_para_colab(sonda) && comandos::glibc_vm_permite(crate::overflow::estado::ultima_glibc_vm(), sonda.glibc) {
+    // compatible (la de la 66 no más vieja que la de la VM). COLABGLIBC: si la puerta deniega, se avisa.
+    if frio_para_colab(sonda) && binario_colab_candidato(&ficha.precompilar, bins).is_some() && crate::overflow::preparacion::colab_frio_permite(&ficha.id, &ctx.ajustes, sonda.glibc) {
         if let Some(r) = intento_en_pool(ctx, ficha, raiz, bins)? { return Ok(r); }
     }
     let mut alguno = false;
@@ -569,7 +569,7 @@ mod pruebas {
         assert_eq!(tras_pool(&codigo, false), TrasPool::FalloDeCodigo { rc: 101, detalle: "error[E0308]: a\n--> src/a.rs:1".into() });
         assert_eq!(tras_pool(&r(101, Clase::Codigo(101), "error: fallo", vec![]), false), TrasPool::FalloDeCodigo { rc: 101, detalle: "error: fallo".into() });
         assert_eq!(tras_pool(&r(1, Clase::Infra, "VM caída", vec![]), false), TrasPool::CaerALa66("infra: VM caída".into()));
-        assert_eq!(tras_pool(&r(75, Clase::CuotaAgotada, "ocupado", vec![]), false), TrasPool::CaerALa66("cuota agotada".into()));
+        assert_eq!(tras_pool(&r(75, Clase::CuotaAgotada, "ocupado", vec![]), false), TrasPool::CaerALa66("cuota agotada: ocupado".into()));
         assert_eq!(tras_pool(&r(0, Clase::Codigo(0), "ok", vec![]), true), TrasPool::Entregado);
         assert_eq!(tras_pool(&r(0, Clase::Codigo(0), "ok", vec![]), false), TrasPool::CaerALa66("sin binario publicado".into()));
     }

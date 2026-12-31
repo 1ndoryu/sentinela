@@ -309,6 +309,7 @@ fn correr_run_en_colab_int(
     // titulares visibles como en `sentinela cola` mientras se espera (antes: 300 s mudos).
     let espera_s = espera_pool_s(ctx.taller.overflow.reintento_pool_s);
     let limite = Instant::now() + Duration::from_secs(espera_s);
+    let sin_vivas = super::preparacion::sin_sesiones_vivas(vivas, &colab_ws, gpu);
     let mut elegido = None;
     let mut ultimo_aviso: Option<Instant> = None;
     let mut cajas_probadas = false;
@@ -326,7 +327,7 @@ fn correr_run_en_colab_int(
             }
         }
         if elegido.is_none() {
-            if Instant::now() >= limite { break; }
+            if Instant::now() >= limite || sin_vivas { break; }
             if ultimo_aviso.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) {
                 eprintln!("sentinela run --colab: pool ocupado; espero hasta {espera_s} s → {}", titulares_espera(&colab_ws, &probados, gpu, vivas));
                 ultimo_aviso = Some(Instant::now());
@@ -335,8 +336,7 @@ fn correr_run_en_colab_int(
         }
     }
     let Some((colab_w, _slot)) = elegido else {
-        eprintln!("sentinela run --colab: todas las sesiones Colab del pool ocupadas tras {espera_s} s de espera ({}); reintenta en unos minutos o sube --espera-s", titulares_espera(&colab_ws, &probados, gpu, vivas));
-        return SalidaRun { rc: 75, clase: Clase::CuotaAgotada, causa: format!("pool ocupado tras {espera_s} s"), detalle: Vec::new() };
+        return super::preparacion::sin_hueco_pool(sin_vivas, espera_s, titulares_espera(&colab_ws, &probados, gpu, vivas));
     };
     // SG-68 REV-10: se respeta el `timeout_s` configurado tal cual (sin suelo de 3600).
     let timeout_s = colab_w.timeout_s.unwrap_or(ctx.taller.overflow.timeout_s);

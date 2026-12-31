@@ -490,3 +490,21 @@ __SENTINELA_COLAB_RC__=124
         }
     }
 
+    /// V161: la sonda de glibc viaja con marca por sesión y se lee de vuelta; sin sesiones vivas
+    /// (consulta fiable y ningún worker vivo) el pool no espera y cae a la 66.
+    #[test]
+    fn v161_sonda_glibc_y_sin_sesiones_vivas() {
+        let sonda = super::super::colab_cli::sonda_glibc("taller-cpu");
+        assert!(sonda.contains("__SENTINELA_GLIBC_VM__=taller-cpu "), "{sonda}");
+        assert!(sonda.contains("colab exec -s 'taller-cpu' --timeout 0"), "{sonda}");
+        assert!(sonda.contains("ldd --version"), "{sonda}");
+        let salida = "__SENTINELA_GLIBC_VM__=taller-cpu ldd (Ubuntu GLIBC 2.39-0ubuntu8.14) 2.39\nruido\n__SENTINELA_GLIBC_VM__=taller-cpu-2 \n";
+        assert_eq!(super::super::colab_cli::glibcs_de_salida(salida), vec![("taller-cpu".to_owned(), (2, 39))]);
+        let w = |id: &str, maquina: &str| TrabajadorOverflow { id: id.into(), tipo: "colab".into(), maquina: maquina.into(), ..Default::default() };
+        let ws = vec![w("colab-1", "taller-cpu"), w("colab-2", "taller-cpu-2")];
+        assert!(super::super::preparacion::sin_sesiones_vivas(&Some(vec![]), &ws, false));
+        assert!(!super::super::preparacion::sin_sesiones_vivas(&Some(vec!["taller-cpu".to_owned()]), &ws, false));
+        assert!(!super::super::preparacion::sin_sesiones_vivas(&None, &ws, false), "sin consulta fiable no se descarta nada");
+        assert!(!super::super::preparacion::sin_sesiones_vivas(&Some(vec![]), &ws, true), "la GPU va por su slot");
+    }
+
