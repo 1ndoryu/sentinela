@@ -31,6 +31,8 @@ pub(super) struct ResultadoRunCaja {
     pub bytes: u64,
     pub linea_max: usize,
     pub causa: String,
+    /// OVFAIL: cabeceras `error…` y `--> archivo:línea` de un fallo de compilación.
+    pub detalle: Vec<String>,
 }
 
 /// SG-204: rutas `/content` de la celda Colab reescritas a las de la caja; `/content/node22/bin`
@@ -67,7 +69,8 @@ pub(super) fn ejecutar_run_en_caja(ctx: &Contexto, run: &RunCaja<'_>, w: &Trabaj
         let linea = reescribir_rutas_caja(&crate::cita::unir(run.comando), w, &seguro, &dir_local);
         let (codigo, cola, linea_max) = correr_remoto_linea(w, &env, &seguro, &dir_local, &linea, timeout_s, run.salida)?;
         let causa = super::preparacion::causa_en_cola(&cola);
-        Ok(ResultadoRunCaja { clase: clasificar(codigo, &cola), dur_s: inicio.elapsed().as_secs(), boot_s, bytes, linea_max, causa })
+        let detalle = super::preparacion::detalle_de_error(&cola, 12);
+        Ok(ResultadoRunCaja { clase: clasificar(codigo, &cola), dur_s: inicio.elapsed().as_secs(), boot_s, bytes, linea_max, causa, detalle })
     })();
     pausar_despues(w, &env);
     resultado

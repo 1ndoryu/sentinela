@@ -142,6 +142,7 @@
         assert!(xwin.contains("cargo install --locked cargo-xwin --version 0.25.0"), "cargo-xwin fijado: {xwin}");
     }
     use super::*;
+    use super::super::preparacion::extraer_marcador_i32;
     use crate::rutas::Rutas;
     use std::path::PathBuf;
 

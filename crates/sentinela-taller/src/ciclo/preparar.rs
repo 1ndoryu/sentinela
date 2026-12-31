@@ -264,6 +264,32 @@ fn guardar_huella_front(ctx: &Contexto, rutas: &Rutas, dist: Option<&str>, huell
     }
 }
 
+/// OVFAIL: intento del precompilar frío en el pool. `Ok(Some(..))` = binario entregado; `Ok(None)` =
+/// toca caer a la 66; `Err` = error de código (determinista: no se reintenta en la 66).
+fn intento_en_pool(ctx: &Contexto, ficha: &Ficha, raiz: &Path, bins: &[String]) -> anyhow::Result<Option<(Vec<String>, bool)>> {
+    use crate::overflow::preparacion::{TrasPool, tras_pool};
+    let Some(bin) = binario_colab_candidato(&ficha.precompilar, bins) else { return Ok(None); };
+    let argv = &ficha.precompilar[0];
+    let t = Instant::now();
+    eprintln!("[up {}] precompilar frío en Colab ({}…): no retiene cm-heavy", ficha.id, argv.join(" "));
+    let linea = format!("export SQLX_OFFLINE=true CARGO_INCREMENTAL=0; {}", crate::cita::unir(argv));
+    let comando_colab = vec!["bash".to_owned(), "-lc".to_owned(), linea];
+    let r = crate::overflow::colab::correr_run_en_colab_detalle(ctx, &ficha.id, raiz, &comando_colab, None, false, false, &[]);
+    match tras_pool(&r, r.rc == 0 && descargar_binario_colab(ctx, ficha, &bin)) {
+        TrasPool::Entregado => {
+            registrar_paso(&ficha.id, "precompilar-colab", t.elapsed().as_secs(), true);
+            Ok(Some((vec![bin], true)))
+        }
+        // OVFAIL: un error de compilación es determinista; reintentarlo en la 66 repite el fallo y ocupa cm-heavy.
+        TrasPool::FalloDeCodigo { rc, detalle } => anyhow::bail!(
+            "precompilar falló en el pool con errores de código (rc {rc}); no se reintenta en {}:\n{detalle}", ctx.ajustes.host),
+        TrasPool::CaerALa66(motivo) => {
+            eprintln!("[up {}] precompilar: el pool no entregó el binario ({motivo}); sigo en {} con cm-heavy", ficha.id, ctx.ajustes.host);
+            Ok(None)
+        }
+    }
+}
+
 /// Ejecuta (o salta, o desborda a Colab) el precompilado; devuelve los binarios que ya quedaron
 /// publicados por la vía de Colab y si el Rust se compiló en esta corrida.
 #[allow(clippy::too_many_arguments)]
@@ -285,19 +311,7 @@ fn ejecutar_precompilar(
     // Frío en Colab (SG-63 Fase 2): una sola orden de build, target frío en la 66 y glibc
     // compatible (la de la 66 no más vieja que la de la VM, medida en la Fase 0).
     if frio_para_colab(sonda) && comandos::glibc_vm_permite(crate::overflow::estado::ultima_glibc_vm(), sonda.glibc) {
-        if let Some(bin) = binario_colab_candidato(&ficha.precompilar, bins) {
-            let argv = &ficha.precompilar[0];
-            let t = Instant::now();
-            eprintln!("[up {}] precompilar frío en Colab ({}…): no retiene cm-heavy", ficha.id, argv.join(" "));
-            let linea = format!("export SQLX_OFFLINE=true CARGO_INCREMENTAL=0; {}", crate::cita::unir(argv));
-            let comando_colab = vec!["bash".to_owned(), "-lc".to_owned(), linea];
-            let rc = crate::overflow::colab::correr_run_en_colab(ctx, &ficha.id, raiz, &comando_colab, None, false, false, &[]);
-            if rc == 0 && descargar_binario_colab(ctx, ficha, &bin) {
-                registrar_paso(&ficha.id, "precompilar-colab", t.elapsed().as_secs(), true);
-                return Ok((vec![bin], true));
-            }
-            eprintln!("[up {}] precompilar: Colab no entregó el binario; sigo en la 66 con cm-heavy", ficha.id);
-        }
+        if let Some(r) = intento_en_pool(ctx, ficha, raiz, bins)? { return Ok(r); }
     }
     let mut alguno = false;
     for argv in &ficha.precompilar {
@@ -544,5 +558,19 @@ mod pruebas {
         assert_eq!(binario_colab_candidato(&dos, &[]), None);
         let npm = vec![vec!["npm".into(), "run".into(), "build".into()]];
         assert_eq!(binario_colab_candidato(&npm, &["api".into()]), None);
+    }
+
+    #[test]
+    fn v160_tras_pool_no_reintenta_errores_de_codigo() {
+        use crate::overflow::Clase;
+        use crate::overflow::preparacion::{SalidaRun, TrasPool, tras_pool};
+        let r = |rc, clase, causa: &str, detalle: Vec<&str>| SalidaRun { rc, clase, causa: causa.into(), detalle: detalle.iter().map(|s| s.to_string()).collect() };
+        let codigo = r(101, Clase::Codigo(101), "error: x", vec!["error[E0308]: a", "--> src/a.rs:1"]);
+        assert_eq!(tras_pool(&codigo, false), TrasPool::FalloDeCodigo { rc: 101, detalle: "error[E0308]: a\n--> src/a.rs:1".into() });
+        assert_eq!(tras_pool(&r(101, Clase::Codigo(101), "error: fallo", vec![]), false), TrasPool::FalloDeCodigo { rc: 101, detalle: "error: fallo".into() });
+        assert_eq!(tras_pool(&r(1, Clase::Infra, "VM caída", vec![]), false), TrasPool::CaerALa66("infra: VM caída".into()));
+        assert_eq!(tras_pool(&r(75, Clase::CuotaAgotada, "ocupado", vec![]), false), TrasPool::CaerALa66("cuota agotada".into()));
+        assert_eq!(tras_pool(&r(0, Clase::Codigo(0), "ok", vec![]), true), TrasPool::Entregado);
+        assert_eq!(tras_pool(&r(0, Clase::Codigo(0), "ok", vec![]), false), TrasPool::CaerALa66("sin binario publicado".into()));
     }
 }

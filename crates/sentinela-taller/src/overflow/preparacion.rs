@@ -1,6 +1,60 @@
 //! SG-95: preparacion y causa de la celda Colab. Vive fuera de colab.rs para que
 //! ese archivo no pase de 450 lineas efectivas (regla archivo-enorme).
 
+use super::Clase;
+
+/// OVFAIL: resultado de `run --colab` con su clase, la causa y el detalle del error, para que el
+/// precompilar frío distinga un error de código (determinista) de un fallo de infraestructura.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SalidaRun {
+    pub rc: i32,
+    pub clase: Clase,
+    pub causa: String,
+    pub detalle: Vec<String>,
+}
+
+/// OVFAIL: qué hacer tras el intento del precompilar frío en el pool.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum TrasPool {
+    Entregado,
+    /// Error de código (determinista): se muestra y no se reintenta en la 66.
+    FalloDeCodigo { rc: i32, detalle: String },
+    /// Infraestructura o cuota: cae a la 66 como siempre, con el motivo en el aviso.
+    CaerALa66(String),
+}
+
+/// OVFAIL: clasifica el resultado del pool para el precompilar frío. Solo un fallo de
+/// infraestructura o de cuota cae a la 66; un error de compilación da el mismo resultado en
+/// cualquier motor y no debe ocupar `cm-heavy` de rebote.
+pub(crate) fn tras_pool(r: &SalidaRun, descargado: bool) -> TrasPool {
+    if r.rc == 0 && descargado { return TrasPool::Entregado; }
+    match r.clase {
+        Clase::Codigo(0) => TrasPool::CaerALa66("sin binario publicado".to_owned()),
+        Clase::Codigo(n) => TrasPool::FalloDeCodigo { rc: n, detalle: if r.detalle.is_empty() { r.causa.clone() } else { r.detalle.join("\n") } },
+        Clase::Infra => TrasPool::CaerALa66(format!("infra: {}", r.causa)),
+        Clase::CuotaAgotada => TrasPool::CaerALa66("cuota agotada".to_owned()),
+    }
+}
+
+/// SG-47/SG-105/SG-148: clase de un resultado de celda Colab (movida de colab.rs en V160).
+pub(super) fn clasificar_salida_colab(codigo: i32, cola: &str) -> Clase {
+    // SG-105: Allocation refused cierra con RC=0 sin correr el comando: es infra, no verde.
+    if cola.contains("Allocation refused") { return Clase::Infra; }
+    // SG-148: un timeout del trabajo largo no es infra ni se reintenta en otro worker.
+    if cola.contains("__SENTINELA_COLAB_TIMEOUT__=1") { return Clase::Codigo(124); }
+    if let Some(rc) = extraer_marcador_i32(cola, "__SENTINELA_COLAB_RC__=") {
+        return if rc == 0 { Clase::Codigo(0) } else { super::clasificar(rc, cola) };
+    }
+    // SG-47: sin marcador, la celda remota nunca terminó el comando (p. ej. `Allocation
+    // refused` al pedir una sesión de más); la salida final no debe contar como éxito.
+    let _ = codigo;
+    if super::es_cuota_agotada(cola) {
+        Clase::CuotaAgotada
+    } else {
+        Clase::Infra
+    }
+}
+
 /// SG-139: linea de infraestructura que no es causa: marcadores de la celda, avisos `[colab]`
 /// y el bloque de saldo de `colab usage`. El stall si es causa y se conserva.
 pub(super) fn es_ruido_celda(l: &str) -> bool {
@@ -51,6 +105,10 @@ pub(super) fn causa_en_cola(cola: &str) -> String {
     let intereses = ["error", "stall", "refused", "not found", "ALLOCATE", "failed"];
     let base64 = cola.lines().any(es_base64_gigante);
     let util = |l: &str| !l.trim().is_empty() && l.chars().any(|c| c.is_alphanumeric()) && !es_ruido_celda(l) && !es_base64_gigante(l) && !es_resumen_test_ok(l) && !es_aviso_tar_generico(l);
+    // OVFAIL: primero una linea que diga «error» de verdad; un aviso como «warning: build failed…» tapaba el error.
+    for linea in cola.lines().rev() {
+        if util(linea) && linea.to_ascii_lowercase().contains("error") { return limpia(linea.trim()); }
+    }
     for linea in cola.lines().rev() {
         if !util(linea) { continue; }
         let baja = linea.to_ascii_lowercase();
@@ -73,6 +131,21 @@ pub(super) fn causa_en_cola(cola: &str) -> String {
         };
     }
     "sin-salida".to_owned()
+}
+
+/// OVFAIL: líneas de un error de compilación para enseñar en el `up` (cabeceras `error…` y sus
+/// `--> archivo:línea`), sin ruido y acotadas; vacío si la salida no trae errores de ese tipo.
+pub(super) fn detalle_de_error(cola: &str, max: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for linea in cola.lines() {
+        let t = linea.trim();
+        if !(t.starts_with("error[") || t.starts_with("error:") || t.starts_with("--> ")) || es_ruido_celda(t) { continue; }
+        let limpia: String = t.chars().filter(|c| *c != '\t').take(160).collect();
+        if out.last() == Some(&limpia) { continue; }
+        out.push(limpia);
+        if out.len() >= max { break; }
+    }
+    out
 }
 
 /// SG-95: targets a preparar en la VM: wasm32 siempre (replica-wasm) + los `--target` del plan.
@@ -216,5 +289,20 @@ mod pruebas {
         assert_eq!(causa_en_cola("linea uno\nlinea dos"), "linea dos");
         assert_eq!(causa_en_cola(""), "sin-salida");
         assert!(!causa_en_cola("error\tcon tabulador").contains('\t'));
+    }
+
+    #[test]
+    fn v160_detalle_de_error_y_causa_prefiere_error() {
+        use super::{causa_en_cola, detalle_de_error};
+        let cola = "   Compiling glory-backend v0.1.0\nerror[E0308]: mismatched types\n  --> src/main.rs:10:5\nerror[E0560]: struct `X` has no field named `y`\n  --> src/db.rs:22:9\nwarning: build failed, waiting for other jobs to finish...\nerror: could not compile `glory-backend` (bin \"glory-backend\") due to 6 previous errors\n";
+        assert_eq!(detalle_de_error(cola, 12), vec![
+            "error[E0308]: mismatched types", "--> src/main.rs:10:5",
+            "error[E0560]: struct `X` has no field named `y`", "--> src/db.rs:22:9",
+            "error: could not compile `glory-backend` (bin \"glory-backend\") due to 6 previous errors",
+        ]);
+        assert_eq!(detalle_de_error(cola, 2).len(), 2);
+        assert!(detalle_de_error("todo bien\nsin errores", 12).is_empty());
+        assert_eq!(causa_en_cola(cola), "error: could not compile `glory-backend` (bin \"glory-backend\") due to 6 previous errors");
+        assert_eq!(causa_en_cola("warning: build failed, waiting for other jobs to finish..."), "warning: build failed, waiting for other jobs to finish...");
     }
 }

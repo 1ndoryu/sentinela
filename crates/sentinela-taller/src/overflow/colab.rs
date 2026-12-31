@@ -15,7 +15,7 @@ use crate::taller::{OverflowCfg, TrabajadorOverflow};
 use super::Clase;
 use super::colab_cli::ssh_taller;
 use super::colab_dist::{capa_dist_cmd, capa_dist_subida, dist_front_de, entorno_plan};
-use super::preparacion::{base64_ascii, extraer_marcador_i32, extraer_marcador_u64};
+pub(super) use super::preparacion::{SalidaRun, base64_ascii, clasificar_salida_colab, extraer_marcador_u64};
 
 pub use super::colab_cli::ejecutar_cli;
 pub use super::colab_cli::sesiones_desde;
@@ -115,24 +115,6 @@ fn registrar_glibc_vm(worker: &str, proyecto: &str, cola: &str) {
     }
 }
 
-fn clasificar_salida_colab(codigo: i32, cola: &str) -> Clase {
-    // SG-105: Allocation refused cierra con RC=0 sin correr el comando: es infra, no verde.
-    if cola.contains("Allocation refused") { return Clase::Infra; }
-    // SG-148: un timeout del trabajo largo no es infra ni se reintenta en otro worker.
-    if cola.contains("__SENTINELA_COLAB_TIMEOUT__=1") { return Clase::Codigo(124); }
-    if let Some(rc) = extraer_marcador_i32(cola, "__SENTINELA_COLAB_RC__=") {
-        return if rc == 0 { Clase::Codigo(0) } else { super::clasificar(rc, cola) };
-    }
-    // SG-47: sin marcador, la celda remota nunca terminó el comando (p. ej. `Allocation
-    // refused` al pedir una sesión de más); la salida final no debe contar como éxito.
-    let _ = codigo;
-    if super::es_cuota_agotada(cola) {
-        Clase::CuotaAgotada
-    } else {
-        Clase::Infra
-    }
-}
-
 /// A0.3: ejecuta un comando arbitrario (`sentinela run --colab -- ...`) sobre árbol local en Colab Pro (8 vCPU).
 #[allow(clippy::too_many_arguments)]
 pub fn correr_run_en_colab(
@@ -145,14 +127,27 @@ pub fn correr_run_en_colab(
     solo_subir: bool,
     descargas: &[super::Descarga],
 ) -> i32 {
+    correr_run_en_colab_detalle(ctx, id, raiz, comando, salida, gpu, solo_subir, descargas).rc
+}
+
+/// OVFAIL: como `correr_run_en_colab` pero con la clase y la causa del resultado.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn correr_run_en_colab_detalle(
+    ctx: &Contexto,
+    id: &str,
+    raiz: &std::path::Path,
+    comando: &[String],
+    salida: Option<&std::path::Path>,
+    gpu: bool,
+    solo_subir: bool,
+    descargas: &[super::Descarga],
+) -> SalidaRun {
     // SG-131: las sesiones vivas se consultan una vez para todo el reintento entre workers.
     let vivas = super::colab_cli::nombres_sesiones_vivas(&ctx.ajustes);
     correr_run_en_colab_int(ctx, id, raiz, comando, salida, gpu, &vivas, Vec::new(), solo_subir, descargas)
 }
 
-fn etiqueta_slot(gpu: bool) -> &'static str {
-    if gpu { "colab-gpu" } else { "colab" }
-}
+fn etiqueta_slot(gpu: bool) -> &'static str { if gpu { "colab-gpu" } else { "colab" } }
 
 /// SG-165: la capa `ref` se sirve siempre que el proyecto la excluya del sync; no depende de
 /// que el comando la mencione (un `cargo build` puede incluir `ref/...` desde el código).
@@ -190,7 +185,7 @@ fn cajas_candidatas(trabajadores: &[TrabajadorOverflow]) -> Vec<TrabajadorOverfl
 }
 
 /// SG-204: registra el resultado de una caja en `run --colab`; `Some(rc)` si corrió el comando.
-fn registrar_caja_run(cfg: &OverflowCfg, w: &TrabajadorOverflow, id: &str, comando: &[String], r: super::cajas_run::ResultadoRunCaja) -> Option<i32> {
+fn registrar_caja_run(cfg: &OverflowCfg, w: &TrabajadorOverflow, id: &str, comando: &[String], r: super::cajas_run::ResultadoRunCaja) -> Option<SalidaRun> {
     let base_run = match &r.clase {
         Clase::Codigo(0) => "ejecutado".to_owned(),
         Clase::Codigo(n) => format!("error:{n}:{}", r.causa),
@@ -203,9 +198,9 @@ fn registrar_caja_run(cfg: &OverflowCfg, w: &TrabajadorOverflow, id: &str, coman
     match r.clase {
         Clase::Codigo(n) => {
             super::estado::anota_resultado(&w.id, true, cfg.cooldown_fallos, cfg.cooldown_s);
-            let res = if n == 0 { "ok".to_owned() } else { format!("error:{n}") };
+            let res = if n == 0 { "ok".to_owned() } else { format!("error:{n}:{}", r.causa) };
             crate::uso::registrar_motor(&w.id, id, &cmd_txt, &res, r.dur_s, 0, 0, 0.0);
-            Some(n)
+            Some(SalidaRun { rc: n, clase: r.clase, causa: r.causa, detalle: r.detalle })
         }
         Clase::CuotaAgotada => {
             super::estado::anota_cuota_agotada(&w.id, cfg.cooldown_fallos, cfg.cooldown_s);
@@ -232,7 +227,7 @@ fn registrar_caja_infra(cfg: &OverflowCfg, w: &TrabajadorOverflow, id: &str, com
 
 /// SG-204: corre `run --colab` en la primera caja con slot libre; `Some(rc)` si una caja ejecutó
 /// el comando, `None` si ninguna pudo (se sigue esperando un hueco Colab).
-fn correr_run_en_cajas(ctx: &Contexto, id: &str, raiz: &std::path::Path, comando: &[String], salida: Option<&std::path::Path>) -> Option<i32> {
+fn correr_run_en_cajas(ctx: &Contexto, id: &str, raiz: &std::path::Path, comando: &[String], salida: Option<&std::path::Path>) -> Option<SalidaRun> {
     let cfg = &ctx.taller.overflow;
     for w in cajas_candidatas(&cfg.trabajadores) {
         let Some(_slot) = super::estado::Slot::tomar_con_dueno(&w.id, id, "run --colab") else { continue; };
@@ -240,7 +235,7 @@ fn correr_run_en_cajas(ctx: &Contexto, id: &str, raiz: &std::path::Path, comando
         let run = super::cajas_run::RunCaja { id, raiz, comando, salida };
         let inicio = Instant::now();
         match super::cajas_run::ejecutar_run_en_caja(ctx, &run, &w, cfg) {
-            Ok(r) => if let Some(rc) = registrar_caja_run(cfg, &w, id, comando, r) { return Some(rc); },
+            Ok(r) => if let Some(s) = registrar_caja_run(cfg, &w, id, comando, r) { return Some(s); },
             Err(e) => registrar_caja_infra(cfg, &w, id, comando, &format!("{e}"), inicio.elapsed().as_secs()),
         }
     }
@@ -283,10 +278,10 @@ fn correr_run_en_colab_int(
     probados: Vec<String>,
     solo_subir: bool,
     descargas: &[super::Descarga],
-) -> i32 {
+) -> SalidaRun {
     if !transporte::host_permitido(&ctx.ajustes.host, &ctx.ajustes.host) {
         eprintln!("sentinela run --colab: host '{}' no permitido", ctx.ajustes.host);
-        return 2;
+        return SalidaRun { rc: 2, clase: Clase::Infra, causa: "host no permitido".to_owned(), detalle: Vec::new() };
     }
     let dir_local = raiz.file_name().map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| id.to_owned());
@@ -327,7 +322,7 @@ fn correr_run_en_colab_int(
             cajas_probadas = true;
             // SG-221: con `--traer` no se cae a cajas: la bajada corre en la misma celda que el comando.
             if descargas.is_empty() && cae_a_cajas(gpu, solo_subir) {
-                if let Some(rc) = correr_run_en_cajas(ctx, id, raiz, comando, salida) { return rc; }
+                if let Some(r) = correr_run_en_cajas(ctx, id, raiz, comando, salida) { return r; }
             }
         }
         if elegido.is_none() {
@@ -341,7 +336,7 @@ fn correr_run_en_colab_int(
     }
     let Some((colab_w, _slot)) = elegido else {
         eprintln!("sentinela run --colab: todas las sesiones Colab del pool ocupadas tras {espera_s} s de espera ({}); reintenta en unos minutos o sube --espera-s", titulares_espera(&colab_ws, &probados, gpu, vivas));
-        return 75;
+        return SalidaRun { rc: 75, clase: Clase::CuotaAgotada, causa: format!("pool ocupado tras {espera_s} s"), detalle: Vec::new() };
     };
     // SG-68 REV-10: se respeta el `timeout_s` configurado tal cual (sin suelo de 3600).
     let timeout_s = colab_w.timeout_s.unwrap_or(ctx.taller.overflow.timeout_s);
@@ -356,7 +351,7 @@ fn correr_run_en_colab_int(
     eprintln!("[sentinela -> {} (colab) | run --colab | 0 bytes SSD]", colab_w.id);
     let (codigo, cola, linea_max_salida, traer_ok) = match transmitir_run(cmd, salida, descargas) {
         Ok(v) => v,
-        Err(()) => return 2,
+        Err(()) => return SalidaRun { rc: 2, clase: Clase::Infra, causa: "no se pudo transmitir la salida".to_owned(), detalle: Vec::new() },
     };
     super::creditos::guardar_colab_si_presente(&cola);
     let dur = inicio.elapsed().as_secs();
@@ -396,7 +391,8 @@ fn correr_run_en_colab_int(
             return correr_run_en_colab_int(ctx, id, raiz, comando, salida, gpu, vivas, probados, solo_subir, descargas);
         }
     }
-    registrar_motor_run(&colab_w, id, &cmd_ref.join(" "), clase, &causa, dur)
+    let detalle = if matches!(clase, Clase::Codigo(n) if n != 0) { super::preparacion::detalle_de_error(&cola, 12) } else { Vec::new() };
+    SalidaRun { rc: registrar_motor_run(&colab_w, id, &cmd_ref.join(" "), clase, &causa, dur), clase, causa, detalle }
 }
 
 
