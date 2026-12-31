@@ -283,7 +283,7 @@ fn intentar_logs(ctx: &Contexto, id: &str, lineas: usize) -> anyhow::Result<Info
 /// local; imprimir el del taller daría una URL que no existe desde aquí.
 pub fn open(ctx: &Contexto, id: &str) -> Informe {
     let ficha = match ctx.ficha(id) { Ok(f) => f, Err(e) => return Informe::mal(format!("open {id}: {e}")) };
-    let modo = ficha.modo_efectivo(None);
+    let modo = estado_arranque::modo_activo(ficha, &procesos::ssh_vivos(), &ctx.ajustes.host);
     let remotos = ficha.puertos_remotos(modo);
     if remotos.is_empty() {
         return Informe::mal(format!("open {id}: la ficha no declara puertos en modo {}", modo.como_texto()));

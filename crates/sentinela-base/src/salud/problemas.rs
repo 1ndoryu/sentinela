@@ -6,7 +6,7 @@ use std::time::SystemTime;
 use anyhow::{bail, Result};
 
 use crate::area::{area_por_defecto, es_area};
-use crate::ficha::{Ficha, Modo, Registro};
+use crate::ficha::{Ficha, Registro};
 use crate::ruta;
 use crate::salud::planes::{revisar_planes, revisar_roadmap};
 use crate::salud::protocolo_area::{CARPETA_AGENTE, CARPETA_AGENTE_BARRA, CARPETA_DOCUMENTACION, CARPETA_PLANES, PREFIJO_BITACORA, ROADMAP};
@@ -395,8 +395,8 @@ pub fn ficha_de(raiz: &Path) -> Option<Ficha> {
 }
 
 /// SG-77: malas configuraciones de una ficha (y de su árbol), separando FALLA de AVISO.
-/// FALLA = rompe el protocolo o el taller (permanente en dev, [build] inútil, puertos fuera de 31xx);
-/// AVISO = optimización (sin [profile.dev], carpeta grande sin excluir, sqlx sin .sqlx/).
+/// `modo` es el modo por defecto: dev y build conviven en la misma ficha y `permanente` vale en ambos.
+/// AVISO = optimización (sin [profile.dev], carpeta grande sin excluir, sqlx sin .sqlx/) y puertos heredados.
 fn empuja(salida: &mut Vec<(String, String)>, es_falla: bool, d: String) {
     salida.push((if es_falla { "config-FALLA".into() } else { "config-AVISO".into() }, d));
 }
@@ -404,13 +404,10 @@ fn empuja(salida: &mut Vec<(String, String)>, es_falla: bool, d: String) {
 pub fn hallazgos_config(ficha: Option<&Ficha>, raiz: &Path, ignores: &[String]) -> Vec<(String, String)> {
     let mut salida: Vec<(String, String)> = Vec::new();
     if let Some(f) = ficha {
-        let es_dev = f.modo == Some(Modo::Dev);
-        if (f.permanente || f.supervisar) && es_dev { empuja(&mut salida, true, "permanente/supervisar en modo dev: la supervisión permanente es para modo build".into()); }
-        if es_dev && f.build.is_some() { empuja(&mut salida, true, "modo dev con bloque [build]: el bloque se ignora en dev (quítale el modo o el bloque)".into()); }
         let mut puertos: Vec<u16> = f.puertos.clone();
         if let Some(b) = &f.build { puertos.extend(b.puertos.iter().copied()); }
         let fuera: Vec<u16> = puertos.into_iter().filter(|p| *p != 0 && !(3100..=3199).contains(p)).collect();
-        // SG-93 (decisión 2026-12-23): los puertos heredados fuera de 31xx son AVISO, no FALLA: son los puertos reales de servicios en marcha y se migran al usar cada proyecto, no en barrido. Los FALLA quedan para las contradicciones (permanente en dev, [build] en dev).
+        // SG-93 (decisión 2026-12-23): los puertos heredados fuera de 31xx son AVISO, no FALLA: son los puertos reales de servicios en marcha y se migran al usar cada proyecto, no en barrido.
         if !fuera.is_empty() { empuja(&mut salida, false, format!("puertos fuera del rango del taller (31xx): {} (heredado: migrar a 31xx al usar el proyecto, SG-93)", fuera.iter().map(u16::to_string).collect::<Vec<_>>().join(", "))); }
     }
     if let Ok(cargo) = std::fs::read_to_string(raiz.join("Cargo.toml")) {

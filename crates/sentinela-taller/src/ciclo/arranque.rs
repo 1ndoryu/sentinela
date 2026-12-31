@@ -155,7 +155,7 @@ fn intentar(ctx: &Contexto, id: &str, op: &Opciones) -> anyhow::Result<Informe> 
             anyhow::bail!("los puertos {ajenos:?} los ocupa un proceso ajeno en {}", ctx.ajustes.host);
         }
     }
-    let pid = abrir_tunel(ctx, ficha, modo)?;
+    let pid = abrir_tunel(ctx, ficha, modo, permanente)?;
     let t_sonda = std::time::Instant::now();
     eprintln!("[up {id}] sonda...");
     for (i, p) in remotos.iter().enumerate() {
@@ -194,12 +194,12 @@ fn anotar_tunel_adoptado(ctx: &Contexto, ficha: &Ficha, modo: Modo, pid: u32) {
 
 /// [por que adoptar] El túnel permanente (`--solo-tunel`) puede estar ya cubriendo estos reenvíos;
 /// abrir otro choca en el puerto local y `ExitOnForwardFailure` mataría el nuevo.
-fn abrir_tunel(ctx: &Contexto, ficha: &Ficha, modo: Modo) -> anyhow::Result<Option<u32>> {
+fn abrir_tunel(ctx: &Contexto, ficha: &Ficha, modo: Modo, permanente: bool) -> anyhow::Result<Option<u32>> {
     if !ficha.usa_tunel() { return Ok(None); }
     let pares = ficha.pares_tunel(modo);
     if pares.is_empty() { return Ok(None); }
     if let Some(pid) = estado_arranque::tunel_vivo(ctx, ficha, modo) { anotar_tunel_adoptado(ctx, ficha, modo, pid); return Ok(Some(pid)); }
-    let args = tunel::args_directo(&ctx.ajustes, &pares, ficha.es_permanente());
+    let args = tunel::args_directo(&ctx.ajustes, &pares, permanente);
     let log = crate::rutas::log_local(&ficha.id, "tunel");
     let Some(t) = tunel::abrir(&ctx.ajustes, &args, &log, Duration::from_secs(8))? else {
         anyhow::bail!("el túnel ssh no levantó (log {}); revisa el acceso a {}", log.display(), ctx.ajustes.host);

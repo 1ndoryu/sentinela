@@ -88,6 +88,10 @@ flowchart LR
   commitea.
 - **`sentinela up` inteligente**: con huella al día salta `precompilar` y front sin `stop`
   previo; `--sin-compilar` usa el binario publicado y `--forzar-build` recompila siempre.
+- **`permanente` en `dev` y en `build`**: en los dos modos las sesiones van en bucle de
+  reinicio y registradas en `supervisar/` (las recrea `vigilar` y `stop --ociosos` no las toca);
+  en `dev` son backend y Vite, con los dos túneles del proyecto. `modo` es el modo por defecto:
+  `modo = "dev"` puede conservar el bloque `[build]` para `--build`.
 - **La guardia** (`sentinela guardia`) intercepta en el portátil `ssh` directo, pesados locales
   (`cargo`, `npm run`…), `git` destructivo y legacy; el escape humano es `SENTINELA_PASAR=1`.
 

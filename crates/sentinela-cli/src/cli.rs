@@ -353,7 +353,7 @@ pub enum Comando {
         /// Fuerza el modo build (el front compilado lo sirve el backend).
         #[arg(long)]
         build: bool,
-        /// Deja el proyecto bajo el vigilante (reinicio automático).
+        /// Deja el proyecto bajo el vigilante en el modo activo (dev o build).
         #[arg(long)]
         permanente: bool,
         /// Lo saca del vigilante.

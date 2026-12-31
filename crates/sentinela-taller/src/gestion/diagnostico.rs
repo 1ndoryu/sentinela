@@ -489,7 +489,7 @@ mod pruebas {
         let hs = super::hallazgos_config(Some(&ficha), &dir, &[]);
         let fallos = hs.iter().filter(|(c, _)| c.ends_with("FALLA")).count();
         let avisos = hs.iter().filter(|(c, _)| c.ends_with("AVISO")).count();
-        assert!(fallos >= 2, "permanente+dev, build en dev: {hs:?}");
+        assert_eq!(fallos, 0, "modo dev con permanente y [build] es válido: {hs:?}");
         assert!(avisos >= 4, "puerto 8080 heredado (SG-93), sqlx, profile.dev, carpeta grande: {hs:?}");
         let hs2 = super::hallazgos_config(Some(&ficha), &dir, &["grande".into()]);
         assert!(!hs2.iter().any(|(_, d)| d.contains("grande")), "excluida ya no avisa: {hs2:?}");
