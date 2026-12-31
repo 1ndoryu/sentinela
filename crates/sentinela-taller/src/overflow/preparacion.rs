@@ -124,17 +124,46 @@ fn es_aviso_tar_generico(l: &str) -> bool {
     l.trim().starts_with("tar: Error exit delayed from previous errors")
 }
 
+/// SG-228: diagnóstico propio de la celda que `es_ruido_celda` calla pero que sí es una causa
+/// legible (`colab: error: sin RC tras reconexión…`, `colab: tiempo agotado tras 600s…`).
+fn es_diagnostico_colab(l: &str) -> bool {
+    let t = l.trim();
+    t.starts_with("colab: error:") || t.starts_with("colab: tiempo agotado") || t.starts_with("colab: celda muda")
+}
+
+/// SG-228: hasta dónde llegó la celda según sus marcadores cuando no hay RC ni diagnóstico;
+/// evita el «sin causa legible» seco si el marcador ya dice algo (arranque, subida).
+fn etapa_por_marcadores(cola: &str) -> String {
+    let valor = |prefijo: &str| cola.lines().rev().find_map(|l| l.trim().strip_prefix(prefijo)).map(|v| v.trim().to_owned());
+    if valor("__SENTINELA_COLAB_TIMEOUT__=").as_deref() == Some("1") { return "sin RC (tiempo agotado)".to_owned(); }
+    let mut partes: Vec<String> = Vec::new();
+    if let Some(b) = valor("__SENTINELA_COLAB_BOOT__=") { partes.push(format!("arranque {b} s")); }
+    if let Some(u) = valor("__SENTINELA_COLAB_UPLOAD_S__=") { partes.push(format!("subida {u} s")); }
+    if partes.is_empty() { return "sin causa legible (solo marcadores de arranque)".to_owned(); }
+    format!("sin RC tras {}", partes.join(", "))
+}
+
 /// SG-95 + SG-139 + V85 + V88: causa real de la cola (primera linea de error/stall/refused desde
 /// el final, saltando el ruido de infraestructura, las lineas gigantes de base64, el resumen de
 /// test OK y el aviso generico de tar; si no hay ninguna, la ultima linea util). Sin tabuladores.
+/// SG-228: `error:`/`-->` mandan sobre `warning:`, y el diagnóstico de la celda no es ruido.
 pub(super) fn causa_en_cola(cola: &str) -> String {
     let limpia = |l: &str| l.chars().filter(|c| *c != '\t').take(160).collect::<String>();
     let intereses = ["error", "stall", "refused", "not found", "ALLOCATE", "failed"];
     let base64 = cola.lines().any(es_base64_gigante);
-    let util = |l: &str| !l.trim().is_empty() && l.chars().any(|c| c.is_alphanumeric()) && !es_ruido_celda(l) && !es_base64_gigante(l) && !es_resumen_test_ok(l) && !es_aviso_tar_generico(l);
-    // OVFAIL: primero una linea que diga «error» de verdad; un aviso como «warning: build failed…» tapaba el error.
+    let util = |l: &str| !l.trim().is_empty() && l.chars().any(|c| c.is_alphanumeric()) && (!es_ruido_celda(l) || es_diagnostico_colab(l)) && !es_base64_gigante(l) && !es_resumen_test_ok(l) && !es_aviso_tar_generico(l);
+    // OVFAIL + SG-228: primero un error de verdad (`error[…]:`), luego su ubicación (`--> `);
+    // un aviso como «warning: build failed…» no gana a ninguno de los dos.
     for linea in cola.lines().rev() {
-        if util(linea) && linea.to_ascii_lowercase().contains("error") { return limpia(linea.trim()); }
+        let t = linea.trim();
+        if util(linea) && (t.starts_with("error[") || t.starts_with("error:")) { return limpia(t); }
+    }
+    for linea in cola.lines().rev() {
+        let t = linea.trim();
+        if util(linea) && t.starts_with("--> ") { return limpia(t); }
+    }
+    for linea in cola.lines().rev() {
+        if util(linea) && !linea.trim_start().starts_with("warning:") && linea.to_ascii_lowercase().contains("error") { return limpia(linea.trim()); }
     }
     for linea in cola.lines().rev() {
         if !util(linea) { continue; }
@@ -154,7 +183,7 @@ pub(super) fn causa_en_cola(cola: &str) -> String {
         let etapa = cola.lines().rev().find_map(|l| l.trim().strip_prefix("[colab-prep] ")).map(str::trim).filter(|s| !s.is_empty());
         return match etapa {
             Some(e) => format!("celda sin causa legible (llegó a [colab-prep] {e}; sin RC)"),
-            None => "celda sin causa legible (solo marcadores de arranque)".to_owned(),
+            None => format!("celda {}", etapa_por_marcadores(cola)),
         };
     }
     "sin-salida".to_owned()
@@ -331,5 +360,24 @@ mod pruebas {
         assert!(detalle_de_error("todo bien\nsin errores", 12).is_empty());
         assert_eq!(causa_en_cola(cola), "error: could not compile `glory-backend` (bin \"glory-backend\") due to 6 previous errors");
         assert_eq!(causa_en_cola("warning: build failed, waiting for other jobs to finish..."), "warning: build failed, waiting for other jobs to finish...");
+    }
+
+    #[test]
+    fn sg228_causa_prefiere_error_y_usa_diagnostico_colab() {
+        use super::causa_en_cola;
+        let cola = "error[E0308]: mismatched types\n  --> src/main.rs:10:5\nwarning: build failed, waiting for other jobs to finish...\n";
+        assert_eq!(causa_en_cola(cola), "error[E0308]: mismatched types");
+        let solo_flecha = "warning: unused variable: `x`\n  --> src/lib.rs:3:9\nwarning: build failed, waiting for other jobs to finish...\n";
+        assert_eq!(causa_en_cola(solo_flecha), "--> src/lib.rs:3:9");
+        let sin_rc = "__SENTINELA_COLAB_BOOT__=3\n__SENTINELA_COLAB_UPLOAD_S__=40\n[colab] Session READY.\ncolab: error: sin RC tras reconexión de websocket\n__SENTINELA_COLAB_GLIBC__=glibc 2.39\n";
+        assert_eq!(causa_en_cola(sin_rc), "colab: error: sin RC tras reconexión de websocket");
+        assert_eq!(causa_en_cola("[colab] Session READY.\ncolab: error: sesión caída sin RC\n"), "colab: error: sesión caída sin RC");
+        let agotado = "colab: tiempo agotado tras 600s (sin reintento)\n__SENTINELA_COLAB_TIMEOUT__=1\n__SENTINELA_COLAB_RC__=124\n";
+        assert_eq!(causa_en_cola(agotado), "colab: tiempo agotado tras 600s (sin reintento)");
+        let con_error = "error[E0433]: failed to resolve\ncolab: error: sin RC tras reconexión de websocket\n";
+        assert_eq!(causa_en_cola(con_error), "error[E0433]: failed to resolve");
+        let solo_marcas = "[colab] Session READY.\n__SENTINELA_COLAB_BOOT__=3\n__SENTINELA_COLAB_UPLOAD_S__=40\n";
+        assert_eq!(causa_en_cola(solo_marcas), "celda sin RC tras arranque 3 s, subida 40 s");
+        assert_eq!(causa_en_cola("[colab] Session READY.\n__SENTINELA_COLAB_SHA__=abc\n"), "celda sin causa legible (solo marcadores de arranque)");
     }
 }
