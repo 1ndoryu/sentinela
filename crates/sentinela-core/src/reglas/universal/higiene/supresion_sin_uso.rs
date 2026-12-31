@@ -2,8 +2,12 @@
 
 [por que] Una supresión que nombra una regla inexistente (error de tecleo o regla renombrada), que
 está mal escrita o que ya no tapa nada se lee como un aviso revisado y en realidad no hace nada: es
-el `RUF100` de Ruff. Se re-ejecuta la regla nombrada sobre la vista sin esa marca y, si no aparece
-un hallazgo en su línea ni en la siguiente, la marca sobra.
+el `RUF100` de Ruff. Se quita esa única marca y se re-ejecuta la regla nombrada: si no aparece un
+hallazgo en su línea ni en la siguiente, la marca sobra.
+
+[por que una marca cada vez] Algunas reglas recuerdan la línea anterior (`shell-interpolado` no
+cuenta dos veces el mismo constructo): quitar todas las marcas a la vez cambiaba lo que reporta la
+regla y daba por muerta una marca que sí tapaba su hallazgo.
 
 [por que excluye la documentación] `sentinela-ok(...)` aparece en las cabeceras `/*! … */` y en los
 `///` de las propias reglas como ejemplo de sintaxis: no son supresiones.
@@ -48,7 +52,7 @@ fn hallazgos_de_linea(ruta: &str, vista: &Vista, linea: &str, base: usize, en_do
     for pos in posiciones_de_marca(linea) {
         if apoyo::zona(vista, base + pos) != Zona::Comentario { continue; }
         if en_doc || es_doc_en_linea(linea, vista, base, pos) { continue; }
-        if let Some(mensaje) = revisar(ruta, vista, linea, pos + MARCA.len(), numero, usos) {
+        if let Some(mensaje) = revisar(ruta, vista, linea, pos, base, numero, usos) {
             salida.push(Hallazgo::nuevo("supresion-sin-uso", ruta, numero, mensaje));
         }
     }
@@ -56,9 +60,9 @@ fn hallazgos_de_linea(ruta: &str, vista: &Vista, linea: &str, base: usize, en_do
 }
 
 /// Motivo por el que la marca de `linea` sobra, o `None` si es una supresión válida y usada.
-fn revisar(ruta: &str, vista: &Vista, linea: &str, desde: usize, numero: usize,
+fn revisar(ruta: &str, vista: &Vista, linea: &str, pos: usize, base: usize, numero: usize,
     usos: &mut HashMap<String, Vec<usize>>) -> Option<String> {
-    let texto = linea.get(desde..)?;
+    let texto = linea.get(pos + MARCA.len()..)?;
     let Some(cierre) = texto.find(')') else {
         return Some(format!("`{MARCA}` sin cerrar: escribe `sentinela-ok(<regla>): <motivo>`"));
     };
@@ -73,20 +77,21 @@ fn revisar(ruta: &str, vista: &Vista, linea: &str, desde: usize, numero: usize,
     if excepciones::es_absoluta(canonica) {
         return Some(format!("`sentinela-ok({nombre})`: es una regla absoluta y no se calla con marcas"));
     }
-    if calla(ruta, vista, canonica, numero, usos) { return None; }
+    let largo = MARCA.len() + nombre.len() + 1;
+    if calla(ruta, vista, canonica, numero, base + pos, largo, usos) { return None; }
     Some(format!("`sentinela-ok({nombre})` no calla ningún hallazgo; quita la marca"))
 }
 
-/// ¿La regla nombrada reporta en `numero` o en `numero + 1` sin la marca? Esas son las dos líneas
-/// que `apoyo::suprimida` mira.
-fn calla(ruta: &str, vista: &Vista, canonica: &str, numero: usize,
+/// ¿La regla nombrada reporta en `numero` o en `numero + 1` al quitar esa única marca? Son las dos
+/// líneas que `apoyo::suprimida` mira.
+fn calla(ruta: &str, vista: &Vista, canonica: &str, numero: usize, pos: usize, largo: usize,
     usos: &mut HashMap<String, Vec<usize>>) -> bool {
     // Esta regla no honra marcas: una que la nombre nunca calla nada.
     if canonica == "supresion-sin-uso" { return false; }
     let Some(regla) = reglas::TODAS.iter().find(|r| r.nombre() == canonica) else { return true };
     if !regla.aplica(vista) { return false; }
-    let lineas = usos.entry(canonica.to_owned()).or_insert_with(|| {
-        let limpia = vista_sin_marcas(vista, canonica);
+    let lineas = usos.entry(format!("{canonica}@{pos}")).or_insert_with(|| {
+        let limpia = vista_sin_marca(vista, pos, largo);
         regla.analizar(ruta, &limpia).iter().map(|h| h.linea).collect()
     });
     lineas.iter().any(|l| *l == numero || *l == numero + 1)
@@ -118,16 +123,11 @@ fn posiciones_de_marca(linea: &str) -> Vec<usize> {
     salida
 }
 
-/// Copia de la vista sin las marcas de esa regla (y sus alias), conservando las longitudes.
-fn vista_sin_marcas(vista: &Vista, canonica: &str) -> Vista {
+/// Copia de la vista con esa única marca en blanco, conservando las longitudes.
+fn vista_sin_marca(vista: &Vista, pos: usize, largo: usize) -> Vista {
     let mut texto = vista.original.clone();
-    let alias = apoyo::alias_de(canonica);
-    for nombre in std::iter::once(canonica).chain(alias.iter().copied()) {
-        let marca = format!("sentinela-ok({nombre})");
-        let hueco = " ".repeat(marca.len());
-        while let Some(p) = texto.find(&marca) {
-            texto.replace_range(p..p + marca.len(), &hueco);
-        }
+    if texto.is_char_boundary(pos) && pos + largo <= texto.len() {
+        texto.replace_range(pos..pos + largo, &" ".repeat(largo));
     }
     let mut limpia = Vista::nueva(vista.lenguaje, texto);
     if vista.es_test_forzado() { limpia.marcar_test(); }
@@ -187,6 +187,20 @@ mod pruebas {
         assert_eq!(cuenta(Lenguaje::Rust, arriba), 0);
         let misma = "fn a() { x.unwrap(); } // sentinela-ok(panico-en-produccion-rs): motivo suficientemente largo\n";
         assert_eq!(cuenta(Lenguaje::Rust, misma), 0);
+    }
+
+    /// Caso real de `ram.rs`: la primera marca tapa el ancla de `format!`; la segunda tapa
+    /// `Command::new("pwsh")`, que solo es ancla nueva porque la línea anterior quedó callada.
+    /// Quitar todas las marcas a la vez daba por muerta la segunda.
+    #[test]
+    fn una_marca_que_tapa_el_ancla_sigue_siendo_usada() {
+        let texto = concat!(
+            "// sentinela-ok(shell-interpolado): la lista va citada y la ruta se valida antes\n",
+            "let orden = format!(\"Start-Process pwsh -ArgumentList {lista}\");\n",
+            "// sentinela-ok(shell-interpolado): la orden ya va citada; -Command es el verbo\n",
+            "let estado = Command::new(\"pwsh\").args([\"-Command\", &orden]).status();\n",
+        );
+        assert_eq!(cuenta(Lenguaje::Rust, texto), 0);
     }
 
     #[test]
