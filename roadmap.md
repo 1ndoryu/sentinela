@@ -33,7 +33,7 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V148+`):** sin pendientes accionables tras `H147` (Hito de Contraste en V147: `bench-v1` ×2 con `carga`, `bench_competidores` ×5, investigación `oxlint`/`biome`, filas `V135`..`V146` al histórico; `C1 119,8 ms` con CPU 60–92 %, `C4 29,9 ms`); próximo Hito de Contraste ~`V153`. Candidatos del frente: hipótesis `H141` (reglas Python `shell=True`/`== None`, `--fix` con niveles de seguridad, validar `sentinela-ok` sin uso) e `H147` (`--fix` opt-in seguro/inseguro, `reemplazo` por hallazgo en `--json`, heurística `no-floating-promises`); `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
+- **Siguiente (`V149+`):** sin pendientes accionables tras V148 (reglas Python `subprocess-shell` y `comparacion-none`, `bf4b232`; H147 Hito de Contraste en V147: `bench-v1` ×2 con `carga`, `bench_competidores` ×5, investigación `oxlint`/`biome`, filas `V135`..`V146` al histórico; `C1 119,8 ms` con CPU 60–92 %, `C4 29,9 ms`); próximo Hito de Contraste ~`V153`. Candidatos del frente: hipótesis `H147` (`--fix` opt-in con niveles de seguridad, `reemplazo` por hallazgo en `--json`, heurística `no-floating-promises`) e `H141` (validar `sentinela-ok` sin uso); `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
