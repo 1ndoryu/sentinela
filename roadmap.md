@@ -30,7 +30,7 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V165+`):** `V165` en curso = `SG-226` (`doctor` honesto: túnel de proyecto parado y `R:` inactivo por disco pasan a aviso con motivo). Después: `SG-227`..`SG-229`, `ALTA-MUTAGEN-2026-12-31`, `check --fix` opt-in (H159 (1)-(3)), hipótesis `H153` y `V158`; `DEPUP-2026-12-31` es de la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a Wan (plugin Capy). Antes: `V164` cerrada (`SG-225`: `normalizar_eol` en `plugin.rs`/`verificar.rs` y `.gitattributes` `eol=lf` para `scripts/guardia-opencode.js`; `4ceb774`, sello `7e8267c81615`, build-exe 53029252711); `V163` cerrada (`SG-230`, `fce8564`, sello `eb7cf6dbe28e`); `V162` cerrada (`AUDTALLER-2026-12-31`, `c5f796b`).
+- **Siguiente (`V166+`):** `V166` = `SG-227` (terminar las 17 sesiones Mutagen detenidas por raíz borrada). Después: `SG-228` (causas pobres de overflow), `SG-229` (telemetría del precompilado frío), `ALTA-MUTAGEN-2026-12-31`, `check --fix` opt-in (H159 (1)-(3)), hipótesis `H153` y `V158`; `DEPUP-2026-12-31` es de la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a Wan (plugin Capy). Antes: `V165` cerrada (`SG-226`: `doctor` honesto: `ram-r` y `tuneles` con pid muerto pasan a aviso con motivo; `stop Glory-Laminal` limpió el estado viejo; `450db30`, sello `ea7c301f9c4e`, build-exe 53036781251); `V164` cerrada (`SG-225`, `4ceb774`, sello `7e8267c81615`); `V163` cerrada (`SG-230`, `fce8564`, sello `eb7cf6dbe28e`).
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
@@ -39,8 +39,6 @@
 
 
 
-
-- [ ] `SG-226` — **`doctor` honesto: túnel de proyecto parado y `R:` inactivo por disco.** `Glory-Laminal pid 26400 muerto` (parado) tumba `doctor` y `local_ram` da OK con `R:` sin montar (1,2–1,6 GB < 5 GB; Wan 2026-12-31: no liberar disco). Reparar el túnel y pasar ambos a aviso con motivo. Hecho cuando `doctor` no falle por eso, con prueba. · prioridad: baja · urgencia: normal
 
 - [ ] `SG-227` — **Terminar las 17 sesiones Mutagen detenidas por raíz borrada.** `mutagen sync terminate` de las 17 que lista `doctor`; `mutagen 27 agentes en dev66`. Hecho cuando `doctor` no liste sesiones detenidas. · prioridad: baja · urgencia: normal
 
