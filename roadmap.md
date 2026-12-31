@@ -33,7 +33,7 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V154+`):** H153 cerrado (Hito de Contraste docs-only en V153: `bench-v1` ×2 con `carga`, `bench_competidores` ×5 bajo carga con C1 259,5 ms / C4 85,8 ms / C2 11 / C3 3 289 B, investigación `CC Safety Net` con 3 hipótesis `H153`, filas V150..V152 al histórico). Después: `SG-223` (`run --out` con stderr de systemd), `SG-224` (`check` no ve `md-largo`), `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)) y `H141` (3) validar `sentinela-ok` sin uso; próximo Hito de Contraste ~`V159`; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
+- **En curso (`V154`):** `fiabilidad-transporte` — `SG-223`: `sentinela run --out` sin ruido de `systemd-run` en la salida capturada (`--quiet` en `heavy.rs` + filtro en `transmitir_a_fichero`, con prueba de binario intacto). Después: `SG-224` (`check` no ve `md-largo`), `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)) y `H141` (3) validar `sentinela-ok` sin uso; próximo Hito de Contraste ~`V159`; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
