@@ -163,7 +163,8 @@ taller y `config doctor` valida las claves. Secciones principales:
 - **Primitivas UI por autodescubrimiento:** `ui-primitiva-cruda` y `ui-primitiva-duplicada`
   exigen siempre las 8 primitivas estándar (`boton`, `dialogo`, `selector`, `entrada`,
   `area-texto`, `casilla`, `tabla`, `menu`) fuera de su componente centralizado; sin bypass
-  inline (`sentinela-ok(...)` no calla estas reglas).
+  inline (`sentinela-ok(...)` no calla estas reglas). `selector` cubre `<select>` en JSX y
+  `createEl('select')`/`createElement('select')` en TS.
 - **Inputs numéricos nativos:** `ui-input-numerico-crudo` marca `<input type="number">` y
   `<input type="range">` en TS/JS/HTML fuera de las primitivas (`primitivas/`, `primitives/`,
   `components/ui/`, `componentes/ui/`, `sistema-os/`); la receta cita `primitivas/campo-numero.ts`
