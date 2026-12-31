@@ -79,7 +79,12 @@ fn base_sin_convenciones_fuera_del_modulo_de_protocolo() {
     let src = raiz.join("sentinela-base").join("src");
     let mut archivos = Vec::new();
     archivos_rs(&src, &mut archivos);
-    assert!(!archivos.is_empty(), "no se encontraron fuentes en sentinela-base");
+    if archivos.is_empty() {
+        // Copia vendorizada de sentinela-core (glory-harness): no trae `sentinela-base`.
+        let manifiesto = Path::new(env!("CARGO_MANIFEST_DIR")).to_string_lossy().replace('\\', "/");
+        assert!(manifiesto.ends_with("vendor/sentinela-core"), "no se encontraron fuentes en sentinela-base: {}", src.display());
+        return;
+    }
     let mut hallazgos = Vec::new();
     for ruta in archivos {
         let rel = ruta.strip_prefix(&src).unwrap_or(&ruta).to_string_lossy().replace('\\', "/");
