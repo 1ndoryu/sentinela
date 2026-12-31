@@ -19,7 +19,7 @@ fn solo_bloquea_lo_tocado() {
 #[test]
 fn sg210a_documentos_vivos_bloquean_aunque_esten_ignorados() {
     let asuntos = vec![
-        ("roadmap".to_owned(), "14001 caracteres (tope 14000); compacta".to_owned()),
+        ("roadmap".to_owned(), "22001 caracteres (tope 22000); compacta".to_owned()),
         ("roadmap".to_owned(), "tarea cerrada `[x]` dejada en roadmap.md: muévela a Agente/completados/".to_owned()),
         ("planes".to_owned(), "plan terminado sin archivar: Agente/planes/plan-x.md (muévelo a Agente/planes/completados/)".to_owned()),
         ("planes".to_owned(), "plan sin checklist: Agente/planes/plan-y.md".to_owned()),

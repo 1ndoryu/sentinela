@@ -324,11 +324,11 @@ mod pruebas {
         std::fs::write(base.join("roadmap.md"), "## Pendientes\n\n- [ ] `SG-1` — **Tarea.**\n").ok();
         commit(&base, "base");
         assert!(motivo(&base).is_none(), "roadmap válido y limpio pasa");
-        let largo = format!("## Pendientes\n\n{}", "- [ ] `SG-1` — **Tarea.**\n".repeat(600));
+        let largo = format!("## Pendientes\n\n{}", "- [ ] `SG-1` — **Tarea.**\n".repeat(900));
         std::fs::write(base.join("roadmap.md"), &largo).ok();
         let texto = motivo(&base).unwrap_or_default();
         assert!(texto.contains("invariantes de protocolo"), "{texto}");
-        assert!(texto.contains("[roadmap]") && texto.contains("caracteres (tope 14000)"), "{texto}");
+        assert!(texto.contains("[roadmap]") && texto.contains("caracteres (tope 22000)"), "{texto}");
         assert!(texto.contains("sentinela problemas"), "el motivo nombra el comando exacto: {texto}");
         std::fs::write(base.join("roadmap.md"), "## Pendientes\n\n- [x] `SG-1` — **Hecha.**\n").ok();
         let texto = motivo(&base).unwrap_or_default();

@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 
 use crate::salud::protocolo_area::{CARPETA_COMPLETADOS, CARPETA_PLANES, ROADMAP, SECCIONES_ROADMAP, SECCION_PENDIENTES, SECCION_SIGUIENTE};
 
-/// Tope del roadmap por caracteres (V87): el conteo por líneas dejaba pasar bitácoras enormes.
-pub const ROADMAP_MAX_CARACTERES: usize = 14_000;
+/// Tope del roadmap por caracteres (subido a 22.000 por decisión de la usuaria 2026-12-30).
+pub const ROADMAP_MAX_CARACTERES: usize = 22_000;
 
-/// Roadmap: secciones del protocolo, líneas pendientes bien formadas y tope de 14.000 caracteres.
+/// Roadmap: secciones del protocolo, líneas pendientes bien formadas y tope de 22.000 caracteres.
 pub fn revisar_roadmap(raiz: &Path) -> Vec<(String, String)> {
     let ruta = raiz.join(ROADMAP);
     let Ok(texto) = std::fs::read_to_string(&ruta) else {

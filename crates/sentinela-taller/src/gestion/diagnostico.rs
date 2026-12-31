@@ -456,11 +456,11 @@ mod pruebas {
     #[test]
     fn el_tope_del_roadmap_es_por_caracteres() {
         let dir = caja("roadmap-caracteres");
-        std::fs::write(dir.join("roadmap.md"), "x".repeat(14_000)).ok();
+        std::fs::write(dir.join("roadmap.md"), "x".repeat(22_000)).ok();
         assert!(revisar_roadmap(&dir).is_empty(), "{:?}", revisar_roadmap(&dir));
-        std::fs::write(dir.join("roadmap.md"), "x".repeat(14_001)).ok();
+        std::fs::write(dir.join("roadmap.md"), "x".repeat(22_001)).ok();
         let problemas = revisar_roadmap(&dir);
-        assert!(problemas.iter().any(|(_, d)| d.contains("14001") && d.contains("14000")), "{problemas:?}");
+        assert!(problemas.iter().any(|(_, d)| d.contains("22001") && d.contains("22000")), "{problemas:?}");
         std::fs::write(dir.join("roadmap.md"), "x\n".repeat(500)).ok();
         assert!(revisar_roadmap(&dir).is_empty(), "muchas líneas y pocos caracteres no deben marcar: {:?}", revisar_roadmap(&dir));
         let _ = std::fs::remove_dir_all(&dir);

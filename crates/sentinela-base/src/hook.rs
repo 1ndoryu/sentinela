@@ -450,11 +450,11 @@ mod pruebas {
         if !git_ok(&base, &["add", "roadmap.md"]) { return; }
         let (bloqueos, _) = revisar_pre_commit(&base);
         assert!(bloqueos.is_empty(), "con excepción y tope cabe: {bloqueos:?}");
-        let largo = format!("## Pendientes\n\n{}", "- [ ] `SG-1` — **Tarea.**\n".repeat(600));
+        let largo = format!("## Pendientes\n\n{}", "- [ ] `SG-1` — **Tarea.**\n".repeat(900));
         std::fs::write(base.join("roadmap.md"), &largo).ok();
         let _ = git_ok(&base, &["add", "roadmap.md"]);
         let (bloqueos, _) = revisar_pre_commit(&base);
-        assert!(bloqueos.iter().any(|b| b.contains("caracteres (tope 14000)")), "{bloqueos:?}");
+        assert!(bloqueos.iter().any(|b| b.contains("caracteres (tope 22000)")), "{bloqueos:?}");
         std::fs::write(base.join("roadmap.md"), "## Pendientes\n\n- [x] `SG-1` — **Hecha.**\n").ok();
         let _ = git_ok(&base, &["add", "roadmap.md"]);
         let (bloqueos, _) = revisar_pre_commit(&base);
