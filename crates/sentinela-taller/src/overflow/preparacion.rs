@@ -16,6 +16,8 @@ pub(super) fn es_ruido_celda(l: &str) -> bool {
         || t.starts_with("Active assignments:")
 }
 
+/// SG-223: aviso informativo de `systemd-run` («Running as unit: …») que `run --out` no debe guardar.
+pub(super) fn es_ruido_systemd(l: &str) -> bool { l.trim_start().starts_with("Running as unit: ") }
 /// V85: linea gigante de base64/binario (p. ej. `base64 -w0` de un artefacto) que no es
 /// una causa legible y que ademas puede contener `error`/`failed` por azar.
 fn es_base64_gigante(l: &str) -> bool {

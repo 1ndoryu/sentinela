@@ -375,7 +375,8 @@ fn orden_de_lanzamiento(comando: &[String], config: &Config, scope: bool) -> (St
     }
     let mut args = vec![
         "--user".to_owned(),
-        "--scope".to_owned(),
+        // SG-223: `--quiet` quita el aviso «Running as unit: …» que `run --out` pegaba al fichero.
+        "--scope".to_owned(), "--quiet".to_owned(),
         format!("--slice={}", config.slice),
         format!("--nice={}", config.nice),
         "-p".to_owned(),
@@ -495,7 +496,7 @@ mod pruebas {
         let (programa, args) = orden_de_lanzamiento(&comando, &config, true);
         assert_eq!(programa, "systemd-run");
         for esperado in [
-            "--slice=taller.slice", "--nice=15", "MemorySwapMax=1G",
+            "--quiet", "--slice=taller.slice", "--nice=15", "MemorySwapMax=1G",
             "CPUQuota=75%", "CPUWeight=20",
         ] {
             assert!(args.iter().any(|a| a == esperado), "falta {esperado}: {args:?}");

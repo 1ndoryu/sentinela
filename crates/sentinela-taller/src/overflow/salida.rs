@@ -132,7 +132,7 @@ pub fn transmitir_a_fichero(mut cmd: Command, ruta: &std::path::Path, limpiar: b
         let lineas_err = hilo.join().unwrap_or_default();
         for linea in &lineas_err {
             let l = linea.trim_end_matches(['\n', '\r']);
-            let ruido = limpiar && super::preparacion::es_ruido_celda(l);
+            let ruido = (limpiar && super::preparacion::es_ruido_celda(l)) || super::preparacion::es_ruido_systemd(l);
             if !ruido {
                 acumula_stats(linea.as_bytes(), &mut stats);
                 salida.write_all(linea.as_bytes())?;
@@ -332,7 +332,7 @@ pub(crate) fn transmitir_con_traer(
 fn linea_a_stderr(linea: &str, limpiar: bool, archivo_out: Option<&mut std::io::BufWriter<std::fs::File>>, stats: &mut StatsSalida, cola: &mut std::collections::VecDeque<String>) -> anyhow::Result<()> {
     use std::io::Write as _;
     let l = linea.trim_end_matches(['\n', '\r']);
-    let ruido = limpiar && super::preparacion::es_ruido_celda(l);
+    let ruido = (limpiar && super::preparacion::es_ruido_celda(l)) || super::preparacion::es_ruido_systemd(l);
     match archivo_out {
         Some(w) if !ruido => {
             acumula_stats(linea.as_bytes(), stats);
@@ -506,4 +506,17 @@ fn sg221_traer_archivo_ausente_o_corrupto_marca_fallo() {
     assert!(matches!(&r2, Ok((_, _, c, false)) if c.contains("descarga fallida")), "{r2:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// SG-223: `run --out` de un binario sale byte a byte aunque `systemd-run` escriba su aviso en stderr.
+#[test]
+fn sg223_out_binario_intacto_sin_ruido_de_systemd() {
+    let destino = std::env::temp_dir().join(format!("sentinela-sg223-{}.bin", std::process::id()));
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", "head -c 256 /dev/zero; printf 'Running as unit: run-u42.service; invocation ID: abc123\\n' >&2"]);
+    let res = transmitir_a_fichero(cmd, &destino, false);
+    let contenido = std::fs::read(&destino).unwrap_or_default();
+    assert!(res.is_ok() && contenido.len() == 256 && contenido.iter().all(|b| *b == 0), "{res:?} {} bytes", contenido.len());
+    let _ = std::fs::remove_file(&destino);
+}
+
 }
