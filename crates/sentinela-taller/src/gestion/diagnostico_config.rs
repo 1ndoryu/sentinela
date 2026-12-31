@@ -65,11 +65,16 @@ pub(crate) fn comprobar_huerfanos() -> Comprobacion {
 }
 
 /// SG-77: `R:` montado sin RAM para usarlo es un aviso, no un fallo del taller.
+/// SG-226: sin montar también es aviso, pero con el motivo (`[local_ram]` inactivo, RAM bajo
+/// guarda o falta `ram up`): `doctor` no debe dar un OK seco cuando `R:` lleva días fuera.
 pub(crate) fn comprobar_ram_local() -> Comprobacion {
     let aviso = |d: String| Comprobacion { nombre: "ram-r".into(), ok: true, detalle: d };
-    let Ok(ajustes) = crate::config::ajustes() else { return aviso("sin config para mirar R:".into()) };
-    let Ok(taller) = crate::taller::leer(&ajustes) else { return aviso("sin taller para mirar R:".into()) };
-    if !crate::ram::sesion_activa(&taller.local_ram) { return aviso("R: no montado".into()); }
+    let Ok(ajustes) = crate::config::ajustes() else { return aviso("aviso: sin config para mirar R:".into()) };
+    let Ok(taller) = crate::taller::leer(&ajustes) else { return aviso("aviso: sin taller para mirar R:".into()) };
+    let cfg = &taller.local_ram;
+    if !crate::ram::sesion_activa(cfg) {
+        return aviso(format!("aviso: R: no montado ({})", motivo_ram_inactiva(cfg.activo, crate::ram::ram_libre_gb(), cfg.min_libre_gb)));
+    }
     match crate::ram::ram_libre_gb() {
         Some(gb) if gb >= 4.0 => aviso(format!("R: montado, {gb} GB libres")),
         Some(gb) => aviso(format!("aviso: R: montado con solo {gb} GB libres (<4 GB no compila en RAM; desmonta o libera memoria)")),
@@ -77,16 +82,29 @@ pub(crate) fn comprobar_ram_local() -> Comprobacion {
     }
 }
 
+/// SG-226: por qué `R:` no está montado, con lo que exige `ram up` (`min_libre_gb` de RAM).
+fn motivo_ram_inactiva(activo: bool, libre_gb: Option<f64>, min_libre_gb: u64) -> String {
+    let mut partes = Vec::new();
+    if !activo { partes.push("[local_ram] activo=false".to_owned()); }
+    if let Some(gb) = libre_gb.filter(|g| *g < min_libre_gb as f64) {
+        partes.push(format!("RAM libre {gb:.1} GB < guarda {min_libre_gb} GB"));
+    }
+    if partes.is_empty() { return "montar con `sentinela ram up`".to_owned(); }
+    partes.join("; ")
+}
+
 /// SG-147: un tunel registrado con PID muerto o sin su puerto local es una deriva que
 /// `status` ve pero `doctor` no debe callar. Solo mira estados presentes: un proyecto
 /// parado sin estado no es un fallo.
+/// SG-226: con el PID muerto es aviso con motivo (suele ser el estado viejo de un proyecto
+/// parado; se limpia con `stop`); un proceso vivo que no escucha sí tumba el `doctor`.
 pub(crate) fn comprobar_tuneles(host: &str) -> Comprobacion {
     let Ok(registro) = crate::ficha::Registro::leer() else {
         return Comprobacion { nombre: "tuneles".into(), ok: true, detalle: "sin registro legible".into() };
     };
     let vivos = crate::procesos::ssh_vivos();
     let mut revisados = 0usize;
-    let mut caidos: Vec<String> = Vec::new();
+    let (mut caidos, mut rotos): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
     for f in registro.proyectos.iter().filter(|f| f.estado.as_deref().is_none_or(|e| e == "activo")) {
         let pares = pares_tunel_activos(f, &vivos, host);
         if pares.is_empty() { continue; }
@@ -98,19 +116,28 @@ pub(crate) fn comprobar_tuneles(host: &str) -> Comprobacion {
         } else {
             crate::sistema::estado::leer(&f.id).and_then(|e| e.tunel_pid.map(|pid| (pid, locales)))
         };
-        if let Some((pid, puertos)) = estado {
-            revisados += 1;
-            if let Some(motivo) = tunel_caido_motivo(pid, &puertos, crate::sistema::tunel::vivo(pid), crate::sistema::tunel::puerto_escucha) {
-                caidos.push(format!("{}: {motivo}", f.id));
-            }
-        }
+        let Some((pid, puertos)) = estado else { continue; };
+        revisados += 1;
+        let vivo = crate::sistema::tunel::vivo(pid);
+        let Some(motivo) = tunel_caido_motivo(pid, &puertos, vivo, crate::sistema::tunel::puerto_escucha) else { continue; };
+        let texto = format!("{}: {motivo}", f.id);
+        if vivo { rotos.push(texto); } else { caidos.push(texto); }
     }
-    let (ok, detalle) = if caidos.is_empty() {
-        (true, if revisados == 0 { "sin túneles registrados".to_owned() } else { format!("{revisados} túneles vivos") })
-    } else {
-        (false, format!("túnel caído: {} (repara: sentinela status <id> --reparar o sentinela up <id> --solo-tunel)", caidos.join("; ")))
-    };
+    let (ok, detalle) = veredicto_tuneles(revisados, &rotos, &caidos);
     Comprobacion { nombre: "tuneles".into(), ok, detalle }
+}
+
+/// SG-226: veredicto de `tuneles` a partir de lo revisado. Un proceso vivo que no escucha
+/// es fallo; uno muerto es aviso (estado viejo de un proyecto parado).
+fn veredicto_tuneles(revisados: usize, rotos: &[String], caidos: &[String]) -> (bool, String) {
+    if !rotos.is_empty() {
+        return (false, format!("túnel vivo sin escuchar: {} (repara: sentinela status <id> --reparar o sentinela up <id> --solo-tunel)", rotos.join("; ")));
+    }
+    if !caidos.is_empty() {
+        return (true, format!("aviso: túnel caído: {} (repara: si el proyecto está parado, sentinela stop <id>; si no, sentinela status <id> --reparar o sentinela up <id> --solo-tunel)", caidos.join("; ")));
+    }
+    if revisados == 0 { return (true, "sin túneles registrados".to_owned()); }
+    (true, format!("{revisados} túneles vivos"))
 }
 
 /// SG-186: sesiones Mutagen detenidas porque su raíz local ya no existe (basura demostrable).
@@ -173,5 +200,31 @@ mod pruebas {
         assert_eq!(con_dev, vec![(13104, 3104), (15177, 3177)]);
         let sin_dev = super::pares_tunel_activos(&ficha, &[], "dev66");
         assert_eq!(sin_dev, vec![(13104, 3104)]);
+    }
+
+    #[test]
+    fn sg226_ram_inactiva_da_motivo() {
+        assert_eq!(super::motivo_ram_inactiva(false, Some(1.8), 5), "[local_ram] activo=false; RAM libre 1.8 GB < guarda 5 GB");
+        assert_eq!(super::motivo_ram_inactiva(true, Some(1.8), 5), "RAM libre 1.8 GB < guarda 5 GB");
+        assert_eq!(super::motivo_ram_inactiva(true, Some(7.2), 5), "montar con `sentinela ram up`");
+        assert_eq!(super::motivo_ram_inactiva(true, None, 5), "montar con `sentinela ram up`");
+    }
+
+    #[test]
+    fn sg226_tunel_muerto_es_aviso_y_vivo_sin_escuchar_falla() {
+        let muerto = vec!["Glory-Laminal: pid 26400 muerto".to_owned()];
+        let (ok, d) = super::veredicto_tuneles(1, &[], &muerto);
+        assert!(ok, "pid muerto no debe tumbar doctor: {d}");
+        assert!(d.starts_with("aviso: túnel caído: Glory-Laminal: pid 26400 muerto"), "{d}");
+        assert!(d.contains("sentinela stop <id>"), "{d}");
+        let roto = vec!["X: pid 10 sin escuchar en 3184".to_owned()];
+        let (ok, d) = super::veredicto_tuneles(1, &roto, &[]);
+        assert!(!ok, "proceso vivo que no escucha sí falla: {d}");
+        assert!(d.contains("túnel vivo sin escuchar: X: pid 10 sin escuchar en 3184"), "{d}");
+        let (ok, d) = super::veredicto_tuneles(2, &roto, &muerto);
+        assert!(!ok, "{d}");
+        assert!(d.contains("X: pid 10"), "{d}");
+        assert_eq!(super::veredicto_tuneles(0, &[], &[]), (true, "sin túneles registrados".to_owned()));
+        assert_eq!(super::veredicto_tuneles(2, &[], &[]), (true, "2 túneles vivos".to_owned()));
     }
 }
