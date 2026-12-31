@@ -219,7 +219,7 @@ El wrapper `~/bin/git` es necesario cuando el harness define su propio `git()` d
 - **Sello y cierre:** `sentinela check` y `sentinela test` emiten un sello por huella del cambio; `sentinela close <id> --tarea <ID>` exige árbol limpio, tarea fuera del roadmap y sello vigente de la misma huella; el hook `pre-push` bloquea el push sin sello verde.
 - **Topes de `.md`:** `md-largo` mide caracteres, no líneas: roadmap ≤ 14.000 y planes/documentación ≤ 18.000. Un documento histórico que los supere necesita una excepción motivada en `sentinela.toml`.
 - **`Agente/` fuera de lo público:** `carpeta-agente` avisa si `Agente/` está rastreado en Git (la documentación local del protocolo no se publica). Ignorado localmente no marca; un repo privado que lo rastree registra una excepción motivada en `sentinela.toml`, y `sentinela close` bloquea si el diff toca `Agente/`.
-- **Modos de `check`:** `--all` (cero hallazgos en todo el árbol), `--todos` (barrido global en una sola sesión remota), `--solo-nuevo` (solo bloquean hallazgos en líneas añadidas o modificadas), `--alcance <manifiesto>`, `--json`, `--sarif` (SARIF 2.1.0 para CI), `--en-taller`.
+- **Modos de `check`:** `--all` (cero hallazgos en todo el árbol), `--todos` (barrido global en una sola sesión remota), `--solo-nuevo` (solo bloquean hallazgos en líneas añadidas o modificadas), `--alcance <manifiesto>`, `--json`, `--sarif` (SARIF 2.1.0 para CI), `--en-taller`. El `--json` añade `reemplazo` (la línea corregida exacta) cuando la regla puede calcular el arreglo (`comparacion-none` hoy).
 
 ## Comparativa con otras herramientas
 

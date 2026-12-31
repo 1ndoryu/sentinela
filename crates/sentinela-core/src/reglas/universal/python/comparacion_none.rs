@@ -19,6 +19,35 @@ use crate::vista::Vista;
 static COMPARA_NONE: LazyLock<Option<Regex>> =
     LazyLock::new(|| apoyo::compilar(r"(==|!=)\s*None\b|\bNone\s*(==|!=)"));
 
+/// V152: línea corregida para `reemplazo`. El texto enmascarado conserva los desplazamientos
+/// del original, así que se sustituye el tramo acertado sobre la línea original y las cadenas
+/// o comentarios de la misma línea no se tocan.
+fn reemplazo_de(linea_codigo: &str, linea_original: &str) -> Option<String> {
+    let patron = COMPARA_NONE.as_ref()?;
+    let mut salida = String::new();
+    let mut ultimo = 0usize;
+    for m in patron.find_iter(linea_codigo) {
+        let trozo = m.as_str();
+        let nuevo = if trozo.starts_with("==") {
+            "is None"
+        } else if trozo.starts_with("!=") {
+            "is not None"
+        } else if trozo.contains("==") {
+            "None is"
+        } else {
+            "None is not"
+        };
+        salida.push_str(linea_original.get(ultimo..m.start())?);
+        salida.push_str(nuevo);
+        ultimo = m.end();
+    }
+    if ultimo == 0 {
+        return None;
+    }
+    salida.push_str(linea_original.get(ultimo..)?);
+    Some(salida)
+}
+
 pub struct ComparacionNone;
 
 impl Regla for ComparacionNone {
@@ -37,6 +66,7 @@ impl Regla for ComparacionNone {
         if e.es_test {
             return Vec::new();
         }
+        let originales: Vec<&str> = vista.original.split('\n').collect();
         let mut salida = Vec::new();
         for (i, linea) in vista.codigo.split('\n').enumerate() {
             if !patron.is_match(linea) {
@@ -46,8 +76,13 @@ impl Regla for ComparacionNone {
             if e.en_test(ln) || apoyo::suprimida(ruta, vista, self.nombre(), ln) {
                 continue;
             }
-            salida.push(Hallazgo::nuevo(self.nombre(), ruta, ln,
-                "`== None` invoca `__eq__`; compara con `is None` / `is not None`"));
+            let mut hallazgo = Hallazgo::nuevo(self.nombre(), ruta, ln,
+                "`== None` invoca `__eq__`; compara con `is None` / `is not None`");
+            let original = originales.get(i).copied().unwrap_or("").trim_end_matches('\r');
+            if let Some(reemplazo) = reemplazo_de(linea, original) {
+                hallazgo = hallazgo.con_reemplazo(reemplazo);
+            }
+            salida.push(hallazgo);
         }
         salida
     }
@@ -89,5 +124,25 @@ mod pruebas {
         let suave = Vista::nueva(Lenguaje::Py,
             "if valor == None:  # sentinela-ok(comparacion-none): motivo suficientemente largo\n    return 0\n".to_owned());
         assert!(ComparacionNone.analizar("scripts/tarea.py", &suave).is_empty());
+    }
+
+    #[test]
+    fn v152_reemplazo_corrige_solo_la_comparacion() {
+        let uno = |texto: &str| {
+            let v = Vista::nueva(Lenguaje::Py, texto.to_owned());
+            let hs = ComparacionNone.analizar("scripts/tarea.py", &v);
+            assert_eq!(hs.len(), 1, "un hallazgo para {texto:?}");
+            hs[0].reemplazo.clone().unwrap_or_default()
+        };
+        assert_eq!(uno("if valor == None:\n    return 0\n"), "if valor is None:");
+        assert_eq!(uno("if valor != None:\n"), "if valor is not None:");
+        assert_eq!(uno("if None == valor:\n"), "if None is valor:");
+        assert_eq!(uno("if None != valor:\n"), "if None is not valor:");
+        assert_eq!(uno("if x == None: s = \"a == None\"  # == None\n"), "if x is None: s = \"a == None\"  # == None");
+        let v = Vista::nueva(Lenguaje::Py, "a = x == None\r\nb = y != None\r\n".to_owned());
+        let hs = ComparacionNone.analizar("scripts/tarea.py", &v);
+        assert_eq!(hs.len(), 2);
+        assert_eq!(hs[0].reemplazo.as_deref(), Some("a = x is None"));
+        assert_eq!(hs[1].reemplazo.as_deref(), Some("b = y is not None"));
     }
 }
