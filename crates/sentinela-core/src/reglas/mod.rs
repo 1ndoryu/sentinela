@@ -29,6 +29,8 @@ pub const TODAS: &[&dyn Regla] = &[
     &universal::errores::error_silenciado::ErrorSilenciado,
     &universal::errores::error_enmascarado::ErrorEnmascarado,
     &universal::errores::except_desnudo::ExceptDesnudo,
+    &universal::python::subprocess_shell::SubprocessShell,
+    &universal::python::comparacion_none::ComparacionNone,
     &universal::codigo_incompleto::CodigoIncompleto,
     &universal::emoji_en_codigo::EmojiEnCodigo,
     &universal::git_add_all::GitAddAll,

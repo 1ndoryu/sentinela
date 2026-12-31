@@ -165,7 +165,8 @@ tools on the laptop. The human escape hatch is `SENTINELA_PASAR=1` and is logged
 - **Python:** `sentinela-core` also analyzes `.py` files (`#` comments, triple-quoted strings,
   `def`/`class` by indentation): `error-enmascarado` (`except` returning `True`/`[]`/`None`/`0`
   without logging or re-raising), `error-silenciado` (`except: pass` or `…`), `except-desnudo`
-  (bare `except:`), `codigo-incompleto` (`# TODO`), `anidacion-excesiva` (more than 4 indentation
+  (bare `except:`), `subprocess-shell` (`subprocess` with `shell=True`), `comparacion-none`
+  (`== None` / `!= None`), `codigo-incompleto` (`# TODO`), `anidacion-excesiva` (more than 4 indentation
   levels), `funcion-larga` (limit 70) and `parametros-excesivos` (9 or more); `escaneados`
   reports `py=`.
 - **`Agente/` out of public repos:** `carpeta-agente` warns if `Agente/` is tracked in Git (local
