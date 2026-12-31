@@ -30,7 +30,7 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V166+`):** `V166` = `SG-227` (terminar las 17 sesiones Mutagen detenidas por raíz borrada). Después: `SG-228` (causas pobres de overflow), `SG-229` (telemetría del precompilado frío), `ALTA-MUTAGEN-2026-12-31`, `check --fix` opt-in (H159 (1)-(3)), hipótesis `H153` y `V158`; `DEPUP-2026-12-31` es de la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a Wan (plugin Capy). Antes: `V165` cerrada (`SG-226`: `doctor` honesto: `ram-r` y `tuneles` con pid muerto pasan a aviso con motivo; `stop Glory-Laminal` limpió el estado viejo; `450db30`, sello `ea7c301f9c4e`, build-exe 53036781251); `V164` cerrada (`SG-225`, `4ceb774`, sello `7e8267c81615`); `V163` cerrada (`SG-230`, `fce8564`, sello `eb7cf6dbe28e`).
+- **Siguiente (`V167+`):** `V167` = `SG-228` (`overflow.log`: causas pobres; `causa_en_cola` debe preferir `error:`/`-->` sobre `warning:` y no dejar «sin causa legible» si hay marcadores). Después: `SG-229` (telemetría del precompilado frío), `ALTA-MUTAGEN-2026-12-31`, `check --fix` opt-in (H159 (1)-(3)), hipótesis `H153` y `V158`; `DEPUP-2026-12-31` es de la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a Wan (plugin Capy). Antes: `V166` cerrada (`SG-227`: 17 sesiones Mutagen `halted-on-root-deletion` terminadas; `doctor` sin sesiones detenidas; sin cambio de código); `V165` cerrada (`SG-226`: `doctor` honesto, `450db30`, sello `ea7c301f9c4e`); `V164` cerrada (`SG-225`, `4ceb774`, sello `7e8267c81615`).
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
@@ -39,8 +39,6 @@
 
 
 
-
-- [ ] `SG-227` — **Terminar las 17 sesiones Mutagen detenidas por raíz borrada.** `mutagen sync terminate` de las 17 que lista `doctor`; `mutagen 27 agentes en dev66`. Hecho cuando `doctor` no liste sesiones detenidas. · prioridad: baja · urgencia: normal
 
 - [ ] `SG-228` — **`overflow.log`: causas pobres.** 7 días: `infra:celda sin causa legible` 144, `warning: build failed` 32, `infra:salida truncada` 28. `causa_en_cola` debe preferir `error:`/`-->` sobre `warning:` y no dejar «sin causa legible» si hay marcadores. Hecho cuando bajen, con prueba. · prioridad: baja · urgencia: normal
 
