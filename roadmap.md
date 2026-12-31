@@ -33,7 +33,7 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V151+`):** V150 cerrada (`guardia-y-anti-slop`: regla `promesa-flotante` en `reglas/ts/red/` — llamada suelta a función `async` del archivo sin `await`/`return`/`void` ni cadena `.then`/`.catch`; `7aafdcc` + `3494f11`; sello `311f9a34ec48`). Candidatos del frente: hipótesis `H147` (`--fix` opt-in con niveles de seguridad, `reemplazo` por hallazgo en `--json`) e `H141` (validar `sentinela-ok` sin uso); el bloque `V149`..`V152` pide al menos 1 vuelta de producto abierto (`portabilidad-open-source`/`integracion-glory-harness`/`competencia-y-benchmarks`); `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo; próximo Hito de Contraste ~`V153`.
+- **Siguiente (`V152+`):** V151 cerrada (`competencia-y-benchmarks`, docs-only: `docs/comparativa.md` con la medición H147 y C2 actual, README es/en con las cifras de H147 y arreglo del encabezado `C5` roto). Próximo Hito de Contraste ~`V153` (bench-v1 + competidores ×5 + investigación `CC Safety Net` + revisión estructural); candidatos del frente: hipótesis `H147` (`--fix` opt-in con niveles de seguridad, `reemplazo` por hallazgo en `--json`) e `H141` (validar `sentinela-ok` sin uso); `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes

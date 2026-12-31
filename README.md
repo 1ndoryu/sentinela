@@ -223,15 +223,15 @@ El wrapper `~/bin/git` es necesario cuando el harness define su propio `git()` d
 
 ## Comparativa con otras herramientas
 
-Medición del 2026-12-28 (5 corridas en un portátil Windows de 8 CPU; mediana y rango, con la máquina compartida al 20–46 %). Metodología, versiones y límites en [docs/comparativa.md](docs/comparativa.md). Donde `sentinela` gana:
+Medición del 2026-12-30 (H147; 5 corridas en un portátil Windows de 8 CPU, máquina al 60–92 % de CPU; mediana y rango). Metodología, versiones y límites en [docs/comparativa.md](docs/comparativa.md). Donde `sentinela` gana:
 
-- **Guardia (`C4`):** 31,6 ms (13,2–414,2) frente a 231,4 ms de `CC Safety Net` y 417,2 ms de `agent-damage-control`; la más rápida de las tres en las cinco corridas.
-- **Latencia (`C1`):** 81,2 ms (44,3–122,5) frente a 176,5 ms de `oxlint`, 149,7 ms de `biome`, 18,0 s de `opengrep` y 8,6 s de `semgrep`; queda en el mismo orden que `ast-grep` (51,3 ms) y `ruff` (50,9 ms), que son más rápidos.
-- **Salida (`C3`):** 2 487 bytes de JSON frente a 8 029 de `ast-grep`, 5 001 de `semgrep` y 4 766 de `opengrep`; `ruff` (794), `oxlint` (695) y `biome` (1 083) pesan menos.
+- **Guardia (`C4`):** 29,9 ms (27,6–77,8) frente a 243,7 ms de `CC Safety Net` y 352,3 ms de `agent-damage-control`; la más rápida de las tres en las cinco corridas.
+- **Latencia (`C1`):** 119,8 ms (105,4–151,0) frente a 215,2 ms de `oxlint`, 625,4 ms de `biome`, 26,5 s de `opengrep` y 15,8 s de `semgrep`; queda ~2,3–2,6× por detrás de `ast-grep` (45,6 ms) y `ruff` (52,1 ms), y por delante del resto.
+- **Salida (`C3`):** 2 699 bytes de JSON frente a 8 029 de `ast-grep`, 4 928–4 997 de `semgrep` y 4 766 de `opengrep`; `ruff` (794), `oxlint` (695) y `biome` (1 084–1 085) pesan menos.
 - **A/B de agente (`C5`, `glory-harness`, 6 tareas, 1 repetición):** con `deepseek-v4-flash` pasa de 3/6 a 5/6, con −35 % de tokens de prompt (1 197 546 frente a 1 848 977), 139 llamadas frente a 229 y 206,6 s frente a 294,8 s. Con `hy4-flash` el mismo binario empeora (3/6 → 2/6): el efecto depende del modelo y se publica igual.
-- **Hallazgos (`C2`):** 8 frente a 1–5 de las alternativas sobre el mismo corpus; cuenta hallazgos, no aciertos, así que no se presenta como precisión.
+- **Hallazgos (`C2`):** 9 en H147 (11 con las reglas añadidas en V148/V150) frente a 1–5 de las alternativas sobre el mismo corpus; cuenta hallazgos, no aciertos, así que no se presenta como precisión.
 
-Lo que no se gana: `C1` frente a `ast-grep` y `ruff` (~1,6× más lento en la mediana) y `C3` frente a `ruff`, `oxlint` y `biome`. El corpus es pequeño y congelado y las cifras son de un portátil, no de un servidor.
+Lo que no se gana: `C1` frente a `ast-grep` y `ruff` (~2,3–2,6× más lento en la mediana) y `C3` frente a `ruff`, `oxlint` y `biome`. El corpus es pequeño y congelado y las cifras son de un portátil, no de un servidor.
 
 ## Referencia de comandos
 

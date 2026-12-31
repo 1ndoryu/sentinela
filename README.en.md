@@ -178,15 +178,15 @@ tools on the laptop. The human escape hatch is `SENTINELA_PASAR=1` and is logged
 
 ## Comparison with other tools
 
-Measured on 2026-12-28 (5 runs on an 8-CPU Windows laptop; median and range, with the machine 20–46 % busy). Methodology, versions and limits in [docs/comparativa.md](docs/comparativa.md) (in Spanish). Where `sentinela` wins:
+Measured on 2026-12-30 (H147; 5 runs on an 8-CPU Windows laptop, machine 60–92 % busy; median and range). Methodology, versions and limits in [docs/comparativa.md](docs/comparativa.md) (in Spanish). Where `sentinela` wins:
 
-- **Guard (`C4`):** 31.6 ms (13.2–414.2) vs 231.4 ms for `CC Safety Net` and 417.2 ms for `agent-damage-control`; the fastest of the three in all five runs.
-- **Latency (`C1`):** 81.2 ms (44.3–122.5) vs 176.5 ms for `oxlint`, 149.7 ms for `biome`, 18.0 s for `opengrep` and 8.6 s for `semgrep`; same order as `ast-grep` (51.3 ms) and `ruff` (50.9 ms), which are faster.
-- **Output (`C3`):** 2,487 bytes of JSON vs 8,029 for `ast-grep`, 5,001 for `semgrep` and 4,766 for `opengrep`; `ruff` (794), `oxlint` (695) and `biome` (1,083) are smaller.
+- **Guard (`C4`):** 29.9 ms (27.6–77.8) vs 243.7 ms for `CC Safety Net` and 352.3 ms for `agent-damage-control`; the fastest of the three in all five runs.
+- **Latency (`C1`):** 119.8 ms (105.4–151.0) vs 215.2 ms for `oxlint`, 625.4 ms for `biome`, 26.5 s for `opengrep` and 15.8 s for `semgrep`; ~2.3–2.6× behind `ast-grep` (45.6 ms) and `ruff` (52.1 ms), ahead of the rest.
+- **Output (`C3`):** 2,699 bytes of JSON vs 8,029 for `ast-grep`, 4,928–4,997 for `semgrep` and 4,766 for `opengrep`; `ruff` (794), `oxlint` (695) and `biome` (1,084–1,085) are smaller.
 - **Agent A/B (`C5`, `glory-harness`, 6 tasks, 1 run each):** with `deepseek-v4-flash` it goes from 3/6 to 5/6, with −35 % prompt tokens (1,197,546 vs 1,848,977), 139 calls vs 229 and 206.6 s vs 294.8 s. With `hy4-flash` the same binary gets worse (3/6 → 2/6): the effect depends on the model and is published too.
-- **Findings (`C2`):** 8 vs 1–5 for the alternatives on the same corpus; it counts findings, not correct ones, so it is not presented as accuracy.
+- **Findings (`C2`):** 9 in H147 (11 with the rules added in V148/V150) vs 1–5 for the alternatives on the same corpus; it counts findings, not correct ones, so it is not presented as accuracy.
 
-What is not won: `C1` against `ast-grep` and `ruff` (~1.6× slower in the median) and `C3` against `ruff`, `oxlint` and `biome`. The corpus is small and frozen and these are laptop numbers, not server numbers.
+What is not won: `C1` against `ast-grep` and `ruff` (~2.3–2.6× slower in the median) and `C3` against `ruff`, `oxlint` and `biome`. The corpus is small and frozen and these are laptop numbers, not server numbers.
 
 ## Configuration and environment
 
