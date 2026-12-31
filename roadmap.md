@@ -33,12 +33,11 @@
 
 ## Siguiente bloque
 
-- **En curso (`V154`):** `fiabilidad-transporte` — `SG-223`: `sentinela run --out` sin ruido de `systemd-run` en la salida capturada (`--quiet` en `heavy.rs` + filtro en `transmitir_a_fichero`, con prueba de binario intacto). Después: `SG-224` (`check` no ve `md-largo`), `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)) y `H141` (3) validar `sentinela-ok` sin uso; próximo Hito de Contraste ~`V159`; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
+- **Siguiente (`V155+`):** V154 cerrada (`fiabilidad-transporte`: `SG-223` `run --out` sin ruido de `systemd-run` con `--quiet` en `heavy.rs` y filtro `es_ruido_systemd` en `salida.rs`/`preparacion.rs`; `7241711`; sello completo `b442f86904d6`). Después: `SG-224` (`check` no ve `md-largo`), `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)), `H141` (3) validar `sentinela-ok` sin uso e hipótesis `H153` (1)-(3); próximo Hito de Contraste ~`V159`; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
 
-- [ ] `SG-223` — **`sentinela run --out` no debe meter stderr de infraestructura en la salida capturada.** `transmitir_a_fichero` añade el stderr completo tras el stdout (SG-135) y `cm-heavy` → `systemd-run --user --scope` escribe «Running as unit: run-…; invocation ID: …»: un binario por `--out` (p. ej. `tar -czf -` de lowAn) sale con basura al final (reporte de AREA-16, V63 de lowAn). Criterio: `systemd-run --quiet` o filtrar esa línea, con prueba de que `--out` de un binario sale intacto.
 - [ ] `SG-224` — **`check --all` verde no dice nada de `md-largo`/tope de roadmap y el hook sí bloquea.** Reporte de AREA-16 (V63 de lowAn): el hook pre-commit bloqueó `roadmap.md` por 26 632 > 22 000 con `check --all` OK; `md-largo` y el tope de roadmap son diagnóstico de `problemas`/hook, no regla de `check`. Criterio: que no se contradigan (aviso en `check --all` o mensaje del hook que remita a `sentinela problemas`) y doc en README/AGENTS.
 
 
