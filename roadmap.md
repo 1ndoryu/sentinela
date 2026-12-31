@@ -47,6 +47,8 @@
 
 - [ ] `AUDTALLER-2026-12-31` — **Auditoría de taller completa.** Pedido de Wan (2026-12-31): revisar de punta a punta el taller (66, Colab, Freestyle, Instabox, `R:`, overflow y `motores`/`esperas`, `up`/`stop`/`status`/`doctor`, guardia y hooks, agentes reales, `bench-v1` y competidores, costes y deuda) en solo lectura, con evidencia de logs y mediciones frescas; plan en `Agente/planes/plan-auditoria-taller-2026-12-31.md`; informe en `Agente/documentacion/auditorias/auditoria-taller-2026-12-31.md` con hallazgos P1–P3 y tareas `SG-xxx` derivadas. Hecho cuando el informe esté publicado, enlazado en la bitácora y sus tareas entren al roadmap. · prioridad: alta · urgencia: normal
 
+- [ ] `ALTA-MUTAGEN-2026-12-31` — **Alta de proyecto nuevo + Mutagen en `--colab`.** Detectado en la vuelta V165 de Plugins (2026-12-31): tras `sentinela alta <id> --aplicar`, `sentinela run --colab` falla al crear la sesión Mutagen con «unable to connect to alpha … hostname contains invalid characters». Causa: `Contexto::raiz` canonicaliza y en Windows devuelve `\\?\C:\…`; Mutagen interpreta mal esa ruta como endpoint. Crear la sesión a mano con la ruta normal (`C:/...`) y los ignores de `[sync]` (copiados de una sesión sana) funciona; el resto del `run --colab` sigue. Hecho cuando `alta` + `run --colab` funcione en un proyecto nuevo (ruta sin prefijo `\\?\` al pasar a Mutagen, con prueba) y se verifique en un alta real. · prioridad: media · urgencia: normal
+
 ## Bloqueos
 
 - Retiro de `roadmap.md` del árbol e historial de los repos públicos (como `SG-194`/`SG-195`): requiere respaldo verificado y autorización explícita para `--force-with-lease`.
