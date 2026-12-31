@@ -30,7 +30,7 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V163+`):** `V163` = `SG-230` (reponer la 2.ª sesión Colab cuando `colab_sesiones` < `max_activas`; aprobado por Wan 2026-12-31). Después: `SG-225`..`SG-229` de la auditoría, `ALTA-MUTAGEN-2026-12-31`, `check --fix` opt-in (H159 (1)-(3)), hipótesis `H153` y `V158`; `DEPUP-2026-12-31` es de la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a Wan (plugin Capy). Antes: `V162` cerrada (`AUDTALLER-2026-12-31`: informe `Agente/documentacion/auditorias/auditoria-taller-2026-12-31.md`, 1 P1, 5 P2, 5 P3; Wan: P1.1 no — no liberar disco — y P2.1 sí, `SG-230`); `V161` cerrada (`COLABGLIBC-2026-12-31`, `38c89fc`, sello `4343d669c277`).
+- **Siguiente (`V163+`):** `V163` en curso = `SG-230` (reponer automáticamente la 2.ª sesión Colab cuando `colab_sesiones` < `max_activas`; aprobado por Wan 2026-12-31). Después: `SG-225`..`SG-229` de la auditoría, `ALTA-MUTAGEN-2026-12-31`, `check --fix` opt-in (H159 (1)-(3)), hipótesis `H153` y `V158`; `DEPUP-2026-12-31` es de la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a Wan (plugin Capy). Antes: `V162` cerrada (`AUDTALLER-2026-12-31`: informe `Agente/documentacion/auditorias/auditoria-taller-2026-12-31.md`, 1 P1, 5 P2, 5 P3; Wan: P1.1 no — no liberar disco — y P2.1 sí, `SG-230`); `V161` cerrada (`COLABGLIBC-2026-12-31`, `38c89fc`, sello `4343d669c277`).
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
