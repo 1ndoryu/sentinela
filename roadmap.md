@@ -33,7 +33,7 @@
 
 ## Siguiente bloque
 
-- **En curso (`V149`):** `fiabilidad-transporte` — `despertar_freestyle` (`cajas.rs`): sondear `vm get` desde el arranque y aplicar `vm update` (timeout de inactividad) solo con la VM en `running`; evidencia V148 (`cargo test` 113 s: `vm start` y `vm update` vencieron a 20 s y la VM quedó en `starting`). Candidatos tras V149: hipótesis `H147` (`--fix` opt-in con niveles de seguridad, `reemplazo` por hallazgo en `--json`, heurística `no-floating-promises`) e `H141` (validar `sentinela-ok` sin uso); próximo Hito de Contraste ~`V153`.
+- **Siguiente (`V150+`):** V149 cerrada (`fiabilidad-transporte`: `despertar_freestyle` en `cajas.rs` sondea `vm get` y aplica `vm update` solo con la VM en `running`; `6575a85` + `76be419`; sello `90a4053cbe38`). Candidatos del frente: hipótesis `H147` (`--fix` opt-in con niveles de seguridad, `reemplazo` por hallazgo en `--json`, heurística `no-floating-promises`) e `H141` (validar `sentinela-ok` sin uso); `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo; próximo Hito de Contraste ~`V153`.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
