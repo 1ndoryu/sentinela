@@ -33,12 +33,11 @@
 
 ## Siguiente bloque
 
-- **En curso (`V155`):** `guardia-y-anti-slop` — `SG-224`: que `check --all` avise al final de los topes de docs/roadmap (`md-largo`/tope de roadmap) que el hook `pre-commit` bloquea y remita a `sentinela problemas`; mensaje del hook con el mismo remite y doc en README es/en + skills (tope real 22.000). Después: `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)), `H141` (3) validar `sentinela-ok` sin uso e hipótesis `H153` (1)-(3); próximo Hito de Contraste ~`V159`; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
+- **Siguiente (`V156+`):** V155 cerrada (`guardia-y-anti-slop`: `SG-224` — `check --all` avisa al final de los topes de docs/roadmap con `aviso_topes_protocolo` y el hook `pre-commit` remite a `sentinela problemas`; README es/en y skills con el tope real 22.000; `5692c5a` + `709e479`; sello completo `ebedd5cea8c4`). Después: `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)), `H141` (3) validar `sentinela-ok` sin uso e hipótesis `H153` (1)-(3) (`guardia explicar`, intención + id de regla en los bloqueos, lectura de secretos bloqueada); próximo Hito de Contraste ~`V159`; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
 
-- [ ] `SG-224` — **`check --all` verde no dice nada de `md-largo`/tope de roadmap y el hook sí bloquea.** Reporte de AREA-16 (V63 de lowAn): el hook pre-commit bloqueó `roadmap.md` por 26 632 > 22 000 con `check --all` OK; `md-largo` y el tope de roadmap son diagnóstico de `problemas`/hook, no regla de `check`. Criterio: que no se contradigan (aviso en `check --all` o mensaje del hook que remita a `sentinela problemas`) y doc en README/AGENTS.
 
 
 
