@@ -30,7 +30,7 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V163+`):** `V163` en curso = `SG-230` (reponer automáticamente la 2.ª sesión Colab cuando `colab_sesiones` < `max_activas`; aprobado por Wan 2026-12-31). Después: `SG-225`..`SG-229` de la auditoría, `ALTA-MUTAGEN-2026-12-31`, `check --fix` opt-in (H159 (1)-(3)), hipótesis `H153` y `V158`; `DEPUP-2026-12-31` es de la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a Wan (plugin Capy). Antes: `V162` cerrada (`AUDTALLER-2026-12-31`: informe `Agente/documentacion/auditorias/auditoria-taller-2026-12-31.md`, 1 P1, 5 P2, 5 P3; Wan: P1.1 no — no liberar disco — y P2.1 sí, `SG-230`); `V161` cerrada (`COLABGLIBC-2026-12-31`, `38c89fc`, sello `4343d669c277`).
+- **Siguiente (`V164+`):** `V164` = `SG-225` (`guardia verificar`/`doctor`: falso positivo `opencode` por EOL; tras el `self-install` de V163 la pieza volvió al día, pero depende del checkout del build). Después: `SG-226`..`SG-229`, `ALTA-MUTAGEN-2026-12-31`, `check --fix` opt-in (H159 (1)-(3)), hipótesis `H153` y `V158`; `DEPUP-2026-12-31` es de la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a Wan (plugin Capy). Antes: `V163` cerrada (`SG-230`: el pool repone la sesión Colab que falta dentro de `max_activas` con saldo ≥100 CU; en vivo repuso `taller-cpu-2` → 2/2 vivas; `fce8564`, sello `eb7cf6dbe28e`); `V162` cerrada (`AUDTALLER-2026-12-31`, `c5f796b`); `V161` cerrada (`COLABGLIBC-2026-12-31`, `38c89fc`).
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
@@ -39,8 +39,6 @@
 
 
 
-
-- [ ] `SG-230` — **Reponer la 2.ª sesión Colab automáticamente.** Con `colab_sesiones` < `max_activas` (hoy 1/2 vivas) y saldo suficiente, crear la que falta sin pasar del tope (hoy `colab up` crea hasta 6). Aprobado por Wan 2026-12-31; consume CU. Hecho cuando con 1/2 vivas se reponga con aviso y prueba. · prioridad: alta · urgencia: normal
 
 - [ ] `SG-225` — **`guardia verificar`/`doctor`: falso positivo `opencode` por EOL.** El `.exe` Windows embebe `guardia-opencode.js` con CRLF y el instalado está en LF; `verificar.rs`/`plugin.rs` comparan byte a byte. Normalizar EOL (o `.gitattributes` `eol=lf` + reconstruir). Hecho cuando `opencode` salga al día tras `self-install`, con prueba CRLF/LF. · prioridad: baja · urgencia: normal
 
