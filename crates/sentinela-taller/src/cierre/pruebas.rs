@@ -186,3 +186,19 @@ fn sg210c_git_sin_push_y_worktrees_bloquean_el_cierre() {
     assert_eq!(categorias, vec!["git-sin-push", "git"], "{bloquean:?}");
     assert!(bloquean[1].1.starts_with("worktrees huérfanos"), "{bloquean:?}");
 }
+
+#[test]
+fn md_largo_y_planes_comparan_la_ruta_exacta() {
+    let asuntos = vec![
+        ("md-largo".to_owned(), "data/referencias-cli/grok-cli/README.md: 19277 caracteres (tope 18000); compacta".to_owned()),
+        ("planes".to_owned(), "plan sin actualizar hace 9 días: Agente/planes/plan-x.md (revisar)".to_owned()),
+    ];
+    // Un README.md raíz o un plan-x.md suelto tocados no bloquean por un hallazgo de otra carpeta.
+    assert!(asuntos_que_bloquean(&asuntos, &["README.md".to_owned()]).is_empty());
+    assert!(asuntos_que_bloquean(&asuntos, &["plan-x.md".to_owned()]).is_empty());
+    // La ruta exacta del hallazgo sí bloquea.
+    let largo = asuntos_que_bloquean(&asuntos, &["data/referencias-cli/grok-cli/README.md".to_owned()]);
+    assert_eq!(largo.len(), 1, "{largo:?}");
+    let plan = asuntos_que_bloquean(&asuntos, &["Agente/planes/plan-x.md".to_owned()]);
+    assert_eq!(plan.len(), 1, "{plan:?}");
+}

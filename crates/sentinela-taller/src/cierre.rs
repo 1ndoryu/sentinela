@@ -221,8 +221,8 @@ fn resolver_nivel_cierre(raiz: &Path, proyecto: &str, rutas: &[String], rango: &
 fn asuntos_que_bloquean(asuntos: &[(String, String)], rutas: &[String]) -> Vec<(String, String)> {
     asuntos.iter().filter(|(categoria, detalle)| match categoria.as_str() {
         "roadmap" => detalle.contains("falta roadmap") || detalle.contains("caracteres (tope") || detalle.contains("tarea cerrada") || rutas.iter().any(|r| r == "roadmap.md"),
-        "planes" => detalle.contains("plan terminado sin archivar:") || detalle.contains("plan sin checklist:") || rutas.iter().any(|r| !r.is_empty() && detalle.contains(r.as_str())),
-        "md-largo" => es_doc_protocolo(detalle) || rutas.iter().any(|r| !r.is_empty() && detalle.contains(r.as_str())),
+        "planes" => detalle.contains("plan terminado sin archivar:") || detalle.contains("plan sin checklist:") || rutas.iter().any(|r| !r.is_empty() && detalle_toca(detalle, r)),
+        "md-largo" => es_doc_protocolo(detalle) || rutas.iter().any(|r| !r.is_empty() && detalle_toca(detalle, r)),
         "bucle-hito" | "bucle-pendientes" | "git-sin-push" => true,
         "git" => detalle.starts_with("worktrees huérfanos"),
         "carpeta-agente" => rutas.iter().any(|r| r == "Agente" || r.starts_with("Agente/") || r == "roadmap.md"),
@@ -230,6 +230,18 @@ fn asuntos_que_bloquean(asuntos: &[(String, String)], rutas: &[String]) -> Vec<(
         "rust" => rutas.iter().any(|r| r.starts_with("target/")),
         _ => false,
     }).cloned().collect()
+}
+
+/// ¿El detalle nombra `ruta` como ruta propia y no como sufijo de otra?
+///
+/// `detalle.contains("README.md")` también casaba con `data/x/README.md` y bloqueaba el cierre
+/// por un archivo heredado que nadie tocó; mismo criterio que `doc_con_tarea`, que ya no confunde
+/// `RD-H6` con `RD-H6.6D`. El detalle trae la ruta como token (`ruta: …` en md-largo,
+/// `…: ruta (nota)` en planes).
+fn detalle_toca(detalle: &str, ruta: &str) -> bool {
+    detalle
+        .split_whitespace()
+        .any(|t| t.trim_matches(|c: char| matches!(c, ':' | ',' | ';' | '(' | ')')) == ruta)
 }
 
 /// ¿El detalle de `md-largo` es de un documento vivo del protocolo (bitácora o plan activo)?
