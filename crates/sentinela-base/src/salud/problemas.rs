@@ -10,7 +10,6 @@ use crate::ficha::{Ficha, Modo, Registro};
 use crate::ruta;
 use crate::salud::planes::{revisar_planes, revisar_roadmap};
 use crate::salud::protocolo_area::{CARPETA_AGENTE, CARPETA_AGENTE_BARRA, CARPETA_DOCUMENTACION, CARPETA_PLANES, PREFIJO_BITACORA, ROADMAP};
-use crate::salud::wip;
 use crate::taller;
 
 /// Tope de los `.md` (planes y documentación) por caracteres (V87); el roadmap tiene el suyo.
@@ -206,7 +205,7 @@ pub fn raices_de_proyectos(area: &Path) -> Vec<(String, PathBuf)> {
 pub fn resumen_todos(raices: &[(String, PathBuf)], ahora: SystemTime) -> Vec<ProyectoHuerfano> {
     // V145: cada proyecto corre sus `git` en su hilo; en serie el barrido pasa de 4 s en OneDrive.
     let por_proyecto = |(id, raiz): &(String, PathBuf)| {
-        let hallazgos = revisar_git_huerfanos(raiz, ahora, true);
+        let hallazgos = super::huerfanos::revisar_git_huerfanos(raiz, ahora, true);
         (!hallazgos.is_empty()).then(|| ProyectoHuerfano {
             proyecto: id.clone(), ruta: raiz.display().to_string(),
             hallazgos: hallazgos.into_iter().map(|(categoria, detalle)| HallazgoHuerfano { categoria, detalle }).collect(),
@@ -218,58 +217,9 @@ pub fn resumen_todos(raices: &[(String, PathBuf)], ahora: SystemTime) -> Vec<Pro
     })
 }
 
-/// Hallazgo de WIP de código parado (`>= 2 h` desde el último toque).
-fn hallazgo_wip_huerfano(edad: Option<u64>) -> Option<(String, String)> {
-    let seg = edad.filter(|s| *s >= wip::UMBRAL_WIP_SEGUNDOS)?;
-    Some(("git".into(), format!("WIP de código >= 2 h (último toque hace {}): listo para adoptar/terminar o rescate/", wip::formato_edad(seg))))
-}
-
-/// Hallazgos de WIP/ramas/worktrees; `solo_huerfanos` omite el WIP activo y las ramas activas.
-fn revisar_git_huerfanos(raiz: &Path, ahora: SystemTime, solo_huerfanos: bool) -> Vec<(String, String)> {
-    let mut salida = Vec::new();
-    if let Ok(sucio) = git(raiz, &["status", "--porcelain"]) {
-        let (docs, codigo) = wip::separar(&sucio);
-        if !solo_huerfanos && !docs.is_empty() {
-            salida.push(("git-docs".into(),
-                format!("{} archivos de docs/roadmap sin comitear (no bloquea el cierre)", docs.len())));
-        }
-        if !codigo.is_empty() {
-            let edad = wip::edad_ultimo_toque_segundos(raiz, &codigo);
-            if solo_huerfanos {
-                if let Some(h) = hallazgo_wip_huerfano(edad) { salida.push(h); }
-            } else {
-                let sufijo = hallazgo_wip_huerfano(edad).map(|(_, d)| format!("; {d}")).unwrap_or_default();
-                salida.push(("git".into(), format!("{} archivos de código sin comitear (WIP real){sufijo}", codigo.len())));
-            }
-        }
-    }
-    if let Some(base) = wip::rama_base(raiz) {
-        let ramas = wip::ramas_sin_integrar(raiz, &base, ahora);
-        let activas: Vec<&wip::RamaSinIntegrar> = ramas.iter().filter(|r| !r.huerfana()).collect();
-        let huerfanas: Vec<&wip::RamaSinIntegrar> = ramas.iter().filter(|r| r.huerfana()).collect();
-        if !solo_huerfanos && !activas.is_empty() {
-            let detalle = activas.iter().map(|r| format!("{} ({})", r.nombre, wip::formato_edad(r.edad_segundos))).collect::<Vec<_>>().join(", ");
-            salida.push(("git".into(), format!("ramas sin integrar en {base} (activas < 12 h): {detalle}")));
-        }
-        if !huerfanas.is_empty() {
-            let detalle = huerfanas.iter().map(|r| format!("{} ({})", r.nombre, wip::formato_edad(r.edad_segundos))).collect::<Vec<_>>().join(", ");
-            salida.push(("git".into(), format!("ramas huérfanas sin integrar en {base} (>= 12 h: integrar o archivar con git bundle y borrar): {detalle}")));
-        }
-    }
-    let worktrees = wip::worktrees_huerfanos(raiz, ahora);
-    if !worktrees.is_empty() {
-        let detalle = worktrees.iter().map(|w| {
-            let rama = w.rama.as_deref().map(|r| format!(" [{r}]")).unwrap_or_default();
-            format!("{}{} ({})", w.ruta, rama, wip::formato_edad(w.edad_segundos))
-        }).collect::<Vec<_>>().join(", ");
-        salida.push(("git".into(), format!("worktrees huérfanos (>= 12 h: integrar o archivar con git bundle y borrar): {detalle}")));
-    }
-    salida
-}
-
 /// Hallazgos huérfanos de un proyecto (WIP >= 2 h, rama/worktree >= 12 h).
 pub fn revisar_huerfanos(raiz: &Path) -> Vec<(String, String)> {
-    revisar_git_huerfanos(raiz, SystemTime::now(), true)
+    super::huerfanos::revisar_git_huerfanos(raiz, SystemTime::now(), true)
 }
 
 fn raiz_de(proyecto: Option<&str>, area: Option<&str>) -> Result<PathBuf> {
@@ -325,7 +275,7 @@ pub fn revisar(raiz: &Path) -> Vec<(String, String)> {
     salida.extend(revisar_docs(raiz));
     salida.extend(revisar_docs_protocolo(raiz));
     salida.extend(revisar_carpeta_agente(raiz));
-    salida.extend(revisar_git_huerfanos(raiz, SystemTime::now(), false));
+    salida.extend(super::huerfanos::revisar_git_huerfanos(raiz, SystemTime::now(), false));
     salida.extend(crate::salud::sync::revisar_sync_remoto(raiz));
     for aviso in sentinela_core::excepciones::Excepciones::cargar(raiz).avisos {
         salida.push(("excepciones".into(), aviso));

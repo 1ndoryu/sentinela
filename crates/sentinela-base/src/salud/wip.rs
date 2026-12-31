@@ -119,9 +119,25 @@ pub fn rama_base(raiz: &Path) -> Option<String> {
 
 /// Ramas locales no integradas en `base`, con la antigüedad de su último commit.
 pub fn ramas_sin_integrar(raiz: &Path, base: &str, ahora: SystemTime) -> Vec<RamaSinIntegrar> {
+    ramas_no_integradas(raiz, base, ahora).unwrap_or_default()
+}
+
+/// V158: base y ramas sin integrar en 2 consultas cuando hay `origin/HEAD`
+/// (`rev-parse --abbrev-ref origin/HEAD` + `for-each-ref --no-merged=<base>`). `None` si no hay
+/// `origin/HEAD` o si la base no resuelve (rama local ausente): el llamador usa el camino completo.
+pub fn ramas_sin_integrar_rapido(raiz: &Path, ahora: SystemTime) -> Option<(String, Vec<RamaSinIntegrar>)> {
+    let remoto = git_salida(raiz, &["rev-parse", "--abbrev-ref", "origin/HEAD"])?;
+    let base = remoto.trim().strip_prefix("origin/")?.to_owned();
+    if base.is_empty() { return None; }
+    let ramas = ramas_no_integradas(raiz, &base, ahora)?;
+    Some((base, ramas))
+}
+
+/// `None` si `git for-each-ref` falla (p. ej. base sin rama local que resolver).
+fn ramas_no_integradas(raiz: &Path, base: &str, ahora: SystemTime) -> Option<Vec<RamaSinIntegrar>> {
     let formato = "--format=%(refname:short)%09%(committerdate:unix)";
     let filtro = format!("--no-merged={base}");
-    let salida = git_salida(raiz, &["for-each-ref", &filtro, formato, "refs/heads"]).unwrap_or_default();
+    let salida = git_salida(raiz, &["for-each-ref", &filtro, formato, "refs/heads"])?;
     let ahora_s = ahora.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let mut ramas: Vec<RamaSinIntegrar> = salida.lines().filter_map(|linea| {
         let (nombre, ts) = linea.split_once('\t')?;
@@ -131,7 +147,7 @@ pub fn ramas_sin_integrar(raiz: &Path, base: &str, ahora: SystemTime) -> Vec<Ram
         Some(RamaSinIntegrar { nombre: nombre.to_owned(), edad_segundos: ahora_s.saturating_sub(ts) })
     }).collect();
     ramas.sort_by(|a, b| b.edad_segundos.cmp(&a.edad_segundos).then_with(|| a.nombre.cmp(&b.nombre)));
-    ramas
+    Some(ramas)
 }
 
 /// Worktrees vinculados (no el principal) con `>= 12 h` sin actividad y sin cambios sucios.
@@ -295,6 +311,28 @@ mod pruebas {
         assert!(huerfanos.iter().any(|w| w.ruta.replace('\\', "/").ends_with(&wt.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()) && w.edad_segundos >= UMBRAL_RAMA_SEGUNDOS), "{huerfanos:?}");
         let _ = git(&dir, &["worktree", "remove", "--force", &wt.to_string_lossy()], None);
         let _ = std::fs::remove_dir_all(&wt);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v158_ramas_sin_integrar_rapido_usa_origin_head() {
+        let Some(dir) = repo("rapido") else { return; };
+        let base_ts = ahora_s().saturating_sub(60);
+        if std::fs::write(dir.join("a.txt"), "base").is_err() || !git(&dir, &["add", "a.txt"], None) { let _ = std::fs::remove_dir_all(&dir); return; }
+        if !git(&dir, &["commit", "-q", "-m", "base"], Some(base_ts)) { let _ = std::fs::remove_dir_all(&dir); return; }
+        assert!(ramas_sin_integrar_rapido(&dir, SystemTime::now()).is_none(), "sin origin/HEAD no hay camino rápido");
+        if !git(&dir, &["update-ref", "refs/remotes/origin/main", "main"], None) { let _ = std::fs::remove_dir_all(&dir); return; }
+        if !git(&dir, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], None) { let _ = std::fs::remove_dir_all(&dir); return; }
+        if !git(&dir, &["checkout", "-q", "-b", "huerfana", "main"], None) { let _ = std::fs::remove_dir_all(&dir); return; }
+        if std::fs::write(dir.join("huerfana.txt"), "huerfana").is_err() || !git(&dir, &["add", "huerfana.txt"], None) { let _ = std::fs::remove_dir_all(&dir); return; }
+        if !git(&dir, &["commit", "-q", "-m", "huerfana"], Some(ahora_s().saturating_sub(13 * 3600))) { let _ = std::fs::remove_dir_all(&dir); return; }
+        if !git(&dir, &["checkout", "-q", "main"], None) { let _ = std::fs::remove_dir_all(&dir); return; }
+        let rapido = ramas_sin_integrar_rapido(&dir, SystemTime::now());
+        assert!(rapido.is_some(), "origin/HEAD da base y ramas en el camino rápido");
+        if let Some((base, ramas)) = rapido {
+            assert_eq!(base, "main");
+            assert!(ramas.iter().any(|r| r.nombre == "huerfana" && r.huerfana()), "{ramas:?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
