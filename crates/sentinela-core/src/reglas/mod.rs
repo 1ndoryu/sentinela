@@ -81,6 +81,7 @@ pub const TODAS: &[&dyn Regla] = &[
     &ts::react::zustand_sin_selector::ZustandObjetoSelector,
     &ts::estilo::mixed_barrel_logic::MixedBarrelLogic,
     &ts::red::api_obsoleta::ApiObsoleta,
+    &ts::red::promesa_flotante::PromesaFlotante,
     // UI
     &ui::input_numerico_crudo::InputNumericoCrudo,
 ];
