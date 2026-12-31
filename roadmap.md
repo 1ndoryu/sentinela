@@ -33,7 +33,7 @@
 
 ## Siguiente bloque
 
-- **En curso (`V157`):** `integracion-glory-harness` — sincronizar `vendor/sentinela-core` de glory-harness a `6f5cf98` (V156: regla `supresion-sin-uso`, `promesa-flotante`, `python/` con `subprocess-shell` y `comparacion-none`, campo `reemplazo`) y sellar su push. Después: `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)) e hipótesis `H153` (1)-(3) (`guardia explicar`, intención + id de regla en los bloqueos, lectura de secretos bloqueada); próximo Hito de Contraste ~`V159`; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
+- **Siguiente (`V158+`):** V157 cerrada (`integracion-glory-harness`: `vendor/sentinela-core` de glory-harness a `6f5cf98` + `13bbeb3`, test SG-216 tolera la copia autónoma; `8976eea` en glory-harness; sello completo `24e949d81a5b`). Después: `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)) e hipótesis `H153` (1)-(3) (`guardia explicar`, intención + id de regla en los bloqueos, lectura de secretos bloqueada); próximo Hito de Contraste ~`V159`; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
