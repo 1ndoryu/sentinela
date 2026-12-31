@@ -143,7 +143,7 @@ pub(crate) fn correr_run_en_colab_detalle(
     descargas: &[super::Descarga],
 ) -> SalidaRun {
     // SG-131: las sesiones vivas se consultan una vez para todo el reintento entre workers.
-    let vivas = super::colab_cli::nombres_sesiones_vivas(&ctx.ajustes);
+    let vivas = super::colab_cli::vivas_o_reponer(&ctx.ajustes, &ctx.taller.overflow, gpu);
     correr_run_en_colab_int(ctx, id, raiz, comando, salida, gpu, &vivas, Vec::new(), solo_subir, descargas)
 }
 

@@ -143,6 +143,80 @@ pub fn sesion_viva_ok(w: &TrabajadorOverflow, vivas: &Option<Vec<String>>) -> bo
     match vivas { None => true, Some(lista) => lista.iter().any(|n| n == &w.maquina) }
 }
 
+
+/// SG-230: saldo mínimo en CU para reponer una sesión Colab caída sin intervención.
+const SALDO_MIN_REPONER: f64 = 100.0;
+
+/// SG-230: sesiones del tope que no están vivas y se pueden reponer sin pasar de `max_activas`
+/// sesiones Colab CPU vivas (cuenta las vivas de cualquier `colab`, no solo las del tope).
+pub fn sesiones_a_reponer(trabajadores: &[TrabajadorOverflow], en_tope: &[String], vivas: &[String], max_activas: u64) -> Vec<String> {
+    let vivas_cpu = trabajadores.iter().filter(|w| w.tipo == "colab" && !w.maquina.is_empty() && vivas.iter().any(|v| v == &w.maquina)).count() as u64;
+    let mut faltan: Vec<String> = Vec::new();
+    for id in en_tope {
+        let Some(w) = trabajadores.iter().find(|w| &w.id == id) else { continue };
+        if w.maquina.is_empty() || vivas.iter().any(|v| v == &w.maquina) { continue; }
+        if max_activas > 0 && vivas_cpu + faltan.len() as u64 + 1 > max_activas { break; }
+        faltan.push(w.maquina.clone());
+    }
+    faltan
+}
+
+/// SG-230: saldo Colab en CU desde la caché de créditos (`colab-1`: «160.58 CU (~618h, …)»).
+pub fn saldo_colab_cache() -> Option<f64> {
+    let cache = super::creditos::leer_cache();
+    parsear_saldo_cu(&cache.get("colab-1")?.1)
+}
+
+pub(super) fn parsear_saldo_cu(resumen: &str) -> Option<f64> {
+    resumen.split(" CU").next()?.trim().parse::<f64>().ok()
+}
+
+/// SG-230: solo se repone con sesiones faltantes y saldo conocido por encima del umbral.
+pub(super) fn debe_reponer(saldo: Option<f64>, faltan: &[String]) -> bool {
+    !faltan.is_empty() && saldo.is_some_and(|s| s >= SALDO_MIN_REPONER)
+}
+
+/// SG-230: repone las sesiones del tope que no estén vivas (bajo el mismo candado que `colab up`)
+/// si el saldo alcanza; devuelve la lista de vivas releída para seguir el despacho con ella.
+pub fn reponer_faltantes(ajustes: &crate::config::Ajustes, overflow: &crate::taller::OverflowCfg, vivas: Option<Vec<String>>) -> Option<Vec<String>> {
+    let vivas = vivas?;
+    let en_tope = colab_en_tope(&overflow.trabajadores, overflow.max_activas);
+    let faltan = sesiones_a_reponer(&overflow.trabajadores, &en_tope, &vivas, overflow.max_activas);
+    let saldo = saldo_colab_cache();
+    if !debe_reponer(saldo, &faltan) {
+        if !faltan.is_empty() {
+            eprintln!("sentinela colab: faltan sesiones ({}) y el saldo no alcanza ({:.0} CU mínimo); no repongo", faltan.join(", "), SALDO_MIN_REPONER);
+        }
+        return Some(vivas);
+    }
+    let ws: Vec<TrabajadorOverflow> = overflow.trabajadores.iter().filter(|w| faltan.iter().any(|m| m == &w.maquina)).cloned().collect();
+    let orden = format!(
+        "bash -lc {}",
+        cita(&format!(
+            "{ENV_COLAB}; mkdir -p \"$HOME/.local/share/sentinela\"; ( if command -v flock >/dev/null 2>&1; then flock 9; fi; {} ) 9>\"$HOME/.local/share/sentinela/colab-crear.lock\"; date +%s > \"$HOME/.local/share/sentinela/colab-actividad.ts\"; colab sessions 2>/dev/null",
+            acciones_crear(&ws)
+        ))
+    );
+    eprintln!("[sentinela] colab: repongo sesión(es) {} (saldo {:.2} CU, tope {})", faltan.join(", "), saldo.unwrap_or(0.0), overflow.max_activas);
+    match transporte::correr(&ajustes.host, &orden, &[], ajustes) {
+        Ok(salida) => {
+            let nuevas = extraer_nombres_sesiones(&salida.stdout);
+            if nuevas.is_empty() { Some(vivas) } else { Some(nuevas) }
+        }
+        Err(e) => {
+            eprintln!("sentinela colab: no se pudo reponer {} ({}); sigo con las vivas", faltan.join(", "), e);
+            Some(vivas)
+        }
+    }
+}
+
+/// SG-230: consulta las sesiones vivas y repone las del tope que falten si el saldo alcanza.
+pub fn vivas_o_reponer(ajustes: &crate::config::Ajustes, overflow: &crate::taller::OverflowCfg, gpu: bool) -> Option<Vec<String>> {
+    let vivas = nombres_sesiones_vivas(ajustes);
+    if gpu { return vivas; }
+    reponer_faltantes(ajustes, overflow, vivas)
+}
+
 /// SG-131: queda otro trabajador Colab viable (no probado y con sesion viva) para reintentar.
 pub fn hay_otro_worker_viable(ws: &[TrabajadorOverflow], probados: &[String], actual: &str, vivas: &Option<Vec<String>>) -> bool {
     ws.iter().any(|w| w.id != actual && !probados.iter().any(|p| p == &w.id) && sesion_viva_ok(w, vivas))

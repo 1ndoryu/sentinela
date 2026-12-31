@@ -514,3 +514,27 @@ __SENTINELA_COLAB_RC__=124
         assert!(!super::super::preparacion::sin_sesiones_vivas(&Some(vec![]), &ws, true), "la GPU va por su slot");
     }
 
+    /// V163 (SG-230): reponer la sesión Colab que falta solo dentro del tope `max_activas` y con
+    /// saldo suficiente; una viva fuera del tope ocupa cupo de la cuenta.
+    #[test]
+    fn v163_sesiones_a_reponer_respeta_tope_y_saldo() {
+        let mk = |id: &str, prioridad: u64, maq: &str| TrabajadorOverflow { id: id.into(), tipo: "colab".into(), prioridad, maquina: maq.into(), ..Default::default() };
+        let ws = vec![mk("colab-1", 0, "taller-cpu"), mk("colab-2", 1, "taller-cpu-2"), mk("colab-3", 2, "taller-cpu-3")];
+        let en_tope = super::super::colab_cli::colab_en_tope(&ws, 2);
+        assert_eq!(en_tope, vec!["colab-1".to_owned(), "colab-2".to_owned()]);
+        let reponer = |vivas: &[&str]| {
+            let vivas: Vec<String> = vivas.iter().map(|s| (*s).to_owned()).collect();
+            super::super::colab_cli::sesiones_a_reponer(&ws, &en_tope, &vivas, 2)
+        };
+        assert_eq!(reponer(&["taller-cpu"]), vec!["taller-cpu-2".to_owned()], "con 1/2 vivas se repone la que falta");
+        assert!(reponer(&["taller-cpu", "taller-cpu-2"]).is_empty(), "con 2/2 no se crea nada");
+        assert_eq!(reponer(&[]), vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned()], "con 0/2 se reponen las dos del tope, nunca colab-3");
+        assert_eq!(reponer(&["taller-cpu-3"]), vec!["taller-cpu".to_owned()], "una viva fuera del tope ocupa cupo de la cuenta");
+        let falta = vec!["taller-cpu-2".to_owned()];
+        assert!(super::super::colab_cli::debe_reponer(Some(160.0), &falta), "saldo alto repone");
+        assert!(!super::super::colab_cli::debe_reponer(Some(99.9), &falta), "saldo bajo no repone");
+        assert!(!super::super::colab_cli::debe_reponer(None, &falta), "sin saldo en caché no repone");
+        assert!(!super::super::colab_cli::debe_reponer(Some(160.0), &[]), "sin faltantes no repone");
+        assert_eq!(super::super::colab_cli::parsear_saldo_cu("160.58 CU (~618h, 0.52/hr, 2 ses activas)"), Some(160.58));
+        assert_eq!(super::super::colab_cli::parsear_saldo_cu("sin cache (`sentinela ruta --vivo`)"), None);
+    }

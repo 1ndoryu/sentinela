@@ -121,7 +121,7 @@ pub(crate) fn despachar_con_resumen(ctx: &Contexto, plan: &Plan, orden_sin_esper
     let cmd_txt = plan.args.join(" ");
     // SG-131: sesiones Colab vivas consultadas una vez por despacho; sin sesion viva se salta
     // al trabajador en vez de pagar sus dos intentos de recreacion (17 min medidos en la auditoria).
-    let vivas = if roster.iter().any(|w| w.tipo == "colab") { colab_cli::nombres_sesiones_vivas(&ctx.ajustes) } else { None };
+    let vivas = if roster.iter().any(|w| w.tipo == "colab") { colab_cli::vivas_o_reponer(&ctx.ajustes, cfg, false) } else { None };
     for w in roster {
         if !apto_trabajador(w, plan) { continue; }
         if w.tipo == "colab" && !en_tope.iter().any(|id| id == &w.id) {
