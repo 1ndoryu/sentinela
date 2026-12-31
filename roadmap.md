@@ -33,7 +33,7 @@
 
 ## Siguiente bloque
 
-- **En curso (`V156`):** `guardia-y-anti-slop` — `H141` (3): regla nueva `supresion-sin-uso` que marca `sentinela-ok(<regla>)` sin uso, mal formado o con regla desconocida (como `RUF100` de Ruff), con testigos `malo`/`bueno` y hoja `--para-agentes` ≤3k tokens. Cierra cuando `check --all` queda en 0 hallazgos nuevos, la suite pasa y el binario se instala. Después: `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)) e hipótesis `H153` (1)-(3) (`guardia explicar`, intención + id de regla en los bloqueos, lectura de secretos bloqueada); próximo Hito de Contraste ~`V159`; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
+- **Siguiente (`V157+`):** V156 cerrada (`guardia-y-anti-slop`: `H141` (3) regla `supresion-sin-uso` que valida `sentinela-ok` sin uso, mal formado o desconocido; `438d130` + `ef7cd65`; sello completo `2024a0b142f3`). Después: `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)) e hipótesis `H153` (1)-(3) (`guardia explicar`, intención + id de regla en los bloqueos, lectura de secretos bloqueada); próximo Hito de Contraste ~`V159`; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
