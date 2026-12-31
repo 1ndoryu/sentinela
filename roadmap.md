@@ -33,7 +33,7 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V155+`):** V154 cerrada (`fiabilidad-transporte`: `SG-223` `run --out` sin ruido de `systemd-run` con `--quiet` en `heavy.rs` y filtro `es_ruido_systemd` en `salida.rs`/`preparacion.rs`; `7241711`; sello completo `b442f86904d6`). Después: `SG-224` (`check` no ve `md-largo`), `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)), `H141` (3) validar `sentinela-ok` sin uso e hipótesis `H153` (1)-(3); próximo Hito de Contraste ~`V159`; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
+- **En curso (`V155`):** `guardia-y-anti-slop` — `SG-224`: que `check --all` avise al final de los topes de docs/roadmap (`md-largo`/tope de roadmap) que el hook `pre-commit` bloquea y remita a `sentinela problemas`; mensaje del hook con el mismo remite y doc en README es/en + skills (tope real 22.000). Después: `--fix` opt-in con niveles de seguridad (hipótesis `H147` (1)), `H141` (3) validar `sentinela-ok` sin uso e hipótesis `H153` (1)-(3); próximo Hito de Contraste ~`V159`; `SG-211` P2 espera a que Wan añada el plugin Capy y lo pruebe en un hilo nuevo.
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
