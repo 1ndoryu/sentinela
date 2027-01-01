@@ -169,7 +169,7 @@ pub fn hook_claude(entrada_json: &str) -> i32 {
     if std::env::var_os("SENTINELA_PASAR").is_some_and(|v| v == "1") {
         // SG-187 F2: el bypass humano no salta el guard de disco.
         if let Some(b) = super::disco::revisar_texto(&comando, cwd_txt.as_deref().map(std::path::Path::new)) {
-            eprintln!("guardia: {}. Usa: {}", b.motivo, b.sugerencia);
+            eprintln!("{}", mensaje("guardia-disco", &b.motivo, &b.sugerencia, false, ""));
             return 2;
         }
         registrar_bypass(&comando);
@@ -203,7 +203,7 @@ pub(super) fn hook_claude_con_cwd(comando: &str, estado: &Estado, cwd: Option<&s
 fn hook_claude_nivel(comando: &str, estado: &Estado, prof: u8, cwd: Option<&std::path::Path>) -> i32 {
     // SG-187 F2: el guard de disco es duro; no lo apaga `[guardia] activo=false` ni `modo=aviso`.
     if let Some(b) = super::disco::revisar_texto(comando, cwd) {
-        eprintln!("guardia: {}. Usa: {}", b.motivo, b.sugerencia);
+        eprintln!("{}", mensaje("guardia-disco", &b.motivo, &b.sugerencia, false, ""));
         return 2;
     }
     if !estado.activo { return 0; }
@@ -212,13 +212,29 @@ fn hook_claude_nivel(comando: &str, estado: &Estado, prof: u8, cwd: Option<&std:
     if bloqueos.is_empty() { return 0; }
     if estado.modo == "bloqueo" {
         let b = &bloqueos[0];
-        eprintln!("guardia: {}. Usa: {} (o SENTINELA_PASAR=1 fuera de inline)", b.motivo, b.sugerencia);
+        eprintln!("{}", mensaje(b.regla, &b.motivo, &b.sugerencia, false, "(o SENTINELA_PASAR=1 fuera de inline)"));
         return 2;
     }
     for b in &bloqueos {
-        eprintln!("guardia: aviso: {}. Usa: {}", b.motivo, b.sugerencia);
+        eprintln!("{}", mensaje(b.regla, &b.motivo, &b.sugerencia, true, ""));
     }
     0
+}
+
+/// Intención de una regla (`H153` (2)): qué debe hacer el agente tras el bloqueo.
+pub(super) fn intencion(regla: &str) -> &'static str {
+    match regla {
+        "guardia-secretos" | "guardia-pipa-shell" | "guardia-payload-curl-sh" => "manual_only",
+        "guardia-git" | "guardia-payload-sleep" | "guardia-payload-tmux" => "hard_stop",
+        "guardia-borrado" | "guardia-salida-grande" | "guardia-payload-find" => "scope_down",
+        _ => "use_alternative",
+    }
+}
+
+/// Línea de bloqueo/aviso con id de regla e intención (`H153` (2)); `escape` es el sufijo humano.
+pub(super) fn mensaje(regla: &str, motivo: &str, sugerencia: &str, aviso: bool, escape: &str) -> String {
+    let (pre, suf) = (if aviso { "guardia: aviso: " } else { "guardia: " }, if escape.is_empty() { String::new() } else { format!(" {escape}") });
+    format!("{pre}{motivo}. Usa: {sugerencia} [regla: {regla}; intencion: {}]{suf}", intencion(regla))
 }
 
 pub(super) fn recolectar_bloqueos(texto: &str, prof: u8, salida: &mut Vec<Bloqueo>, cwd: Option<&std::path::Path>) {

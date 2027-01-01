@@ -49,7 +49,7 @@ pub fn hook(entrada_json: &str) -> i32 {
         super::registrar_bloqueo(&b.motivo, &b.sugerencia);
         println!("{}", respuesta(Some(b), "bloqueo"));
     } else {
-        eprintln!("guardia: aviso: {}. Usa: {}", b.motivo, b.sugerencia);
+        eprintln!("{}", super::hook::mensaje(b.regla, &b.motivo, &b.sugerencia, true, ""));
         println!("{}", respuesta(Some(b), &estado.modo));
     }
     0
@@ -59,7 +59,7 @@ pub(super) fn respuesta(bloqueo: Option<&super::Bloqueo>, modo: &str) -> String 
     match bloqueo {
         None => r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}"#.to_owned(),
         Some(b) if modo == "bloqueo" => {
-            let reason = format!("guardia: {}. Usa: {} (o SENTINELA_PASAR=1 fuera de inline)", b.motivo, b.sugerencia);
+            let reason = super::hook::mensaje(b.regla, &b.motivo, &b.sugerencia, false, "(o SENTINELA_PASAR=1 fuera de inline)");
             serde_json::json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}).to_string()
         }
         Some(_) => r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}"#.to_owned(),

@@ -70,11 +70,12 @@ fn explicar_guardia(args: &[String]) -> i32 {
     let comando = resto.join(" ");
     let e = sentinela_base::guardia::explicar(std::slice::from_ref(&comando));
     if json {
-        println!("{}", serde_json::json!({"comando": comando, "accion": e.accion, "regla": e.regla, "motivo": e.motivo, "sugerencia": e.sugerencia}));
+        println!("{}", serde_json::json!({"comando": comando, "accion": e.accion, "regla": e.regla, "intencion": e.intencion, "motivo": e.motivo, "sugerencia": e.sugerencia}));
     } else {
         println!("guardia explicar: {comando}");
         println!("accion: {}", e.accion);
         println!("regla: {}", e.regla.unwrap_or("-"));
+        println!("intencion: {}", e.intencion.unwrap_or("-"));
         println!("motivo: {}", e.motivo);
         if !e.sugerencia.is_empty() { println!("sugerencia: {}", e.sugerencia); }
     }

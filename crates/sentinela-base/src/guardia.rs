@@ -482,7 +482,7 @@ pub fn comprobar(comando: &[String]) -> i32 {
     if std::env::var_os("SENTINELA_PASAR").is_some_and(|v| v == "1") {
         // SG-187 F2: el bypass humano salta la cuota, nunca el guard de disco.
         if let Some(b) = disco::revisar_texto(&tokens.join(" "), cwd.as_deref()) {
-            eprintln!("guardia: {}. Usa: {}", b.motivo, b.sugerencia);
+            eprintln!("{}", hook::mensaje("guardia-disco", &b.motivo, &b.sugerencia, false, ""));
             return 75;
         }
         registrar_bypass(&comando.join(" "));
@@ -490,7 +490,7 @@ pub fn comprobar(comando: &[String]) -> i32 {
     }
     // SG-187 F2: el guard de disco es duro; no lo apaga `[guardia] activo=false` ni `modo=aviso`.
     if let Some(b) = disco::revisar_texto(&tokens.join(" "), cwd.as_deref()) {
-        eprintln!("guardia: {}. Usa: {}", b.motivo, b.sugerencia);
+        eprintln!("{}", hook::mensaje("guardia-disco", &b.motivo, &b.sugerencia, false, ""));
         return 75;
     }
     // SG-133: comprobar usa el mismo recorrido que el hook (payloads de run/heavy y subshells incluidos).
@@ -498,10 +498,10 @@ pub fn comprobar(comando: &[String]) -> i32 {
     let estado = leer();
     if !estado.activo { return 0; }
     if estado.modo == "bloqueo" {
-        eprintln!("guardia: {}. Usa: {} (o SENTINELA_PASAR=1)", bloqueo.motivo, bloqueo.sugerencia);
+        eprintln!("{}", hook::mensaje(bloqueo.regla, &bloqueo.motivo, &bloqueo.sugerencia, false, "(o SENTINELA_PASAR=1)"));
         return 75;
     }
-    eprintln!("guardia: aviso: {}. Usa: {}", bloqueo.motivo, bloqueo.sugerencia);
+    eprintln!("{}", hook::mensaje(bloqueo.regla, &bloqueo.motivo, &bloqueo.sugerencia, true, ""));
     0
 }
 
@@ -521,6 +521,8 @@ pub struct Explicacion {
     pub accion: &'static str,
     /// Id de la regla que bloquea; `None` si ninguna lo hace.
     pub regla: Option<&'static str>,
+    /// Intención de la regla (`hard_stop`/`use_alternative`/`scope_down`/`manual_only`).
+    pub intencion: Option<&'static str>,
     pub motivo: String,
     pub sugerencia: String,
 }
@@ -531,17 +533,17 @@ pub fn explicar(comando: &[String]) -> Explicacion { explicar_con(comando, std::
 /// Como `explicar` con cwd y estado inyectados (pruebas).
 pub fn explicar_con(comando: &[String], cwd: Option<&Path>, estado: &Estado) -> Explicacion {
     let tokens = tokens_comprobar(comando);
-    let permitir = |motivo: String| Explicacion { accion: "permitir", regla: None, motivo, sugerencia: String::new() };
+    let permitir = |motivo: String| Explicacion { accion: "permitir", regla: None, intencion: None, motivo, sugerencia: String::new() };
     if let Some(b) = disco::revisar_texto(&tokens.join(" "), cwd) {
-        return Explicacion { accion: "bloquear", regla: Some("guardia-disco"), motivo: b.motivo, sugerencia: b.sugerencia };
+        return Explicacion { accion: "bloquear", regla: Some("guardia-disco"), intencion: Some(hook::intencion("guardia-disco")), motivo: b.motivo, sugerencia: b.sugerencia };
     }
     if std::env::var_os("SENTINELA_PASAR").is_some_and(|v| v == "1") { return permitir("SENTINELA_PASAR=1: el humano salta la guardia (salvo el guard de disco)".to_owned()); }
     let Some(b) = bloqueo_soft(&tokens, cwd) else { return permitir("ninguna regla bloquea el comando".to_owned()); };
     if !estado.activo {
-        return Explicacion { accion: "permitir", regla: Some(b.regla), motivo: format!("guardia apagada (activo=false); habría bloqueado: {}", b.motivo), sugerencia: b.sugerencia };
+        return Explicacion { accion: "permitir", regla: Some(b.regla), intencion: Some(hook::intencion(b.regla)), motivo: format!("guardia apagada (activo=false); habría bloqueado: {}", b.motivo), sugerencia: b.sugerencia };
     }
     let accion = if estado.modo == "bloqueo" { "bloquear" } else { "avisar" };
-    Explicacion { accion, regla: Some(b.regla), motivo: b.motivo, sugerencia: b.sugerencia }
+    Explicacion { accion, regla: Some(b.regla), intencion: Some(hook::intencion(b.regla)), motivo: b.motivo, sugerencia: b.sugerencia }
 }
 
 mod antigravity;

@@ -512,3 +512,43 @@ fn v181_guardia_explicar_traza_regla_y_json() -> Result<(), Box<dyn Error>> {
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+
+/// V182 (H153 (2)): `guardia comprobar` y `guardia explicar` muestran regla e intencion.
+#[test]
+fn v182_guardia_mensajes_con_regla_e_intencion() -> Result<(), Box<dyn Error>> {
+    let dir = std::env::temp_dir().join(format!("sentinela-v182-intencion-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("sentinela"))?;
+    std::fs::write(dir.join("sentinela/guardia.estado"), "bloqueo\n")?;
+    let sin_config = dir.join("no-existe.toml");
+    let correr = |args: &[&str]| -> Result<std::process::Output, Box<dyn Error>> {
+        let mut c = bin()?;
+        c.args(args).current_dir(&dir)
+            .env("SENTINELA_CONFIG", &sin_config).env("SENTINELA_AREA", &dir)
+            .env("XDG_DATA_HOME", &dir).env("HOME", &dir).env("USERPROFILE", &dir);
+        Ok(c.output()?)
+    };
+    let ssh = correr(&["guardia", "comprobar", "ssh dev66 ls"])?;
+    let err = String::from_utf8_lossy(&ssh.stderr).into_owned();
+    assert_eq!(ssh.status.code(), Some(75), "comprobar ssh: {err}");
+    assert!(err.contains("[regla: guardia-red; intencion: use_alternative]") && err.contains("(o SENTINELA_PASAR=1)"), "{err}");
+    let secreto = correr(&["guardia", "comprobar", "cat .env"])?;
+    let err = String::from_utf8_lossy(&secreto.stderr).into_owned();
+    assert!(err.contains("[regla: guardia-secretos; intencion: manual_only]"), "{err}");
+    let permitido = correr(&["guardia", "comprobar", "git status"])?;
+    assert_eq!(permitido.status.code(), Some(0));
+    let texto = correr(&["guardia", "explicar", "ssh dev66 ls"])?;
+    let out = String::from_utf8_lossy(&texto.stdout).into_owned();
+    assert!(out.contains("regla: guardia-red") && out.contains("intencion: use_alternative"), "{out}");
+    let libre = correr(&["guardia", "explicar", "git status"])?;
+    let out = String::from_utf8_lossy(&libre.stdout).into_owned();
+    assert!(out.contains("intencion: -"), "{out}");
+    let json = correr(&["guardia", "explicar", "git push --force", "--json"])?;
+    let out = String::from_utf8_lossy(&json.stdout).into_owned();
+    let v: serde_json::Value = serde_json::from_str(&out)?;
+    assert_eq!(v["regla"], "guardia-git", "{out}");
+    assert_eq!(v["intencion"], "hard_stop", "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

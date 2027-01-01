@@ -832,3 +832,21 @@ fn v181_explicar_traza_regla_accion_y_alternativa() {
     assert_eq!((off.accion, off.regla), ("permitir", Some("guardia-red")));
     assert!(off.motivo.contains("guardia apagada"), "{}", off.motivo);
 }
+
+
+/// V182 (H153 (2)): los mensajes de bloqueo llevan id de regla e intención.
+#[test]
+fn v182_mensaje_lleva_regla_e_intencion() {
+    let linea = super::hook::mensaje("guardia-red", "ssh directo está bloqueado", "sentinela run -- ls", false, "(o SENTINELA_PASAR=1)");
+    assert_eq!(linea, "guardia: ssh directo está bloqueado. Usa: sentinela run -- ls [regla: guardia-red; intencion: use_alternative] (o SENTINELA_PASAR=1)");
+    let aviso = super::hook::mensaje("guardia-red", "ssh directo está bloqueado", "sentinela run -- ls", true, "");
+    assert_eq!(aviso, "guardia: aviso: ssh directo está bloqueado. Usa: sentinela run -- ls [regla: guardia-red; intencion: use_alternative]");
+    assert_eq!(super::hook::intencion("guardia-secretos"), "manual_only");
+    assert_eq!(super::hook::intencion("guardia-git"), "hard_stop");
+    assert_eq!(super::hook::intencion("guardia-borrado"), "scope_down");
+    assert_eq!(super::hook::intencion("guardia-desconocida"), "use_alternative");
+    let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };
+    assert_eq!(super::explicar_con(&vec_tokens(&["ssh", "dev66", "ls"]), None, &bloqueo).intencion, Some("use_alternative"));
+    assert_eq!(super::explicar_con(&vec_tokens(&["cat", ".env"]), None, &bloqueo).intencion, Some("manual_only"));
+    assert_eq!(super::explicar_con(&vec_tokens(&["git", "status"]), None, &bloqueo).intencion, None);
+}
