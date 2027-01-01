@@ -429,14 +429,17 @@ fn carpetas_grandes(raiz: &Path, ignores: &[String]) -> Vec<(String, u64)> {
         let nombre = entrada.file_name().to_string_lossy().into_owned();
         if matches!(nombre.as_str(), ".git" | "target" | "node_modules") { continue; }
         if ignores.iter().any(|i| limpia(i) == nombre) { continue; }
-        let ruta = entrada.path();
-        if !ruta.is_dir() { continue; }
-        let bytes = tamano_dir(&ruta, 0);
+        // V185: `file_type` sale del mismo listado del directorio; `is_dir()` por ruta añadía
+        // una consulta por entrada (OneDrive la cobra cara en 22 fichas).
+        if !entrada.file_type().map(|t| t.is_dir()).unwrap_or(false) { continue; }
+        let bytes = tamano_dir(&entrada.path(), 0);
         if bytes > UMBRAL { salida.push((nombre, bytes / (1024 * 1024))); }
     }
     salida
 }
 
+/// V185: `DirEntry::file_type`/`metadata` usan los atributos ya leídos al listar el directorio;
+/// `is_dir()`/`std::fs::metadata(ruta)` por entrada costaban 6,6 s en las 22 fichas sobre OneDrive.
 fn tamano_dir(ruta: &Path, prof: u32) -> u64 {
     if prof > 6 { return 0; }
     let Ok(entradas) = std::fs::read_dir(ruta) else { return 0 };
@@ -444,8 +447,8 @@ fn tamano_dir(ruta: &Path, prof: u32) -> u64 {
     for entrada in entradas.flatten() {
         let nombre = entrada.file_name().to_string_lossy().into_owned();
         if matches!(nombre.as_str(), ".git" | "target" | "node_modules") { continue; }
-        let ruta = entrada.path();
-        total += if ruta.is_dir() { tamano_dir(&ruta, prof + 1) } else { std::fs::metadata(&ruta).map(|m| m.len()).unwrap_or(0) };
+        let es_dir = entrada.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        total += if es_dir { tamano_dir(&entrada.path(), prof + 1) } else { entrada.metadata().map(|m| m.len()).unwrap_or(0) };
     }
     total
 }
@@ -467,3 +470,25 @@ pub fn sqlx_usa_postgres(cargo_toml: &str) -> bool {
     false
 }
 
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn v185_tamano_dir_suma_archivos_y_salta_generados() {
+        let base = std::env::temp_dir().join(format!("sentinela-v185-{}", std::process::id()));
+        let sub = base.join("src").join("anidado");
+        assert!(std::fs::create_dir_all(&sub).is_ok());
+        assert!(std::fs::write(base.join("a.txt"), b"12345").is_ok());
+        assert!(std::fs::write(sub.join("b.txt"), b"123").is_ok());
+        for generado in ["target", "node_modules", ".git"] {
+            let dir = base.join(generado);
+            assert!(std::fs::create_dir_all(&dir).is_ok());
+            assert!(std::fs::write(dir.join("grande.bin"), b"0123456789").is_ok());
+        }
+        assert_eq!(tamano_dir(&base, 0), 8);
+        assert_eq!(tamano_dir(&base.join("no-existe"), 0), 0);
+        // La limpieza no cambia las aserciones anteriores.
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}

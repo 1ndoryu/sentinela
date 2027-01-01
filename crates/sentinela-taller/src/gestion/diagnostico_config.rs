@@ -3,7 +3,7 @@
 
 use super::diagnostico::Comprobacion;
 use crate::ciclo::estado_arranque::modo_activo;
-use sentinela_base::salud::problemas::{hallazgos_config, ignores_de, raiz_ficha};
+use sentinela_base::salud::problemas::{hallazgos_config, raiz_ficha};
 
 /// `config`: existe, parsea y (en Unix) tiene permisos 0600. Sin archivo lo dice explícitamente.
 pub(crate) fn comprobar_config() -> Comprobacion {
@@ -42,10 +42,13 @@ pub(crate) fn comprobar_config() -> Comprobacion {
 pub(crate) fn comprobar_fichas() -> Comprobacion {
     let Ok(registro) = crate::ficha::Registro::leer() else { return Comprobacion { nombre: "fichas".into(), ok: true, detalle: "sin registro legible".into() } };
     let area = crate::contexto::area_por_defecto().unwrap_or_default();
+    // V185: `ignores_de` releía y parseaba config.toml dos veces por ficha; aquí una sola vez.
+    let taller = crate::config::ajustes().ok().and_then(|a| crate::taller::leer(&a).ok());
     let (mut fallos, mut avisos) = (0usize, 0usize);
     for f in registro.proyectos.iter().filter(|f| f.estado.as_deref().is_none_or(|e| e == "activo")) {
         let raiz = raiz_ficha(&area, f);
-        for (cat, _) in hallazgos_config(Some(f), &raiz, &ignores_de(&f.id)) { if cat.ends_with("FALLA") { fallos += 1 } else { avisos += 1 } }
+        let ignores = taller.as_ref().map(|t| t.ignores(&f.id)).unwrap_or_default();
+        for (cat, _) in hallazgos_config(Some(f), &raiz, &ignores) { if cat.ends_with("FALLA") { fallos += 1 } else { avisos += 1 } }
     }
     Comprobacion { nombre: "fichas".into(), ok: fallos == 0, detalle: format!("{} fichas: {fallos} fallos, {avisos} avisos (ver sentinela problemas)", registro.proyectos.len()) }
 }
