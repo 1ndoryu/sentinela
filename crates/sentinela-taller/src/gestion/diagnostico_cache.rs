@@ -1,15 +1,24 @@
 //! V8: caché corta de las comprobaciones remotas de `doctor`.
+//! V183: caché aparte para `huerfanos` (umbrales de 2 h y 12 h: 10 min de caché no engañan).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::diagnostico::Comprobacion;
 
 const CACHE_DOCTOR_S: i64 = 60;
+/// V183: `resumen_todos` lanza ~80 `git` en 21 proyectos y domina el `doctor` en caché (~10 s).
+const CACHE_HUERFANOS_S: i64 = 600;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct CacheDoctor {
     ts: i64,
     comprobaciones: Vec<Comprobacion>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CacheHuerfanos {
+    ts: i64,
+    comprobacion: Comprobacion,
 }
 
 fn ahora_s() -> i64 {
@@ -22,34 +31,62 @@ fn ruta_cache_doctor() -> PathBuf {
     crate::estado::dir_estado().join("doctor-remoto.json")
 }
 
+fn ruta_cache_huerfanos() -> PathBuf {
+    crate::estado::dir_estado().join("doctor-huerfanos.json")
+}
+
 fn cache_vigente(ts: i64, ahora: i64) -> bool {
-    (0..=CACHE_DOCTOR_S).contains(&(ahora - ts))
+    cache_vigente_con(ts, ahora, CACHE_DOCTOR_S)
 }
 
-pub(super) fn leer_cache_doctor() -> Option<Vec<Comprobacion>> {
-    let texto = std::fs::read_to_string(ruta_cache_doctor()).ok()?;
-    let cache: CacheDoctor = serde_json::from_str(&texto).ok()?;
-    if !cache_vigente(cache.ts, ahora_s()) { return None; }
-    Some(cache.comprobaciones)
+fn cache_vigente_con(ts: i64, ahora: i64, ttl_s: i64) -> bool {
+    (0..=ttl_s).contains(&(ahora - ts))
 }
 
-pub(super) fn guardar_cache_doctor(comprobaciones: &[Comprobacion]) {
-    let ruta = ruta_cache_doctor();
+fn leer_json<T: serde::de::DeserializeOwned>(ruta: &Path) -> Option<T> {
+    let texto = std::fs::read_to_string(ruta).ok()?;
+    serde_json::from_str(&texto).ok()
+}
+
+fn guardar_json<T: serde::Serialize>(ruta: &Path, valor: &T, que: &str) {
     if let Some(padre) = ruta.parent() {
         if let Err(e) = std::fs::create_dir_all(padre) {
             eprintln!("sentinela doctor: no se pudo crear {}: {e}", padre.display());
             return;
         }
     }
-    let cache = CacheDoctor { ts: ahora_s(), comprobaciones: comprobaciones.to_vec() };
-    match serde_json::to_string(&cache) {
+    match serde_json::to_string(valor) {
         Ok(texto) => {
-            if let Err(e) = std::fs::write(&ruta, texto) {
+            if let Err(e) = std::fs::write(ruta, texto) {
                 eprintln!("sentinela doctor: no se pudo escribir {}: {e}", ruta.display());
             }
         }
-        Err(e) => eprintln!("sentinela doctor: no se pudo serializar la caché: {e}"),
+        Err(e) => eprintln!("sentinela doctor: no se pudo serializar {que}: {e}"),
     }
+}
+
+pub(super) fn leer_cache_doctor() -> Option<Vec<Comprobacion>> {
+    let cache: CacheDoctor = leer_json(&ruta_cache_doctor())?;
+    if !cache_vigente(cache.ts, ahora_s()) { return None; }
+    Some(cache.comprobaciones)
+}
+
+pub(super) fn guardar_cache_doctor(comprobaciones: &[Comprobacion]) {
+    guardar_json(&ruta_cache_doctor(), &CacheDoctor { ts: ahora_s(), comprobaciones: comprobaciones.to_vec() }, "la caché remota");
+}
+
+/// V183: `None` si no hay caché de huérfanos o pasó de 10 min.
+pub(super) fn leer_cache_huerfanos() -> Option<Comprobacion> {
+    leer_cache_huerfanos_en(&ruta_cache_huerfanos(), ahora_s())
+}
+
+pub(super) fn guardar_cache_huerfanos(comprobacion: &Comprobacion) {
+    guardar_json(&ruta_cache_huerfanos(), &CacheHuerfanos { ts: ahora_s(), comprobacion: comprobacion.clone() }, "la caché de huérfanos");
+}
+
+fn leer_cache_huerfanos_en(ruta: &Path, ahora: i64) -> Option<Comprobacion> {
+    let cache: CacheHuerfanos = leer_json(ruta)?;
+    cache_vigente_con(cache.ts, ahora, CACHE_HUERFANOS_S).then_some(cache.comprobacion)
 }
 
 #[cfg(test)]
@@ -62,5 +99,24 @@ mod pruebas {
         assert!(cache_vigente(100, 160));
         assert!(!cache_vigente(100, 161));
         assert!(!cache_vigente(100, 99));
+    }
+
+    #[test]
+    fn v183_cache_huerfanos_vigencia_y_lectura() {
+        assert!(cache_vigente_con(100, 700, CACHE_HUERFANOS_S));
+        assert!(!cache_vigente_con(100, 701, CACHE_HUERFANOS_S));
+        assert!(!cache_vigente_con(100, 99, CACHE_HUERFANOS_S));
+        let ruta = std::env::temp_dir().join(format!("sentinela-v183-huerfanos-{}.json", std::process::id()));
+        let c = Comprobacion { nombre: "huerfanos".into(), ok: true, detalle: "aviso: 1 hallazgos".into() };
+        let texto = serde_json::to_string(&CacheHuerfanos { ts: 100, comprobacion: c }).unwrap_or_default();
+        assert!(std::fs::write(&ruta, texto).is_ok());
+        let leida = leer_cache_huerfanos_en(&ruta, 700);
+        assert!(leida.is_some(), "la caché vigente debe leerse");
+        if let Some(x) = leida {
+            assert_eq!((x.nombre.as_str(), x.ok, x.detalle.as_str()), ("huerfanos", true, "aviso: 1 hallazgos"));
+        }
+        assert!(leer_cache_huerfanos_en(&ruta, 701).is_none(), "pasados 600 s la caché vence");
+        // La limpieza no cambia la aserción anterior.
+        let _ = std::fs::remove_file(&ruta);
     }
 }

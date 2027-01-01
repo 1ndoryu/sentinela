@@ -8,7 +8,7 @@ excepciones). Mezclarlos obligaría a mirar el taller para revisar un roadmap.
 taller con un fallo: `1` es «hay algo mal», `2` es «no pude mirar». */
 
 use anyhow::{bail, Result};
-use super::diagnostico_cache::{guardar_cache_doctor, leer_cache_doctor};
+use super::diagnostico_cache::{guardar_cache_doctor, guardar_cache_huerfanos, leer_cache_doctor, leer_cache_huerfanos};
 use super::diagnostico_colab::comprobar_colab_sesiones;
 use super::diagnostico_config::{comprobar_config, comprobar_fichas, comprobar_huerfanos, comprobar_mutagen_sesiones, comprobar_ram_local, comprobar_tuneles};
 pub use sentinela_base::salud::problemas::revisar;
@@ -42,7 +42,7 @@ pub fn doctor(json: bool, vivo: bool) -> i32 {
     let kaggle = ajustes.as_ref().and_then(|a| crate::taller::leer(a).ok()).map(|t| t.kaggle);
     let host = ajustes.as_ref().map(|a| a.host.clone()).unwrap_or_default();
     let mut lista = vec![comprobar_config()];
-    lista.extend(locales_en_paralelo(&host, kaggle.as_ref()));
+    lista.extend(locales_en_paralelo(&host, kaggle.as_ref(), vivo));
     if let Some(ajustes) = ajustes {
         let remotas = match remotas_o_cache(&ajustes, vivo) {
             Ok(remotas) => remotas,
@@ -62,7 +62,7 @@ pub fn doctor(json: bool, vivo: bool) -> i32 {
 /// V145: comprobaciones locales de `doctor` en hilos. Son E/S independientes (git por proyecto
 /// del área, recorridos de carpetas de las fichas, powershell de ssh y mutagen): en serie suman
 /// ~10 s en el portátil y en paralelo manda la más lenta. El orden de salida no cambia.
-fn locales_en_paralelo(host: &str, kaggle: Option<&crate::taller::KaggleCfg>) -> Vec<Comprobacion> {
+fn locales_en_paralelo(host: &str, kaggle: Option<&crate::taller::KaggleCfg>, vivo: bool) -> Vec<Comprobacion> {
     let caida = |nombre: &str| Comprobacion {
         nombre: nombre.to_owned(),
         ok: false,
@@ -71,7 +71,7 @@ fn locales_en_paralelo(host: &str, kaggle: Option<&crate::taller::KaggleCfg>) ->
     std::thread::scope(|s| {
         let acel = s.spawn(super::pool::comprobar_aceleracion);
         let fichas = s.spawn(comprobar_fichas);
-        let huerfanos = s.spawn(comprobar_huerfanos);
+        let huerfanos = s.spawn(move || comprobar_huerfanos_con_cache(vivo));
         let ram = s.spawn(comprobar_ram_local);
         let tuneles = s.spawn(|| comprobar_tuneles(host));
         let mutagen = s.spawn(comprobar_mutagen_sesiones);
@@ -87,6 +87,17 @@ fn locales_en_paralelo(host: &str, kaggle: Option<&crate::taller::KaggleCfg>) ->
         lista.push(guardianes.join().unwrap_or_else(|_| caida("guardianes")));
         lista
     })
+}
+
+/// V183: `comprobar_huerfanos` recorre 21 proyectos con ~80 `git` (~5–9 s en el portátil) y sus
+/// umbrales son de 2 h y 12 h: `doctor` reutiliza el resultado hasta 10 min; `--vivo` lo recalcula.
+fn comprobar_huerfanos_con_cache(vivo: bool) -> Comprobacion {
+    if !vivo {
+        if let Some(cache) = leer_cache_huerfanos() { return cache; }
+    }
+    let comprobacion = comprobar_huerfanos();
+    guardar_cache_huerfanos(&comprobacion);
+    comprobacion
 }
 
 /// V8: usa la caché remota si está vigente; si no, consulta el taller y la renueva.
