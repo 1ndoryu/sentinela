@@ -8,9 +8,9 @@ excepciones). Mezclarlos obligaría a mirar el taller para revisar un roadmap.
 taller con un fallo: `1` es «hay algo mal», `2` es «no pude mirar». */
 
 use anyhow::{bail, Result};
-use super::diagnostico_cache::{comprobar_guardianes_con_cache, comprobar_tuneles_con_cache, guardar_cache_doctor, guardar_cache_huerfanos, leer_cache_doctor, leer_cache_huerfanos};
+use super::diagnostico_cache::{comprobar_fichas_con_cache, comprobar_guardianes_con_cache, comprobar_mutagen_con_cache, comprobar_tuneles_con_cache, guardar_cache_doctor, guardar_cache_huerfanos, leer_cache_doctor, leer_cache_huerfanos};
 use super::diagnostico_colab::comprobar_colab_sesiones;
-use super::diagnostico_config::{comprobar_config, comprobar_fichas, comprobar_huerfanos, comprobar_mutagen_sesiones, comprobar_ram_local};
+use super::diagnostico_config::{comprobar_config, comprobar_huerfanos, comprobar_ram_local};
 pub use sentinela_base::salud::problemas::revisar;
 #[cfg(test)]
 pub(crate) use sentinela_base::salud::problemas::{hallazgos_config, raiz_local, revisar_carpeta_agente, revisar_docs, revisar_docs_protocolo};
@@ -70,11 +70,11 @@ fn locales_en_paralelo(host: &str, kaggle: Option<&crate::taller::KaggleCfg>, vi
     };
     std::thread::scope(|s| {
         let acel = s.spawn(super::pool::comprobar_aceleracion);
-        let fichas = s.spawn(comprobar_fichas);
+        let fichas = s.spawn(move || comprobar_fichas_con_cache(vivo));
         let huerfanos = s.spawn(move || comprobar_huerfanos_con_cache(vivo));
         let ram = s.spawn(comprobar_ram_local);
         let tuneles = s.spawn(move || comprobar_tuneles_con_cache(host, vivo));
-        let mutagen = s.spawn(comprobar_mutagen_sesiones);
+        let mutagen = s.spawn(move || comprobar_mutagen_con_cache(vivo));
         let guardianes = s.spawn(move || comprobar_guardianes_con_cache(vivo));
         let mut lista = Vec::new();
         lista.extend(acel.join().unwrap_or_default());

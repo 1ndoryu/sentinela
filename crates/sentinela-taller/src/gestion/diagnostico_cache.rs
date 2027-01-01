@@ -1,7 +1,8 @@
 //! V8: caché corta de las comprobaciones remotas de `doctor`.
 //! V183: caché aparte para `huerfanos` (umbrales de 2 h y 12 h: 10 min de caché no engañan).
-//! V190: caché corta (60 s) para los checks locales lentos (`tuneles` lanza un PowerShell y
-//! `guardianes` un `git config --global` en cada `doctor`).
+//! V190: caché corta (60 s) para los checks locales lentos de `doctor` (`tuneles` lanza un
+//! PowerShell, `guardianes` un `git config --global`, `fichas` recorre 22 proyectos en OneDrive
+//! y `mutagen_sesiones` lanza mutagen): en carga sumaban ~0,9 s aunque el resto viniera de caché.
 
 use std::path::{Path, PathBuf};
 
@@ -10,9 +11,10 @@ use super::diagnostico::Comprobacion;
 const CACHE_DOCTOR_S: i64 = 60;
 /// V183: `resumen_todos` lanza ~80 `git` en 21 proyectos y domina el `doctor` en caché (~10 s).
 const CACHE_HUERFANOS_S: i64 = 600;
-/// V190: `comprobar_tuneles` (PowerShell `ssh_vivos`, ~0,6–1 s) y `comprobar_guardianes`
-/// (`git config --global`, ~0,3–0,5 s) corren en cada `doctor` aunque el resto venga de caché;
-/// se reutilizan 60 s (mismo TTL que la caché remota) y `--vivo` los recalcula.
+/// V190: los checks locales lentos corren en cada `doctor` aunque el resto venga de caché:
+/// `tuneles` (PowerShell `ssh_vivos`, ~0,6–1 s), `guardianes` (`git config --global`, ~0,1–0,5 s),
+/// `fichas` (recorre 22 proyectos en OneDrive, ~0,3–0,4 s) y `mutagen_sesiones` (~80 ms). Se
+/// reutilizan 60 s (mismo TTL que la caché remota) y `--vivo` los recalcula.
 const CACHE_LENTOS_S: i64 = 60;
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -47,6 +49,14 @@ fn ruta_cache_tuneles() -> PathBuf {
 
 fn ruta_cache_guardianes() -> PathBuf {
     crate::estado::dir_estado().join("doctor-guardianes.json")
+}
+
+fn ruta_cache_fichas() -> PathBuf {
+    crate::estado::dir_estado().join("doctor-fichas.json")
+}
+
+fn ruta_cache_mutagen() -> PathBuf {
+    crate::estado::dir_estado().join("doctor-mutagen.json")
 }
 
 fn cache_vigente(ts: i64, ahora: i64) -> bool {
@@ -98,47 +108,39 @@ pub(super) fn guardar_cache_huerfanos(comprobacion: &Comprobacion) {
     guardar_json(&ruta_cache_huerfanos(), &CacheComprobacion { ts: ahora_s(), comprobacion: comprobacion.clone() }, "la caché de huérfanos");
 }
 
-/// V190: `None` si no hay caché de túneles o pasó de 60 s.
-pub(super) fn leer_cache_tuneles() -> Option<Comprobacion> {
-    leer_comprobacion_en(&ruta_cache_tuneles(), ahora_s(), CACHE_LENTOS_S)
-}
-
-pub(super) fn guardar_cache_tuneles(comprobacion: &Comprobacion) {
-    guardar_json(&ruta_cache_tuneles(), &CacheComprobacion { ts: ahora_s(), comprobacion: comprobacion.clone() }, "la caché de túneles");
-}
-
 fn leer_comprobacion_en(ruta: &Path, ahora: i64, ttl_s: i64) -> Option<Comprobacion> {
     let cache: CacheComprobacion = leer_json(ruta)?;
     cache_vigente_con(cache.ts, ahora, ttl_s).then_some(cache.comprobacion)
 }
 
-/// V190: `None` si no hay caché de guardianes o pasó de 60 s.
-pub(super) fn leer_cache_guardianes() -> Option<Comprobacion> {
-    leer_comprobacion_en(&ruta_cache_guardianes(), ahora_s(), CACHE_LENTOS_S)
+/// V190: envuelve un check local con la caché de 60 s; `--vivo` la salta y la renueva.
+fn con_cache(ruta: PathBuf, que: &str, vivo: bool, comprobar: impl FnOnce() -> Comprobacion) -> Comprobacion {
+    if !vivo {
+        if let Some(cache) = leer_comprobacion_en(&ruta, ahora_s(), CACHE_LENTOS_S) { return cache; }
+    }
+    let comprobacion = comprobar();
+    guardar_json(&ruta, &CacheComprobacion { ts: ahora_s(), comprobacion: comprobacion.clone() }, que);
+    comprobacion
 }
 
-pub(super) fn guardar_cache_guardianes(comprobacion: &Comprobacion) {
-    guardar_json(&ruta_cache_guardianes(), &CacheComprobacion { ts: ahora_s(), comprobacion: comprobacion.clone() }, "la caché de guardianes");
-}
-
-/// V190: `comprobar_tuneles` con la caché de 60 s delante; `--vivo` la salta y la renueva.
+/// V190: `comprobar_tuneles` con la caché de 60 s delante.
 pub(super) fn comprobar_tuneles_con_cache(host: &str, vivo: bool) -> Comprobacion {
-    if !vivo {
-        if let Some(cache) = leer_cache_tuneles() { return cache; }
-    }
-    let comprobacion = super::diagnostico_config::comprobar_tuneles(host);
-    guardar_cache_tuneles(&comprobacion);
-    comprobacion
+    con_cache(ruta_cache_tuneles(), "la caché de túneles", vivo, || super::diagnostico_config::comprobar_tuneles(host))
 }
 
-/// V190: `comprobar_guardianes` con la caché de 60 s delante; `--vivo` la salta y la renueva.
+/// V190: `comprobar_guardianes` con la caché de 60 s delante.
 pub(super) fn comprobar_guardianes_con_cache(vivo: bool) -> Comprobacion {
-    if !vivo {
-        if let Some(cache) = leer_cache_guardianes() { return cache; }
-    }
-    let comprobacion = super::diagnostico_guardianes::comprobar_guardianes();
-    guardar_cache_guardianes(&comprobacion);
-    comprobacion
+    con_cache(ruta_cache_guardianes(), "la caché de guardianes", vivo, super::diagnostico_guardianes::comprobar_guardianes)
+}
+
+/// V190: `comprobar_fichas` (recorre 22 proyectos en OneDrive) con la caché de 60 s delante.
+pub(super) fn comprobar_fichas_con_cache(vivo: bool) -> Comprobacion {
+    con_cache(ruta_cache_fichas(), "la caché de fichas", vivo, super::diagnostico_config::comprobar_fichas)
+}
+
+/// V190: `comprobar_mutagen_sesiones` (lanza mutagen) con la caché de 60 s delante.
+pub(super) fn comprobar_mutagen_con_cache(vivo: bool) -> Comprobacion {
+    con_cache(ruta_cache_mutagen(), "la caché de mutagen", vivo, super::diagnostico_config::comprobar_mutagen_sesiones)
 }
 
 #[cfg(test)]
