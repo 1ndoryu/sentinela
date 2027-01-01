@@ -36,7 +36,6 @@
 
 ## Pendientes
 
-- [ ] `SELLO-CONFIG` — **Configuración sin fuentes no debe exigir sello `completo`.** Un commit que solo toca `sentinela.toml` y docs se clasificaba `completo`, pero `check` no tiene fuentes que analizar (V140) y `close`/`hook` lo bloqueaban sin sello; la config se trata como docs en el clasificador y el fallback SG-3 de `close` solo mira fuentes sin subir. Hecho cuando el test de regresión pasa y `replica-sonido` puede cerrar y empujar sus commits de config/docs. · prioridad: alta
 - [ ] `DEPUP-2026-12-31` — **Dependencias de proyecto al hacer up.** WANDORI-OS /task quedó en blanco porque PROYECTO TASKS (su iframe en dev, puerto 14190) estaba parado y nada lo levanta con el host; plan en Agente/planes/plan-dependencias-up-2026-12-31.md. Hecho cuando sentinela up --dev de un host con depende_de levante antes sus dependencias paradas (adoptando las vivas, con probe y aviso visible si fallan; en build no levanta ninguna), WANDORI-OS declare PROYECTO TASKS y se verifique el arranque automático tras stop de la dependencia. · prioridad: alta · urgencia: alta
 
 ## Bloqueos
