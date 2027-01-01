@@ -59,6 +59,8 @@ pub enum Comando {
         /// Ya estamos en el taller: analizar aquí en vez de delegar.
         #[arg(long = "en-taller")]
         en_taller: bool,
+        /// Aplica arreglos seguros (reglas de receta única) y vuelve a analizar. Solo en el portátil.
+        #[arg(long)] fix: bool,
     },
     /// Calcula el alcance del cambio y deja el manifiesto de alcance (solo portátil).
     Alcance {

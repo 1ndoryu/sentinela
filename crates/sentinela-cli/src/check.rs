@@ -17,6 +17,8 @@ use sentinela_core::descubrir;
 use sentinela_core::hallazgo::Hallazgo;
 use sentinela_core::motor::{self, Resultado};
 
+mod fix;
+
 /// Tope de líneas de hallazgos impresas; el resto se resume.
 const MAXIMO_LINEAS: usize = 20;
 
@@ -37,6 +39,8 @@ pub struct Opciones {
     pub en_taller: bool,
     /// SG-129: solo bloquean hallazgos en lineas anadidas/modificadas del diff.
     pub solo_nuevo: bool,
+    /// V173: aplica arreglos seguros (reglas de receta única) antes de analizar. Solo en el portátil.
+    pub fix: bool,
 }
 
 /// Ejecuta la pasada; devuelve el código de salida (`0` limpio, `1` con hallazgos, `2` error).
@@ -56,6 +60,12 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
         { return super::check_todos::ejecutar(opciones); }
         #[cfg(not(feature = "taller"))]
         { eprintln!("sentinela: --todos requiere la feature `taller`"); return 2; }
+    }
+    if opciones.fix {
+        if let Some(otro) = incompatible_con_fix(opciones) {
+            eprintln!("sentinela: --fix no se combina con {otro}");
+            return 2;
+        }
     }
     // La réplica llega como `~/taller/x` entre comillas: se expande aquí, no en el shell.
     let mut expandidas = opciones.clone();
@@ -85,6 +95,27 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
     analisis_local(opciones)
 }
 
+/// Combinaciones que `--fix` no admite: cambian el alcance o la salida de la pasada.
+fn incompatible_con_fix(o: &Opciones) -> Option<&'static str> {
+    if o.todos { Some("--todos") }
+    else if o.solo_nuevo { Some("--solo-nuevo") }
+    else if o.tocados_stdin { Some("--touched-stdin") }
+    else if o.sarif { Some("--sarif") }
+    else if o.alcance.is_some() || o.en_taller { Some("--alcance/--en-taller (corre --fix en el portátil)") }
+    else { None }
+}
+
+/// Aplica `--fix` sobre `rutas` y cuenta lo hecho por stderr; nunca corta el análisis.
+fn aplicar_fix(raiz: &std::path::Path, rutas: &[String]) {
+    let r = fix::aplicar(raiz, rutas);
+    for d in &r.descartes { eprintln!("sentinela: --fix descartó {d}"); }
+    if r.lineas > 0 {
+        eprintln!("sentinela: --fix: {} línea(s) en {} archivo(s) ({})", r.lineas, r.archivos, fix::REGLAS_SEGURAS.join(", "));
+    } else if r.descartes.is_empty() {
+        eprintln!("sentinela: --fix: nada que corregir con reglas seguras");
+    }
+}
+
 /// SG-210c/SG-224: líneas informativas al final de `check` (WIP >= 2 h, worktree >= 12 h o
 /// ahead >= 5; con `--all`, topes de docs/roadmap que bloquea el hook `pre-commit`); no cambian
 /// el código de salida. Con `--json` van por stderr para no romper el JSON.
@@ -111,6 +142,14 @@ fn analisis_local(opciones: &Opciones) -> i32 {
     if archivos.is_empty() {
         eprintln!("sentinela: no hay archivos que analizar en {}", opciones.raiz.display());
         return 2;
+    }
+    if opciones.fix {
+        if opciones.en_taller || en_replica(&opciones.raiz) {
+            eprintln!("sentinela: --fix se corre en el portátil, no en la réplica del taller");
+            return 2;
+        }
+        let rutas: Vec<String> = archivos.iter().map(|a| a.ruta.clone()).collect();
+        aplicar_fix(&opciones.raiz, &rutas);
     }
     // SG-129 en local (sin manifiesto): los rangos salen de git aqui mismo.
     let rangos_local = if opciones.solo_nuevo {
@@ -147,6 +186,11 @@ fn analisis_local(opciones: &Opciones) -> i32 {
     if resultado.hallazgos.is_empty() { 0 } else { 1 }
 }
 
+/// Plan del alcance en el portátil; el mismo cálculo antes y después de `--fix`.
+fn plan_actual(raiz: &std::path::Path, proyecto: &str, version: &str, todo: bool) -> anyhow::Result<sentinela_alcance::plan::Plan> {
+    sentinela_alcance::plan::calcular(raiz, proyecto, version, todo, None)
+}
+
 /// Alcance y delegación en un paso, desde el proyecto en el que está el agente.
 ///
 /// [por que se sube a la raíz de git] Un agente suele estar en `src/` o en una subcarpeta: calcular
@@ -160,13 +204,29 @@ pub(crate) fn auto_alcance(opciones: &Opciones) -> i32 {
         .and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "proyecto".to_owned());
     let version = env!("CARGO_PKG_VERSION");
-    let plan = match sentinela_alcance::plan::calcular(&raiz, &proyecto, version, opciones.todo, None) {
+    let mut plan = match plan_actual(&raiz, &proyecto, version, opciones.todo) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("sentinela: {e}");
             return 2;
         }
     };
+    if opciones.fix {
+        let rutas: Vec<String> = if opciones.todo {
+            descubrir::descubrir(&raiz).into_iter().map(|a| a.ruta).collect()
+        } else {
+            plan.huella.rutas.clone()
+        };
+        aplicar_fix(&raiz, &rutas);
+        // El arreglo cambia la huella: el plan se recalcula antes de decidir sello o análisis.
+        plan = match plan_actual(&raiz, &proyecto, version, opciones.todo) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("sentinela: {e}");
+                return 2;
+            }
+        };
+    }
     // Con `--all` no vale la caché: la pregunta es «¿está limpio el árbol entero?», y una firma
     // vieja del mismo cambio no responde eso.
     if se_responde_sin_analizar(&plan, opciones.solo_nuevo, opciones.todo) {
@@ -330,6 +390,15 @@ fn firma_analisis(manifiesto: &Manifiesto, raiz: &std::path::Path) -> bool {
         || !descubrir::filtrar_tocados(raiz, manifiesto.rutas.iter().cloned()).is_empty()
 }
 
+/// La réplica tiene que ver los archivos que `--fix` acaba de escribir antes de delegar.
+#[cfg(feature = "taller")]
+fn flush_tras_fix(ajustes: &sentinela_base::config::Ajustes, proyecto: &str) -> anyhow::Result<()> {
+    let mutagen = sentinela_base::taller::leer(ajustes).ok()
+        .and_then(|t| t.mutagen)
+        .unwrap_or_else(sentinela_taller::mutagen::binario);
+    sentinela_taller::mutagen::flush(&mutagen, proyecto).map(|_| ())
+}
+
 /// Calcula en el portátil, deja el manifiesto en el taller y corre allí `check --alcance`.
 fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     let manifiesto = match Manifiesto::leer(ruta) {
@@ -361,6 +430,7 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
             Err(_) => {
                 let mut local = opciones.clone();
                 if !manifiesto.rutas.is_empty() { local.rutas = manifiesto.rutas.clone(); }
+                local.fix = false;
                 return analisis_local(&local);
             }
         };
@@ -380,6 +450,12 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
         if let Err(e) = sentinela_taller::transporte::sincronizar_config_si_cambio(&ajustes) {
             eprintln!("sentinela: config sin sincronizar: {e}");
         }
+        if opciones.fix {
+            if let Err(e) = flush_tras_fix(&ajustes, &manifiesto.proyecto) {
+                eprintln!("sentinela: la réplica no se pudo sincronizar tras --fix: {e}");
+                return 2;
+            }
+        }
         let codigo = crate::remoto::delegar_manifiesto(&ajustes.host, &orden, &manifiesto);
         // Verde remoto = sello en el portátil también: la réplica ya lo escribió, esta copia evita el
         // ssh de la próxima vez. Si fallara el guardado, la corrida sigue siendo válida.
@@ -396,6 +472,7 @@ fn delegar_alcance(opciones: &Opciones, ruta: &std::path::Path) -> i32 {
     {
         let mut local = opciones.clone();
         if !manifiesto.rutas.is_empty() { local.rutas = manifiesto.rutas.clone(); }
+        local.fix = false;
         analisis_local(&local)
     }
 }
@@ -492,79 +569,5 @@ fn imprimir_sarif(resultado: &Resultado) {
 }
 
 #[cfg(test)]
-mod pruebas {
-    use super::dentro_de;
-    use sentinela_core::motor::Resultado;
-
-    /// SG-128: una linea de arreglo por regla distinta, en orden de aparicion.
-    #[test]
-    fn sg128_sugerencias_compactas_por_regla() {
-        let h = |regla: &'static str, s: &'static str| sentinela_core::hallazgo::Hallazgo {
-            regla, ruta: "a.rs".into(), linea: 1, mensaje: "m".into(), sugerencia: s, reemplazo: None,
-        };
-        let hallazgos = vec![h("regla-b", "haz B"), h("regla-a", "haz A"), h("regla-b", "haz B")];
-        let lineas = super::lineas_de_sugerencia(&hallazgos);
-        assert_eq!(lineas, vec!["  -> [regla-b] haz B".to_owned(), "  -> [regla-a] haz A".to_owned()]);
-    }
-
-    #[test]
-    fn sg129_filtrar_solo_nuevo_conserva_lo_del_diff() {
-        let mut resultado = Resultado::default();
-        let h = |ruta: &str, linea: usize| sentinela_core::hallazgo::Hallazgo::nuevo("x", ruta, linea, "m");
-        resultado.hallazgos = vec![h("src/a.rs", 1), h("src/a.rs", 2), h("src/a.rs", 5), h("src/b.rs", 2)];
-        let mut rangos: std::collections::BTreeMap<String, Vec<(usize, usize)>> = std::collections::BTreeMap::new();
-        rangos.insert("src/a.rs".to_owned(), vec![(2, 3)]);
-        let fuera = super::filtrar_solo_nuevo(&mut resultado, &rangos);
-        assert_eq!(fuera, 3);
-        assert_eq!(resultado.hallazgos.len(), 1);
-        assert_eq!(resultado.hallazgos[0].linea, 2);
-    }
-    /// La réplica del taller analiza en local; una carpeta vecina no.
-    #[test]
-    fn replica_reconocida_por_ruta() {
-        let casa = std::env::temp_dir().join(format!("sentinela-replica-{}", std::process::id()));
-        let dentro = casa.join("taller").join("PROYECTO TASKS");
-        let Ok(()) = std::fs::create_dir_all(&dentro) else { return };
-        assert!(dentro_de(&casa.join("taller"), &dentro));
-        assert!(!dentro_de(&casa.join("taller"), &casa));
-        let _ = std::fs::remove_dir_all(&casa);
-    }
-
-    fn plan_con(cubiertas: Vec<sentinela_alcance::nivel::Etapa>) -> sentinela_alcance::plan::Plan {
-        let huella = sentinela_alcance::huella::Huella {
-            valor: "a".repeat(64), commit: "c".into(), rama: "main".into(),
-            rutas: vec![], raiz: std::path::PathBuf::from("."),
-        };
-        sentinela_alcance::plan::Plan {
-            huella, nivel: sentinela_alcance::nivel::Nivel::Completo,
-            stack: sentinela_alcance::stack::Stack::default(), pendientes: vec![], cubiertas,
-        }
-    }
-
-    /// V140: un alcance sin fuentes (solo docs o config) no firma `analisis` en el portátil.
-    #[test]
-    fn v140_sin_fuentes_no_firma_analisis() {
-        let raiz = std::env::temp_dir().join(format!("sentinela-v140-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(raiz.join("docs"));
-        let _ = std::fs::write(raiz.join("docs/a.md"), "# a\n");
-        let _ = std::fs::write(raiz.join("a.rs"), "fn main() {}\n");
-        let man = |rutas: Vec<String>| sentinela_alcance::Manifiesto {
-            huella: "a".repeat(64), commit: "c".into(), rama: "main".into(), proyecto: "p".into(),
-            nivel: sentinela_alcance::nivel::Nivel::Completo, version: "1.0.0".into(), rutas, lineas_nuevas: Default::default(),
-        };
-        assert!(!super::firma_analisis(&man(vec!["docs/a.md".into()]), &raiz));
-        assert!(super::firma_analisis(&man(vec!["a.rs".into()]), &raiz));
-        assert!(super::firma_analisis(&man(vec![]), &raiz));
-        let _ = std::fs::remove_dir_all(&raiz);
-    }
-
-    /// V106: con --all o --solo-nuevo un sello que cubre el analisis no contesta la pasada.
-    #[test]
-    fn v106_el_sello_no_contesta_all_ni_solo_nuevo() {
-        let cubierto = plan_con(vec![sentinela_alcance::nivel::Etapa::Analisis]);
-        assert!(super::se_responde_sin_analizar(&cubierto, false, false));
-        assert!(!super::se_responde_sin_analizar(&cubierto, false, true), "con --all hay que analizar");
-        assert!(!super::se_responde_sin_analizar(&cubierto, true, false), "con --solo-nuevo hay que analizar");
-        assert!(!super::se_responde_sin_analizar(&plan_con(vec![]), false, false));
-    }
-}
+#[path = "check/check_pruebas.rs"]
+mod pruebas;

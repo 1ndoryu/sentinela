@@ -309,6 +309,37 @@ fn sg219_sarif_coincide_con_json() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// V173: `check --fix` corrige `comparacion-none` en lo tocado y deja el analisis verde.
+#[test]
+fn v173_check_fix_corrige_comparacion_none() -> Result<(), Box<dyn Error>> {
+    let dir = std::env::temp_dir().join(format!("sentinela-fix-cli-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("app"))?;
+    std::fs::write(dir.join("app/tarea.py"), "def f(x):\n    if x is None:\n        return 0\n    return x\n")?;
+    let git = |args: &[&str]| -> Result<(), Box<dyn Error>> {
+        let estado = Command::new("git").args(args).current_dir(&dir).status()?;
+        assert!(estado.success(), "git {args:?}");
+        Ok(())
+    };
+    git(&["init", "-q"])?;
+    git(&["config", "user.email", "test@example.com"])?;
+    git(&["config", "user.name", "test"])?;
+    git(&["add", "app/tarea.py"])?;
+    git(&["commit", "-qm", "init"])?;
+    // El archivo sucio es el que mira el alcance del portatil.
+    std::fs::write(dir.join("app/tarea.py"), "def f(x):\n    if x == None:\n        return 0\n    return x\n")?;
+    let sin_config = dir.join("no-existe.toml");
+    let mut c = bin()?;
+    c.args(["check", "--fix"]).current_dir(&dir).env("SENTINELA_CONFIG", &sin_config).env("SENTINELA_AREA", &dir);
+    let salida = c.output()?;
+    let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));
+    assert_eq!(salida.status.code(), Some(0), "check --fix: {texto}");
+    assert!(texto.contains("--fix: 1 línea(s) en 1 archivo(s)"), "resumen de --fix: {texto}");
+    assert_eq!(std::fs::read_to_string(dir.join("app/tarea.py"))?, "def f(x):\n    if x is None:\n        return 0\n    return x\n");
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
 /// V169: una ruta del alcance que no esta en HEAD (archivo nuevo sin commitear o borrado
 /// commiteado) no puede llenar stderr de `fatal:` de git.
 #[test]
