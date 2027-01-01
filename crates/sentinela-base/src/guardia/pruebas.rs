@@ -802,7 +802,7 @@ fn sg225_opencode_tolera_crlf_y_escribe_lf() {
 fn v176_secretos_bloquean_en_clasificar_y_en_payload() {
     let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };
     let b = clasificar(&vec_tokens(&["cat", ".env"]));
-    assert!(b.as_ref().is_some_and(|x| x.motivo.contains("secretos")), "{b:?}");
+    assert!(b.as_ref().is_some_and(|x| x.motivo.contains("acceso a archivo de secretos") && x.sugerencia.contains("pásale la ruta exacta") && x.sugerencia.contains("(.env)")), "{b:?}");
     assert!(clasificar(&vec_tokens(&["cat", ".env.example"])).is_none());
     assert_eq!(hook_claude_con("sentinela run -- cat .env", &bloqueo), 2);
     assert_eq!(hook_claude_con("cat .env.example", &bloqueo), 0);

@@ -174,7 +174,7 @@ La guardia limita los comandos pesados locales (`cargo`/`rustc`, `npm` pesado, `
 
 ## Guardia: el cinturón de seguridad del agente
 
-`sentinela guardia` intercepta en el portátil `ssh` directo, pesados locales, `git` destructivo, lectura de archivos de secretos (`.env` y variantes, salvo plantillas `.env.example`/`.env.sample`/`.env.template`; claves `~/.ssh/id_*`; credenciales como `~/.aws/credentials`, `.npmrc`, `.netrc` o `.docker/config.json`) y herramientas legacy. El escape humano es `SENTINELA_PASAR=1` y queda registrado en `guardia-bypass.log`; los bloqueos se anotan en `guardia-bloqueos.log`.
+`sentinela guardia` intercepta en el portátil `ssh` directo, pesados locales, `git` destructivo, lectura de archivos de secretos (`.env` y variantes, salvo plantillas `.env.example`/`.env.sample`/`.env.template`; claves `~/.ssh/id_*`; credenciales como `~/.aws/credentials`, `.npmrc`, `.netrc` o `.docker/config.json`; el mensaje pide al agente pasar a la persona la ruta exacta del archivo para que lo abra, lea o cambie ella) y herramientas legacy. El escape humano es `SENTINELA_PASAR=1` y queda registrado en `guardia-bypass.log`; los bloqueos se anotan en `guardia-bloqueos.log`.
 
 | Harness | Instalación | Hook que ejecuta |
 |---|---|---|

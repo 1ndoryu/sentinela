@@ -425,8 +425,11 @@ fn v176_guardia_comprobar_bloquea_lectura_de_secretos() -> Result<(), Box<dyn Er
     for cmd in ["cat .env", "Get-Content .env", "cat ~/.ssh/id_rsa", "cat ~/.aws/credentials"] {
         let salida = correr(cmd)?;
         let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));
-        assert!(texto.contains("lectura de archivo de secretos"), "{cmd}: {texto}");
+        assert!(texto.contains("acceso a archivo de secretos") && texto.contains("pásale la ruta exacta"), "{cmd}: {texto}");
     }
+    let ssh = correr("cat ~/.ssh/id_rsa")?;
+    let texto = format!("{}{}", String::from_utf8_lossy(&ssh.stdout), String::from_utf8_lossy(&ssh.stderr));
+    assert!(texto.contains("(~/.ssh/id_rsa)"), "sin ruta exacta: {texto}");
     for cmd in ["cat .env.example", "cat .env.sample", "git status"] {
         let salida = correr(cmd)?;
         let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));

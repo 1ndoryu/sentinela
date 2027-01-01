@@ -157,8 +157,13 @@ fn v176_bloquea_lectura_de_secretos_y_deja_pasar_plantillas() {
         "cat ~/.npmrc",
     ] {
         let bloqueo = evaluar_comando_portatil(comando);
-        assert!(bloqueo.as_ref().is_some_and(|b| b.motivo.contains("secretos")), "debió bloquear: {comando} -> {bloqueo:?}");
+        assert!(bloqueo.as_ref().is_some_and(|b| b.motivo.contains("acceso a archivo de secretos")), "debió bloquear: {comando} -> {bloqueo:?}");
+        assert!(bloqueo.as_ref().is_some_and(|b| b.sugerencia.contains("pásale la ruta exacta")), "sin delegación a la persona: {comando} -> {bloqueo:?}");
     }
+    let ssh = evaluar_comando_portatil("cat ~/.ssh/id_rsa");
+    assert!(ssh.as_ref().is_some_and(|b| b.sugerencia.contains("(~/.ssh/id_rsa)")), "sin ruta exacta: {ssh:?}");
+    let env = evaluar_comando_portatil("docker compose --env-file=.env up");
+    assert!(env.as_ref().is_some_and(|b| b.sugerencia.contains("(.env)")), "sin ruta tras =: {env:?}");
     for comando in [
         "cat .env.example",
         "cat .env.sample",

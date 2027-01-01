@@ -121,9 +121,10 @@ mirror, character-delta commits, a privacy filter and a fast-forward push.
 ## Guard: the agent's seat belt
 
 `sentinela guardia` intercepts direct `ssh`, heavy local builds, destructive `git`, secret-file
-reads (`.env` except `.env.example`/`.env.sample`, `~/.ssh/id_*`, `~/.aws/credentials`) and
-legacy tools on the laptop. The human escape hatch is `SENTINELA_PASAR=1`, logged in
-`guardia-bypass.log`; blocks are logged in `guardia-bloqueos.log`.
+reads (`.env` except `.env.example`/`.env.sample`, `~/.ssh/id_*`, `~/.aws/credentials`; the block
+hands the user the exact path to open or change it) and legacy tools on the laptop. The human
+escape hatch is `SENTINELA_PASAR=1`, logged in `guardia-bypass.log`; blocks are logged in
+`guardia-bloqueos.log`.
 
 - **Hooks:** `sentinela guardia instalar-claude|instalar-codex|instalar-opencode|instalar-antigravity`
   installs the `PreToolUse` hook for that harness; the adapters are idempotent and need no
@@ -210,8 +211,7 @@ directory), `SENTINELA_USO_LOG` (usage/engine log) and `SENTINELA_BIN` (binary o
 The repository ships a generic skill in [`skills/sentinela/SKILL.md`](skills/sentinela/SKILL.md)
 (Spanish) and [`skills/sentinela/SKILL.en.md`](skills/sentinela/SKILL.en.md) (English): it covers
 the public profile, the guard, the optional workshop and the close flow without paths or hosts.
-Copy it to your skills folder (for example
-`~/.agents/skills/sentinela/SKILL.md`) or pass it as context to your harness.
+Copy it to `~/.agents/skills/sentinela/SKILL.md` or pass it as context to your harness.
 
 ## Documentation
 
@@ -231,8 +231,8 @@ Copy it to your skills folder (for example
   `scripts/build-release.mjs` builds Linux and `sentinela.exe` (with `cargo xwin`).
 - `unwrap`, `expect`, `panic!`, `todo!()` and `dbg!` are denied by the workspace: return an error
   in production; in tests use `assert!` or a local `#[allow]` with a reason.
-- Status and roadmap: `roadmap.md`; public guides in `docs/`; the internal development record
-  (`Agente/`) is not part of the public documentation.
+- Status and roadmap: `roadmap.md`; public guides in `docs/`; the internal record (`Agente/`) is
+  not public.
 
 ## License
 

@@ -173,22 +173,23 @@ fn regla_configurable(tokens: &[String], politica: &PoliticaGuardia) -> Option<B
     })
 }
 
-/// Bloquea comandos que abren un archivo de secretos (`.env`, claves ssh, credenciales de CLIs).
+/// Bloquea comandos que tocan un archivo de secretos (`.env`, claves ssh, credenciales de CLIs)
+/// y devuelve la ruta exacta para que el agente se la pase a la persona en vez de atascarse.
 fn bloqueo_secretos(tokens: &[String]) -> Option<BloqueoPortatil> {
     for token in tokens.iter().skip(1) {
-        if let Some(archivo) = ruta_secreta(token) {
+        if let Some(ruta) = ruta_secreta(token) {
             return Some(BloqueoPortatil {
-                motivo: format!("lectura de archivo de secretos bloqueada ({archivo})"),
-                sugerencia: "no leas ni copies secretos desde comandos: usa una plantilla (.env.example) o pide a la persona que los use".to_owned(),
+                motivo: format!("acceso a archivo de secretos bloqueado ({ruta})"),
+                sugerencia: format!("pásale la ruta exacta a la persona para que lo abra, lea o cambie ella ({ruta}); tú no lo leas ni lo copies. Si solo necesitas la forma, usa una plantilla (.env.example)"),
             });
         }
     }
     None
 }
 
-/// Nombre del secreto si el token es una ruta a él. Las plantillas públicas (`.env.example`,
-/// `.env.sample`, `.env.template`, `.env.dist`) y las claves `.pub` pasan; un token con espacios
-/// es un comando entre comillas (p. ej. `guardia comprobar "cat .env"`), no una ruta.
+/// Ruta del secreto tal como se escribió, si el token apunta a uno. Las plantillas públicas
+/// (`.env.example`, `.env.sample`, `.env.template`, `.env.dist`) y las claves `.pub` pasan; un
+/// token con espacios es un comando entre comillas (p. ej. `guardia comprobar "cat .env"`).
 fn ruta_secreta(token: &str) -> Option<String> {
     let limpio = token.trim_matches(['"', '\'']);
     if limpio.contains(char::is_whitespace) { return None; }
@@ -205,7 +206,7 @@ fn ruta_secreta(token: &str) -> Option<String> {
         || norm.ends_with(".docker/config.json")
         || norm.ends_with(".kube/config")
         || norm.ends_with(".config/gh/hosts.yml");
-    (es_env || es_clave_ssh || es_credencial).then(|| nombre.to_owned())
+    (es_env || es_clave_ssh || es_credencial).then(|| valor.to_owned())
 }
 
 fn comando_interno(tokens: &[String]) -> Option<String> {
