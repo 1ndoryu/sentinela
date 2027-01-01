@@ -142,3 +142,31 @@ fn v12_evaluacion_portatil_rapida() {
     assert_eq!(bloqueos, 0);
     assert!(media_ms < 5.0, "media {media_ms:.3} ms por evaluación");
 }
+
+
+#[test]
+fn v176_bloquea_lectura_de_secretos_y_deja_pasar_plantillas() {
+    for comando in [
+        "cat .env",
+        "Get-Content .env",
+        "cat ~/.ssh/id_rsa",
+        "cat ~/.aws/credentials",
+        "head -5 .env.local",
+        "docker compose --env-file=.env up",
+        "bash -c \"cat .env\"",
+        "cat ~/.npmrc",
+    ] {
+        let bloqueo = evaluar_comando_portatil(comando);
+        assert!(bloqueo.as_ref().is_some_and(|b| b.motivo.contains("secretos")), "debió bloquear: {comando} -> {bloqueo:?}");
+    }
+    for comando in [
+        "cat .env.example",
+        "cat .env.sample",
+        "cat README.md",
+        "git status",
+        "ls ~/.ssh",
+        "cat ~/.ssh/id_rsa.pub",
+    ] {
+        assert!(evaluar_comando_portatil(comando).is_none(), "no debió bloquear: {comando}");
+    }
+}

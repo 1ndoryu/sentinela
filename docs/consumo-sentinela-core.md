@@ -39,7 +39,7 @@ pensadas para consumidores externos son:
 
 - `analizar_archivos_en_memoria` — análisis de archivos ya leídos, sin I/O de disco.
 - `formatear_para_agente(max_tokens)` — salida compacta acotada para el agente.
-- `evaluar_comando_portatil` — política de guardia reutilizable sin nombres del taller.
+- `evaluar_comando_portatil` — política de guardia reutilizable sin nombres del taller (git destructivo, borrado crítico, tuberías a intérprete y lectura de secretos: `.env`, claves ssh y credenciales de CLIs).
 
 ## Verificación
 

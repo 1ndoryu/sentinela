@@ -60,6 +60,7 @@ fn evaluar_tokens_en(tokens: &[String], politica: &PoliticaGuardia, profundidad:
     let efectivo = desenvolver_prefijos(tokens);
     if efectivo.is_empty() { return None; }
     if let Some(b) = regla_configurable(efectivo, politica) { return Some(b); }
+    if let Some(b) = bloqueo_secretos(efectivo) { return Some(b); }
     if politica.bloquear_git_destructivo && base(&efectivo[0]) == "git" {
         if let Some(b) = bloqueo_git_portatil(efectivo) { return Some(b); }
     }
@@ -170,6 +171,41 @@ fn regla_configurable(tokens: &[String], politica: &PoliticaGuardia) -> Option<B
         motivo: r.motivo.clone(),
         sugerencia: r.sugerencia.clone(),
     })
+}
+
+/// Bloquea comandos que abren un archivo de secretos (`.env`, claves ssh, credenciales de CLIs).
+fn bloqueo_secretos(tokens: &[String]) -> Option<BloqueoPortatil> {
+    for token in tokens.iter().skip(1) {
+        if let Some(archivo) = ruta_secreta(token) {
+            return Some(BloqueoPortatil {
+                motivo: format!("lectura de archivo de secretos bloqueada ({archivo})"),
+                sugerencia: "no leas ni copies secretos desde comandos: usa una plantilla (.env.example) o pide a la persona que los use".to_owned(),
+            });
+        }
+    }
+    None
+}
+
+/// Nombre del secreto si el token es una ruta a él. Las plantillas públicas (`.env.example`,
+/// `.env.sample`, `.env.template`, `.env.dist`) y las claves `.pub` pasan; un token con espacios
+/// es un comando entre comillas (p. ej. `guardia comprobar "cat .env"`), no una ruta.
+fn ruta_secreta(token: &str) -> Option<String> {
+    let limpio = token.trim_matches(['"', '\'']);
+    if limpio.contains(char::is_whitespace) { return None; }
+    // `--env-file=.env`: la ruta que se abre es el valor tras `=`.
+    let valor = if limpio.starts_with('-') { limpio.split_once('=').map_or(limpio, |(_, v)| v) } else { limpio };
+    let norm = valor.replace('\\', "/").to_ascii_lowercase();
+    let nombre = norm.rsplit('/').next().unwrap_or(norm.as_str());
+    let plantilla = matches!(nombre, ".env.example" | ".env.sample" | ".env.template" | ".env.dist");
+    let es_env = nombre == ".env" || (nombre.starts_with(".env.") && !plantilla);
+    let es_clave_ssh = (norm.contains(".ssh/id_") || matches!(nombre, "id_rsa" | "id_dsa" | "id_ecdsa" | "id_ed25519"))
+        && !nombre.ends_with(".pub");
+    let es_credencial = matches!(nombre, ".netrc" | "_netrc" | ".npmrc" | ".pypirc" | ".git-credentials")
+        || norm.ends_with(".aws/credentials")
+        || norm.ends_with(".docker/config.json")
+        || norm.ends_with(".kube/config")
+        || norm.ends_with(".config/gh/hosts.yml");
+    (es_env || es_clave_ssh || es_credencial).then(|| nombre.to_owned())
 }
 
 fn comando_interno(tokens: &[String]) -> Option<String> {

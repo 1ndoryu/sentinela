@@ -796,3 +796,14 @@ fn sg225_opencode_tolera_crlf_y_escribe_lf() {
     assert!(!escrito.contains('\r'), "instalar deja el plugin en LF");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+
+#[test]
+fn v176_secretos_bloquean_en_clasificar_y_en_payload() {
+    let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };
+    let b = clasificar(&vec_tokens(&["cat", ".env"]));
+    assert!(b.as_ref().is_some_and(|x| x.motivo.contains("secretos")), "{b:?}");
+    assert!(clasificar(&vec_tokens(&["cat", ".env.example"])).is_none());
+    assert_eq!(hook_claude_con("sentinela run -- cat .env", &bloqueo), 2);
+    assert_eq!(hook_claude_con("cat .env.example", &bloqueo), 0);
+}

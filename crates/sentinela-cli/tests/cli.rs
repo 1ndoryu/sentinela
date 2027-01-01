@@ -407,3 +407,31 @@ fn alcance_con_ruta_fuera_de_head_no_ensucia_stderr() -> Result<(), Box<dyn Erro
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+
+#[test]
+fn v176_guardia_comprobar_bloquea_lectura_de_secretos() -> Result<(), Box<dyn Error>> {
+    let dir = std::env::temp_dir().join(format!("sentinela-v176-secretos-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    let sin_config = dir.join("no-existe.toml");
+    let correr = |cmd: &str| -> Result<std::process::Output, Box<dyn Error>> {
+        let mut c = bin()?;
+        c.args(["guardia", "comprobar", cmd]).current_dir(&dir)
+            .env("SENTINELA_CONFIG", &sin_config).env("SENTINELA_AREA", &dir)
+            .env("XDG_DATA_HOME", &dir).env("HOME", &dir).env("USERPROFILE", &dir);
+        Ok(c.output()?)
+    };
+    for cmd in ["cat .env", "Get-Content .env", "cat ~/.ssh/id_rsa", "cat ~/.aws/credentials"] {
+        let salida = correr(cmd)?;
+        let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));
+        assert!(texto.contains("lectura de archivo de secretos"), "{cmd}: {texto}");
+    }
+    for cmd in ["cat .env.example", "cat .env.sample", "git status"] {
+        let salida = correr(cmd)?;
+        let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));
+        assert!(!texto.contains("secretos"), "{cmd}: {texto}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

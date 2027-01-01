@@ -120,24 +120,25 @@ mirror, character-delta commits, a privacy filter and a fast-forward push.
 
 ## Guard: the agent's seat belt
 
-`sentinela guardia` intercepts direct `ssh`, heavy local builds, destructive `git` and legacy
-tools on the laptop. The human escape hatch is `SENTINELA_PASAR=1` and is logged in
+`sentinela guardia` intercepts direct `ssh`, heavy local builds, destructive `git`, secret-file
+reads (`.env` except `.env.example`/`.env.sample`, `~/.ssh/id_*`, `~/.aws/credentials`) and
+legacy tools on the laptop. The human escape hatch is `SENTINELA_PASAR=1`, logged in
 `guardia-bypass.log`; blocks are logged in `guardia-bloqueos.log`.
 
 - **Hooks:** `sentinela guardia instalar-claude|instalar-codex|instalar-opencode|instalar-antigravity`
-  installs the `PreToolUse` hook for that harness (Claude Code, Codex, OpenCode, Antigravity); the
-  adapters are idempotent and need no `config.toml`. Claude Code and Codex also get the finish gate
+  installs the `PreToolUse` hook for that harness; the adapters are idempotent and need no
+  `config.toml`. Claude Code and Codex also get the finish gate
   (`hooks.Stop` → `sentinela hook stop-claude` / `stop-codex`) and the OpenCode plugin hooks it on
   `experimental.idle`: when the code has no seal or `check --solo-nuevo` fails, the agent gets the
-  reason and the exact command before finishing. The Claude Code installer also adds
+  reason and the exact command. The Claude Code installer also adds
   `hooks.PostToolUse` and `hooks.PostToolUseFailure` with `sentinela hook post-claude` (see the
-  command table). Contract, paths, verification and uninstall:
+  command table). Contract and uninstall:
   [docs/integracion-harnesses-externos.md](docs/integracion-harnesses-externos.md). Capy's hook
   plugin lives in [`capy-plugin/`](capy-plugin/): a `beforeTool` hook (matcher `bash`) that sends
   the command to `sentinela guardia hook-claude` and blocks with its reason when it exits `2`;
   save it from a Capy thread with `tools.plugin.save` and add it from the review page.
-- **Outdated pieces:** `sentinela guardia verificar` reports which installed pieces differ from what
-  this binary would write, and `sentinela self-install` refreshes the ones already installed.
+- **Outdated pieces:** `sentinela guardia verificar` reports installed pieces that differ from what
+  this binary would write; `sentinela self-install` refreshes them.
 - **Login shells:** `bash -lc` does not read `~/.bashrc`; `scripts/guardia-capy.sh
   instalar|verificar|desinstalar` adds the block to `~/.bash_profile` and the `~/bin/git` wrapper;
   `scripts/guardia.ps1` does the same interception in PowerShell.
@@ -208,8 +209,8 @@ directory), `SENTINELA_USO_LOG` (usage/engine log) and `SENTINELA_BIN` (binary o
 
 The repository ships a generic skill in [`skills/sentinela/SKILL.md`](skills/sentinela/SKILL.md)
 (Spanish) and [`skills/sentinela/SKILL.en.md`](skills/sentinela/SKILL.en.md) (English): it covers
-the public profile, the guard, the optional workshop and the close flow without paths or hosts of
-any particular workshop. Copy it to your skills folder (for example
+the public profile, the guard, the optional workshop and the close flow without paths or hosts.
+Copy it to your skills folder (for example
 `~/.agents/skills/sentinela/SKILL.md`) or pass it as context to your harness.
 
 ## Documentation
