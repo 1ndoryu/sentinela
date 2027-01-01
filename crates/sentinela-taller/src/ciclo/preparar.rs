@@ -23,7 +23,7 @@ use crate::comandos;
 use crate::contexto::Contexto;
 use crate::entorno::{self, EnvRemotoListo};
 use crate::ficha::{Argv, EnvRemoto, Ficha, Modo};
-use crate::overflow::frio::{binario_colab_candidato, frio_al_pool, intento_en_pool};
+use crate::overflow::preparacion::{binario_colab_candidato, colab_frio_permite, frio_al_pool, intento_en_pool};
 use crate::rutas::Rutas;
 use crate::transporte;
 use crate::uso;
@@ -240,7 +240,7 @@ fn ejecutar_precompilar(
     // compatible (la de la 66 no más vieja que la de la VM). COLABGLIBC: si la puerta deniega, se avisa.
     // SG-229: cada frío deja fila en `overflow.log`: omitido con motivo, o intento y resultado.
     let candidato = binario_colab_candidato(&ficha.precompilar, bins).is_some();
-    if frio_al_pool(&ficha.id, frio_para_colab(sonda), candidato, || crate::overflow::preparacion::colab_frio_permite(&ficha.id, &ctx.ajustes, sonda.glibc)) {
+    if frio_al_pool(&ficha.id, frio_para_colab(sonda), candidato, || colab_frio_permite(&ficha.id, &ctx.ajustes, sonda.glibc)) {
         if let Some(r) = intento_en_pool(ctx, ficha, raiz, bins)? { return Ok(r); }
     }
     let mut alguno = false;

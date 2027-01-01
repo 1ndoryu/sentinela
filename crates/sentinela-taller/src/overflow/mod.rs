@@ -16,7 +16,6 @@ pub mod colab;
 pub mod colab_cli;
 mod colab_dist;
 pub mod creditos;
-pub(crate) mod frio;
 pub(crate) mod preparacion;
 pub(crate) mod estado;
 mod hermanas;
