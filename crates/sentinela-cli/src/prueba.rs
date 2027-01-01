@@ -82,6 +82,7 @@ fn auto_alcance(opciones: &Opciones, raiz: &Path) -> i32 {
         }
     }
     if plan.sin_etapas() {
+        if let Some(aviso) = aviso_completa_docs(&plan, None, opciones.completa) { eprintln!("sentinela: {aviso}"); }
         println!("{}", plan.resumen());
         return 0;
     }
@@ -139,6 +140,7 @@ fn delegar_con(opciones: &Opciones, manifiesto: &Manifiesto, comprobar_uso: bool
         if let Err(codigo) = sentinela_base::uso::comprobar(&manifiesto.proyecto, &corta, real, Nivel::Completo, opciones.completa, opciones.motivo.as_deref(), &sugerencia) { return codigo; }
     }
     if plan.sin_etapas() {
+        if let Some(aviso) = aviso_completa_docs(&plan, opciones.alcance.as_deref(), opciones.completa) { eprintln!("sentinela: {aviso}"); }
         println!("{}", plan.resumen());
         return 0;
     }
@@ -189,6 +191,7 @@ fn local(opciones: &Opciones) -> i32 {
         }
     };
     if plan.sin_etapas() {
+        if let Some(aviso) = aviso_completa_docs(&plan, opciones.alcance.as_deref(), opciones.completa) { eprintln!("sentinela: {aviso}"); }
         println!("{}", plan.resumen());
         return 0;
     }
@@ -254,6 +257,14 @@ fn aviso_lento(etapa: Etapa, duracion: std::time::Duration) -> Option<String> {
         "{} tardó {} s (> 30 s): marca los tests lentos con `#[ignore]` o usa `[profile.test] opt-level = 2`",
         etapa.etiqueta(), duracion.as_secs(),
     ))
+}
+
+/// V158 (2): `--completa` sobre un alcance que es solo documentación no tiene etapas que correr;
+/// el aviso nombra el manifiesto y remite a `check --all` en vez de devolver un verde mudo.
+fn aviso_completa_docs(plan: &Plan, alcance: Option<&Path>, completa: bool) -> Option<String> {
+    if !completa || plan.nivel != Nivel::Docs || !plan.sin_etapas() { return None; }
+    let origen = alcance.map(|r| format!(" (manifiesto {})", r.display())).unwrap_or_default();
+    Some(format!("aviso: `test --completa` con alcance solo-documentación{origen}: no hay etapas de prueba que correr; para validar la documentación usa `sentinela check --all`"))
 }
 
 /// No hay pruebas pendientes: si el análisis sí falta, se dice cómo cerrarlo.
@@ -481,5 +492,18 @@ mod pruebas {
             .collect();
         assert!(envs.contains(&("CM_HEAVY_PROYECTO".to_owned(), Some("sentinela".to_owned()))), "{envs:?}");
         assert!(envs.contains(&("CARGO_TARGET_DIR".to_owned(), Some("/var/tmp/glory-target/sentinela_main".to_owned()))), "{envs:?}");
+    }
+
+    #[test]
+    fn v178_aviso_de_completa_con_alcance_docs_nombra_manifiesto_y_check_all() {
+        let base = Manifiesto { huella: "0123456789abcdef".repeat(4), commit: "abc".to_owned(), rama: "main".to_owned(), proyecto: "demo".to_owned(), nivel: Nivel::Docs, version: "1.0.0".to_owned(), rutas: vec!["README.md".to_owned()], lineas_nuevas: Default::default() };
+        let plan = plan::desde_manifiesto(&base, Path::new("."), "1.0.0");
+        let ruta = Path::new("C:/tmp/v178/alcance.json");
+        let aviso = aviso_completa_docs(&plan, Some(ruta), true).unwrap_or_default();
+        assert!(aviso.contains("alcance.json") && aviso.contains("check --all"), "{aviso}");
+        assert!(aviso_completa_docs(&plan, Some(ruta), false).is_none(), "sin --completa no avisa");
+        let completo = Manifiesto { nivel: Nivel::Completo, ..base };
+        let plan_completo = plan::desde_manifiesto(&completo, Path::new("."), "1.0.0");
+        assert!(aviso_completa_docs(&plan_completo, Some(ruta), true).is_none(), "un alcance completo no avisa");
     }
 }
