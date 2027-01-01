@@ -554,6 +554,7 @@ mod disco;
 mod espera;
 mod hook;
 mod lectura_pura;
+pub mod registro;
 mod payload;
 mod plugin;
 mod verificar;

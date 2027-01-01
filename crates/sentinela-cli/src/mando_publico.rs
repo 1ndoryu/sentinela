@@ -21,6 +21,7 @@ pub fn guardia(accion: &str, comando: &[String]) -> i32 {
     if accion == "estado" { return sentinela_base::guardia::estado(); }
     if accion == "comprobar" { return sentinela_base::guardia::comprobar(comando); }
     if accion == "explicar" { return explicar_guardia(comando); }
+    if accion == "logs" { return logs_guardia(comando); }
     if accion == "modo" {
         return match sentinela_base::guardia::fijar_modo(comando.first().map(String::as_str)) {
             Ok(()) => 0,
@@ -78,6 +79,30 @@ fn explicar_guardia(args: &[String]) -> i32 {
         println!("intencion: {}", e.intencion.unwrap_or("-"));
         println!("motivo: {}", e.motivo);
         if !e.sugerencia.is_empty() { println!("sugerencia: {}", e.sugerencia); }
+    }
+    0
+}
+
+/// `guardia logs [--n N] [--json]`: bloqueos por motivo y escapes humanos por comando.
+fn logs_guardia(args: &[String]) -> i32 {
+    use sentinela_base::guardia::registro::{leer, Entrada, Resumen};
+    let json = args.iter().any(|a| a == "--json");
+    let n = args.iter().position(|a| a == "--n").and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok()).unwrap_or(10);
+    let l = leer(n);
+    if json {
+        let fila = |e: &Entrada| serde_json::json!({"texto": e.texto, "sugerencia": e.sugerencia, "veces": e.veces, "ultima": e.ultima});
+        let resumen = |r: &Resumen| serde_json::json!({"ruta": r.ruta.display().to_string(), "total": r.total, "ultimas_24h": r.ultimas_24h, "entradas": r.entradas.iter().map(fila).collect::<Vec<_>>()});
+        println!("{}", serde_json::json!({"bloqueos": resumen(&l.bloqueos), "bypasses": resumen(&l.bypasses)}));
+        return 0;
+    }
+    println!("guardia logs: {} bloqueos ({} en 24 h) · {} bypasses ({} en 24 h)", l.bloqueos.total, l.bloqueos.ultimas_24h, l.bypasses.total, l.bypasses.ultimas_24h);
+    for (titulo, r) in [("bloqueos", &l.bloqueos), ("bypasses", &l.bypasses)] {
+        println!("{titulo} · {}", r.ruta.display());
+        if r.entradas.is_empty() { println!("  (sin registros)"); continue; }
+        for e in &r.entradas {
+            let sug = if e.sugerencia.is_empty() { String::new() } else { format!(" — {}", e.sugerencia) };
+            println!("  {:>4}  {}{}", e.veces, e.texto, sug);
+        }
     }
     0
 }
