@@ -23,9 +23,10 @@ use crate::comandos;
 use crate::contexto::Contexto;
 use crate::entorno::{self, EnvRemotoListo};
 use crate::ficha::{Argv, EnvRemoto, Ficha, Modo};
+use crate::overflow::frio::{binario_colab_candidato, frio_al_pool, intento_en_pool};
 use crate::rutas::Rutas;
 use crate::transporte;
-use crate::{cita, uso};
+use crate::uso;
 
 use super::huella;
 
@@ -98,55 +99,8 @@ fn frio_para_colab(sonda: &Sonda) -> bool {
     sonda.target_frio || sonda.bins_existe.iter().any(|e| !e)
 }
 
-/// Binario candidato a compilar en Colab: una sola orden 'cargo build' con '--bin' (o un único
-/// binario publicado conocido). Cualquier otra forma compila en la 66, como hasta ahora.
-fn binario_colab_candidato(precompilar: &[Argv], bins: &[String]) -> Option<String> {
-    if precompilar.len() != 1 { return None; }
-    let argv = &precompilar[0];
-    if argv.first().map(String::as_str) != Some("cargo") || !argv.iter().any(|a| a == "build") { return None; }
-    if let Some(pos) = argv.iter().position(|a| a == "--bin") {
-        return argv.get(pos + 1).cloned();
-    }
-    if let Some(a) = argv.iter().find(|a| a.starts_with("--bin=")) {
-        return Some(a.trim_start_matches("--bin=").to_owned());
-    }
-    match bins {
-        [uno] => Some(uno.clone()),
-        _ => None,
-    }
-}
-
-/// Segmento de ruta tal como lo calcula el overflow para la VM de Colab.
-fn segmento_colab(id: &str) -> String {
-    let limpia: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '-' }).collect();
-    limpia.replace("..", "-")
-}
-
-/// Baja el binario recién compilado en alguna sesión del pool de Colab a 'taller/_bin' de la 66:
-/// prueba cada sesión, valida ELF y que sus símbolos glibc resuelven aquí, y publica con el
-/// mismo mv atómico que la copia desde el target local.
-fn descargar_binario_colab(ctx: &Contexto, ficha: &Ficha, bin: &str) -> bool {
-    let Ok(fin) = comandos::ruta_bin_remota_con(&ctx.ajustes.dir_remoto, &ficha.id, bin) else { return false };
-    let Some((dir_bin, _)) = fin.rsplit_once('/') else { return false };
-    let tmp = format!("{dir_bin}/.{bin}.nuevo");
-    let origen = format!("/content/target/{}/debug/{bin}", segmento_colab(&ficha.id));
-    let mut sesiones: Vec<String> = crate::overflow::colab::sesiones_desde(&ctx.taller.overflow.trabajadores);
-    if sesiones.is_empty() { sesiones = vec!["taller-cpu".to_owned(), "taller-cpu-2".to_owned()]; }
-    let q = |ruta: &str| cita::cita_remota(ruta).unwrap_or_else(|_| cita::cita(ruta));
-    for sesion in &sesiones {
-        let orden = format!(
-            "export PATH=\"$HOME/.local/bin:$HOME/.cargo/bin:$PATH\" PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring; mkdir -p {} && colab download -s {} {} {} && test -s {} && head -c 4 {} | od -An -tx1 | grep -q '7f.*45.*4c.*46' && ! ldd {} 2>&1 | grep -q 'not found' && chmod +x {} && mv -f {} {}",
-            q(dir_bin), cita::cita(sesion), cita::cita(&origen), q(&tmp), q(&tmp), q(&tmp), q(&tmp), q(&tmp), q(&tmp), q(&fin),
-        );
-        if transporte::correr(&ctx.ajustes.host, &orden, &[], &ctx.ajustes).map(|s| s.codigo == 0).unwrap_or(false) {
-            return true;
-        }
-    }
-    false
-}
-
 /// Imprime un paso con su duración y lo deja en motores.log (SG-63: 'up' visible y medido).
-fn registrar_paso(id: &str, etiqueta: &str, dur_s: u64, ok: bool) {
+pub(crate) fn registrar_paso(id: &str, etiqueta: &str, dur_s: u64, ok: bool) {
     eprintln!("[up {id}] {etiqueta}: {dur_s}s");
     uso::registrar_motor("66", id, etiqueta, if ok { "ok" } else { "error" }, dur_s, 0, 0, 0.0);
 }
@@ -264,32 +218,6 @@ fn guardar_huella_front(ctx: &Contexto, rutas: &Rutas, dist: Option<&str>, huell
     }
 }
 
-/// OVFAIL: intento del precompilar frío en el pool. `Ok(Some(..))` = binario entregado; `Ok(None)` =
-/// toca caer a la 66; `Err` = error de código (determinista: no se reintenta en la 66).
-fn intento_en_pool(ctx: &Contexto, ficha: &Ficha, raiz: &Path, bins: &[String]) -> anyhow::Result<Option<(Vec<String>, bool)>> {
-    use crate::overflow::preparacion::{TrasPool, tras_pool};
-    let Some(bin) = binario_colab_candidato(&ficha.precompilar, bins) else { return Ok(None); };
-    let argv = &ficha.precompilar[0];
-    let t = Instant::now();
-    eprintln!("[up {}] precompilar frío en Colab ({}…): no retiene cm-heavy", ficha.id, argv.join(" "));
-    let linea = format!("export SQLX_OFFLINE=true CARGO_INCREMENTAL=0; {}", crate::cita::unir(argv));
-    let comando_colab = vec!["bash".to_owned(), "-lc".to_owned(), linea];
-    let r = crate::overflow::colab::correr_run_en_colab_detalle(ctx, &ficha.id, raiz, &comando_colab, None, false, false, &[]);
-    match tras_pool(&r, r.rc == 0 && descargar_binario_colab(ctx, ficha, &bin)) {
-        TrasPool::Entregado => {
-            registrar_paso(&ficha.id, "precompilar-colab", t.elapsed().as_secs(), true);
-            Ok(Some((vec![bin], true)))
-        }
-        // OVFAIL: un error de compilación es determinista; reintentarlo en la 66 repite el fallo y ocupa cm-heavy.
-        TrasPool::FalloDeCodigo { rc, detalle } => anyhow::bail!(
-            "precompilar falló en el pool con errores de código (rc {rc}); no se reintenta en {}:\n{detalle}", ctx.ajustes.host),
-        TrasPool::CaerALa66(motivo) => {
-            eprintln!("[up {}] precompilar: el pool no entregó el binario ({motivo}); sigo en {} con cm-heavy", ficha.id, ctx.ajustes.host);
-            Ok(None)
-        }
-    }
-}
-
 /// Ejecuta (o salta, o desborda a Colab) el precompilado; devuelve los binarios que ya quedaron
 /// publicados por la vía de Colab y si el Rust se compiló en esta corrida.
 #[allow(clippy::too_many_arguments)]
@@ -310,7 +238,9 @@ fn ejecutar_precompilar(
     }
     // Frío en Colab (SG-63 Fase 2): una sola orden de build, target frío en la 66 y glibc
     // compatible (la de la 66 no más vieja que la de la VM). COLABGLIBC: si la puerta deniega, se avisa.
-    if frio_para_colab(sonda) && binario_colab_candidato(&ficha.precompilar, bins).is_some() && crate::overflow::preparacion::colab_frio_permite(&ficha.id, &ctx.ajustes, sonda.glibc) {
+    // SG-229: cada frío deja fila en `overflow.log`: omitido con motivo, o intento y resultado.
+    let candidato = binario_colab_candidato(&ficha.precompilar, bins).is_some();
+    if frio_al_pool(&ficha.id, frio_para_colab(sonda), candidato, || crate::overflow::preparacion::colab_frio_permite(&ficha.id, &ctx.ajustes, sonda.glibc)) {
         if let Some(r) = intento_en_pool(ctx, ficha, raiz, bins)? { return Ok(r); }
     }
     let mut alguno = false;
@@ -545,19 +475,6 @@ mod pruebas {
         let caliente_con_bin = Sonda { target_frio: false, bins_existe: vec![true], ..Default::default() };
         assert!(!frio_para_colab(&caliente_con_bin));
         assert!(frio_para_colab(&Sonda { target_frio: true, ..Default::default() }));
-    }
-
-    #[test]
-    fn el_candidato_colab_exige_build_unico_con_binario() {
-        let uno = vec![vec!["cargo".into(), "build".into(), "--bin".into(), "api".into()]];
-        assert_eq!(binario_colab_candidato(&uno, &[]).as_deref(), Some("api"));
-        let sin_bin = vec![vec!["cargo".into(), "build".into()]];
-        assert_eq!(binario_colab_candidato(&sin_bin, &["api".into()]).as_deref(), Some("api"));
-        assert_eq!(binario_colab_candidato(&sin_bin, &[]), None);
-        let dos = vec![uno[0].clone(), uno[0].clone()];
-        assert_eq!(binario_colab_candidato(&dos, &[]), None);
-        let npm = vec![vec!["npm".into(), "run".into(), "build".into()]];
-        assert_eq!(binario_colab_candidato(&npm, &["api".into()]), None);
     }
 
     #[test]

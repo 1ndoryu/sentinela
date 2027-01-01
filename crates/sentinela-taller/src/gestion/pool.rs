@@ -190,6 +190,10 @@ pub fn ruta(proyecto: Option<&str>, vivo: bool) -> i32 {
         let cd_txt = crate::overflow::estado::cooldown_restante_s(&w.id).map(|r| format!(" | cooldown {r}s")).unwrap_or_default();
         println!("  {}. {:<10}: {res}{tope_txt}{slot_txt}{ultimo_txt}{cd_txt} | para {}", idx + 3, w.id, rol_de(&w.tipo));
     }
+    // SG-229: última fila del precompilado frío en `overflow.log` (intento/resultado u omisión).
+    if let Some((ts, r)) = crate::overflow::estado::ultimo_precompilar(&id) {
+        println!("  +. precompilar: ultimo: {r} hace {}s", crate::overflow::estado::epoch().saturating_sub(ts));
+    }
     println!("  +. {}", super::kaggle::linea_ruta(&taller.kaggle));
     println!("  +. Sengi CI  : runner GitHub Actions | para .exe (`build-exe.yml`) y deploy (`coolify-manager`)");
     let motor_check = if local_ok { format!("{} local", lr.letra) } else if ov.activo && !con_bd { format!("66 -> overflow ({primero_ov})") } else { "66".into() };

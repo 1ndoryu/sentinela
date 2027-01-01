@@ -104,6 +104,31 @@ pub(super) fn registrar_probe_66(plan: &Plan, resultado: &str, total_s: u64) {
         &total_s.to_string(), "0", "0", "0", "0", "0"]);
 }
 
+/// SG-229: fila propia del precompilado frío en `overflow.log` (intento, resultado u omisión con
+/// motivo). El campo trabajador es `precompilar` para no pisar el `ultimo:` de los workers en
+/// `ruta`; el proyecto va en su columna y el resultado en la quinta.
+pub(crate) fn registrar_precompilar(proyecto: &str, resultado: &str, total_s: u64) {
+    registrar_precompilar_en(&dir_estado().join("overflow.log"), proyecto, resultado, total_s);
+}
+
+fn registrar_precompilar_en(ruta: &std::path::Path, proyecto: &str, resultado: &str, total_s: u64) {
+    registrar_linea_en(ruta, &[&epoch().to_string(), "precompilar", proyecto, "precompilar", resultado,
+        &total_s.to_string(), "0", "0", "0", "0", "0"]);
+}
+
+/// SG-229: última fila `precompilar` del proyecto en `overflow.log` (la muestra `ruta`).
+pub(crate) fn ultimo_precompilar(proyecto: &str) -> Option<(u64, String)> {
+    let texto = std::fs::read_to_string(dir_estado().join("overflow.log")).ok()?;
+    ultimo_precompilar_en_lineas(&texto, proyecto)
+}
+
+fn ultimo_precompilar_en_lineas(texto: &str, proyecto: &str) -> Option<(u64, String)> {
+    texto.lines().rev().find_map(|l| {
+        let p: Vec<&str> = l.split('\t').collect();
+        if p.len() >= 5 && p[1] == "precompilar" && p[2] == proyecto { Some((p[0].parse().ok()?, p[4].to_owned())) } else { None }
+    })
+}
+
 fn registrar_linea(campos: &[&str]) {
     registrar_linea_en(&dir_estado().join("overflow.log"), campos);
 }
@@ -289,6 +314,22 @@ pub(super) fn titular_de(texto: &str) -> Option<String> {
     texto.lines().find_map(|l| l.trim().strip_prefix("titular:").map(|t| t.trim().to_owned()))
 }
 
+/// SG-229: corre `f` con `SENTINELA_CONFIG` en `dir` (así `dir_estado()` es `dir`) y lo restaura.
+/// Las variables de entorno son del proceso: el candado serializa las pruebas que lo usan.
+#[cfg(test)]
+pub(crate) fn con_config_en<T>(dir: &std::path::Path, f: impl FnOnce() -> T) -> T {
+    static CANDADO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guardia = match CANDADO.lock() { Ok(g) => g, Err(p) => p.into_inner() };
+    let anterior = std::env::var_os("SENTINELA_CONFIG");
+    std::env::set_var("SENTINELA_CONFIG", dir.join("config.toml"));
+    let r = f();
+    match anterior {
+        Some(v) => std::env::set_var("SENTINELA_CONFIG", v),
+        None => std::env::remove_var("SENTINELA_CONFIG"),
+    }
+    r
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::{registrar_linea_en, transicion, ultimo_en_lineas};
@@ -388,5 +429,29 @@ mod pruebas {
         assert_eq!(super::glibc_en_lineas("sin glibc"), None);
     }
 
+    #[test]
+    fn sg229_precompilar_deja_fila_propia_en_overflow_log() {
+        let dir = crate::ruta::dentro(&std::env::temp_dir(), format!("sentinela-precompilar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let texto = super::con_config_en(&dir, || {
+            super::registrar_precompilar("replica-sonido", "inicio", 0);
+            super::registrar_precompilar("replica-sonido", "ok", 42);
+            super::registrar_precompilar("otro", "omitido:sin-candidato", 0);
+            std::fs::read_to_string(dir.join("overflow.log")).unwrap_or_default()
+        });
+        let filas: Vec<Vec<&str>> = texto.lines().map(|l| l.split('\t').collect()).collect();
+        assert_eq!(filas.len(), 3, "{texto}");
+        assert!(filas.iter().all(|p| p.len() == 11 && p[1] == "precompilar" && p[3] == "precompilar" && p[8] == "0" && p[4] != "ejecutado"), "{texto}");
+        assert_eq!((filas[1][2], filas[1][4], filas[1][5]), ("replica-sonido", "ok", "42"));
+        let ultimo = super::ultimo_precompilar_en_lineas(&texto, "replica-sonido");
+        assert_eq!(ultimo.as_ref().map(|(_, r)| r.as_str()), Some("ok"));
+        assert!(ultimo.is_some_and(|(ts, _)| ts > 0), "la fila lleva epoch");
+        assert_eq!(super::ultimo_precompilar_en_lineas(&texto, "otro").map(|(_, r)| r), Some("omitido:sin-candidato".to_owned()));
+        assert_eq!(super::ultimo_precompilar_en_lineas(&texto, "nadie"), None);
+        assert_eq!(super::ultimo_en_lineas(&texto, "replica-sonido"), None, "no cuenta como corrida de worker");
+        assert_eq!(super::ultimo_resultado_en_lineas(&texto, "colab-1"), None, "no pisa el ultimo de un worker");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 

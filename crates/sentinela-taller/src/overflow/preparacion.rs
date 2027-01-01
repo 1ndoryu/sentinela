@@ -36,14 +36,30 @@ pub(crate) fn tras_pool(r: &SalidaRun, descargado: bool) -> TrasPool {
     }
 }
 
+/// SG-229: resultado que el intento del precompilar frío deja en `overflow.log`.
+pub(crate) fn resultado_intento_pool(t: &TrasPool) -> String {
+    match t {
+        TrasPool::Entregado => "ok".to_owned(),
+        TrasPool::FalloDeCodigo { rc, detalle } => format!("error:{rc}:{}", causa_en_cola(detalle)),
+        TrasPool::CaerALa66(motivo) => format!("sin-binario:{motivo}"),
+    }
+}
+
 /// COLABGLIBC: ¿la puerta de glibc deja bajar el precompilar frío a Colab? La glibc de la VM sale
 /// de `overflow.log` o de una sonda al momento; si deniega, se avisa en el `up` (antes callaba).
 pub(crate) fn colab_frio_permite(id: &str, ajustes: &crate::config::Ajustes, dev66: Option<(u32, u32)>) -> bool {
     let vm = super::estado::ultima_glibc_vm().or_else(|| super::colab_cli::glibc_vm_ahora(ajustes));
+    decidir_frio_colab(id, &ajustes.host, vm, dev66)
+}
+
+/// SG-229: decide la puerta de glibc y, si deniega, deja en `overflow.log` la fila
+/// `omitido:glibc` con el motivo (sin depender de la sonda, para poder probarla).
+fn decidir_frio_colab(id: &str, host: &str, vm: Option<(u32, u32)>, dev66: Option<(u32, u32)>) -> bool {
     match crate::comandos::motivo_denegacion_colab(vm, dev66) {
         None => true,
         Some(motivo) => {
-            eprintln!("[up {id}] precompilar: Colab omitido por glibc ({motivo}); sigo en {} con cm-heavy", ajustes.host);
+            eprintln!("[up {id}] precompilar: Colab omitido por glibc ({motivo}); sigo en {host} con cm-heavy");
+            super::estado::registrar_precompilar(id, &format!("omitido:glibc: {motivo}"), 0);
             false
         }
     }
@@ -379,5 +395,31 @@ mod pruebas {
         let solo_marcas = "[colab] Session READY.\n__SENTINELA_COLAB_BOOT__=3\n__SENTINELA_COLAB_UPLOAD_S__=40\n";
         assert_eq!(causa_en_cola(solo_marcas), "celda sin RC tras arranque 3 s, subida 40 s");
         assert_eq!(causa_en_cola("[colab] Session READY.\n__SENTINELA_COLAB_SHA__=abc\n"), "celda sin causa legible (solo marcadores de arranque)");
+    }
+
+    #[test]
+    fn sg229_resultado_intento_pool_lleva_rc_y_motivo() {
+        use super::{resultado_intento_pool, TrasPool};
+        assert_eq!(resultado_intento_pool(&TrasPool::Entregado), "ok");
+        assert_eq!(resultado_intento_pool(&TrasPool::CaerALa66("infra: VM caída".into())), "sin-binario:infra: VM caída");
+        let fallo = TrasPool::FalloDeCodigo { rc: 101, detalle: "warning: build failed, waiting for other jobs to finish...\n  --> src/main.rs:10:5\nerror[E0308]: mismatched types".into() };
+        assert_eq!(resultado_intento_pool(&fallo), "error:101:error[E0308]: mismatched types");
+    }
+
+    #[test]
+    fn sg229_omision_por_glibc_deja_fila_con_motivo() {
+        let dir = crate::ruta::dentro(&std::env::temp_dir(), format!("sentinela-frio-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let texto = crate::overflow::estado::con_config_en(&dir, || {
+            assert!(!super::decidir_frio_colab("replica-sonido", "dev66", Some((2, 39)), Some((2, 35))), "2.39 en la VM y 2.35 en la 66 deniega");
+            assert!(super::decidir_frio_colab("replica-sonido", "dev66", Some((2, 35)), Some((2, 35))), "la misma glibc permite");
+            std::fs::read_to_string(dir.join("overflow.log")).unwrap_or_default()
+        });
+        let filas: Vec<Vec<&str>> = texto.lines().map(|l| l.split('\t').collect()).collect();
+        assert_eq!(filas.len(), 1, "solo la denegación deja fila: {texto}");
+        assert_eq!((filas[0][1], filas[0][2]), ("precompilar", "replica-sonido"));
+        assert!(filas[0][4].starts_with("omitido:glibc: ") && filas[0][4].contains("2.39") && filas[0][4].contains("2.35"), "{:?}", filas[0][4]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

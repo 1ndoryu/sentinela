@@ -235,17 +235,13 @@ mod pruebas {
         let dir = std::env::temp_dir().join(format!("sentinela-ign-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let ruta = dir.join("ignorados.json");
-        let anterior = std::env::var_os("SENTINELA_CONFIG");
-        std::env::set_var("SENTINELA_CONFIG", dir.join("config.toml"));
-        assert!(ignorar("MN-X", "x").is_err(), "un motivo de una letra no vale");
-        assert!(ignorar("MN-X", "espera el rediseño de la ficha").is_ok());
-        assert_eq!(leer_ignorados(&ruta).get("MN-X").map(String::as_str), Some("espera el rediseño de la ficha"));
-        assert!(designorar("MN-X").is_ok());
-        assert!(designorar("MN-X").is_err(), "designorar dos veces debe fallar");
-        match anterior {
-            Some(v) => std::env::set_var("SENTINELA_CONFIG", v),
-            None => std::env::remove_var("SENTINELA_CONFIG"),
-        }
+        crate::overflow::estado::con_config_en(&dir, || {
+            assert!(ignorar("MN-X", "x").is_err(), "un motivo de una letra no vale");
+            assert!(ignorar("MN-X", "espera el rediseño de la ficha").is_ok());
+            assert_eq!(leer_ignorados(&ruta).get("MN-X").map(String::as_str), Some("espera el rediseño de la ficha"));
+            assert!(designorar("MN-X").is_ok());
+            assert!(designorar("MN-X").is_err(), "designorar dos veces debe fallar");
+        });
         let _ = std::fs::remove_dir_all(&dir);
     }
 
