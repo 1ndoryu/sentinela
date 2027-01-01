@@ -480,4 +480,23 @@ mod pruebas {
         let _ = std::fs::remove_dir_all(&raiz);
         Ok(())
     }
+
+    /// AREA-16 (2027-01-01): bitácora listada de más nueva a más vieja y fila de hito con 4 celdas
+    /// (sin columna `Medida`): el orden se normaliza y el hito corta la ventana.
+    #[test]
+    fn area16_bitacora_descendente_y_hito_de_cuatro_celdas() {
+        let cfg = ConfigBucle::default();
+        let descendente = "## 5. Registro de vueltas\n\n| Vuelta | Eje | Hipótesis | Medida | Decisión |\n|---|---|---|---|---|\n| `V4` | taller-y-rendimiento | x | x | Cerrada |\n| `V3` | ia-agentes | x | x | Cerrada |\n| `V2` | ia-agentes | x | x | Cerrada |\n| `V1` | ia-agentes | x | x | Cerrada |\n";
+        let filas = filas_cerradas(descendente, &cfg);
+        let ventana = ventana_de_ejes(&filas, &cfg);
+        assert_eq!(ventana.last().map(|f| f.eje.as_str()), Some("taller-y-rendimiento"), "la última es la más nueva: {:?}", ventana.iter().map(|f| f.eje.clone()).collect::<Vec<_>>());
+        let ultimas: Vec<Option<&str>> = ultimas_vueltas(descendente, 2, &cfg).iter().map(|l| l.split('|').nth(1).map(str::trim)).collect();
+        assert_eq!(ultimas, vec![Some("`V3`"), Some("`V4`")], "las últimas vueltas salen en orden cronológico");
+        let con_hito = "## 5. Registro de vueltas\n\n| Vuelta | Eje | Hipótesis | Medida | Decisión |\n|---|---|---|---|---|\n| `V5` | ia-agentes | x | x | Cerrada |\n| `V4` | ia-agentes | x | x | Cerrada |\n| `V3` | Hito de Contraste | Hito `H1` | Hito `H1` cerrado; sin código |\n| `V2` | ia-agentes | x | x | Cerrada |\n| `V1` | ia-agentes | x | x | Cerrada |\n";
+        let filas = filas_cerradas(con_hito, &cfg);
+        assert_eq!(filas.len(), 5, "el hito de 4 celdas también es fila cerrada: {:?}", filas.iter().map(|f| f.eje.clone()).collect::<Vec<_>>());
+        assert!(filas.iter().any(|f| f.es_hito && f.eje == "hito de contraste"), "{:?}", filas.iter().map(|f| (f.eje.clone(), f.es_hito)).collect::<Vec<_>>());
+        let ventana = ventana_de_ejes(&filas, &cfg);
+        assert_eq!(ventana.iter().map(|f| f.eje.as_str()).collect::<Vec<_>>(), vec!["ia-agentes", "ia-agentes"], "la ventana se corta en el hito y queda cronológica");
+    }
 }

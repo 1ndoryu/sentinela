@@ -14,6 +14,8 @@ pub(super) struct FilaCerrada<'a> {
 
 /// Filas cerradas (`Cerrada`/`Cerrado`) de la tabla de vueltas. La columna del eje se busca en la
 /// cabecera Markdown (`Eje` o `Foco`); la decisión es la de la cabecera o la penúltima celda.
+/// Una fila con menos celdas que la cabecera (p. ej. un hito sin columna `Medida`) usa su última
+/// celda como decisión, y la salida siempre queda en orden cronológico (AREA-16, 2027-01-01).
 pub(super) fn filas_cerradas<'a>(texto: &'a str, cfg: &ConfigBucle) -> Vec<FilaCerrada<'a>> {
     let mut dentro = false;
     let mut col_eje = 4usize;
@@ -39,8 +41,8 @@ pub(super) fn filas_cerradas<'a>(texto: &'a str, cfg: &ConfigBucle) -> Vec<FilaC
         let es_hito = primera.starts_with(&format!("`{}", cfg.prefijo_hito));
         if !es_vuelta && !es_hito { continue; }
         let decision = match col_decision {
-            Some(i) => celdas.get(i).map(|c| c.trim()).unwrap_or(""),
-            None => celdas.iter().rev().nth(1).map(|c| c.trim()).unwrap_or(""),
+            Some(i) if i + 1 < celdas.len() => celdas[i].trim(),
+            _ => celdas.iter().rev().nth(1).map(|c| c.trim()).unwrap_or(""),
         };
         let decision_min = decision.to_ascii_lowercase();
         if !decision_min.contains("cerrada") && !decision_min.contains("cerrado") { continue; }
@@ -48,7 +50,24 @@ pub(super) fn filas_cerradas<'a>(texto: &'a str, cfg: &ConfigBucle) -> Vec<FilaC
         let es_hito = es_hito || foco.to_lowercase().contains(&cfg.marca_hito);
         salida.push(FilaCerrada { linea, eje: eje_de(foco, cfg), es_vuelta, es_hito });
     }
+    if es_descendente(&salida) { salida.reverse(); }
     salida
+}
+
+/// Número de la vuelta/hito de la primera celda (`V90`, `V0`..`V86`, `H186`), si lo hay.
+fn numero_de(fila: &FilaCerrada) -> Option<u32> {
+    let celda = fila.linea.split('|').nth(1)?;
+    let digitos: String = celda.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect();
+    digitos.parse().ok()
+}
+
+/// AREA-16 (2027-01-01): algunas bitácoras listan las vueltas de más nueva a más vieja; si la
+/// primera fila numera más alto que la última se invierte, para que el módulo trabaje siempre en
+/// orden cronológico (`ventana.last()` = última vuelta).
+fn es_descendente(filas: &[FilaCerrada]) -> bool {
+    let primero = filas.iter().find_map(numero_de);
+    let ultimo = filas.iter().rev().find_map(numero_de);
+    matches!((primero, ultimo), (Some(a), Some(b)) if a > b)
 }
 
 fn es_cabecera(celda: &str, marcas: &[String]) -> bool {
