@@ -20,9 +20,10 @@ pub const TOPE_RAPIDO: usize = 8;
 pub fn clasificar(rutas: &[String], stack: &Stack, forzar_completo: bool) -> Nivel {
     if forzar_completo { return Nivel::Completo; }
     if rutas.is_empty() { return Nivel::Docs; }
-    // Los documentos no cuentan: ni cambian el resultado ni disparan el tope de archivos. Sin esto,
-    // tocar un `.rs` y su `roadmap.md` escalaba siempre a `completo`.
-    let codigo: Vec<&String> = rutas.iter().filter(|r| !es_documento(r)).collect();
+    // Los documentos y la configuración no cuentan: ni cambian el resultado ni disparan el tope
+    // de archivos. Sin esto, tocar un `.rs` y su `roadmap.md` escalaba siempre a `completo`, y un
+    // `sentinela.toml` sin fuentes dejaba un nivel `completo` que `check` no podía firmar (V140).
+    let codigo: Vec<&String> = rutas.iter().filter(|r| !es_documento(r) && !es_config(r)).collect();
     if codigo.is_empty() { return Nivel::Docs; }
     if codigo.iter().any(|r| es_pesado(r)) { return Nivel::Completo; }
     // SG-185: un `.py` de herramientas no es código de producto: no lo compila Rust ni lo tipa
@@ -95,6 +96,24 @@ pub fn es_documento(ruta: &str) -> bool {
     bajo_agente || matches!(extension, "md" | "txt" | "rst" | "adoc")
 }
 
+/// Configuración que ningún motor analiza y que no es un manifiesto pesado.
+///
+/// [por que no va dentro de `es_documento`] La huella debe seguir incluyéndola: editar
+/// `sentinela.toml` o `.sentinelaignore` cambia el análisis y tiene que invalidar el sello.
+/// Para el clasificador sí es como un documento: un cambio que solo la toca no tiene fuentes que
+/// analizar y `check` no puede firmar `analisis` (V140); pedirle un sello era un falso bloqueo.
+pub fn es_config(ruta: &str) -> bool {
+    if es_pesado(ruta) { return false; }
+    let nombre = ruta.rsplit('/').next().unwrap_or(ruta);
+    const NOMBRES: &[&str] = &[
+        ".sentinelaignore", ".gitignore", ".gitattributes", ".editorconfig", ".dockerignore",
+        ".npmrc", ".nvmrc", ".python-version", "Dockerfile", "Makefile", "justfile",
+    ];
+    if NOMBRES.contains(&nombre) || nombre == ".env" || nombre.starts_with(".env.") { return true; }
+    let extension = ruta.rsplit('.').next().unwrap_or("");
+    matches!(extension, "toml" | "json" | "jsonl" | "yaml" | "yml" | "ini" | "cfg" | "conf" | "properties" | "env" | "lock" | "lockb")
+}
+
 /// Script de herramientas (`.py` bajo `scripts/`, `herramientas/` o `tools/`): no es código de
 /// producto y no debe exigir la suite completa del proyecto (SG-185).
 pub fn es_script_herramienta(ruta: &str) -> bool {
@@ -159,6 +178,19 @@ mod pruebas {
     fn solo_documentacion_no_compila_nada() {
         let r = rutas(&["README.md", "Agente/completados/tareas-2026-12-02.md", "docs/plan.md"]);
         assert_eq!(clasificar(&r, &stack(true, true), false), Nivel::Docs);
+    }
+
+    #[test]
+    fn config_sin_fuentes_no_pide_sello() {
+        // `sentinela.toml` y los ignores no son fuentes: un commit que solo los toca es docs.
+        let r = rutas(&["sentinela.toml", ".sentinelaignore", "roadmap.md", "Agente/completados/tareas-2027-01-01.md"]);
+        assert_eq!(clasificar(&r, &stack(true, true), false), Nivel::Docs);
+        // Mezclada con código real, la config no lo vuelve más pesado ni lo saca de su nivel.
+        let r = rutas(&["sentinela.toml", "crates/sentinela-cli/src/check.rs"]);
+        assert_eq!(clasificar(&r, &stack(true, false), false), Nivel::RustRapido);
+        // Los manifiestos y lockfiles siguen siendo pesados.
+        assert_eq!(clasificar(&rutas(&["Cargo.toml", "sentinela.toml"]), &stack(true, true), false), Nivel::Completo);
+        assert_eq!(clasificar(&rutas(&["Cargo.lock"]), &stack(true, true), false), Nivel::Completo);
     }
 
     #[test]

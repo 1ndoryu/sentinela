@@ -385,10 +385,19 @@ fn raiz_git(desde: &Path) -> Option<PathBuf> {
     ruta.is_dir().then_some(ruta)
 }
 
-/// Rutas tocadas por los ultimos `n` commits (para el nivel cuando el ultimo es docs, SG-3).
+/// Rutas de fuentes tocadas por los ultimos `n` commits sin subir (para el nivel cuando el
+/// ultimo es docs, SG-3).
+///
+/// [por que solo fuentes y sin remoto] SG-3 busca código de la tarea que aún no tiene sello. Lo
+/// ya publicado en un remoto pasó por el hook; la config y los manifiestos sin fuentes no tienen
+/// `analisis` que firmar (V140) y se clasifican cuando son el diff actual.
 fn rutas_recientes(raiz: &Path, n: usize) -> Vec<String> {
-    let salida = git(raiz, &["log", "--name-only", "--format=", &format!("-{n}"), "HEAD"]).unwrap_or_default();
-    let mut rutas: Vec<String> = salida.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect();
+    let salida = git(raiz, &["log", "--name-only", "--format=", &format!("-{n}"), "HEAD", "--not", "--remotes"])
+        .unwrap_or_default();
+    let mut rutas: Vec<String> = salida.lines().map(str::trim)
+        .filter(|l| !l.is_empty() && sentinela_core::lenguaje::Lenguaje::de(Path::new(l)).es_fuente())
+        .map(str::to_owned)
+        .collect();
     rutas.sort();
     rutas.dedup();
     rutas

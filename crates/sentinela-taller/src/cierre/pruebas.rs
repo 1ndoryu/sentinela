@@ -202,3 +202,67 @@ fn md_largo_y_planes_comparan_la_ruta_exacta() {
     let plan = asuntos_que_bloquean(&asuntos, &["Agente/planes/plan-x.md".to_owned()]);
     assert_eq!(plan.len(), 1, "{plan:?}");
 }
+
+/// Un commit de docs + `sentinela.toml` tras código ya publicado no exige sello: la config no
+/// tiene fuentes que analizar (V140) y lo publicado ya pasó el hook. El lockfile sin subir
+/// tampoco escala porque no es una fuente analizable.
+#[test]
+fn config_sin_fuentes_no_escala_por_commits_remotos() {
+    let dir = std::env::temp_dir().join(format!("sentinela-close-config-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    if std::fs::create_dir_all(dir.join("src")).is_err() { return; }
+    let git = |args: &[&str]| Command::new("git").arg("-C").arg(&dir).args(args).output();
+    let commit = |args: &[&str]| {
+        let mut v = vec!["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m"];
+        v.extend_from_slice(args);
+        git(&v)
+    };
+    if git(&["init", "-q", "-b", "main"]).is_err()
+        || std::fs::write(dir.join("src/a.rs"), "pub fn a() {}\n").is_err()
+        || git(&["add", "src/a.rs"]).is_err() || commit(&["base"]).is_err()
+        || git(&["update-ref", "refs/remotes/origin/main", "HEAD"]).is_err()
+        || std::fs::write(dir.join("Cargo.lock"), "# lock\n").is_err()
+        || git(&["add", "Cargo.lock"]).is_err() || commit(&["lock"]).is_err()
+        || std::fs::write(dir.join("sentinela.toml"), "[reglas]\n").is_err()
+        || std::fs::write(dir.join("roadmap.md"), "# roadmap\n").is_err()
+        || git(&["add", "sentinela.toml", "roadmap.md"]).is_err() || commit(&["docs y config"]).is_err()
+    {
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    let stack = Stack { rust: true, front: false, ..Stack::default() };
+    let rutas = vec!["sentinela.toml".to_owned(), "roadmap.md".to_owned()];
+    let nivel = resolver_nivel_cierre(&dir, "proyecto", &rutas, "HEAD~1..HEAD", &stack, "1.0.0");
+    assert_eq!(nivel, Nivel::Docs, "config y docs sin fuentes no deben pedir sello");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SG-3 se conserva: un commit de docs después de código sin subir sigue exigiendo el nivel del código.
+#[test]
+fn docs_despues_de_codigo_sin_subir_sigue_pidiendo_sello() {
+    let dir = std::env::temp_dir().join(format!("sentinela-close-sg3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    if std::fs::create_dir_all(dir.join("src")).is_err() { return; }
+    let git = |args: &[&str]| Command::new("git").arg("-C").arg(&dir).args(args).output();
+    let commit = |args: &[&str]| {
+        let mut v = vec!["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m"];
+        v.extend_from_slice(args);
+        git(&v)
+    };
+    if git(&["init", "-q", "-b", "main"]).is_err()
+        || std::fs::write(dir.join("README.md"), "base\n").is_err()
+        || git(&["add", "README.md"]).is_err() || commit(&["base"]).is_err()
+        || std::fs::write(dir.join("src/a.rs"), "pub fn a() {}\n").is_err()
+        || git(&["add", "src/a.rs"]).is_err() || commit(&["codigo"]).is_err()
+        || std::fs::write(dir.join("roadmap.md"), "# roadmap\n").is_err()
+        || git(&["add", "roadmap.md"]).is_err() || commit(&["docs"]).is_err()
+    {
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    let stack = Stack { rust: true, front: false, ..Stack::default() };
+    let rutas = vec!["roadmap.md".to_owned()];
+    let nivel = resolver_nivel_cierre(&dir, "proyecto", &rutas, "HEAD~1..HEAD", &stack, "1.0.0");
+    assert_ne!(nivel, Nivel::Docs, "el código sin subir debe seguir exigiendo sello");
+    let _ = std::fs::remove_dir_all(&dir);
+}
