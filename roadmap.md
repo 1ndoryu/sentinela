@@ -30,14 +30,12 @@
 
 ## Siguiente bloque
 
-- **Siguiente (`V169+`):** `V169` = `SG-229` (telemetría del precompilado frío en Colab: registrar intento/resultado con motivo en `overflow.log`/`cola`). Después: `ALTA-MUTAGEN-2026-12-31`, `check --fix` opt-in (H159 (1)-(3)), hipótesis `H153` y `V158`; `DEPUP-2026-12-31` es de la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a Wan (plugin Capy). Antes: `V168` cerrada (Hito `H168`: `C1 140,1 ms`, `C4 31,5 ms`, competidores sin cambios; `44494b5`); `V167` cerrada (`SG-228`, `3dab523`, sello `6e128d5f8576`); `V166` cerrada (`SG-227`, solo ops). Después: `ALTA-MUTAGEN-2026-12-31`, `check --fix` opt-in (H159 (1)-(3)), hipótesis `H153` y `V158`; `DEPUP-2026-12-31` es de la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a Wan (plugin Capy). Antes: `V167` cerrada (`SG-228`: `causa_en_cola` prefiere `error:`/`-->` y usa el diagnóstico `colab: error:`; `3dab523`, sello `6e128d5f8576`, build-exe 53047487767); `V166` cerrada (`SG-227`, solo ops); `V165` cerrada (`SG-226`, `450db30`, sello `ea7c301f9c4e`).
+- **Siguiente (`V169+`):** `V169` en curso = `SG-229` (telemetría del precompilado frío en Colab: registrar intento/resultado con motivo en `overflow.log`/`cola`). Después: `ALTA-MUTAGEN-2026-12-31`, `check --fix` opt-in (H159 (1)-(3)), hipótesis `H153` y `V158`; `DEPUP-2026-12-31` es de la sesión concurrente (plan en `Agente/planes/plan-dependencias-up-2026-12-31.md`); `SG-211` P2 espera a Wan (plugin Capy). Antes: `V168` cerrada (Hito `H168`: `C1 140,1 ms`, `C4 31,5 ms`, competidores sin cambios; `44494b5`); `V167` cerrada (`SG-228`, `3dab523`, sello `6e128d5f8576`); `V166` cerrada (`SG-227`, solo ops); V165 cerrada (`SG-226`, `450db30`, sello `ea7c301f9c4e`).
 - **Pendiente de Wan (`SG-211` P2):** añadir el plugin Capy `sentinela-guardia` (revisión `/settings/mcp/add/01MB2NYSHHKH0AHWPAH2C0QEJK`, «Only me») y probar el bloqueo en un hilo nuevo; el código, tests y smoke local ya están en `a77f128` + `c39af96`.
 
 ## Pendientes
 
 - [ ] `DEPUP-2026-12-31` — **Dependencias de proyecto al hacer up.** WANDORI-OS /task quedó en blanco porque PROYECTO TASKS (su iframe en dev, puerto 14190) estaba parado y nada lo levanta con el host; plan en Agente/planes/plan-dependencias-up-2026-12-31.md. Hecho cuando sentinela up --dev de un host con depende_de levante antes sus dependencias paradas (adoptando las vivas, con probe y aviso visible si fallan; en build no levanta ninguna), WANDORI-OS declare PROYECTO TASKS y se verifique el arranque automático tras stop de la dependencia. · prioridad: alta · urgencia: alta
-
-
 
 
 - [ ] `SG-229` — **Telemetría del precompilado frío en Colab.** `overflow.log` no tiene filas de `precompilar` (0 en 7 días): registrar intento/resultado (motivo si deniega) con prueba. Hecho cuando un `up` con binario frío deje fila visible en `overflow.log`/`cola`. · prioridad: baja · urgencia: normal
