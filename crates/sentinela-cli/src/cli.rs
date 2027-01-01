@@ -37,8 +37,7 @@ pub enum Comando {
         #[arg(long)]
         todos: bool,
         /// Lee las rutas tocadas de la entrada estándar, una por línea.
-        #[arg(long = "touched-stdin")]
-        tocados_stdin: bool,
+        #[arg(long = "touched-stdin")] tocados_stdin: bool,
         /// Raíz del análisis; por defecto, el directorio actual.
         #[arg(long)]
         raiz: Option<String>,
@@ -57,10 +56,11 @@ pub enum Comando {
         #[arg(long)]
         alcance: Option<String>,
         /// Ya estamos en el taller: analizar aquí en vez de delegar.
-        #[arg(long = "en-taller")]
-        en_taller: bool,
+        #[arg(long = "en-taller")] en_taller: bool,
         /// Aplica arreglos seguros (reglas de receta única) y vuelve a analizar. Solo en el portátil.
         #[arg(long)] fix: bool,
+        /// Con --fix: aplica también recetas que pueden cambiar comportamiento (H159 (2)); avisa y pide revisar el diff.
+        #[arg(long = "fix-inseguro")] fix_inseguro: bool,
     },
     /// Calcula el alcance del cambio y deja el manifiesto de alcance (solo portátil).
     Alcance {

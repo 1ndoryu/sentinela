@@ -41,6 +41,8 @@ pub struct Opciones {
     pub solo_nuevo: bool,
     /// V173: aplica arreglos seguros (reglas de receta única) antes de analizar. Solo en el portátil.
     pub fix: bool,
+    /// V179: con `--fix`, aplica también recetas `Seguridad::Inseguro` (H159 (2)); avisa y pide revisar el diff.
+    pub fix_inseguro: bool,
 }
 
 /// Ejecuta la pasada; devuelve el código de salida (`0` limpio, `1` con hallazgos, `2` error).
@@ -61,6 +63,7 @@ pub fn ejecutar(opciones: &Opciones) -> i32 {
         #[cfg(not(feature = "taller"))]
         { eprintln!("sentinela: --todos requiere la feature `taller`"); return 2; }
     }
+    if opciones.fix_inseguro && !opciones.fix { eprintln!("sentinela: --fix-inseguro requiere --fix"); return 2; }
     if opciones.fix {
         if let Some(otro) = incompatible_con_fix(opciones) {
             eprintln!("sentinela: --fix no se combina con {otro}");
@@ -106,13 +109,14 @@ fn incompatible_con_fix(o: &Opciones) -> Option<&'static str> {
 }
 
 /// Aplica `--fix` sobre `rutas` y cuenta lo hecho por stderr; nunca corta el análisis.
-fn aplicar_fix(raiz: &std::path::Path, rutas: &[String]) {
-    let r = fix::aplicar(raiz, rutas);
+fn aplicar_fix(raiz: &std::path::Path, rutas: &[String], inseguro: bool) {
+    let r = fix::aplicar(raiz, rutas, inseguro);
     for d in &r.descartes { eprintln!("sentinela: --fix descartó {d}"); }
     if r.lineas > 0 {
         eprintln!("sentinela: --fix: {} línea(s) en {} archivo(s) ({})", r.lineas, r.archivos, r.reglas.join(", "));
+        if r.inseguras > 0 { eprintln!("sentinela: --fix-inseguro: {} línea(s) con recetas que pueden cambiar comportamiento; revisa el diff (git diff)", r.inseguras); }
     } else if r.descartes.is_empty() {
-        eprintln!("sentinela: --fix: nada que corregir con reglas seguras");
+        eprintln!("sentinela: --fix: nada que corregir con reglas {}", if inseguro { "seguras ni inseguras" } else { "seguras" });
     }
 }
 
@@ -149,7 +153,7 @@ fn analisis_local(opciones: &Opciones) -> i32 {
             return 2;
         }
         let rutas: Vec<String> = archivos.iter().map(|a| a.ruta.clone()).collect();
-        aplicar_fix(&opciones.raiz, &rutas);
+        aplicar_fix(&opciones.raiz, &rutas, opciones.fix_inseguro);
     }
     // SG-129 en local (sin manifiesto): los rangos salen de git aqui mismo.
     let rangos_local = if opciones.solo_nuevo {
@@ -217,7 +221,7 @@ pub(crate) fn auto_alcance(opciones: &Opciones) -> i32 {
         } else {
             plan.huella.rutas.clone()
         };
-        aplicar_fix(&raiz, &rutas);
+        aplicar_fix(&raiz, &rutas, opciones.fix_inseguro);
         // El arreglo cambia la huella: el plan se recalcula antes de decidir sello o análisis.
         plan = match plan_actual(&raiz, &proyecto, version, opciones.todo) {
             Ok(p) => p,

@@ -17,7 +17,7 @@ fn v173_fix_no_se_combina_con_alcance_ni_sarif() {
     let base = super::Opciones {
         todo: false, todos: false, tocados_stdin: false, raiz: std::path::PathBuf::from("."),
         json: false, sarif: false, rutas: Vec::new(), alcance: None, en_taller: false,
-        solo_nuevo: false, fix: true,
+        solo_nuevo: false, fix: true, fix_inseguro: false,
     };
     assert_eq!(super::incompatible_con_fix(&base), None);
     assert_eq!(super::incompatible_con_fix(&super::Opciones { sarif: true, ..base.clone() }), Some("--sarif"));
@@ -26,6 +26,18 @@ fn v173_fix_no_se_combina_con_alcance_ni_sarif() {
     assert!(super::incompatible_con_fix(&super::Opciones { alcance: Some(std::path::PathBuf::from("m.json")), ..base.clone() }).is_some());
     assert!(super::incompatible_con_fix(&super::Opciones { en_taller: true, ..base.clone() }).is_some());
     assert_eq!(super::incompatible_con_fix(&super::Opciones { todos: true, ..base }), Some("--todos"));
+}
+
+/// V179: `--fix-inseguro` es un nivel de `--fix`; con ambos no cambia lo incompatible.
+#[test]
+fn v179_fix_inseguro_no_cambia_las_incompatibilidades_de_fix() {
+    let base = super::Opciones {
+        todo: false, todos: false, tocados_stdin: false, raiz: std::path::PathBuf::from("."),
+        json: false, sarif: false, rutas: Vec::new(), alcance: None, en_taller: false,
+        solo_nuevo: false, fix: true, fix_inseguro: true,
+    };
+    assert_eq!(super::incompatible_con_fix(&base), None);
+    assert_eq!(super::incompatible_con_fix(&super::Opciones { sarif: true, ..base }), Some("--sarif"));
 }
 
 #[test]

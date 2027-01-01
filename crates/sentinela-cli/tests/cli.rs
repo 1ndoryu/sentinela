@@ -373,6 +373,43 @@ fn v173_check_fix_corrige_comparacion_none() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// V179 (H159 (2)): `--fix-inseguro` exige `--fix`; con el, el arreglo seguro sigue funcionando.
+#[test]
+fn v179_fix_inseguro_exige_fix() -> Result<(), Box<dyn Error>> {
+    let dir = std::env::temp_dir().join(format!("sentinela-fix-inseguro-cli-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("app"))?;
+    let sin_config = dir.join("no-existe.toml");
+    let mut c = bin()?;
+    c.args(["check", "--fix-inseguro"]).current_dir(&dir).env("SENTINELA_CONFIG", &sin_config).env("SENTINELA_AREA", &dir);
+    let salida = c.output()?;
+    let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));
+    assert_eq!(salida.status.code(), Some(2), "check --fix-inseguro sin --fix: {texto}");
+    assert!(texto.contains("--fix-inseguro requiere --fix"), "{texto}");
+    std::fs::write(dir.join("app/tarea.py"), "def f(x):\n    if x is None:\n        return 0\n    return x\n")?;
+    let git = |args: &[&str]| -> Result<(), Box<dyn Error>> {
+        let estado = Command::new("git").args(args).current_dir(&dir).status()?;
+        assert!(estado.success(), "git {args:?}");
+        Ok(())
+    };
+    git(&["init", "-q"])?;
+    git(&["config", "user.email", "test@example.com"])?;
+    git(&["config", "user.name", "test"])?;
+    git(&["add", "app/tarea.py"])?;
+    git(&["commit", "-qm", "init"])?;
+    std::fs::write(dir.join("app/tarea.py"), "def f(x):\n    if x == None:\n        return 0\n    return x\n")?;
+    let mut c = bin()?;
+    c.args(["check", "--fix", "--fix-inseguro"]).current_dir(&dir).env("SENTINELA_CONFIG", &sin_config).env("SENTINELA_AREA", &dir);
+    let salida = c.output()?;
+    let texto = format!("{}{}", String::from_utf8_lossy(&salida.stdout), String::from_utf8_lossy(&salida.stderr));
+    assert_eq!(salida.status.code(), Some(0), "check --fix --fix-inseguro: {texto}");
+    assert!(texto.contains("--fix: 1 línea(s) en 1 archivo(s)"), "{texto}");
+    assert!(!texto.contains("pueden cambiar comportamiento"), "sin recetas inseguras no avisa: {texto}");
+    assert_eq!(std::fs::read_to_string(dir.join("app/tarea.py"))?, "def f(x):\n    if x is None:\n        return 0\n    return x\n");
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
 /// V169: una ruta del alcance que no esta en HEAD (archivo nuevo sin commitear o borrado
 /// commiteado) no puede llenar stderr de `fatal:` de git.
 #[test]
