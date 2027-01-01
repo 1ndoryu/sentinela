@@ -378,6 +378,14 @@ fn refrescar_pegamento() {
     }
 }
 
+/// V190: `doctor` cachea 60 s `guardianes`; si esa foto sobrevive al refresco de piezas, el
+/// primer `doctor` tras instalar diría «desactualizadas» aunque acaben de quedar al día.
+fn invalidar_cache_doctor() {
+    let ruta = sentinela_taller::estado::dir_estado().join("doctor-guardianes.json");
+    // Caché derivada: si no existe o no se puede borrar, el siguiente `doctor` la recalcula.
+    let _ = std::fs::remove_file(&ruta);
+}
+
 pub fn self_install(host: &str, dir: &str, rollback: bool) -> i32 {
     if rollback {
         // Vuelta atrás: el `.prev` que dejó la última instalación vuelve a su sitio y se prueba.
@@ -410,6 +418,7 @@ pub fn self_install(host: &str, dir: &str, rollback: bool) -> i32 {
             if !instalar_exe_portatil(&run_id) { return 1; }
             // SG-217: el binario nuevo refresca las piezas de la guardia que ya existían.
             refrescar_pegamento();
+            invalidar_cache_doctor();
             return 0;
         }
         eprintln!("sentinela: el artefacto de GitHub no instaló (código {codigo}); compilo en el taller");
