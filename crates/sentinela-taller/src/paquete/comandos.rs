@@ -14,6 +14,9 @@ relativa, y citado llegaría literal. [`crate::cita::cita_remota`] es el único 
 use crate::cita::{cita, cita_remota};
 use crate::ficha::Argv;
 
+pub mod situacion;
+pub use situacion::{orden_duenos, orden_sesiones_vivas, orden_situacion, MARCA_DUENOS};
+
 /// Prefijo que pone el node de fnm por delante del PATH no interactivo.
 pub const PATH_NODE: &str = "export PATH=\"$HOME/.local/share/fnm/aliases/default/bin:$PATH\"; ";
 
@@ -430,44 +433,6 @@ pub fn orden_sonda(puerto: u16, ruta: &str, marcador: Option<&str>) -> String {
             cita(m),
         ),
     }
-}
-
-/// ¿Está viva alguna de estas sesiones? Una línea con el nombre por cada una.
-pub fn orden_sesiones_vivas(sesiones: &[String]) -> String {
-    sesiones.iter()
-        .map(|s| format!("if tmux has-session -t {} 2>/dev/null; then echo {}; fi", cita(s), cita(s)))
-        .collect::<Vec<_>>().join("; ")
-}
-
-/// Dueño de cada puerto: `<puerto> <nuestro|ajeno|libre> <pid|-> <cmd>`.
-///
-/// [por que subir por el árbol de procesos] `ss` solo nombra al oyente: un puerto ocupado por otro
-/// proceso daría «ya-arriba» y el probe respondería con la página ajena.
-/// [por que sin pid visible → ajeno] Un oyente de otro usuario no se puede demostrar nuestro.
-pub fn orden_duenos(proyecto: &str, puertos: &[u16], dir_remoto: &str) -> String {
-    let mut lineas = vec![
-        "dueno() {".to_owned(),
-        "  p=$1; s=$2; dir=$3".to_owned(),
-        "  linea=$(ss -ltnpH | grep -m1 \":$p \")".to_owned(),
-        "  [ -z \"$linea\" ] && { echo \"$p libre - -\"; return; }".to_owned(),
-        "  pid=$(echo \"$linea\" | grep -o \"pid=[0-9]*\" | cut -d= -f2)".to_owned(),
-        "  [ -z \"$pid\" ] && { echo \"$p ajeno - (pid no visible)\"; return; }".to_owned(),
-        "  cmd=$(tr \"\\0\" \" \" < /proc/$pid/cmdline 2>/dev/null | cut -c1-160)".to_owned(),
-        "  pane=$(tmux display-message -p -t \"$s\" \"#{pane_pid}\" 2>/dev/null)".to_owned(),
-        "  est=ajeno; x=$pid".to_owned(),
-        "  while [ -n \"$x\" ] && [ \"$x\" -gt 1 ]; do".to_owned(),
-        "    [ \"$x\" = \"$pane\" ] && { est=nuestro; break; }".to_owned(),
-        "    x=$(sed \"s/.*) //\" /proc/$x/stat 2>/dev/null | cut -d\" \" -f2)".to_owned(),
-        "  done".to_owned(),
-        "  case \"$(readlink /proc/$pid/cwd 2>/dev/null)/ $cmd\" in *\"$dir\"/*) est=nuestro;; esac".to_owned(),
-        "  echo \"$p $est $pid ${cmd:-(sin cmdline)}\"".to_owned(),
-        "}".to_owned(),
-    ];
-    for p in puertos {
-        lineas.push(format!("dueno {p} {} {}", cita(&sesion_tmux(proyecto, *p)), cita(dir_remoto)));
-    }
-    // sentinela-ok(shell-interpolado): cada dato va por `cita`; el texto es el programa, no un dato suelto.
-    format!("bash -c {}", cita(&lineas.join("\n")))
 }
 
 /// Para una sesión: borra su registro y la mata, en ese orden.

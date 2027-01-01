@@ -51,17 +51,30 @@ pub fn situacion_con(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, c
         };
     }
     let sesiones: Vec<String> = remotos.iter().map(|p| comandos::sesion_tmux(&ficha.id, *p)).collect();
-    let vivas = match transporte::correr(&ctx.ajustes.host, &comandos::orden_sesiones_vivas(&sesiones), &[], &ctx.ajustes) {
-        Ok(s) if s.codigo == 0 => s.stdout.lines().map(str::trim).filter(|l| !l.is_empty()).count(),
-        Ok(s) => return Situacion::Deriva(format!("`tmux` falló en {}: {}", ctx.ajustes.host, s.stderr.trim())),
-        Err(e) => return Situacion::Deriva(format!("sin ssh a {}: {e}", ctx.ajustes.host)),
+    // V191: sin consulta previa, sesiones y dueños van en una sola ssh (antes dos por proyecto).
+    let (vivas, consulta) = match consulta_previa {
+        Some(c) => {
+            let vivas = match transporte::correr(&ctx.ajustes.host, &comandos::orden_sesiones_vivas(&sesiones), &[], &ctx.ajustes) {
+                Ok(s) if s.codigo == 0 => contar_sesiones(&s.stdout),
+                Ok(s) => return Situacion::Deriva(format!("`tmux` falló en {}: {}", ctx.ajustes.host, s.stderr.trim())),
+                Err(e) => return Situacion::Deriva(format!("sin ssh a {}: {e}", ctx.ajustes.host)),
+            };
+            (vivas, c)
+        }
+        None => {
+            let salida = match transporte::correr(&ctx.ajustes.host, &comandos::orden_situacion(&ficha.id, &sesiones, &remotos, &rutas.dir_remoto), &[], &ctx.ajustes) {
+                Ok(s) if s.codigo == 0 => s,
+                Ok(s) => return Situacion::Deriva(format!("`tmux` falló en {}: {}", ctx.ajustes.host, s.stderr.trim())),
+                Err(e) => return Situacion::Deriva(format!("sin ssh a {}: {e}", ctx.ajustes.host)),
+            };
+            partir_situacion(&salida.stdout, remotos.len())
+        }
     };
     // SG-140: el censo de procesos ssh se comparte entre proyectos en un status global (una sola llamada, no una por ficha).
     let tunel = match tuneles_previos {
         Some(vivos) => tunel_vivo_con(ctx, ficha, modo, vivos),
         None => tunel_vivo(ctx, ficha, modo),
     };
-    let consulta = consulta_previa.unwrap_or_else(|| duenos::duenos(&ctx.ajustes, &ficha.id, &remotos, &rutas.dir_remoto));
     if consulta.as_ref().is_ok_and(|d| !duenos::ajenos(d).is_empty()) {
         return Situacion::Deriva(consulta.as_ref().ok().map_or_else(String::new, |d| duenos::resumen_ajenos(&duenos::ajenos(d))));
     }
@@ -92,6 +105,26 @@ pub fn situacion_con(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, c
         tunel.map_or_else(|| "caído".to_owned(), |p| format!("pid {p}")),
         if responden { "verde" } else { "sin respuesta" },
     ))
+}
+
+/// V191: parte la salida de `orden_situacion` en (sesiones vivas, dueños de los puertos).
+fn partir_situacion(salida: &str, puertos: usize) -> (usize, anyhow::Result<Vec<duenos::Dueno>>) {
+    let Some((vivas_txt, duenos_txt)) = salida.split_once(comandos::MARCA_DUENOS) else {
+        return (0, Err(anyhow::anyhow!("salida sin marca de dueños")));
+    };
+    let vivas = contar_sesiones(vivas_txt);
+    let lista = duenos::analizar_duenos(duenos_txt);
+    // Una línea que falte podría ser un puerto ajeno sin ver: se trata como fallo, no como libre.
+    let consulta = if lista.len() == puertos {
+        Ok(lista)
+    } else {
+        Err(anyhow::anyhow!("salida inesperada al leer dueños ({}/{} puertos)", lista.len(), puertos))
+    };
+    (vivas, consulta)
+}
+
+fn contar_sesiones(salida: &str) -> usize {
+    salida.lines().map(str::trim).filter(|l| !l.is_empty()).count()
 }
 
 /// PID del túnel del portátil para este modo, si sigue siendo el nuestro y está vivo.
@@ -226,6 +259,25 @@ mod pruebas {
 
     fn ssh(pid: u32, orden: &str) -> procesos::Proceso {
         procesos::Proceso { pid, imagen: "ssh.exe".into(), orden: orden.into() }
+    }
+
+    #[test]
+    fn v191_partir_situacion_cuenta_sesiones_y_valida_duenos() {
+        let marca = super::comandos::MARCA_DUENOS;
+        let salida = format!("sentinela-lowAn-3110\n\n{marca}\n3110 nuestro 42 node server.js\n3111 libre - -\n");
+        let (vivas, consulta) = super::partir_situacion(&salida, 2);
+        assert_eq!(vivas, 1);
+        let lista = consulta.unwrap_or_default();
+        assert_eq!(lista.len(), 2);
+        assert_eq!((lista[0].puerto, lista[0].quien, lista[0].pid), (3110, super::duenos::Quien::Nuestro, Some(42)));
+        assert_eq!((lista[1].puerto, lista[1].quien), (3111, super::duenos::Quien::Libre));
+        // Faltan dueños o no hay marca: fallo explícito, nunca lista vacía silenciosa.
+        let (vivas, consulta) = super::partir_situacion(&format!("s1\n{marca}\n3110 libre - -\n"), 2);
+        assert_eq!(vivas, 1);
+        assert!(consulta.is_err(), "un dueño de menos es fallo");
+        let (vivas, consulta) = super::partir_situacion("s1\ns2\n", 1);
+        assert_eq!(vivas, 0);
+        assert!(consulta.is_err(), "sin marca es fallo");
     }
 
     #[test]

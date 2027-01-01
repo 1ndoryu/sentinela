@@ -21,7 +21,9 @@ use crate::transporte;
 pub fn get_local(puerto: u16, ruta: &str) -> Option<(u16, String)> {
     let direccion = format!("127.0.0.1:{puerto}");
     let destino = direccion.to_socket_addrs().ok()?.next()?;
-    let mut flujo = TcpStream::connect_timeout(&destino, Duration::from_millis(2_000)).ok()?;
+    // V191: en Windows un puerto local cerrado agota el timeout (2 s por puerto y proyecto en deriva);
+    // en loopback el saludo TCP lo cierra el núcleo, así que 500 ms no descartan un servidor sano.
+    let mut flujo = TcpStream::connect_timeout(&destino, Duration::from_millis(500)).ok()?;
     flujo.set_read_timeout(Some(Duration::from_millis(2_000))).ok()?;
     let peticion = format!("GET {ruta} HTTP/1.1\r\nHost: 127.0.0.1:{puerto}\r\nConnection: close\r\n\r\n");
     flujo.write_all(peticion.as_bytes()).ok()?;
