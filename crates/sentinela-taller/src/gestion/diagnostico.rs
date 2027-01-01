@@ -8,7 +8,7 @@ excepciones). Mezclarlos obligaría a mirar el taller para revisar un roadmap.
 taller con un fallo: `1` es «hay algo mal», `2` es «no pude mirar». */
 
 use anyhow::{bail, Result};
-use super::diagnostico_cache::{comprobar_tuneles_con_cache, guardar_cache_doctor, guardar_cache_huerfanos, leer_cache_doctor, leer_cache_huerfanos};
+use super::diagnostico_cache::{comprobar_guardianes_con_cache, comprobar_tuneles_con_cache, guardar_cache_doctor, guardar_cache_huerfanos, leer_cache_doctor, leer_cache_huerfanos};
 use super::diagnostico_colab::comprobar_colab_sesiones;
 use super::diagnostico_config::{comprobar_config, comprobar_fichas, comprobar_huerfanos, comprobar_mutagen_sesiones, comprobar_ram_local};
 pub use sentinela_base::salud::problemas::revisar;
@@ -75,7 +75,7 @@ fn locales_en_paralelo(host: &str, kaggle: Option<&crate::taller::KaggleCfg>, vi
         let ram = s.spawn(comprobar_ram_local);
         let tuneles = s.spawn(move || comprobar_tuneles_con_cache(host, vivo));
         let mutagen = s.spawn(comprobar_mutagen_sesiones);
-        let guardianes = s.spawn(super::diagnostico_guardianes::comprobar_guardianes);
+        let guardianes = s.spawn(move || comprobar_guardianes_con_cache(vivo));
         let mut lista = Vec::new();
         lista.extend(acel.join().unwrap_or_default());
         lista.push(fichas.join().unwrap_or_else(|_| caida("fichas")));

@@ -1,6 +1,7 @@
 //! V8: caché corta de las comprobaciones remotas de `doctor`.
 //! V183: caché aparte para `huerfanos` (umbrales de 2 h y 12 h: 10 min de caché no engañan).
-//! V190: caché corta (60 s) para `tuneles`, que lanza un PowerShell (`ssh_vivos`) en cada `doctor`.
+//! V190: caché corta (60 s) para los checks locales lentos (`tuneles` lanza un PowerShell y
+//! `guardianes` un `git config --global` en cada `doctor`).
 
 use std::path::{Path, PathBuf};
 
@@ -9,9 +10,10 @@ use super::diagnostico::Comprobacion;
 const CACHE_DOCTOR_S: i64 = 60;
 /// V183: `resumen_todos` lanza ~80 `git` en 21 proyectos y domina el `doctor` en caché (~10 s).
 const CACHE_HUERFANOS_S: i64 = 600;
-/// V190: `comprobar_tuneles` lanza un PowerShell (`ssh_vivos`, ~0,6–1 s) aunque el resto de
-/// `doctor` venga de caché; se reutiliza 60 s (mismo TTL que la caché remota).
-const CACHE_TUNELES_S: i64 = 60;
+/// V190: `comprobar_tuneles` (PowerShell `ssh_vivos`, ~0,6–1 s) y `comprobar_guardianes`
+/// (`git config --global`, ~0,3–0,5 s) corren en cada `doctor` aunque el resto venga de caché;
+/// se reutilizan 60 s (mismo TTL que la caché remota) y `--vivo` los recalcula.
+const CACHE_LENTOS_S: i64 = 60;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct CacheDoctor {
@@ -41,6 +43,10 @@ fn ruta_cache_huerfanos() -> PathBuf {
 
 fn ruta_cache_tuneles() -> PathBuf {
     crate::estado::dir_estado().join("doctor-tuneles.json")
+}
+
+fn ruta_cache_guardianes() -> PathBuf {
+    crate::estado::dir_estado().join("doctor-guardianes.json")
 }
 
 fn cache_vigente(ts: i64, ahora: i64) -> bool {
@@ -94,7 +100,7 @@ pub(super) fn guardar_cache_huerfanos(comprobacion: &Comprobacion) {
 
 /// V190: `None` si no hay caché de túneles o pasó de 60 s.
 pub(super) fn leer_cache_tuneles() -> Option<Comprobacion> {
-    leer_comprobacion_en(&ruta_cache_tuneles(), ahora_s(), CACHE_TUNELES_S)
+    leer_comprobacion_en(&ruta_cache_tuneles(), ahora_s(), CACHE_LENTOS_S)
 }
 
 pub(super) fn guardar_cache_tuneles(comprobacion: &Comprobacion) {
@@ -106,6 +112,15 @@ fn leer_comprobacion_en(ruta: &Path, ahora: i64, ttl_s: i64) -> Option<Comprobac
     cache_vigente_con(cache.ts, ahora, ttl_s).then_some(cache.comprobacion)
 }
 
+/// V190: `None` si no hay caché de guardianes o pasó de 60 s.
+pub(super) fn leer_cache_guardianes() -> Option<Comprobacion> {
+    leer_comprobacion_en(&ruta_cache_guardianes(), ahora_s(), CACHE_LENTOS_S)
+}
+
+pub(super) fn guardar_cache_guardianes(comprobacion: &Comprobacion) {
+    guardar_json(&ruta_cache_guardianes(), &CacheComprobacion { ts: ahora_s(), comprobacion: comprobacion.clone() }, "la caché de guardianes");
+}
+
 /// V190: `comprobar_tuneles` con la caché de 60 s delante; `--vivo` la salta y la renueva.
 pub(super) fn comprobar_tuneles_con_cache(host: &str, vivo: bool) -> Comprobacion {
     if !vivo {
@@ -113,6 +128,16 @@ pub(super) fn comprobar_tuneles_con_cache(host: &str, vivo: bool) -> Comprobacio
     }
     let comprobacion = super::diagnostico_config::comprobar_tuneles(host);
     guardar_cache_tuneles(&comprobacion);
+    comprobacion
+}
+
+/// V190: `comprobar_guardianes` con la caché de 60 s delante; `--vivo` la salta y la renueva.
+pub(super) fn comprobar_guardianes_con_cache(vivo: bool) -> Comprobacion {
+    if !vivo {
+        if let Some(cache) = leer_cache_guardianes() { return cache; }
+    }
+    let comprobacion = super::diagnostico_guardianes::comprobar_guardianes();
+    guardar_cache_guardianes(&comprobacion);
     comprobacion
 }
 
@@ -149,14 +174,14 @@ mod pruebas {
 
     #[test]
     fn v190_cache_tuneles_vigencia() {
-        assert!(cache_vigente_con(100, 160, CACHE_TUNELES_S));
-        assert!(!cache_vigente_con(100, 161, CACHE_TUNELES_S));
+        assert!(cache_vigente_con(100, 160, CACHE_LENTOS_S));
+        assert!(!cache_vigente_con(100, 161, CACHE_LENTOS_S));
         let ruta = std::env::temp_dir().join(format!("sentinela-v190-tuneles-{}.json", std::process::id()));
         let c = Comprobacion { nombre: "tuneles".into(), ok: true, detalle: "5 túneles vivos".into() };
         let texto = serde_json::to_string(&CacheComprobacion { ts: 100, comprobacion: c }).unwrap_or_default();
         assert!(std::fs::write(&ruta, texto).is_ok());
-        assert!(leer_comprobacion_en(&ruta, 160, CACHE_TUNELES_S).is_some(), "vigente a los 60 s");
-        assert!(leer_comprobacion_en(&ruta, 161, CACHE_TUNELES_S).is_none(), "pasados 60 s vence");
+        assert!(leer_comprobacion_en(&ruta, 160, CACHE_LENTOS_S).is_some(), "vigente a los 60 s");
+        assert!(leer_comprobacion_en(&ruta, 161, CACHE_LENTOS_S).is_none(), "pasados 60 s vence");
         let _ = std::fs::remove_file(&ruta);
     }
 }
