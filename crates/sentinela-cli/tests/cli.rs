@@ -308,3 +308,38 @@ fn sg219_sarif_coincide_con_json() -> Result<(), Box<dyn Error>> {
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+/// V169: una ruta del alcance que no esta en HEAD (archivo nuevo sin commitear o borrado
+/// commiteado) no puede llenar stderr de `fatal:` de git.
+#[test]
+fn alcance_con_ruta_fuera_de_head_no_ensucia_stderr() -> Result<(), Box<dyn Error>> {
+    let dir = std::env::temp_dir().join(format!("sentinela-alcance-fuera-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")?;
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}\n")?;
+    let git = |args: &[&str]| -> Result<(), Box<dyn Error>> {
+        let estado = Command::new("git").args(args).current_dir(&dir).output()?;
+        assert!(estado.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&estado.stderr));
+        Ok(())
+    };
+    git(&["init", "-q"])?;
+    git(&["config", "user.email", "test@example.com"])?;
+    git(&["config", "user.name", "test"])?;
+    git(&["add", "Cargo.toml", "src/main.rs"])?;
+    git(&["commit", "-qm", "init"])?;
+    std::fs::write(dir.join("src/nuevo.rs"), "pub fn nuevo() {}\n")?;
+    let manifiesto = dir.join("alcance.json");
+    let mut c = bin()?;
+    c.args(["alcance", "--salida"]).arg(&manifiesto).current_dir(&dir)
+        .env("SENTINELA_CONFIG", dir.join("no-existe.toml")).env("SENTINELA_AREA", &dir);
+    let alcance = c.output()?;
+    let err = String::from_utf8_lossy(&alcance.stderr).into_owned();
+    let out = String::from_utf8_lossy(&alcance.stdout).into_owned();
+    assert!(!err.contains("fatal"), "stderr con ruido de git: {err}");
+    assert_ne!(alcance.status.code(), Some(2), "alcance fallo: {err}");
+    assert!(out.contains("alcance escrito"), "sin manifiesto: {out}");
+    assert!(manifiesto.is_file(), "no se escribio el manifiesto");
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

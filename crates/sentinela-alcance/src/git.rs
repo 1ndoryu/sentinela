@@ -125,9 +125,11 @@ pub fn lineas_anadidas(raiz: &Path, rutas: &[String]) -> BTreeMap<String, Vec<(u
 }
 
 fn en_head(raiz: &Path, ruta: &str) -> bool {
+    // V169: salida capturada; con `.status()` git hereda stderr y una ruta que no esta en HEAD
+    // (archivo nuevo sin commitear o borrado commiteado) imprime `fatal:` en `alcance --salida`.
     Command::new("git").arg("-C").arg(raiz)
         .args(["cat-file", "-e", &format!("HEAD:{ruta}")])
-        .status().is_ok_and(|s| s.success())
+        .output().is_ok_and(|s| s.status.success())
 }
 
 /// Rangos anadidos de un diff -U0: de la parte destino de cada cabecera @@ sale (c, c+d-1).
