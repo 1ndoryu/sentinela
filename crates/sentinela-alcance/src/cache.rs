@@ -33,8 +33,12 @@ pub struct Sello {
 }
 
 impl Sello {
+    /// ¿La versión coincide y alguna etapa anotada deja verde a `etapa`?
+    ///
+    /// [por que no es igualdad] Un sello `completo` (`clippy` + `suite-completa`) ya cubre
+    /// `cargo-check` y `tests-crate` de `rust-rapido` (`Etapa::cubre`): `close` no recompila.
     pub fn cubre(&self, etapa: Etapa, version: &str) -> bool {
-        self.version == version && self.etapas.contains(&etapa)
+        self.version == version && self.etapas.iter().any(|e| e.cubre(etapa))
     }
 
     /// ¿Este sello ya cubre todas las etapas del nivel pedido?
@@ -167,6 +171,18 @@ mod pruebas {
         let s = sello(vec![Etapa::Analisis]);
         assert!(s.cubre(Etapa::Analisis, "0.1.0"));
         assert!(!s.cubre(Etapa::Clippy, "0.1.0"));
+    }
+
+    #[test]
+    fn un_sello_completo_cubre_rust_rapido() {
+        let s = sello(vec![Etapa::Analisis, Etapa::Clippy, Etapa::SuiteCompleta]);
+        assert!(s.cubre(Etapa::CargoCheck, "0.1.0"));
+        assert!(s.cubre(Etapa::TestsCrate, "0.1.0"));
+        assert!(!s.cubre(Etapa::Tsc, "0.1.0"));
+        let solo_rust = crate::stack::Stack { rust: true, front: false, ..crate::stack::Stack::default() };
+        assert!(s.basta_para(Nivel::RustRapido, &solo_rust, "0.1.0"));
+        assert!(!sello(vec![Etapa::Analisis]).basta_para(Nivel::RustRapido, &solo_rust, "0.1.0"));
+        assert!(!s.cubre(Etapa::CargoCheck, "0.2.0"), "otra versión no cubre nada");
     }
 
     #[test]

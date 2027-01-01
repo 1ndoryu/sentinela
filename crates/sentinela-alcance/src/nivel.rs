@@ -106,6 +106,16 @@ impl Etapa {
         .into_iter()
         .find(|e| e.etiqueta() == texto)
     }
+
+    /// ¿Tener esta etapa verde deja verde a `otra`?
+    ///
+    /// [por que] `completo` corre `clippy --all-targets` y `cargo test --workspace`, más estrictos
+    /// que `cargo check --tests` y `cargo test -p <crate> <filtro>` de `rust-rapido`: un sello
+    /// `completo` ya cubre esas dos etapas y `close` no debe volver a compilar por ellas.
+    pub fn cubre(self, otra: Etapa) -> bool {
+        self == otra
+            || matches!((self, otra), (Etapa::Clippy, Etapa::CargoCheck) | (Etapa::SuiteCompleta, Etapa::TestsCrate))
+    }
 }
 
 #[cfg(test)]
@@ -152,5 +162,14 @@ mod pruebas {
         let etapas = Nivel::Completo.etapas_prueba(&solo_front);
         assert!(etapas.contains(&Etapa::Tsc));
         assert!(!etapas.contains(&Etapa::SuiteCompleta));
+    }
+
+    #[test]
+    fn una_etapa_completa_cubre_la_rapida() {
+        assert!(Etapa::Clippy.cubre(Etapa::CargoCheck));
+        assert!(Etapa::SuiteCompleta.cubre(Etapa::TestsCrate));
+        assert!(!Etapa::CargoCheck.cubre(Etapa::Clippy));
+        assert!(!Etapa::Clippy.cubre(Etapa::TestsCrate));
+        assert!(Etapa::Analisis.cubre(Etapa::Analisis));
     }
 }
