@@ -51,7 +51,7 @@ impl Contexto {
     pub fn raiz(&self, ficha: &Ficha) -> PathBuf {
         let ruta = if ficha.ruta.is_empty() { ficha.id.as_str() } else { ficha.ruta.as_str() };
         let absoluta = crate::ruta::dentro(&self.area, ruta);
-        absoluta.canonicalize().unwrap_or(absoluta)
+        sin_prefijo_verbatim(absoluta.canonicalize().unwrap_or(absoluta))
     }
 
     /// Rama de la copia local (la réplica no lleva `.git`).
@@ -71,6 +71,26 @@ impl Contexto {
         }
         Ok(())
     }
+}
+
+/// Quita el prefijo verbatim que `canonicalize()` deja en Windows: `\\?\C:\…` → `C:\…` y
+/// `\\?\UNC\srv\recurso\…` → `\\srv\recurso\…`. `\\?\Volume{…}` no tiene forma normal y se conserva.
+///
+/// [por que] Mutagen rechaza un origen verbatim («unable to connect to alpha … hostname contains
+/// invalid characters») y `run --colab` le pasa la raíz del proyecto tal cual.
+pub fn sin_prefijo_verbatim(ruta: PathBuf) -> PathBuf {
+    let texto = ruta.to_string_lossy();
+    if let Some(resto) = texto.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{resto}"));
+    }
+    if let Some(resto) = texto.strip_prefix(r"\\?\") {
+        let bytes = resto.as_bytes();
+        let unidad = bytes.first().is_some_and(u8::is_ascii_alphabetic)
+            && bytes.get(1) == Some(&b':')
+            && matches!(bytes.get(2), None | Some(b'\\') | Some(b'/'));
+        if unidad { return PathBuf::from(resto); }
+    }
+    ruta
 }
 
 pub use sentinela_base::area::{area_por_defecto, es_area};
@@ -109,5 +129,13 @@ mod pruebas {
         let ficha = serde_json::from_str::<Ficha>(r#"{"id":"app","ruta":"../app"}"#).ok();
         // `../app` relativa a workspace-manager equivale a `app` en la raíz del área.
         assert!(ficha.is_some_and(|f| ctx.raiz(&f).ends_with("app") && ctx.raiz(&f).starts_with(&caja)));
+    }
+
+    #[test]
+    fn quita_el_prefijo_verbatim_de_windows() {
+        assert_eq!(sin_prefijo_verbatim(PathBuf::from(r"\\?\C:\area\app")), PathBuf::from(r"C:\area\app"));
+        assert_eq!(sin_prefijo_verbatim(PathBuf::from(r"\\?\UNC\srv\recurso\app")), PathBuf::from(r"\\srv\recurso\app"));
+        assert_eq!(sin_prefijo_verbatim(PathBuf::from(r"\\?\Volume{abc}\app")), PathBuf::from(r"\\?\Volume{abc}\app"));
+        assert_eq!(sin_prefijo_verbatim(PathBuf::from(r"C:\area\app")), PathBuf::from(r"C:\area\app"));
     }
 }

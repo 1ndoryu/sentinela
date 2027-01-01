@@ -89,7 +89,8 @@ pub fn args_crear(proyecto: &str, ruta_local: &Path, ignores: &[String], ajustes
         args.push("--ignore".into());
         args.push(patron.clone());
     }
-    args.push(ruta_local.display().to_string());
+    // `canonicalize()` en Windows deja `\\?\` y Mutagen rechaza ese origen; se limpia en el borde.
+    args.push(crate::contexto::sin_prefijo_verbatim(ruta_local.to_path_buf()).display().to_string());
     args.push(destino);
     args
 }
@@ -337,5 +338,16 @@ mod pruebas {
         assert_eq!(args[args.len() - 1], "dev66:/home/dev/taller/PROYECTO TASKS");
         assert!(args.contains(&"taller-PROYECTO-TASKS".to_owned()));
         assert!(args.windows(2).any(|p| p == ["--ignore", "target"]));
+    }
+
+    #[test]
+    fn el_origen_no_lleva_prefijo_verbatim() {
+        let a = Ajustes {
+            lugar: "taller".into(), host: "dev66".into(), modo: "cohospedado".into(), dir_remoto: "/home/dev/taller".into(),
+            target_base: "/var/tmp/glory-target".into(), lock: "cm-heavy".into(),
+        };
+        let args = args_crear("demo", Path::new(r"\\?\C:\area\demo"), &[], &a);
+        assert_eq!(args[args.len() - 2], r"C:\area\demo");
+        assert!(args.iter().all(|x| !x.contains(r"\\?\")));
     }
 }
