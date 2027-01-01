@@ -475,3 +475,40 @@ fn v176_guardia_comprobar_bloquea_lectura_de_secretos() -> Result<(), Box<dyn Er
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+
+/// V181 (H153 (1)): `guardia explicar` da regla, accion, motivo y alternativa; `--json` lo estructura.
+#[test]
+fn v181_guardia_explicar_traza_regla_y_json() -> Result<(), Box<dyn Error>> {
+    let dir = std::env::temp_dir().join(format!("sentinela-v181-explicar-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("sentinela"))?;
+    std::fs::write(dir.join("sentinela/guardia.estado"), "bloqueo\n")?;
+    let sin_config = dir.join("no-existe.toml");
+    let correr = |args: &[&str]| -> Result<std::process::Output, Box<dyn Error>> {
+        let mut c = bin()?;
+        c.args(args).current_dir(&dir)
+            .env("SENTINELA_CONFIG", &sin_config).env("SENTINELA_AREA", &dir)
+            .env("XDG_DATA_HOME", &dir).env("HOME", &dir).env("USERPROFILE", &dir);
+        Ok(c.output()?)
+    };
+    let ssh = correr(&["guardia", "explicar", "ssh dev66 ls"])?;
+    let texto = String::from_utf8_lossy(&ssh.stdout).into_owned();
+    assert_eq!(ssh.status.code(), Some(0), "explicar ssh: {texto}");
+    assert!(texto.contains("accion: bloquear") && texto.contains("regla: guardia-red"), "{texto}");
+    assert!(texto.contains("sugerencia: sentinela run --"), "{texto}");
+    let secreto = correr(&["guardia", "explicar", "cat .env"])?;
+    let texto = String::from_utf8_lossy(&secreto.stdout).into_owned();
+    assert!(texto.contains("regla: guardia-secretos") && texto.contains("pásale la ruta exacta"), "{texto}");
+    let permitido = correr(&["guardia", "explicar", "git status"])?;
+    let texto = String::from_utf8_lossy(&permitido.stdout).into_owned();
+    assert!(texto.contains("accion: permitir") && texto.contains("regla: -"), "{texto}");
+    let json = correr(&["guardia", "explicar", "git push --force", "--json"])?;
+    let texto = String::from_utf8_lossy(&json.stdout).into_owned();
+    let v: serde_json::Value = serde_json::from_str(&texto)?;
+    assert_eq!(v["accion"], "bloquear", "{texto}");
+    assert_eq!(v["regla"], "guardia-git", "{texto}");
+    assert!(v["motivo"].as_str().is_some_and(|m| m.contains("force")), "{texto}");
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

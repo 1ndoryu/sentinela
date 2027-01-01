@@ -20,6 +20,7 @@ pub fn privacidad(staged: bool, todo: bool, historial: bool, raiz: &Option<Strin
 pub fn guardia(accion: &str, comando: &[String]) -> i32 {
     if accion == "estado" { return sentinela_base::guardia::estado(); }
     if accion == "comprobar" { return sentinela_base::guardia::comprobar(comando); }
+    if accion == "explicar" { return explicar_guardia(comando); }
     if accion == "modo" {
         return match sentinela_base::guardia::fijar_modo(comando.first().map(String::as_str)) {
             Ok(()) => 0,
@@ -56,6 +57,28 @@ pub fn guardia(accion: &str, comando: &[String]) -> i32 {
         Ok(()) => 0,
         Err(e) => { eprintln!("sentinela: {e}"); 2 }
     }
+}
+
+/// `guardia explicar "<comando>" [--json]`: qué regla decide, con qué acción y qué usar en su lugar.
+fn explicar_guardia(args: &[String]) -> i32 {
+    let json = args.iter().any(|a| a == "--json");
+    let resto: Vec<&str> = args.iter().filter(|a| a.as_str() != "--json").map(String::as_str).collect();
+    if resto.is_empty() {
+        eprintln!("sentinela: uso: guardia explicar \"<comando>\" [--json]");
+        return 2;
+    }
+    let comando = resto.join(" ");
+    let e = sentinela_base::guardia::explicar(std::slice::from_ref(&comando));
+    if json {
+        println!("{}", serde_json::json!({"comando": comando, "accion": e.accion, "regla": e.regla, "motivo": e.motivo, "sugerencia": e.sugerencia}));
+    } else {
+        println!("guardia explicar: {comando}");
+        println!("accion: {}", e.accion);
+        println!("regla: {}", e.regla.unwrap_or("-"));
+        println!("motivo: {}", e.motivo);
+        if !e.sugerencia.is_empty() { println!("sugerencia: {}", e.sugerencia); }
+    }
+    0
 }
 
 /// `plugin [<nombre>] [args...]`: lista o ejecuta un plugin personal de `config.toml`.

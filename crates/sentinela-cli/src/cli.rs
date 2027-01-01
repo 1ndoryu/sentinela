@@ -567,7 +567,7 @@ pub enum Comando {
     },
         /// Enciende, apaga o consulta el guard global de comandos pesados (§3.13); la cuota de pesados locales se ajusta en `[guardia]` y el guard de disco (`R:` con sesión/espacio/RAM) es duro y no lo salta `SENTINELA_PASAR=1`.
     Guardia {
-        /// `on`, `off`, `estado`, `modo`, `comprobar`, `verificar`, `hook-claude`, `hook-antigravity`, `hook-codex`, `instalar-opencode`, `instalar-claude`, `instalar-antigravity` o `instalar-codex`.
+        /// `on`, `off`, `estado`, `modo`, `comprobar`, `explicar`, `verificar`, `hook-claude`, `hook-antigravity`, `hook-codex`, `instalar-opencode`, `instalar-claude`, `instalar-antigravity` o `instalar-codex`.
         #[arg(default_value = "estado")]
         accion: String,
         /// Comando a comprobar (solo con `comprobar`); todo lo que va tras `--`.

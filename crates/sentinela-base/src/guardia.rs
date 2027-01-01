@@ -207,6 +207,8 @@ fn npm_es_pesado(comando: &[String]) -> bool {
 /// Motivo del rechazo y comando exacto que lo sustituye.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bloqueo {
+    /// V181 (H153 (1)): id estable de la regla que bloquea (lo muestra `guardia explicar`).
+    pub regla: &'static str,
     pub motivo: String,
     pub sugerencia: String,
 }
@@ -259,7 +261,7 @@ pub fn clasificar_en(comando: &[String], cwd: Option<&std::path::Path>) -> Optio
     // Producción se toca con `coolify-manager` directo: el guard nunca lo bloquea.
     if primero == "coolify-manager" || primero == "coolify-manager-rs" { return None; }
     if let Some(b) = espera::bloqueo_espera_tokens(&tokens) { return Some(b); }
-    let bloq = |motivo: &str, sug: String| Some(Bloqueo { motivo: motivo.to_owned(), sugerencia: sug });
+    let bloq = |regla: &'static str, motivo: &str, sug: String| Some(Bloqueo { regla, motivo: motivo.to_owned(), sugerencia: sug });
 
     if RED.contains(&primero.as_str()) {
         let sug = if primero == "ssh" {
@@ -273,24 +275,24 @@ pub fn clasificar_en(comando: &[String], cwd: Option<&std::path::Path>) -> Optio
         } else {
             format!("sentinela run -- {}", tokens.join(" "))
         };
-        return bloq(&format!("{primero} directo está bloqueado"), sug);
+        return bloq("guardia-red", &format!("{primero} directo está bloqueado"), sug);
     }
     if PESADOS.contains(&primero.as_str()) {
         if es_consulta(&tokens) { return None; }
-        return bloq("comando pesado en el portátil", sugerencia(&tokens));
+        return bloq("guardia-pesado", "comando pesado en el portátil", sugerencia(&tokens));
     }
     if matches!(primero.as_str(), "npm" | "npx" | "pnpm" | "yarn") && npm_es_pesado(&tokens) {
-        return bloq("comando pesado en el portátil", sugerencia(&tokens));
+        return bloq("guardia-npm-pesado", "comando pesado en el portátil", sugerencia(&tokens));
     }
     if let Some(canon) = bloqueo_node_envuelto(&tokens) {
         if canon.starts_with("npx tsc") {
             let sug = if canon.contains("--noEmit") { format!("sentinela run -- {canon}") } else { format!("sentinela run -- {canon} --noEmit") };
-            return bloq("node envuelve tsc: typecheck ligero en la 66", sug);
+            return bloq("guardia-node-tsc", "node envuelve tsc: typecheck ligero en la 66", sug);
         }
-        return bloq("node envuelve npm/vite en vez del binario directo", format!("sentinela run --colab -- {canon}"));
+        return bloq("guardia-node-envuelto", "node envuelve npm/vite en vez del binario directo", format!("sentinela run --colab -- {canon}"));
     }
     if en_node_bin(primero_o) {
-        return bloq("binario de node_modules en el portátil", sugerencia(&tokens));
+        return bloq("guardia-node-bin", "binario de node_modules en el portátil", sugerencia(&tokens));
     }
     if LEGACY.contains(&primero.as_str()) {
         let sug = match primero.as_str() {
@@ -298,21 +300,21 @@ pub fn clasificar_en(comando: &[String], cwd: Option<&std::path::Path>) -> Optio
             "arranque" => "sentinela up <id>",
             _ => "sentinela check",
         };
-        return bloq(&format!("{primero} está retirado (legacy)"), sug.to_owned());
+        return bloq("guardia-legacy", &format!("{primero} está retirado (legacy)"), sug.to_owned());
     }
     if PROHIBIDOS.contains(&primero.as_str())
         || (matches!(primero.as_str(), "bun" | "deno") && tokens.get(1).is_some_and(|s| matches!(base(s).as_str(), "run" | "test" | "install" | "build" | "compile")))
     {
-        return bloq(&format!("{primero} directo no debe usarse fuera del flujo del taller"), sugerencia_prohibido(&primero, &tokens));
+        return bloq("guardia-prohibido", &format!("{primero} directo no debe usarse fuera del flujo del taller"), sugerencia_prohibido(&primero, &tokens));
     }
     if primero == "rm" && tokens.iter().any(|t| t.contains("/var/tmp/glory-target")) {
-        return bloq("prohibido borrar /var/tmp/glory-target a mano (poda cm-sweep)", "sentinela sweep-dev --dry-run".to_owned());
+        return bloq("guardia-glory-target", "prohibido borrar /var/tmp/glory-target a mano (poda cm-sweep)", "sentinela sweep-dev --dry-run".to_owned());
     }
     if matches!(primero.as_str(), "curl" | "wget") && apunta_a_produccion(&tokens) {
-        return bloq("prohibido consultar la IP de producción directo", "coolify-manager health --name <sitio>".to_owned());
+        return bloq("guardia-produccion", "prohibido consultar la IP de producción directo", "coolify-manager health --name <sitio>".to_owned());
     }
     if let Some(b) = sentinela_core::guardia::evaluar_tokens_portatil(&tokens, &sentinela_core::guardia::PoliticaGuardia::default()) {
-        return Some(Bloqueo { motivo: b.motivo, sugerencia: b.sugerencia });
+        return Some(Bloqueo { regla: b.regla, motivo: b.motivo, sugerencia: b.sugerencia });
     }
     if let Some(bloqueo) = hook::bloqueo_salida_grande(&tokens, cwd) {
         return Some(bloqueo);
@@ -491,13 +493,8 @@ pub fn comprobar(comando: &[String]) -> i32 {
         eprintln!("guardia: {}. Usa: {}", b.motivo, b.sugerencia);
         return 75;
     }
-    // SG-133: comprobar usa el mismo recorrido que el hook (payloads de run/heavy y
-    // subshells incluidos); antes solo miraba el primer comando y daba verde falso.
-    let mut bloqueos = Vec::new();
-    hook::recolectar_bloqueos(&tokens.join(" "), 0, &mut bloqueos, cwd.as_deref());
-    let Some(bloqueo) = bloqueos.into_iter().next().or_else(|| {
-        if cuota::es_pesado_local(&tokens) { None } else { clasificar_en(&tokens, None) }
-    }) else { return 0 };
+    // SG-133: comprobar usa el mismo recorrido que el hook (payloads de run/heavy y subshells incluidos).
+    let Some(bloqueo) = bloqueo_soft(&tokens, cwd.as_deref()) else { return 0 };
     let estado = leer();
     if !estado.activo { return 0; }
     if estado.modo == "bloqueo" {
@@ -506,6 +503,45 @@ pub fn comprobar(comando: &[String]) -> i32 {
     }
     eprintln!("guardia: aviso: {}. Usa: {}", bloqueo.motivo, bloqueo.sugerencia);
     0
+}
+
+/// Bloqueo blando del comando (hook/subshells o clasificación), sin el guard de disco ni el estado.
+fn bloqueo_soft(tokens: &[String], cwd: Option<&Path>) -> Option<Bloqueo> {
+    let mut bloqueos = Vec::new();
+    hook::recolectar_bloqueos(&tokens.join(" "), 0, &mut bloqueos, cwd);
+    bloqueos.into_iter().next().or_else(|| {
+        if cuota::es_pesado_local(tokens) { None } else { clasificar_en(tokens, None) }
+    })
+}
+
+/// Traza de `guardia explicar`: qué regla decide, con qué acción y qué usar en su lugar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Explicacion {
+    /// `bloquear` (modo bloqueo), `avisar` (modo aviso) o `permitir`.
+    pub accion: &'static str,
+    /// Id de la regla que bloquea; `None` si ninguna lo hace.
+    pub regla: Option<&'static str>,
+    pub motivo: String,
+    pub sugerencia: String,
+}
+
+/// `guardia explicar "<comando>"`: la regla que decide sobre `comando`, su acción y la alternativa.
+pub fn explicar(comando: &[String]) -> Explicacion { explicar_con(comando, std::env::current_dir().ok().as_deref(), &leer()) }
+
+/// Como `explicar` con cwd y estado inyectados (pruebas).
+pub fn explicar_con(comando: &[String], cwd: Option<&Path>, estado: &Estado) -> Explicacion {
+    let tokens = tokens_comprobar(comando);
+    let permitir = |motivo: String| Explicacion { accion: "permitir", regla: None, motivo, sugerencia: String::new() };
+    if let Some(b) = disco::revisar_texto(&tokens.join(" "), cwd) {
+        return Explicacion { accion: "bloquear", regla: Some("guardia-disco"), motivo: b.motivo, sugerencia: b.sugerencia };
+    }
+    if std::env::var_os("SENTINELA_PASAR").is_some_and(|v| v == "1") { return permitir("SENTINELA_PASAR=1: el humano salta la guardia (salvo el guard de disco)".to_owned()); }
+    let Some(b) = bloqueo_soft(&tokens, cwd) else { return permitir("ninguna regla bloquea el comando".to_owned()); };
+    if !estado.activo {
+        return Explicacion { accion: "permitir", regla: Some(b.regla), motivo: format!("guardia apagada (activo=false); habría bloqueado: {}", b.motivo), sugerencia: b.sugerencia };
+    }
+    let accion = if estado.modo == "bloqueo" { "bloquear" } else { "avisar" };
+    Explicacion { accion, regla: Some(b.regla), motivo: b.motivo, sugerencia: b.sugerencia }
 }
 
 mod antigravity;

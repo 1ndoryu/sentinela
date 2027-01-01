@@ -46,6 +46,7 @@ pub(super) fn es_run_o_heavy(texto: &str) -> bool {
 
 fn espera_bloqueo() -> Bloqueo {
     Bloqueo {
+        regla: "guardia-espera",
         motivo: "espera larga o polling con Start-Sleep/sleep en el portátil".to_owned(),
         sugerencia: "espera en segundo plano sin bucle Start-Sleep; consulta una vez con sentinela cola al volver".to_owned(),
     }

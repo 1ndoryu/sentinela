@@ -95,11 +95,11 @@ pub fn evaluar_pesado_local_con(
     let efectivo = super::hook::desenvolver_prefijos(comando);
     if !super::cuota::es_pesado_local(efectivo) { return None; }
     if let Some(b) = revisar_con(comando, env) {
-        return Some(super::Bloqueo { motivo: b.motivo, sugerencia: b.sugerencia });
+        return Some(super::Bloqueo { regla: "guardia-disco", motivo: b.motivo, sugerencia: b.sugerencia });
     }
     match super::cuota::permitir_en(ruta, efectivo, ahora, cfg) {
         Ok(()) => None,
-        Err(b) => Some(super::Bloqueo { motivo: b.motivo, sugerencia: b.sugerencia }),
+        Err(b) => Some(super::Bloqueo { regla: "guardia-cuota", motivo: b.motivo, sugerencia: b.sugerencia }),
     }
 }
 

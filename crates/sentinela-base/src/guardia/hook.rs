@@ -323,34 +323,34 @@ fn bloqueo_en_payload_con(texto: &str, prof: u8, permitir_find: bool) -> Option<
     let partes: Vec<&str> = texto.split('|').collect();
     if partes.len() > 1 && (partes[0].contains("curl") || partes[0].contains("wget")) {
         let destino_sh = partes[1..].iter().any(|p| { let t = tokenizar(p); t.first().is_some_and(|x| matches!(base(x).as_str(), "sh" | "bash")) });
-        if destino_sh { return Some(Bloqueo { motivo: "ejecutar con `curl | sh` dentro de sentinela run".to_owned(), sugerencia: "descarga el script, revísalo y córrelo con `sentinela run --colab -- bash <script>`".to_owned() }); }
+        if destino_sh { return Some(Bloqueo { regla: "guardia-payload-curl-sh", motivo: "ejecutar con `curl | sh` dentro de sentinela run".to_owned(), sugerencia: "descarga el script, revísalo y córrelo con `sentinela run --colab -- bash <script>`".to_owned() }); }
     }
     for segmento in segmentos(texto) {
         let tokens = tokenizar(&segmento);
         let resto = desenvolver_prefijos(&tokens);
         if resto.is_empty() { continue; }
         let primero = base(&resto[0]);
-        let bloq = |motivo: &str, sug: &str| Some(Bloqueo { motivo: motivo.to_owned(), sugerencia: sug.to_owned() });
+        let bloq = |regla: &'static str, motivo: &str, sug: &str| Some(Bloqueo { regla, motivo: motivo.to_owned(), sugerencia: sug.to_owned() });
         if matches!(primero.as_str(), "sleep" | "start-sleep") {
-            return bloq("no se duerme dentro de cm-heavy", "espera en el portátil y haz una lectura puntual (`tail`/`sentinela logs`)");
+            return bloq("guardia-payload-sleep", "no se duerme dentro de cm-heavy", "espera en el portátil y haz una lectura puntual (`tail`/`sentinela logs`)");
         }
         if primero == "tmux" && resto.get(1).is_some_and(|t| t.to_ascii_lowercase().starts_with("new")) {
-            return bloq("prohibido desacoplar trabajo en la 66 con `tmux new-session`", "sentinela cargo <args> o sentinela run --colab -- <comando>; para servidores, sentinela up");
+            return bloq("guardia-payload-tmux", "prohibido desacoplar trabajo en la 66 con `tmux new-session`", "sentinela cargo <args> o sentinela run --colab -- <comando>; para servidores, sentinela up");
         }
         // SG-85: `find` sin acotar recorre la réplica entera bajo cm-heavy; se acota con rutas concretas.
         if primero == "find" && !permitir_find && !find_acotado(resto) {
-            return bloq("`find` sin acotar dentro de sentinela run", "acota la búsqueda (ruta concreta) o usa `rg --files <ruta>`");
+            return bloq("guardia-payload-find", "`find` sin acotar dentro de sentinela run", "acota la búsqueda (ruta concreta) o usa `rg --files <ruta>`");
         }
         // SG-85: `curl | sh` ejecuta red sin revisión; pasa por `--colab` o descarga y revisa antes.
         let es_tuberia_sh = resto.iter().position(|t| t == "|").is_some_and(|p| resto[p + 1..].iter().any(|t| matches!(base(t).as_str(), "sh" | "bash")));
         if matches!(primero.as_str(), "curl" | "wget") && es_tuberia_sh {
-            return bloq("ejecutar con `curl | sh` dentro de sentinela run", "descarga el script, revísalo y córrelo con `sentinela run --colab -- bash <script>`");
+            return bloq("guardia-payload-curl-sh", "ejecutar con `curl | sh` dentro de sentinela run", "descarga el script, revísalo y córrelo con `sentinela run --colab -- bash <script>`");
         }
         // SG-85: escrituras en rutas sensibles del taller (binarios/config) no van por run suelto.
         let redirige_sensible = resto.iter().enumerate().any(|(k, t)| t.starts_with('>') && (ruta_sensible(t) || resto.get(k + 1).is_some_and(|n| ruta_sensible(n))));
         let escribe_sensible = redirige_sensible || (resto.iter().any(|t| ruta_sensible(t)) && matches!(primero.as_str(), "cp" | "mv" | "install" | "tee" | "rsync" | "touch" | "mkdir" | "ln"));
         if escribe_sensible {
-            return bloq("escritura en ruta sensible (~/.local/bin, ~/.config) dentro de sentinela run", "instala con el flujo previsto (sentinela app/self-install o coolify-manager)");
+            return bloq("guardia-payload-escritura", "escritura en ruta sensible (~/.local/bin, ~/.config) dentro de sentinela run", "instala con el flujo previsto (sentinela app/self-install o coolify-manager)");
         }
         // SG-134/SG-166: base64 con salida a archivo es trabajo legitimo (no vuelca a la salida);
         // sin redireccion sigue bloqueado (con o sin espacios tras `>`: `>out.bin` y `> out.bin`
@@ -358,7 +358,7 @@ fn bloqueo_en_payload_con(texto: &str, prof: u8, permitir_find: bool) -> Option<
         if primero == "base64" {
             let redirige = resto.iter().any(|t| t == ">" || t == ">>" || (t.starts_with('>') && t.chars().nth(1).is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '/' | '\\' | '-' | '_' | '$' | '~'))));
             if !redirige {
-                return bloq("base64 dentro de sentinela run sin salida a archivo", "redirige a archivo (`> archivo.b64`), o usa `sentinela run --out` / `sentinela leer`");
+                return bloq("guardia-payload-base64", "base64 dentro de sentinela run sin salida a archivo", "redirige a archivo (`> archivo.b64`), o usa `sentinela run --out` / `sentinela leer`");
             }
         }
         if prof < 2 {
@@ -414,7 +414,7 @@ pub(super) fn bloqueo_salida_grande(tokens: &[String], cwd: Option<&std::path::P
         let fichero = primer_fichero(tokens)?;
         let ruta = resolver_ruta(&fichero, cwd);
         if std::fs::metadata(&ruta).is_ok_and(|m| m.len() > 1_000_000 || linea_supera(&ruta, 65_536)) {
-            return Some(Bloqueo { motivo: "cat de archivo grande vuelca MB a la salida".to_owned(), sugerencia: format!("sentinela leer {fichero} --tail 40") });
+            return Some(Bloqueo { regla: "guardia-salida-grande", motivo: "cat de archivo grande vuelca MB a la salida".to_owned(), sugerencia: format!("sentinela leer {fichero} --tail 40") });
         }
     }
     None
@@ -490,16 +490,16 @@ fn bloqueo_get_content(tokens: &[String], cwd: Option<&std::path::Path>) -> Opti
     let ruta = resolver_ruta(&fichero, cwd);
     if let Ok(meta) = std::fs::metadata(&ruta) {
         if meta.len() > 256 * 1024 || linea_supera(&ruta, 65_536) {
-            return Some(Bloqueo { motivo: "Get-Content sobre archivo grande o linea gigante se cuelga en PowerShell".to_owned(), sugerencia: format!("sentinela leer {fichero} --tail {n_tail}") });
+            return Some(Bloqueo { regla: "guardia-salida-grande", motivo: "Get-Content sobre archivo grande o linea gigante se cuelga en PowerShell".to_owned(), sugerencia: format!("sentinela leer {fichero} --tail {n_tail}") });
         }
         return None;
     }
     if cota.is_none_or(|n| n > 1000) {
-        return Some(Bloqueo { motivo: "Get-Content sin cota de lineas vuelca el archivo entero".to_owned(), sugerencia: format!("sentinela leer {fichero} --tail 40") });
+        return Some(Bloqueo { regla: "guardia-salida-grande", motivo: "Get-Content sin cota de lineas vuelca el archivo entero".to_owned(), sugerencia: format!("sentinela leer {fichero} --tail 40") });
     }
     let destino = tokens.windows(2).any(|w| (w[0] == ">" || w[0] == ">>") && w[1] == fichero);
     if destino {
-        return Some(Bloqueo { motivo: "Get-Content -Tail sobre archivo grande se cuelga en PowerShell".to_owned(), sugerencia: format!("sentinela leer {fichero} --tail {n_tail}") });
+        return Some(Bloqueo { regla: "guardia-salida-grande", motivo: "Get-Content -Tail sobre archivo grande se cuelga en PowerShell".to_owned(), sugerencia: format!("sentinela leer {fichero} --tail {n_tail}") });
     }
     None
 }
@@ -510,7 +510,7 @@ fn bloqueo_base64(tokens: &[String], cwd: Option<&std::path::Path>) -> Option<Bl
     let fichero = primer_fichero(tokens)?;
     let ruta = resolver_ruta(&fichero, cwd);
     if std::fs::metadata(&ruta).is_ok_and(|m| m.len() > 1_000_000) {
-        return Some(Bloqueo { motivo: "base64 de archivo grande sin redireccion vuelca MB a la salida".to_owned(), sugerencia: format!("base64 {fichero} > {fichero}.b64 (o sentinela run --colab --out)") });
+        return Some(Bloqueo { regla: "guardia-salida-grande", motivo: "base64 de archivo grande sin redireccion vuelca MB a la salida".to_owned(), sugerencia: format!("base64 {fichero} > {fichero}.b64 (o sentinela run --colab --out)") });
     }
     None
 }

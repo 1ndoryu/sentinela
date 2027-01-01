@@ -20,7 +20,7 @@ pub(super) fn bloqueo_lectura_pura_colab(tokens: &[String], sub: &str) -> Option
     } else {
         format!("sentinela run -- {sub} (lectura pura en la 66 sin cm-heavy ni cuota Colab)")
     };
-    Some(Bloqueo { motivo: "lectura pura dentro de sentinela run --colab".to_owned(), sugerencia })
+    Some(Bloqueo { regla: "guardia-lectura-pura", motivo: "lectura pura dentro de sentinela run --colab".to_owned(), sugerencia })
 }
 
 pub(super) fn es_lectura_pura_payload(texto: &str) -> bool {

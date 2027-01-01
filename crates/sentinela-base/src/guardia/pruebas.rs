@@ -616,7 +616,7 @@ fn sg170_hook_antigravity_extrae_comando_e_instala() {
 fn sg177_hook_antigravity_responde_allow_y_deny() {
     let permitir: serde_json::Value = serde_json::from_str(&super::antigravity::respuesta(None, "bloqueo")).unwrap_or_default();
     assert_eq!(permitir.get("decision").and_then(|x| x.as_str()), Some("allow"));
-    let bloqueo = super::Bloqueo { motivo: "prueba".to_owned(), sugerencia: "sentinela run".to_owned() };
+    let bloqueo = super::Bloqueo { regla: "prueba", motivo: "prueba".to_owned(), sugerencia: "sentinela run".to_owned() };
     let denegar: serde_json::Value = serde_json::from_str(&super::antigravity::respuesta(Some(&bloqueo), "bloqueo")).unwrap_or_default();
     assert_eq!(denegar.get("decision").and_then(|x| x.as_str()), Some("deny"));
     assert!(denegar.get("reason").and_then(|x| x.as_str()).is_some_and(|r| r.contains("prueba")));
@@ -632,7 +632,7 @@ fn sg178_hook_codex_extrae_comando_responde_y_instala() {
     assert_eq!(cwd.as_deref(), Some("C:/tmp"));
     let permitir: serde_json::Value = serde_json::from_str(&super::codex::respuesta(None, "bloqueo")).unwrap_or_default();
     assert_eq!(permitir.pointer("/hookSpecificOutput/permissionDecision").and_then(|x| x.as_str()), Some("allow"));
-    let bloqueo = super::Bloqueo { motivo: "prueba".to_owned(), sugerencia: "sentinela run".to_owned() };
+    let bloqueo = super::Bloqueo { regla: "prueba", motivo: "prueba".to_owned(), sugerencia: "sentinela run".to_owned() };
     let denegar: serde_json::Value = serde_json::from_str(&super::codex::respuesta(Some(&bloqueo), "bloqueo")).unwrap_or_default();
     assert_eq!(denegar.pointer("/hookSpecificOutput/permissionDecision").and_then(|x| x.as_str()), Some("deny"));
     assert!(denegar.pointer("/hookSpecificOutput/permissionDecisionReason").and_then(|x| x.as_str()).is_some_and(|r| r.contains("prueba")));
@@ -806,4 +806,29 @@ fn v176_secretos_bloquean_en_clasificar_y_en_payload() {
     assert!(clasificar(&vec_tokens(&["cat", ".env.example"])).is_none());
     assert_eq!(hook_claude_con("sentinela run -- cat .env", &bloqueo), 2);
     assert_eq!(hook_claude_con("cat .env.example", &bloqueo), 0);
+}
+
+
+/// V181 (H153 (1)): `guardia explicar` traza regla, acción, motivo y alternativa segura.
+#[test]
+fn v181_explicar_traza_regla_accion_y_alternativa() {
+    let bloqueo = Estado { activo: true, modo: "bloqueo".to_owned() };
+    let ssh = super::explicar_con(&vec_tokens(&["ssh", "dev66", "ls"]), None, &bloqueo);
+    assert_eq!((ssh.accion, ssh.regla), ("bloquear", Some("guardia-red")));
+    assert!(ssh.motivo.contains("ssh directo"), "{}", ssh.motivo);
+    assert!(ssh.sugerencia.contains("sentinela run --"), "{}", ssh.sugerencia);
+    let secreto = super::explicar_con(&vec_tokens(&["cat", ".env"]), None, &bloqueo);
+    assert_eq!((secreto.accion, secreto.regla), ("bloquear", Some("guardia-secretos")));
+    assert!(secreto.sugerencia.contains("pásale la ruta exacta"), "{}", secreto.sugerencia);
+    let dormir = super::explicar_con(&vec_tokens(&["sentinela", "run", "--", "sleep", "5"]), None, &bloqueo);
+    assert_eq!((dormir.accion, dormir.regla), ("bloquear", Some("guardia-payload-sleep")));
+    let permitido = super::explicar_con(&vec_tokens(&["git", "status"]), None, &bloqueo);
+    assert_eq!((permitido.accion, permitido.regla), ("permitir", None));
+    assert!(permitido.motivo.contains("ninguna regla"), "{}", permitido.motivo);
+    let aviso = Estado { activo: true, modo: "aviso".to_owned() };
+    assert_eq!(super::explicar_con(&vec_tokens(&["ssh", "dev66", "ls"]), None, &aviso).accion, "avisar");
+    let apagado = Estado { activo: false, modo: "bloqueo".to_owned() };
+    let off = super::explicar_con(&vec_tokens(&["ssh", "dev66", "ls"]), None, &apagado);
+    assert_eq!((off.accion, off.regla), ("permitir", Some("guardia-red")));
+    assert!(off.motivo.contains("guardia apagada"), "{}", off.motivo);
 }
