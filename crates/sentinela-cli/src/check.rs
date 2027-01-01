@@ -110,7 +110,7 @@ fn aplicar_fix(raiz: &std::path::Path, rutas: &[String]) {
     let r = fix::aplicar(raiz, rutas);
     for d in &r.descartes { eprintln!("sentinela: --fix descartó {d}"); }
     if r.lineas > 0 {
-        eprintln!("sentinela: --fix: {} línea(s) en {} archivo(s) ({})", r.lineas, r.archivos, fix::REGLAS_SEGURAS.join(", "));
+        eprintln!("sentinela: --fix: {} línea(s) en {} archivo(s) ({})", r.lineas, r.archivos, r.reglas.join(", "));
     } else if r.descartes.is_empty() {
         eprintln!("sentinela: --fix: nada que corregir con reglas seguras");
     }

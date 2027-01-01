@@ -5,7 +5,7 @@ use sentinela_core::motor::Resultado;
 #[test]
 fn sg128_sugerencias_compactas_por_regla() {
     let h = |regla: &'static str, s: &'static str| sentinela_core::hallazgo::Hallazgo {
-        regla, ruta: "a.rs".into(), linea: 1, mensaje: "m".into(), sugerencia: s, reemplazo: None,
+        regla, ruta: "a.rs".into(), linea: 1, mensaje: "m".into(), sugerencia: s, reemplazo: None, seguridad: None,
     };
     let hallazgos = vec![h("regla-b", "haz B"), h("regla-a", "haz A"), h("regla-b", "haz B")];
     let lineas = super::lineas_de_sugerencia(&hallazgos);

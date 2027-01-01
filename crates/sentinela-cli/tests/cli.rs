@@ -309,6 +309,39 @@ fn sg219_sarif_coincide_con_json() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// V175 (H159 (3)): `--json` trae `seguridad` junto a `reemplazo` y no en hallazgos sin receta.
+#[test]
+fn v175_json_trae_seguridad_junto_a_reemplazo() -> Result<(), Box<dyn Error>> {
+    let corpus = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/bench/fixtures/corpus");
+    let dir = std::env::temp_dir().join(format!("sentinela-seguridad-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    for entrada in std::fs::read_dir(&corpus)? {
+        let entrada = entrada?;
+        if entrada.path().is_file() { std::fs::copy(entrada.path(), dir.join(entrada.file_name()))?; }
+    }
+    let sin_config = dir.join("no-existe.toml");
+    let raiz = dir.to_string_lossy().into_owned();
+    let mut c = bin()?;
+    c.args(["check", "--all", "--en-taller", "--raiz", &raiz, "--json"]).env("SENTINELA_CONFIG", &sin_config).env("SENTINELA_AREA", &dir);
+    let salida = c.output()?;
+    let texto = String::from_utf8_lossy(&salida.stdout).into_owned();
+    let datos: serde_json::Value = serde_json::from_str(&texto[texto.find('{').ok_or("json sin objeto")?..])?;
+    let hallazgos = datos["hallazgos"].as_array().ok_or("json sin hallazgos")?;
+    let con_reemplazo: Vec<&serde_json::Value> = hallazgos.iter().filter(|h| h.get("reemplazo").is_some()).collect();
+    assert!(!con_reemplazo.is_empty(), "el corpus debe traer al menos un reemplazo");
+    for h in con_reemplazo.iter().copied() {
+        assert_eq!(h["regla"], "comparacion-none");
+        assert_eq!(h["seguridad"], "seguro", "reemplazo con seguridad: {h}");
+    }
+    for h in hallazgos.iter().filter(|h| h.get("reemplazo").is_none()) {
+        assert!(h.get("seguridad").is_none(), "sin reemplazo no hay seguridad: {h}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+
 /// V173: `check --fix` corrige `comparacion-none` en lo tocado y deja el analisis verde.
 #[test]
 fn v173_check_fix_corrige_comparacion_none() -> Result<(), Box<dyn Error>> {

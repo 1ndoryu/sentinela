@@ -1,8 +1,10 @@
 /*! `sentinela check --fix`: aplica los arreglos de receta única y segura, y re-linta el archivo.
 
-[por que lista blanca] Un `reemplazo` es la línea corregida que calcula la regla; solo unas pocas
-lo hacen sin ambigüedad. Aplicar el de una regla dudosa rompería código en silencio: la lista
-empieza en `comparacion-none` y crece solo con prueba sobre la pieza real.
+[por que seguridad de la regla] Un `reemplazo` es la línea corregida que calcula la regla; solo
+unas pocas lo hacen sin ambigüedad. La regla declara `Seguridad::Seguro` cuando su receta no
+cambia comportamiento (`comparacion-none` es la primera): aplicar el reemplazo de una regla
+dudosa rompería código en silencio. `--fix` solo toma los seguros; los inseguros quedan para
+`--fix-inseguro` (H159 (2)).
 
 [por que re-lintar] Después de escribir se analiza el archivo otra vez: si el arreglo deja un
 hallazgo nuevo o no quita el que era, se descarta el archivo y se avisa. Un `--fix` no cambia un
@@ -11,17 +13,15 @@ rojo por otro. */
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use sentinela_core::hallazgo::Hallazgo;
+use sentinela_core::hallazgo::{Hallazgo, Seguridad};
 use sentinela_core::memoria::analizar_archivos_en_memoria;
 
-/// Reglas cuya receta es única y segura de aplicar sin revisar.
-pub const REGLAS_SEGURAS: &[&str] = &["comparacion-none"];
-
-/// Lo que `--fix` cambió y los archivos que descartó el re-lint.
+/// Lo que `--fix` cambió, las reglas aplicadas y los archivos que descartó el re-lint.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Resumen {
     pub archivos: usize,
     pub lineas: usize,
+    pub reglas: Vec<&'static str>,
     pub descartes: Vec<String>,
 }
 
@@ -29,6 +29,7 @@ pub struct Resumen {
 struct Corregido {
     texto: String,
     lineas: usize,
+    reglas: Vec<&'static str>,
     descarte: Option<String>,
 }
 
@@ -53,7 +54,7 @@ fn motivo_descarte(antes: &[Hallazgo], despues: &[Hallazgo], corregidas: &[(usiz
 fn reemplazos(antes: &[Hallazgo]) -> BTreeMap<usize, (String, &'static str)> {
     let mut por_linea: BTreeMap<usize, (String, &'static str)> = BTreeMap::new();
     let mut ambiguas: Vec<usize> = Vec::new();
-    for h in antes.iter().filter(|h| REGLAS_SEGURAS.contains(&h.regla)) {
+    for h in antes.iter().filter(|h| h.seguridad == Some(Seguridad::Seguro)) {
         let Some(nuevo) = h.reemplazo.clone() else { continue };
         if por_linea.insert(h.linea, (nuevo, h.regla)).is_some() { ambiguas.push(h.linea); }
     }
@@ -77,10 +78,12 @@ fn corregir_texto(ruta: &str, texto: &str) -> Option<Corregido> {
         corregidas.push((*n, *regla));
     }
     if corregidas.is_empty() { return None; }
+    let mut reglas: Vec<&'static str> = Vec::new();
+    for (_, regla) in &corregidas { if !reglas.contains(regla) { reglas.push(*regla); } }
     let nuevo_texto = lineas.join("\n");
     let despues = analizar(ruta, &nuevo_texto);
     let descarte = motivo_descarte(&antes, &despues, &corregidas);
-    Some(Corregido { texto: nuevo_texto, lineas: corregidas.len(), descarte })
+    Some(Corregido { texto: nuevo_texto, lineas: corregidas.len(), reglas, descarte })
 }
 
 /// Aplica los arreglos seguros sobre `rutas` (relativas a `raiz`).
@@ -104,6 +107,7 @@ pub fn aplicar(raiz: &Path, rutas: &[String]) -> Resumen {
         }
         resumen.archivos += 1;
         resumen.lineas += corregido.lineas;
+        for regla in corregido.reglas { if !resumen.reglas.contains(&regla) { resumen.reglas.push(regla); } }
     }
     resumen
 }
@@ -163,9 +167,23 @@ mod pruebas {
         let rutas = vec!["app/a.py".to_owned(), "app/b.py".to_owned(), "app/a.py".to_owned(), "app/no-existe.py".to_owned()];
         let r = aplicar(&dir, &rutas);
         assert_eq!((r.archivos, r.lineas), (1, 1));
+        assert_eq!(r.reglas, vec!["comparacion-none"]);
         assert!(r.descartes.is_empty(), "descartes: {:?}", r.descartes);
         assert_eq!(std::fs::read_to_string(dir.join("app/a.py")).unwrap_or_default(), "if x is None:\n    pass\n");
         assert_eq!(std::fs::read_to_string(dir.join("app/b.py")).unwrap_or_default(), "x = 1\n");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// V175 (H159 (3)): solo los reemplazos que la regla marca `Seguro` entran a `--fix`.
+    #[test]
+    fn v175_solo_aplica_reemplazos_seguros() {
+        let seguro = Hallazgo::nuevo("comparacion-none", "app/a.py", 2, "m")
+            .con_reemplazo("if x is None:", Seguridad::Seguro);
+        let inseguro = Hallazgo::nuevo("quita-llamada", "app/a.py", 3, "m")
+            .con_reemplazo("pass", Seguridad::Inseguro);
+        let sin = Hallazgo::nuevo("comparacion-none", "app/a.py", 4, "m");
+        let mapa = reemplazos(&[seguro, inseguro, sin]);
+        assert_eq!(mapa.len(), 1);
+        assert_eq!(mapa.get(&2).map(|(t, r)| (t.as_str(), *r)), Some(("if x is None:", "comparacion-none")));
     }
 }
