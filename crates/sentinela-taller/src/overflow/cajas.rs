@@ -14,6 +14,8 @@ use super::estado::{leer_env, registrar, sanitiza_segmento, TelemetriaColab};
 use super::hermanas::hermanas_de;
 use super::{clasificar, empaquetar, transmitir, Clase};
 
+mod disco;
+
 const FREESTYLE_CMD_S: u64 = 20;
 const FREESTYLE_DESPIERTE_S: u64 = 60;
 
@@ -223,10 +225,9 @@ fn lanzar_pausa_diferida(orden_win: &str, orden_unix: &str, env_k: &str, env_v: 
     let _ = cmd.env(env_k, env_v).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }
 
+/// V206: mide el disco de la caja tras la poda de `disco::script_preflight`; el llamador exige `min_libre_gb`.
 pub(super) fn preflight(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::Result<u64> {
-    let script = format!(
-        "mkdir -p {} {}; find {} -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {{}} + 2>/dev/null; df -BG --output=avail {} | tail -1",
-        cita(&w.workspace_dir), cita(&w.target_dir), cita(&w.target_dir), cita(&w.tmp_dir));
+    let script = disco::script_preflight(w);
     let (codigo, cola) = correr_script(w, env, &script)?;
     if codigo != 0 { anyhow::bail!("preflight en {} salió {codigo}", w.id); }
     extraer_disponible(&cola).ok_or_else(|| anyhow::anyhow!(
@@ -306,7 +307,7 @@ fn correr_remoto(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, plan: &
 }
 
 
-fn correr_script(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, script: &str) -> anyhow::Result<(i32, String)> {
+pub(super) fn correr_script(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, script: &str) -> anyhow::Result<(i32, String)> {
     correr_script_largo(w, env, script, 120)
 }
 

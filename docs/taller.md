@@ -82,6 +82,10 @@ flowchart LR
   no lo salta; si aun así `tar` no puede leer una ruta, se excluye y se reintenta con el aviso
   `sentinela: tar omite <ruta>`. El `infra` de un trabajador del pool queda en `motores.log`
   con su causa (`infra:<causa>`).
+- **Poda de disco en cajas (V206):** `preflight` (script en `overflow/cajas/disco.rs`) poda lo
+  de más de 7 días de `workspace_dir` y `target_dir` y, si falta disco para `min_libre_gb + 2`,
+  borra lo más antiguo de `workspace_dir`, `target_dir`, `registry/src` y `git/checkouts`
+  (topes 8/12/6/6) antes de medir.
 - **`run --colab --traer REMOTO:LOCAL`:** baja archivos de la VM en la misma celda que el comando
   (repetible; la ruta remota es absoluta de la VM). La celda los emite en trozos base64 de 1 MiB
   solo si el comando terminó en 0 y sentinela los escribe al destino local verificando tamaño y
