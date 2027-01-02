@@ -15,9 +15,9 @@ use super::hermanas::hermanas_de;
 use super::{clasificar, empaquetar, transmitir, Clase};
 
 mod disco;
+mod freestyle;
 
-const FREESTYLE_CMD_S: u64 = 20;
-const FREESTYLE_DESPIERTE_S: u64 = 60;
+const INSTABOX_DESPIERTE_S: u64 = 60;
 
 pub(super) fn ejecutar_en_caja(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverflow, cfg: &OverflowCfg) -> anyhow::Result<Clase> {
     let env = leer_env(&w.tipo);
@@ -46,7 +46,7 @@ pub(super) fn ejecutar_en_caja(ctx: &Contexto, plan: &Plan, w: &TrabajadorOverfl
 
 pub(super) fn despertar(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::Result<()> {
     match w.tipo.as_str() {
-        "freestyle" => despertar_freestyle(w, env),
+        "freestyle" => freestyle::despertar(w, env),
         "instabox" => despertar_instabox(w, env),
         otro => anyhow::bail!("tipo de trabajador desconocido: {otro}"),
     }
@@ -57,7 +57,7 @@ fn despertar_instabox(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) ->
             instabox_destino(env)?;
             // SG-106: la causa del resume queda visible si el SSH nunca responde.
             let resumio = env.contains_key("INSTABOX_API_KEY") && instabox_api(w, env, "resume");
-            let limite = Instant::now() + Duration::from_secs(FREESTYLE_DESPIERTE_S);
+            let limite = Instant::now() + Duration::from_secs(INSTABOX_DESPIERTE_S);
             for _ in 0..30 {
                 if Instant::now() >= limite { break; }
                 let codigo = ssh_cmd(env).arg("true").stdout(Stdio::null()).stderr(Stdio::null()).status()
@@ -70,68 +70,6 @@ fn despertar_instabox(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) ->
             }
             let causa_resume = if resumio { "resume API ok" } else { "resume API fallo o sin clave" };
             anyhow::bail!("instabox no responde por SSH tras resume ({causa_resume}; maquina dormida o SSH caido)")
-}
-
-/// SG-107: arranca la VM y sondea su estado con causa visible (nada a Stdio::null).
-/// V149: `vm update` (timeout de inactividad) corre al ver la VM en `running`; antes iba siempre
-/// y, con el arranque lento, vencía sin aplicarse y gastaba 20 s del presupuesto de sondeo.
-fn despertar_freestyle(w: &TrabajadorOverflow, env: &BTreeMap<String, String>) -> anyhow::Result<()> {
-    despertar_freestyle_con(w, env, &resolver_bin_freestyle(), FREESTYLE_CMD_S, FREESTYLE_DESPIERTE_S)
-}
-
-fn despertar_freestyle_con(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, bin: &BinFreestyle, cmd_s: u64, despierta_s: u64) -> anyhow::Result<()> {
-    let limite = Instant::now() + Duration::from_secs(despierta_s);
-    let mut cmd = comando_freestyle(bin, env);
-    cmd.args(["vm", "start", &w.maquina]);
-    let salida_start = salida_con_timeout(&mut cmd, cmd_s, "freestyle vm start");
-    let resumen_start = resumen_salida(&salida_start);
-    eprintln!("[freestyle {}] vm start -> {resumen_start}", w.id);
-    let mut ultimo_estado: Option<String> = None;
-    let mut ultimo_get = String::from("sin sondeo");
-    for _ in 0..30 {
-        if Instant::now() >= limite { break; }
-        let restante = limite.saturating_duration_since(Instant::now()).as_secs().max(1);
-        let mut cmd = comando_freestyle(bin, env);
-        cmd.args(["--output", "json", "vm", "get", &w.maquina]);
-        let out = salida_con_timeout(&mut cmd, restante.min(cmd_s), "freestyle vm get");
-        ultimo_get = resumen_salida(&out);
-        let estado = out.ok().and_then(|o| estado_freestyle(&String::from_utf8_lossy(&o.stdout)));
-        if let Some(e) = estado {
-            let marcha = e.eq_ignore_ascii_case("running");
-            ultimo_estado = Some(e);
-            if marcha {
-                let restante = limite.saturating_duration_since(Instant::now()).as_secs().max(1);
-                actualizar_inactividad(w, env, bin, cmd_s, restante);
-                return Ok(());
-            }
-        }
-        std::thread::sleep(Duration::from_secs(2));
-    }
-    anyhow::bail!("freestyle {} no llegó a running (start: {resumen_start}; último estado: {}; último get: {ultimo_get})", w.maquina, ultimo_estado.as_deref().unwrap_or("ninguno"))
-}
-
-/// V149: fija el timeout de inactividad de la VM ya en marcha; si vence, el build sigue.
-fn actualizar_inactividad(w: &TrabajadorOverflow, env: &BTreeMap<String, String>, bin: &BinFreestyle, cmd_s: u64, restante_s: u64) {
-    let mut cmd = comando_freestyle(bin, env);
-    cmd.args(["vm", "update", &w.maquina, "--idle-timeout-seconds", "120"]);
-    let salida = salida_con_timeout(&mut cmd, restante_s.clamp(1, cmd_s.max(1)), "freestyle vm update");
-    eprintln!("[freestyle {}] vm update -> {}", w.id, resumen_salida(&salida));
-}
-
-/// SG-107: estado de `vm get --output json` (claves `state`/`status`; texto como respaldo).
-fn estado_freestyle(salida: &str) -> Option<String> {
-    for clave in ["\"state\"", "\"status\""] {
-        if let Some(v) = valor_de_clave(salida, clave) { return Some(v); }
-    }
-    let bajo = salida.to_ascii_lowercase();
-    ["running", "paused", "suspended", "stopped"].into_iter().find(|e| bajo.contains(e)).map(str::to_owned)
-}
-
-/// SG-107: valor entrecomillado de una clave JSON simple (`"state": "..."`).
-fn valor_de_clave(salida: &str, clave: &str) -> Option<String> {
-    let resto = &salida[salida.find(clave)? + clave.len()..];
-    let dos = resto.find(':')?;
-    resto[dos + 1..].trim().strip_prefix('"')?.split('"').next().map(str::to_owned)
 }
 
 /// SG-107: resumen de una salida capturada (código y colas, una línea, acotado).
@@ -432,18 +370,6 @@ fn instabox_destino(env: &BTreeMap<String, String>) -> anyhow::Result<(String, S
 
 #[cfg(test)]
 mod pruebas {
-    use super::estado_freestyle;
-
-    #[test]
-    fn sg107_parsea_estado_de_vm_get() {
-        assert_eq!(estado_freestyle("{\"state\":\"running\",\"id\":\"overflow-1\"}").as_deref(), Some("running"));
-        assert_eq!(estado_freestyle("{\"status\":\"Paused\"}").as_deref(), Some("Paused"));
-        assert_eq!(estado_freestyle("{\"name\":\"x\", \"state\": \"suspended\"}").as_deref(), Some("suspended"));
-        assert_eq!(estado_freestyle("VM is running now").as_deref(), Some("running"));
-        assert_eq!(estado_freestyle("sin datos"), None);
-        assert_eq!(estado_freestyle(""), None);
-    }
-
     #[test]
     fn sg173_salida_con_timeout_corta_y_devuelve_salida() {
         let mut ok = std::process::Command::new("sh");
@@ -481,42 +407,4 @@ mod pruebas {
         assert!(rustup < cargo, "el target wasm32 se instala antes de cargo: {s}");
         assert!(s.contains("rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown || rustup target add wasm32-unknown-unknown"), "{s}");
     }
-    #[cfg(unix)]
-    fn corre_freestyle_falso(nombre: &str, cuerpo: &str, cmd_s: u64, despierta_s: u64) -> (anyhow::Result<()>, String) {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("sentinela-v149-{nombre}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("dir");
-        let log = dir.join("llamadas.log");
-        let ruta = dir.join("freestyle-falso.sh");
-        std::fs::write(&ruta, format!("#!/bin/sh\n{}\n", cuerpo.replace("@LOG@", &log.display().to_string()))).expect("fake");
-        std::fs::set_permissions(&ruta, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-        let w = crate::taller::TrabajadorOverflow { id: "freestyle-1".into(), tipo: "freestyle".into(), maquina: "overflow-1".into(), ..Default::default() };
-        let res = super::despertar_freestyle_con(&w, &std::collections::BTreeMap::new(), &super::BinFreestyle::Ruta(ruta), cmd_s, despierta_s);
-        let llamadas = std::fs::read_to_string(&log).unwrap_or_default();
-        let _ = std::fs::remove_dir_all(&dir);
-        (res, llamadas)
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn v149_sin_running_no_se_llama_vm_update() {
-        let cuerpo = "echo \"$*\" >> \"@LOG@\"\nif [ \"$1 $2\" = \"vm start\" ]; then exec sleep 3; fi\nif [ \"$3 $4\" = \"vm get\" ]; then echo '{\"state\":\"starting\"}'; fi\nexit 0";
-        let (res, log) = corre_freestyle_falso("sin-running", cuerpo, 1, 3);
-        assert!(res.is_err(), "sin running debe fallar: {res:?}");
-        assert!(log.contains("vm start") && log.contains("vm get"), "{log}");
-        assert!(!log.contains("vm update"), "update no corre antes de running: {log}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn v149_update_corre_con_la_vm_en_running() {
-        let cuerpo = "echo \"$*\" >> \"@LOG@\"\nif [ \"$3 $4\" = \"vm get\" ]; then echo '{\"state\":\"running\"}'; fi\nexit 0";
-        let (res, log) = corre_freestyle_falso("running", cuerpo, 1, 5);
-        assert!(res.is_ok(), "{res:?}");
-        let get = log.find("vm get").expect("get en el log");
-        let upd = log.find("vm update").expect("update tras running");
-        assert!(get < upd, "update después de ver running: {log}");
-    }
-
 }
