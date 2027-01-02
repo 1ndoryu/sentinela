@@ -1,8 +1,6 @@
 //! Overflow a trabajadores efímeros (SG-23): cuando la 66 está ocupada o el build es pesado
 //! (`--release`, `--profile release*`, `--ignored`, `xwin`, target frío), desborda al pool y vuelve.
 
-use std::path::PathBuf;
-use std::process::Command;
 use std::time::Instant;
 
 use crate::contexto::Contexto;
@@ -27,7 +25,8 @@ use estado::{anota_cuota_agotada, anota_resultado, en_cooldown, registrar, regis
 pub(crate) use estado::{debe_reintentar_pool, resumen_saltados, titular_cm_heavy};
 #[cfg(test)]
 use estado::titular_de;
-use hermanas::{argumentos_tar, hermanas_con_origen, hermanas_de, hermanas_no_soportadas};
+use hermanas::{hermanas_de, hermanas_no_soportadas};
+pub(crate) use hermanas::empaquetar;
 
 /// Código dedicado de sentinela heavy en modo sin-espera: taller ocupado y desbordable.
 pub const CODIGO_DESBORDABLE: i32 = 76;
@@ -175,7 +174,8 @@ pub(crate) fn despachar_con_resumen(ctx: &Contexto, plan: &Plan, orden_sin_esper
                 if es_cuota_agotada(&msg) { anota_cuota_agotada(&w.id, cfg.cooldown_fallos, cfg.cooldown_s); } else { anota_resultado(&w.id, false, cfg.cooldown_fallos, cfg.cooldown_s); }
                 let dur = inicio.elapsed().as_secs();
                 registrar(w, plan, &format!("infra:{e}"), TelemetriaColab::de(dur));
-                crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, "infra", dur, 0, 0, cu_estimado(w, dur));
+                // V202: la causa tambien viaja a motores.log (antes el infra salia pelado y no se sabia por que).
+                crate::uso::registrar_motor(&w.id, &plan.id, &cmd_txt, &crate::uso::res_infra(&msg), dur, 0, 0, cu_estimado(w, dur));
                 saltados.push(format!("{}:infra({})", w.id, e.to_string().chars().take(120).collect::<String>()));
                 eprintln!("sentinela cargo: trabajador {} no disponible ({e}); siguiente", w.id);
             }
@@ -365,31 +365,6 @@ pub(super) fn clasificar(codigo: i32, cola: &str) -> Clase {
         124 | 137 | 143 | 255 => Clase::Infra,
         n => Clase::Codigo(n),
     }
-}
-
-/// SG-204: empaqueta el árbol de `raiz` (cargo y `run --colab` en caja comparten el tar).
-pub(super) fn empaquetar(ctx: &Contexto, id: &str, raiz: &std::path::Path, trabajador: &str) -> anyhow::Result<PathBuf> {
-    let nombre = sanitiza_segmento(&format!("sentinela-overflow-{trabajador}-{id}.tar.gz"));
-    let destino = ruta_tar_temporal(ctx, &nombre);
-    let dir_proy = raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| id.to_owned());
-    let padre = raiz.parent().ok_or_else(|| anyhow::anyhow!("el proyecto no tiene carpeta padre"))?;
-    let hermanas = hermanas_con_origen(raiz, Some(&ctx.area));
-    let args = argumentos_tar(&destino, &dir_proy, padre, &hermanas, &exclusiones_de(ctx, id));
-    let out = Command::new("tar").args(&args).output().map_err(|e| anyhow::anyhow!("no se pudo abrir tar: {e}"))?;
-    if !out.status.success() {
-        anyhow::bail!("tar del árbol salió {}: {}", out.status, String::from_utf8_lossy(&out.stderr).trim());
-    }
-    Ok(destino)
-}
-
-fn ruta_tar_temporal(ctx: &Contexto, nombre: &str) -> PathBuf {
-    let limpio = sanitiza_segmento(nombre);
-    if crate::ram::sesion_activa(&ctx.taller.local_ram) {
-        let dir = PathBuf::from(&ctx.taller.local_ram.letra).join("tmp");
-        let _ = std::fs::create_dir_all(&dir); // si falla, la ruta tmp bajo R: simplemente no existe todavia
-        return crate::ruta::dentro(&dir, &limpio);
-    }
-    crate::ruta::dentro(&std::env::temp_dir(), &limpio)
 }
 
 pub(super) mod salida;

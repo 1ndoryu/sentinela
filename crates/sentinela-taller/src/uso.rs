@@ -42,6 +42,17 @@ pub fn ruta_motores_log() -> PathBuf {
     casa.join(".local").join("share").join("sentinela").join("motores.log")
 }
 
+/// V202: un campo TSV no puede llevar tabulador ni salto de linea (la causa del infra puede traerlos).
+fn limpia_campo(s: &str) -> String {
+    s.chars().map(|c| if matches!(c, '\t' | '\n' | '\r') { ' ' } else { c }).collect()
+}
+
+/// V202: resultado de motores.log para un `infra`, con su causa visible en una linea acotada.
+pub fn res_infra(msg: &str) -> String {
+    let causa: String = msg.chars().map(|c| if c.is_control() { ' ' } else { c }).take(160).collect();
+    format!("infra:{}", causa.trim())
+}
+
 /// Registra cualquier corrida (`R:`, `66`, `colab-1`, `freestyle-1`, `instabox-1`) en `motores.log`.
 #[allow(clippy::too_many_arguments)]
 pub fn registrar_motor(
@@ -54,7 +65,8 @@ pub fn registrar_motor(
     bytes: u64,
     cu_estimado: f64,
 ) {
-    let limpio: String = cmd.chars().map(|c| if matches!(c, '\t' | '\n' | '\r') { ' ' } else { c }).collect();
+    let limpio = limpia_campo(cmd);
+    let resultado = limpia_campo(resultado);
     let linea = format!(
         "{}\t{motor}\t{proyecto}\t{limpio}\t{resultado}\t{duracion_s}\t{boot_s}\t{bytes}\t{cu_estimado:.4}\n",
         ahora()
@@ -160,6 +172,13 @@ fn ejecutar_motores(horas: Option<u64>) -> i32 {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn v202_limpia_campo_quita_tabuladores_y_saltos() {
+        assert_eq!(limpia_campo("infra:fallo\tgrave\nlinea\r"), "infra:fallo grave linea ");
+        assert_eq!(limpia_campo("ok"), "ok");
+        assert_eq!(res_infra("disco en freestyle-1: 1 GB tras podar\n"), "infra:disco en freestyle-1: 1 GB tras podar");
+    }
 
     #[test]
     fn resume_motores_y_top_lentos() {

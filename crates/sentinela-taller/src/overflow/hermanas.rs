@@ -3,8 +3,16 @@
 //! SG-202 P1: un worktree fuera del área (p. ej. `C:/tmp/.../granulador-vst`) no tiene a sus
 //! hermanas en `raiz.parent()`; se buscan también en el área, donde viven los proyectos
 //! registrados (`plugin-base` junto a `granulador-vst`).
+//! V202: también vive aquí el empaque (`empaquetar`) y el reintento de `tar` cuando una entrada
+//! no existe (bsdtar en Windows aborta el directorio entero ante una unión o enlace colgante).
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::contexto::Contexto;
+
+use super::estado::sanitiza_segmento;
+use super::exclusiones_de;
 
 /// Hermana declarada por ruta: nombre de carpeta y carpeta desde la que se empaqueta.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +109,65 @@ pub(super) fn argumentos_tar(destino: &Path, dir_proy: &str, padre: &Path, herma
     args
 }
 
+/// V202: rutas que `tar` no pudo leer por no existir (`Cannot stat: No such file or directory`),
+/// tal como las imprime en stderr (`tar: <ruta>: ...` o `tar.exe: <ruta>: ...`). bsdtar (Windows)
+/// aborta el resto del directorio ante una union o enlace colgante; el empaque las excluye y reintenta.
+pub(super) fn rutas_cannot_stat(stderr: &str) -> Vec<String> {
+    let mut rutas: Vec<String> = Vec::new();
+    for linea in stderr.lines() {
+        let Some((antes, despues)) = linea.split_once(": Cannot stat: ") else { continue };
+        if !despues.trim_end().ends_with("No such file or directory") { continue; }
+        let ruta = antes.split_once(": ").map_or(antes, |(_, r)| r).trim();
+        if !ruta.is_empty() && !rutas.iter().any(|r| r == ruta) { rutas.push(ruta.to_owned()); }
+    }
+    rutas
+}
+
+/// V202: tope de reintentos de `empaquetar` excluyendo rutas que tar no puede leer.
+const MAX_ROTAS_TAR: usize = 8;
+
+/// V202: corre `tar` con `args_de(&excl)`; si falla por rutas inexistentes (`Cannot stat: No
+/// such file or directory`: bsdtar en Windows aborta el directorio entero ante una union o enlace
+/// colgante), las excluye y reintenta. `destino` se borra entre intentos (tar deja un parcial).
+fn tar_con_reintentos(destino: &Path, excl: &mut Vec<String>, mut args_de: impl FnMut(&[String]) -> Vec<String>) -> anyhow::Result<()> {
+    let mut intento = 0usize;
+    loop {
+        let args = args_de(excl);
+        let out = Command::new("tar").args(&args).output().map_err(|e| anyhow::anyhow!("no se pudo abrir tar: {e}"))?;
+        if out.status.success() { return Ok(()); }
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        let nuevas: Vec<String> = rutas_cannot_stat(&err).into_iter().filter(|r| !excl.contains(r)).collect();
+        let _ = std::fs::remove_file(destino); // tar dejo un archivo parcial: no debe quedar en tmp
+        if nuevas.is_empty() || intento >= MAX_ROTAS_TAR { anyhow::bail!("tar del árbol salió {}: {}", out.status, err.trim()); }
+        for r in &nuevas { eprintln!("sentinela: tar omite {r} (no existe o enlace roto); reintento del empaque"); }
+        excl.extend(nuevas);
+        intento += 1;
+    }
+}
+
+/// SG-204: empaqueta el árbol de `raiz` (cargo y `run --colab` en caja comparten el tar).
+/// V202: una entrada que tar no puede leer (enlace colgante en bsdtar) se excluye y se reintenta.
+pub(crate) fn empaquetar(ctx: &Contexto, id: &str, raiz: &Path, trabajador: &str) -> anyhow::Result<PathBuf> {
+    let nombre = sanitiza_segmento(&format!("sentinela-overflow-{trabajador}-{id}.tar.gz"));
+    let destino = ruta_tar_temporal(ctx, &nombre);
+    let dir_proy = raiz.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| id.to_owned());
+    let padre = raiz.parent().ok_or_else(|| anyhow::anyhow!("el proyecto no tiene carpeta padre"))?;
+    let hermanas = hermanas_con_origen(raiz, Some(&ctx.area));
+    let mut excl = exclusiones_de(ctx, id);
+    tar_con_reintentos(&destino, &mut excl, |ex| argumentos_tar(&destino, &dir_proy, padre, &hermanas, ex))?;
+    Ok(destino)
+}
+
+fn ruta_tar_temporal(ctx: &Contexto, nombre: &str) -> PathBuf {
+    let limpio = sanitiza_segmento(nombre);
+    if crate::ram::sesion_activa(&ctx.taller.local_ram) {
+        let dir = PathBuf::from(&ctx.taller.local_ram.letra).join("tmp");
+        let _ = std::fs::create_dir_all(&dir); // si falla, la ruta tmp bajo R: simplemente no existe todavia
+        return crate::ruta::dentro(&dir, &limpio);
+    }
+    crate::ruta::dentro(&std::env::temp_dir(), &limpio)
+}
+
 /// Escapes de dos o mas niveles: el tar no los cubre (estructura inesperada) -> no desborda.
 pub(super) fn hermanas_no_soportadas(raiz: &Path) -> bool {
     manifiestos(raiz).iter().any(|(dir_rel, txt)| {
@@ -165,5 +232,40 @@ mod pruebas {
         assert_eq!(args[i + 1..i + 4].to_vec(), vec!["/tmp/padre", "proj", "junto"]);
         let j = args.iter().rposition(|a| a == "-C").unwrap_or_default();
         assert_eq!(args[j + 1..j + 3].to_vec(), vec!["/area", "plugin-base"]);
+    }
+
+    #[test]
+    fn v202_rutas_cannot_stat_de_bsdtar_y_gnutar() {
+        let err = "tar.exe: WANDORI-OS/clients/desktop/public/auth: Cannot stat: No such file or directory\n\
+                   tar.exe: otro/roto: Cannot stat: No such file or directory\n\
+                   tar.exe: Error exit delayed from previous errors\n";
+        assert_eq!(rutas_cannot_stat(err), vec!["WANDORI-OS/clients/desktop/public/auth".to_owned(), "otro/roto".to_owned()]);
+        assert_eq!(rutas_cannot_stat("tar: proj/a: Cannot stat: No such file or directory\n"), vec!["proj/a".to_owned()]);
+        // Un error de permisos no se tolera: sin rutas, el empaque falla como siempre.
+        assert!(rutas_cannot_stat("tar: proj/privado: Cannot stat: Permission denied\n").is_empty());
+        assert!(rutas_cannot_stat("tar: Error exit delayed from previous errors\n").is_empty());
+    }
+
+    #[test]
+    fn v202_tar_con_reintentos_excluye_lo_que_tar_no_encuentra() {
+        let base = std::env::temp_dir().join(format!("sentinela-tar-reintentos-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let proj = base.join("proj");
+        std::fs::create_dir_all(&proj).ok();
+        std::fs::write(proj.join("a.txt"), "hola").ok();
+        let destino = base.join("x.tar.gz");
+        let mut excl: Vec<String> = Vec::new();
+        let mut vistos: Vec<usize> = Vec::new();
+        let r = tar_con_reintentos(&destino, &mut excl, |ex| {
+            vistos.push(ex.len());
+            let mut args = vec!["-czf".to_owned(), destino.to_string_lossy().into_owned(), "-C".to_owned(), base.to_string_lossy().into_owned(), "proj".to_owned()];
+            if !ex.iter().any(|e| e == "proj/falta.txt") { args.push("proj/falta.txt".to_owned()); }
+            args
+        });
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(excl, vec!["proj/falta.txt".to_owned()]);
+        assert_eq!(vistos, vec![0, 1]);
+        assert!(destino.is_file());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
