@@ -75,6 +75,13 @@ flowchart LR
   `/content/target/<id>`, `/content/ws/<dir>`, `/content/cargo` y `/content/rustup` a las de la
   caja (`/content/node22/bin` se deja: la caja usa su node). `--colab-gpu` y `--solo-subir` no
   caen a cajas; el aviso `[sentinela -> <caja> (caja) | run --colab | 0 bytes SSD]` nombra la caja.
+- **Empaque a cajas (V202):** el árbol y sus hermanas viajan en un `tar.gz` que arma
+  `overflow::empaquetar` (vive en `overflow/hermanas.rs`). En Windows se usa el GNU tar de Git
+  (`--force-local`) porque el bsdtar del sistema aborta el directorio ante una unión o enlace
+  colgante (`Cannot stat: No such file or directory`), deja el tar incompleto y su `--exclude`
+  no lo salta; si aun así `tar` no puede leer una ruta, se excluye y se reintenta con el aviso
+  `sentinela: tar omite <ruta>`. El `infra` de un trabajador del pool queda en `motores.log`
+  con su causa (`infra:<causa>`).
 - **`run --colab --traer REMOTO:LOCAL`:** baja archivos de la VM en la misma celda que el comando
   (repetible; la ruta remota es absoluta de la VM). La celda los emite en trozos base64 de 1 MiB
   solo si el comando terminó en 0 y sentinela los escribe al destino local verificando tamaño y
