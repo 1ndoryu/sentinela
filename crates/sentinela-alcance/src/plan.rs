@@ -62,9 +62,20 @@ impl Plan {
             .filter(|e| !self.cubiertas.contains(e)).collect()
     }
 
+    /// Etapas de una prueba filtrada (`sentinela test <filtro>`): las de `rust-rapido`, que sí
+    /// llevan el filtro, en vez de `clippy` y la suite completa, que lo ignoran y recorren todo
+    /// el árbol (V200). Sin Rust en el stack, manda el nivel tal cual.
+    pub fn pruebas_con_filtro(&self) -> Vec<Etapa> {
+        let nivel = if self.stack.rust { Nivel::RustRapido } else { self.nivel };
+        nivel.etapas_prueba(&self.stack).iter().copied()
+            .filter(|e| !self.cubiertas.iter().any(|c| c.cubre(*e))).collect()
+    }
+
     /// Resumen para `test`: solo cuenta las etapas de prueba.
-    pub fn resumen_pruebas(&self) -> String {
-        let pendientes = self.pruebas_pendientes();
+    pub fn resumen_pruebas(&self) -> String { self.resumen_pruebas_de(&self.pruebas_pendientes()) }
+
+    /// Resumen de `test` con las etapas que de verdad van a correr (un filtro usa las acotadas).
+    pub fn resumen_pruebas_de(&self, pendientes: &[Etapa]) -> String {
         if pendientes.is_empty() {
             return format!("OK (pruebas al día, {} {})", self.nivel.etiqueta(), self.huella.corta());
         }
@@ -158,6 +169,15 @@ mod pruebas {
         let plan = con_sello(huella, Nivel::Docs, Stack::default(), "x", "0.1.0");
         assert!(plan.sin_etapas());
         assert!(plan.resumen().starts_with("OK (docs"));
+    }
+
+    #[test]
+    fn v200_el_filtro_usa_las_etapas_de_rust_rapido() {
+        let stack = Stack { rust: true, front: true, ..Stack::default() };
+        let huella = Huella { valor: "b".repeat(64), commit: "c".into(), rama: "main".into(), rutas: vec![], raiz: PathBuf::from(".") };
+        let plan = con_sello(huella, Nivel::Completo, stack, "v200-plan", "0.1.0");
+        assert_eq!(plan.pruebas_pendientes(), vec![Etapa::Clippy, Etapa::SuiteCompleta, Etapa::Tsc]);
+        assert_eq!(plan.pruebas_con_filtro(), vec![Etapa::CargoCheck, Etapa::TestsCrate]);
     }
 
     #[test]

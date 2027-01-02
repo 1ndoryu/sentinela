@@ -121,7 +121,7 @@ flowchart LR
 
 - **Un solo build pesado a la vez en el taller:** la cola pesada serializa el trabajo; `sentinela cola` dice quién tiene el turno y cuánto lleva. Si el cliente de un `sentinela run` se corta, `sentinela cola --liberar <PID>` libera el turno huérfano; un servidor va acotado con `timeout`.
 - **Caché caliente de verdad:** `target` en el taller, caché de compilación compartida entre proyectos y la sesión de RAM local. `sentinela precalentar` deja los binarios, el `target` y el front al día sin arrancar servicios (flota caliente, con cron nocturno opcional).
-- **`sentinela test` por alcance:** compila y prueba solo lo que el `git diff` exige y no repite lo que ya está verde; `--completa --motivo` solo cuando toca la suite entera.
+- **`sentinela test` por alcance:** compila y prueba solo lo que el `git diff` exige y no repite lo que ya está verde; `--completa --motivo` solo cuando toca la suite entera; con filtro (`sentinela test <filtro>`) corre las etapas acotadas de `rust-rapido` (`cargo check --tests` + `cargo test -p <crates> <filtro>`), sin clippy ni suite completa aunque el alcance sea `completo` (V200).
 - **`sentinela run --out <archivo> -- <cmd>`:** un comando pesado puntual en el taller con la réplica al día; la salida completa va al archivo y en stdout solo queda el resumen (menos tokens para el agente); `--stall-s` corta una ejecución muda.
 - **`sentinela up <id>`:** arranca o repara un proyecto y lo deja visible desde el portátil; con la huella al día salta la precompilación; `--sin-bd`, `--sin-compilar`, `--forzar-build`, `--dev`, `--build`, `--permanente`.
 - **`permanente` en `dev` y en `build`:** `sentinela up <id> --dev` o `--build` con `permanente = true` (o `--permanente`) envuelve cada sesión en el bucle de reinicio, la registra en `supervisar/` para que `vigilar` la recree, `stop --ociosos` no la apaga y el túnel usa el keepalive corto. `modo` elige el modo por defecto y el bloque `[build]` sigue disponible con `--build` aunque `modo = "dev"`.
@@ -241,7 +241,7 @@ Lo que no se gana: `C1` frente a `ast-grep` y `ruff` (~2,3–2,6× más lento en
 | Comando | Para qué |
 |---|---|
 | `sentinela check [rutas] [--all] [--todos] [--solo-nuevo] [--json] [--sarif]` | Analiza el árbol y falla si hay hallazgos; `--all` exige cero en todo; `--sarif` sale en SARIF 2.1.0 para CI |
-| `sentinela test [filtro] [--completa --motivo <m>] [--en-head]` | Compila y prueba en el taller solo lo que el alcance exige, sin repetir lo ya verde |
+| `sentinela test [filtro] [--completa --motivo <m>] [--en-head]` | Compila y prueba en el taller solo lo que el alcance exige, sin repetir lo ya verde; un filtro sin `--completa` corre las etapas acotadas, sin clippy ni suite completa |
 | `sentinela close <id> --tarea <ID>` | Cierra la tarea: árbol limpio, tarea fuera del roadmap y sello vigente |
 | `sentinela alcance` | Calcula el alcance del cambio y deja el manifiesto (solo portátil) |
 | `sentinela reglas` / `sentinela explicar <regla>` | Lista las reglas y explica una con ejemplos |

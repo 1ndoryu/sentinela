@@ -86,8 +86,8 @@ fn auto_alcance(opciones: &Opciones, raiz: &Path) -> i32 {
         println!("{}", plan.resumen());
         return 0;
     }
-    if plan.pruebas_pendientes().is_empty() { return sin_pruebas(&plan); }
-    if plan.nivel == Nivel::Completo {
+    if plan.pruebas_pendientes().is_empty() { return sin_pruebas(&plan, &[]); }
+    if plan.nivel == Nivel::Completo && !acotado(opciones) {
         let sugerencia = sentinela_alcance::clasificador::filtro_de_modulo(&plan.huella.rutas).map(|f| format!("sentinela test {f}")).unwrap_or_else(|| "sentinela test <filtro>".to_owned());
         if let Err(codigo) = sentinela_base::uso::comprobar(&proyecto, plan.huella.corta(), plan.nivel, Nivel::Completo, opciones.completa, opciones.motivo.as_deref(), &sugerencia) { return codigo; }
     }
@@ -133,7 +133,7 @@ fn delegar_con(opciones: &Opciones, manifiesto: &Manifiesto, comprobar_uso: bool
     let version = env!("CARGO_PKG_VERSION");
     let proyecto = opciones.proyecto.clone().unwrap_or_else(|| manifiesto.proyecto.clone());
     let plan = plan::desde_manifiesto(manifiesto, &opciones.raiz, version);
-    if comprobar_uso && manifiesto.nivel == Nivel::Completo {
+    if comprobar_uso && !acotado(opciones) && manifiesto.nivel == Nivel::Completo {
         let real = sentinela_alcance::clasificador::clasificar(&manifiesto.rutas, &sentinela_alcance::stack::Stack::detectar(&opciones.raiz), false);
         let sugerencia = sentinela_alcance::clasificador::filtro_de_modulo(&manifiesto.rutas).map(|f| format!("sentinela test {f}")).unwrap_or_else(|| "sentinela test <filtro>".to_owned());
         let corta: String = manifiesto.huella.chars().take(12).collect();
@@ -144,8 +144,8 @@ fn delegar_con(opciones: &Opciones, manifiesto: &Manifiesto, comprobar_uso: bool
         println!("{}", plan.resumen());
         return 0;
     }
-    let pendientes = plan.pruebas_pendientes();
-    if pendientes.is_empty() { return sin_pruebas(&plan); }
+    let pendientes = pendientes_de(&plan, opciones);
+    if pendientes.is_empty() { return sin_pruebas(&plan, &pendientes); }
     // `dir_remoto` ya es la carpeta del proyecto en la réplica (lo resuelve `preparar_prueba`).
     let remoto = opciones.dir_remoto.trim_end_matches('/').to_owned();
     let destino = crate::remoto::ruta_remota(&proyecto);
@@ -195,9 +195,9 @@ fn local(opciones: &Opciones) -> i32 {
         println!("{}", plan.resumen());
         return 0;
     }
-    let pendientes = plan.pruebas_pendientes();
-    if pendientes.is_empty() { return sin_pruebas(&plan); }
-    if plan.nivel == Nivel::Completo {
+    let pendientes = pendientes_de(&plan, opciones);
+    if pendientes.is_empty() { return sin_pruebas(&plan, &pendientes); }
+    if plan.nivel == Nivel::Completo && !acotado(opciones) {
         let real = sentinela_alcance::clasificador::clasificar(&plan.huella.rutas, &sentinela_alcance::stack::Stack::detectar(&opciones.raiz), false);
         let sugerencia = sentinela_alcance::clasificador::filtro_de_modulo(&plan.huella.rutas).map(|f| format!("sentinela test {f}")).unwrap_or_else(|| "sentinela test <filtro>".to_owned());
         let proyecto_local = opciones.proyecto.clone().unwrap_or_else(|| "proyecto".to_owned());
@@ -209,8 +209,10 @@ fn local(opciones: &Opciones) -> i32 {
         if let Some(gate) = gate_de(opciones) {
             return correr_gate(opciones, &plan, &pendientes, &gate, version);
         }
+    } else if opciones.completa {
+        eprintln!("sentinela: con --completa manda la suite completa; el filtro no se aplica");
     }
-    println!("{}", plan.resumen_pruebas());
+    println!("{}", plan.resumen_pruebas_de(&pendientes));
 
     // Se firma etapa por etapa: si la tercera falla, las dos primeras quedan verdes y no se repiten.
     for etapa in pendientes {
@@ -267,10 +269,19 @@ fn aviso_completa_docs(plan: &Plan, alcance: Option<&Path>, completa: bool) -> O
     Some(format!("aviso: `test --completa` con alcance solo-documentación{origen}: no hay etapas de prueba que correr; para validar la documentación usa `sentinela check --all`"))
 }
 
-/// No hay pruebas pendientes: si el análisis sí falta, se dice cómo cerrarlo.
-fn sin_pruebas(plan: &Plan) -> i32 {
-    println!("{}", plan.resumen_pruebas());
-    if plan.analisis_cubierto() { 0 } else {
+/// Filtro sin `--completa`: prueba acotada con las etapas de `rust-rapido` (V200).
+fn acotado(opciones: &Opciones) -> bool { opciones.filtro.is_some() && !opciones.completa }
+
+/// Etapas de prueba pendientes: un filtro acotado corre las de `pruebas_con_filtro`.
+fn pendientes_de(plan: &Plan, opciones: &Opciones) -> Vec<Etapa> {
+    if acotado(opciones) { plan.pruebas_con_filtro() } else { plan.pruebas_pendientes() }
+}
+
+/// No hay pruebas pendientes: si el análisis sí falta, se dice cómo cerrarlo. Una prueba
+/// filtrada acotada con sus etapas verdes ya está al día aunque el nivel pida más (V200).
+fn sin_pruebas(plan: &Plan, pendientes: &[Etapa]) -> i32 {
+    println!("{}", plan.resumen_pruebas_de(pendientes));
+    if pendientes.is_empty() && (!plan.pruebas_pendientes().is_empty() || plan.analisis_cubierto()) { 0 } else {
         println!("pendiente de análisis: usa `sentinela check --alcance`");
         1
     }
@@ -505,5 +516,20 @@ mod pruebas {
         let completo = Manifiesto { nivel: Nivel::Completo, ..base };
         let plan_completo = plan::desde_manifiesto(&completo, Path::new("."), "1.0.0");
         assert!(aviso_completa_docs(&plan_completo, Some(ruta), true).is_none(), "un alcance completo no avisa");
+    }
+
+    fn opciones_v200(filtro: Option<&str>, completa: bool) -> Opciones {
+        Opciones { alcance: None, raiz: PathBuf::from("."), proyecto: Some("v200-prueba".to_owned()), filtro: filtro.map(str::to_owned), completa, motivo: None, host: String::new(), dir_remoto: String::new(), target: String::new(), target_base: String::new(), lock: String::new(), en_taller: true }
+    }
+
+    #[test]
+    fn v200_un_filtro_corre_las_etapas_acotadas_y_no_clippy_ni_la_suite() {
+        let m = Manifiesto { huella: "0".repeat(64), commit: "abc".to_owned(), rama: "main".to_owned(), proyecto: "v200-prueba".to_owned(), nivel: Nivel::Completo, version: "1.0.0".to_owned(), rutas: vec![], lineas_nuevas: Default::default() };
+        let plan = plan::desde_manifiesto(&m, Path::new("."), "1.0.0");
+        let filtro = opciones_v200(Some("layout"), false);
+        assert_eq!(pendientes_de(&plan, &filtro), vec![Etapa::CargoCheck, Etapa::TestsCrate]);
+        assert_eq!(pendientes_de(&plan, &opciones_v200(None, false)), vec![Etapa::Clippy, Etapa::SuiteCompleta]);
+        assert_eq!(pendientes_de(&plan, &opciones_v200(Some("layout"), true)), vec![Etapa::Clippy, Etapa::SuiteCompleta], "--completa manda");
+        assert!(acotado(&filtro) && !acotado(&opciones_v200(Some("layout"), true)));
     }
 }
