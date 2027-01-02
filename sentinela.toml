@@ -10,6 +10,14 @@ motivo = "README completo del proyecto: portada, taller, referencia de comandos 
 duenio = "equipo sentinela"
 hasta = "2027-12-31"
 
+# V207: espejo en ingles del README completo (misma excepcion que README.md).
+[[excepcion]]
+ruta = "README.en.md"
+regla = "md-largo"
+motivo = "README completo del proyecto en ingles: espejo de README.md (portada, taller, referencia de comandos y guia de operacion)"
+duenio = "equipo sentinela"
+hasta = "2027-12-31"
+
 # SG-210a: `roadmap.md` sigue rastreado en este repo público hasta que Wan autorice el retiro
 # con force-push (bloqueo en roadmap.md, SG-194/SG-195); se retira y se borra esta excepción.
 [[excepcion]]

@@ -19,16 +19,16 @@ optional `taller` layer, on by default).
 - **`taller` layer:** adds `cargo`, `test`, `run`, `up`, `stop`, `status`, `logs`, `open`,
   `precalentar`, `doctor`, `ruta`, `cola`, `uso`, `colab`, `ram`, `kaggle`, `self-install`,
   `docs-sync`, `heavy`, `sweep-dev`, etc. It is configured in `~/.config/sentinela/config.toml`
-  (permissions `0600`); the versioned example is `config/config.global.ejemplo.toml`.
-- **Public profile without the workshop:** builds with `--no-default-features`; workshop commands
-  answer with a clear message and exit code `2`.
+  (`0600`); the versioned example is `config/config.global.ejemplo.toml`.
+- **Without the workshop:** builds with `--no-default-features`; workshop commands answer with
+  a clear message and exit code `2`.
 
 ## Rules
 
 - Run from the project checkout; never from a loose tree.
 - **Do not build by hand** when the workshop is configured: use `sentinela cargo <args>` (it
-  routes on its own among the configured engines) and `sentinela test` for the seal. Routing
-  prints a `[sentinela -> …]` line with the chosen engine.
+  routes on its own among the configured engines) and `sentinela test` for the seal; routing
+  prints `[sentinela -> …]` with the chosen engine.
 - **Large outputs:** do not dump binaries/base64 to stdout and do not read files with MB lines
   with tools that load everything into memory. Use `sentinela leer <file> --tail N` (or
   `--resumen`: bytes, lines, longest line and sha256) and capture remote output with `sentinela
@@ -38,7 +38,7 @@ optional `taller` layer, on by default).
   not re-queue by hand).
 - **`SENTINELA_PASAR=1`** is a human escape hatch of the guard, never used inline by an agent; it
   is audited in `guardia-bypass.log`.
-- `sentinela` is beta: an error or false positive is a defect in `sentinela`. Fix it in its repo
+- `sentinela` is beta: an error or false positive is a defect in it. Fix it in its repo
   with a test and reinstall with `sentinela self-install`; do not hide it with `ignore` or go back
   to an old gate.
 
@@ -47,7 +47,7 @@ optional `taller` layer, on by default).
 - `sentinela check [paths] [--all] [--todos] [--solo-nuevo] [--json] [--sarif] [--alcance
   <manifest>] [--en-taller]`: analyzes the tree and returns `0` if clean or `1` if there are findings; `--all`
   demands zero in the whole repo; `--solo-nuevo` only blocks added or modified lines; `--todos`
-  sweeps every active project.
+  sweeps every active project; `--fix` applies safe fixes (single-recipe rules), `--fix-inseguro` also behavior-changing ones; `--json` adds `reemplazo` and `seguridad` when the rule declares them.
 - `sentinela reglas` / `sentinela explicar <rule>`: lists the rules with their family and explains
   one with examples and how to fix it.
 - `sentinela reglas --para-agentes`: compact sheet (≤3k tokens) with every rule for an agent's
@@ -64,13 +64,11 @@ optional `taller` layer, on by default).
   `pre-push` hook that requires a green seal.
 - `sentinela hook stop-claude|stop-codex|stop-opencode`: finish gate of the harness; reads the
   harness JSON from stdin and rejects with the reason and the exact command when the seal is
-  missing, `check --solo-nuevo` fails or protocol invariants remain on disk (roadmap or
-  log/plans over their limit, finished plan not archived, `bucle-hito`, `git-sin-push` or an
-  `AGENTS*.md`/skill touched <10 min ago over its limit).
-- `sentinela hook post-claude`: runtime facts after a failed `Edit`/`Write` (Claude Code
-  PostToolUse/PostToolUseFailure); when the tool failed it prints to stderr (exit 2) the current
+  missing, `check --solo-nuevo` fails or protocol invariants remain on disk (roadmap/log/plan
+  limits, plan not archived, `bucle-hito`, `git-sin-push`, `AGENTS*.md`/skill over its limit).
+- `sentinela hook post-claude`: runtime facts after a failed `Edit`/`Write` (Claude Code); when the tool failed it prints to stderr (exit 2) the current
   lines numbered around the target, or the nearby directory entries when the path is missing
-  (≤2 KiB); with no failure it exits `0` silently.
+  (≤2 KiB); with no failure it exits `0`.
 
 ### Rules and exceptions
 
@@ -81,11 +79,11 @@ optional `taller` layer, on by default).
   security rules admit no exception.
 - `.sentinelaignore` (`.gitignore` syntax) excludes foreign or legacy folders; a subfolder with
   an empty `.sentinelaignore` is ignored entirely.
-- `.md` limits: roadmap ≤ 22,000 characters; plans and documentation ≤ 18,000 (`md-largo`). If a
-  historical document exceeds them, register a motivated exception in `sentinela.toml`. The
-  area's `AGENTS*.md` and the installed skills have their own limit (`[protocolo]`: 18,000 by
-  default, warning at 15,000) with motivated per-file or per-skill ceilings in
-  `[protocolo.excepciones]` (a ceiling only prevents further growth).
+- `.md` limits: roadmap ≤ 22,000 characters; plans and documentation ≤ 18,000 (`md-largo`). A
+  historical document that exceeds them needs a motivated exception in `sentinela.toml`. The
+  area's `AGENTS*.md` and installed skills have their limit in `[protocolo]` (18,000 by default,
+  warning at 15,000) and per-file or per-skill ceilings in `[protocolo.excepciones]` (a ceiling
+  only prevents further growth).
 - `carpeta-agente`: warns if `Agente/` is tracked in Git (local protocol documentation that is not
   published). Ignored locally it does not fire; a private repo that tracks it registers a
   motivated exception in `sentinela.toml`, and `sentinela close` blocks if the diff touches
@@ -97,6 +95,8 @@ optional `taller` layer, on by default).
   guard on, off, queries it or changes its mode.
 - `sentinela guardia comprobar -- <cmd>`: evaluates a command before running it (`0` allowed, `75`
   blocked) and prints an actionable suggestion.
+- `sentinela guardia explicar "<cmd>" [--json]` / `guardia logs [--n N] [--json]`: which rule decides (action, intention, reason, suggestion) and blocks/bypasses by reason.
+- **Project policy:** `sentinela.policy.json` at the repo root (or a parent) only tightens the guard: `{"bloquear":[{"patron","motivo","sugerencia"}]}` (case-insensitive substring; any other key is an error); the agent does not edit it: naming it without a pure read is blocked (`guardia-politica-protegida`).
 - In `bloqueo` mode it intercepts direct `ssh`/`scp`/`sftp`, heavy local builds (`cargo`, `rustc`,
   `pip`, `pytest`, `python -m`/`python -c`, `npm run`, `npx -y`, `vite`, `bun`, `deno`…; `python script.py`
   passes like `node script.js`), `docker`/`pkill`,
@@ -110,13 +110,12 @@ optional `taller` layer, on by default).
   session (mounted, with enough space and free RAM); on any other disk it is rejected with `75`.
   Remote engines do not go through the local guard.
 - **Hooks per harness:** `sentinela guardia instalar-claude|instalar-codex|instalar-opencode|instalar-antigravity`
-  installs the matching `PreToolUse` hook (Claude Code and Codex also get `hooks.Stop`, and
-  Claude Code gets `hooks.PostToolUse`/`PostToolUseFailure` → `sentinela hook post-claude`);
-  `sentinela guardia hook-claude` (and its variants) is
-  the hook that evaluates the command. The adapters are idempotent and need no `config.toml`.
-  In Capy, `capy-plugin/` is a hook plugin (`beforeTool` → `sentinela guardia hook-claude`) added
-  from the review page that `tools.plugin.save` returns.
-- `sentinela guardia verificar`: compares the global git hooks, the OpenCode plugin and the Claude/Codex/Antigravity hooks with what this binary would write (`OK`, `DESACTUALIZADA` or `no instalada`; exits `1` if any is outdated). `sentinela self-install` refreshes the pieces already installed and `sentinela doctor` adds the `guardianes` check.
+  installs the matching `PreToolUse` hook (Claude Code and Codex also get `hooks.Stop`; Claude
+  Code gets `hooks.PostToolUse`/`PostToolUseFailure` → `sentinela hook post-claude`);
+  `sentinela guardia hook-claude` (and variants) evaluates the command. Adapters are idempotent
+  and need no `config.toml`. In Capy, `capy-plugin/` (`beforeTool` → `sentinela guardia
+  hook-claude`) is added from the review page `tools.plugin.save` returns.
+- `sentinela guardia verificar`: compares the global git hooks, the OpenCode plugin and the Claude/Codex/Antigravity hooks with what this binary would write (`OK`, `DESACTUALIZADA` or `no instalada`; `1` if any is outdated). `self-install` refreshes installed pieces and `doctor` adds the `guardianes` check.
 - **Login shells:** `scripts/guardia-capy.sh instalar|verificar|desinstalar` adds the block to
   `~/.bash_profile` and the `~/bin/git` wrapper; `scripts/guardia.ps1` does the same interception
   in PowerShell.
@@ -125,8 +124,8 @@ optional `taller` layer, on by default).
 
 ## Workshop (optional layer)
 
-The workshop is the layer that turns the binary into a build and test accelerator. It is
-configured in `~/.config/sentinela/config.toml`; `sentinela config doctor` validates the keys and
+The workshop turns the binary into a build and test accelerator. Configured in
+`~/.config/sentinela/config.toml`; `sentinela config doctor` validates the keys and
 `sentinela config migrar` generates the config from the workshop.
 
 ### Build routing
@@ -144,31 +143,28 @@ among the configured engines:
 - `sentinela cargo [--proyecto <id>] [--env=K=V] [--prepath=<dir>] [--en-head] <cargo args…>`:
   routes on its own and prints `[sentinela -> …]`; logs to `motores.log`; if `--release` (or
   `--profile release`) detects `lto = "fat"` in `[profile.release]` and `[profile.release-rapido]`
-  exists, it warns and suggests `--profile release-rapido` (~7 min of LTO in Colab). `--env=K=V` is also exported inside the Colab cell, and a project's `[build].distFront` folder travels as a separate layer (`/content/dist-<id>.tar.gz`) because the ignores keep it out of the tar (SG-208).
+  exists, it warns and suggests `--profile release-rapido` (~7 min of LTO in Colab). `--env=K=V` is also exported inside the Colab cell, and a project's `[build].distFront` folder travels as a separate layer (`/content/dist-<id>.tar.gz`, SG-208).
 - `sentinela test [--proyecto <id>] [--completa --motivo <m>] [--en-head] [FILTER]`: compiles and
   tests only what the scope requires, without repeating what is already green; the seal is signed
-  in the workshop.
+  in the workshop. With a `FILTER` and no `--completa` it runs only the scoped stages (`cargo check --tests` + `cargo test -p <crates> <filter>`), no clippy or full suite.
 - `sentinela run [--out <file>] [--stall-s N] [--espera-s N] [--colab] [--colab-gpu] [--traer REMOTE:LOCAL] -- <cmd>`:
   one-off heavy command in the workshop with the replica up to date; `--out` leaves the full
   output in a file and the summary on stdout; `--stall-s` cuts a silent run; `--espera-s` sets the
-  maximum wait for a Colab pool slot (300 s by default) and names the holders while waiting;
-  `--colab --solo-subir` leaves the project (and its siblings) in the session without running
-  anything; `--colab --traer REMOTE:LOCAL` (repeatable, remote path absolute in the VM) brings
-  files back in the same cell after the command: 1 MiB base64 chunks that sentinela writes to the
-  local destination checking size and sha256, without falling back to boxes or depending on a fixed
-  buffer (a failed download returns an error); in `--colab` the command shares `CARGO_TARGET_DIR=/content/target/<project>` with
-  `sentinela cargo` (`PATH` with `release-rapido` and `release`), so a binary built by one is
-  reused in the same session; a `.sh` with a direct `cargo` is not blocked in `--colab` (it is in
-  the warm machine), but it warns that it does not inherit `--profile release-rapido`; with no
-  Colab slot (busy sessions or no live session) `--colab` falls back to a box (`freestyle-1`/
-  `instabox-1` by priority) before waiting, rewriting the `/content/target/<id>`, `/content/ws/<dir>`,
-  `/content/cargo` and `/content/rustup` paths to the box ones (`--colab-gpu` and `--solo-subir`
-  do not fall back to boxes).
+  maximum wait for a Colab pool slot (300 s by default); `--colab --solo-subir` leaves the project
+  (and its siblings) in the session without running anything; `--colab --traer REMOTE:LOCAL`
+  (repeatable, remote path absolute in the VM) brings files back after the command in 1 MiB
+  base64 chunks checking size and sha256 (a failed download returns an error); in `--colab` the
+  command shares `CARGO_TARGET_DIR=/content/target/<project>` with `sentinela cargo` (`PATH` with
+  `release-rapido` and `release`), so a binary built by one is reused in the same session; a `.sh`
+  with a direct `cargo` is not blocked in `--colab` (it is in the warm machine) but warns that it
+  does not inherit `--profile release-rapido`; with no Colab slot `--colab` falls back to a box
+  (`freestyle-1`/`instabox-1` by priority) rewriting the `/content/...` paths to the box ones
+  (`--colab-gpu` and `--solo-subir` do not fall back to boxes).
 - `sentinela heavy -- <cmd>`: runs a command under the workshop heavy queue (lock, memory ceiling
   and preflight).
 - `sentinela cola`: heavy queue snapshot (holder, waits and expirations). Do not loop with `sleep`
   + `cola`: launch the heavy command, keep doing non-heavy work and look at the queue once when
-  you come back.
+  you come back. `--liberar <PID>` releases the orphaned turn (kills the holder and its tree; PID shown by `cola`).
 - `sentinela ruta [project] [--vivo]` / `sentinela uso [--motores] [--horas N]`: pool order, usage,
   credits/consumption, median/p95 times and top slow commands.
 - `sentinela doctor [id]`: workshop health (config, host, queue, replicas and disk).
@@ -188,8 +184,8 @@ among the configured engines:
   `sentinela bloqueo <id>`, `sentinela alta <id>`, `sentinela ignore <id>` / `unignore <id>`:
   tunnel publishing, artifacts between projects, port map, Windows `.exe`, local lock, registry
   entry and ignored projects.
-- `sentinela self-install`: installs the binary in the workshop from the replica (leaves `.prev`
-  to roll back; requires a clean tree and a code commit; sha256 verified).
+- `sentinela self-install`: installs the binary in the workshop from the replica (leaves `.prev`;
+  requires a clean tree and a code commit; sha256 verified).
 - `sentinela docs-sync [--verificar]`: copies the area's `AGENTS*.md` and the installed skills to
   the workshop, with sha256 verified per file; blocks with `1` if any file exceeds its limit and
   `--verificar` only checks. With `[respaldo_docs] activo = true` it chains
@@ -199,9 +195,8 @@ among the configured engines:
   planes/*.md, lecciones/*.md, prevencion/*.md}` into private GitHub repos (`[respaldo_docs]`:
   `activo`, `repo_protocolo`, `repo_agentes`, `dir_espejo`). It compares by SHA-256 against a local
   mirror clone, commits `chore(respaldo): <file> (±N chars)` as `sentinela` and pushes
-  fast-forward (if the network fails it keeps the local commit and warns); the privacy filter
-  blocks secrets and private terms without committing or pushing. `close` calls it per project
-  (push timeout 2 s).
+  fast-forward (offline it keeps the local commit and warns); the privacy filter blocks secrets
+  and private terms; `close` calls it per project (push timeout 2 s).
 
 ### Ephemeral pool and GPU
 
@@ -211,9 +206,8 @@ among the configured engines:
 - `sentinela kaggle doctor|push|status|output`: **manual GPU engine** for training or long
   batches; it never enters the automatic `cargo`/`test` cascade. It requires `[kaggle] activo =
   true` in `config.toml` and a token in `~/.kaggle/access_token` (never printed). `push` creates a
-  private kernel (GPU by default; `--cpu` to test; `--sin-internet` optional), `status` queries
-  once and `output` downloads with optional SHA-256. `push --esperar-gpu` waits at most 5 minutes
-  for Kaggle to assign a GPU and, if not, tells you to try something else or another route.
+  private kernel (GPU by default; `--cpu`, `--sin-internet`, `--esperar-gpu` waits up to 5 min for
+  a GPU), `status` queries once and `output` downloads with optional SHA-256.
 
 ## Configuration
 
@@ -221,9 +215,8 @@ No `config.toml` is needed for the public profile. The workshop uses
 `~/.config/sentinela/config.toml` (permissions `0600`, never in the repo); the versioned example
 is `config/config.global.ejemplo.toml`. Main sections: `[analisis]`, `[taller]`, `[disco]`,
 `[guardia]`, `[local_ram]`, `[overflow]` and `[[overflow.trabajadores]]`, `[sync]`, `[bd]`,
-`[registro]`, `[dev_publico]`, `[kaggle]`, `[plugins.<nombre>]`, `[protocolo]` (limits of
-`AGENTS*.md`/skills, `[protocolo.excepciones]` and `[protocolo.bucle]` for the `bucle-*` rules)
-and `[respaldo_docs]` (versioned backup).
+`[registro]`, `[dev_publico]`, `[kaggle]`, `[plugins.<nombre>]`, `[protocolo]` (limits of `AGENTS*.md`/skills, `[protocolo.excepciones]` and
+`[protocolo.bucle]`) and `[respaldo_docs]` (versioned backup).
 
 Useful environment variables: `SENTINELA_CONFIG` (alternative path), `SENTINELA_AREA` (area
 root), `SENTINELA_PASAR=1` (audited human escape hatch), `SENTINELA_ESTADO` (state directory),
@@ -237,15 +230,15 @@ root), `SENTINELA_PASAR=1` (audited human escape hatch), `SENTINELA_ESTADO` (sta
 - `guardia-bloqueos.log` — every guard block (date and reason, without the command);
   `guardia-bypass.log` — every use of `SENTINELA_PASAR=1`.
 - `taller-vigilante.log` — watcher passes and idle sessions shut down.
-- Reading: `sentinela uso --motores`, `sentinela cola`, `sentinela ruta`, `sentinela doctor`.
+- Reading: `uso --motores`, `cola`, `ruta`, `doctor`.
 
 ## Self-improvement and reinstall
 
 1. Reproduce the failure and note file, rule and output in `roadmap.md`.
 2. Fix it in `crates/…` with its test (`sentinela cargo test <filter>` or `sentinela test <filter>`).
 3. `sentinela check --all` in the repo → 0 findings; commit and push to `main`.
-4. Reinstall with `sentinela self-install` (clean tree and HEAD on `main`; installs the workshop
-   binary and the laptop `.exe` from the same green run, with sha256 verified and `.prev` kept;
+4. Reinstall with `sentinela self-install` (clean tree and HEAD on `main`; workshop
+   binary and laptop `.exe` from the same green run, sha256 verified and `.prev` kept;
    never copy the `.exe` by hand).
 5. Verify `sentinela --version` and the case that failed.
 

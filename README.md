@@ -66,6 +66,7 @@ Ese build compila el perfil público sin la feature `taller` (activa por defecto
 | `sentinela problemas [--proyecto <id>] [--area <carpeta>] [--todos]` | Revisa roadmap, Git, excepciones y deuda; `--area` sin proyecto audita los `AGENTS*.md` del área y las skills instaladas; `--todos` resume trabajo en curso y ramas/worktrees viejos |
 | `sentinela alcance` | Calcula el alcance de un cambio por `git diff` y su huella |
 | `sentinela guardia comprobar -- <cmd>` | Evalúa un comando antes de ejecutarlo (`0` permitido, `75` bloqueado) |
+| `sentinela guardia explicar "<cmd>" [--json]` / `guardia logs [--n N] [--json]` | Traza la regla que decide (acción, intención, motivo, sugerencia) y resume bloqueos y escapes por motivo |
 | `sentinela guardia verificar` | Compara los hooks globales, el plugin de OpenCode y los hooks de Claude/Codex/Antigravity con lo que escribiría este binario (`1` si alguna está desactualizada) |
 | `sentinela guardia on\|off\|estado\|modo <aviso\|bloqueo>` | Activa, desactiva o consulta la guardia local |
 | `sentinela guardia instalar-<harness>` | Instala el hook `PreToolUse` en Claude Code, Codex, OpenCode o Antigravity |
@@ -178,6 +179,8 @@ La guardia limita los comandos pesados locales (`cargo`/`rustc`, `npm` pesado, `
 
 **Política del proyecto (`sentinela.policy.json`):** un repo puede apretar la guardia con un `sentinela.policy.json` en su raíz (o en una carpeta padre, hasta la raíz del repo): `{"bloquear": [{"patron": "docker rm", "motivo": "no borrar contenedores del host", "sugerencia": "coolify-manager deploy-service"}]}`. El `patron` es una subcadena del comando sin distinguir mayúsculas; el archivo solo admite `bloquear` (cualquier otra clave, como `permitir`, es error y se avisa) y el agente no lo edita: cualquier comando que lo nombre y no sea lectura pura (`cat`, `git diff`…) se bloquea con `guardia-politica-protegida`.
 
+**Diagnóstico de la guardia:** `sentinela guardia explicar "<comando>" [--json]` dice qué regla decide, con qué acción, intención (`hard_stop`, `use_alternative`, `scope_down` o `manual_only`), motivo y sugerencia; `sentinela guardia logs [--n N] [--json]` resume los bloqueos por motivo y los escapes humanos (`SENTINELA_PASAR=1`) con su última fecha.
+
 | Harness | Instalación | Hook que ejecuta |
 |---|---|---|
 | Claude Code | `sentinela guardia instalar-claude` | `sentinela guardia hook-claude` en `PreToolUse` (matcher `Bash`) |
@@ -222,19 +225,19 @@ El wrapper `~/bin/git` es necesario cuando el harness define su propio `git()` d
 - **Sello y cierre:** `sentinela check` y `sentinela test` emiten un sello por huella del cambio; `sentinela close <id> --tarea <ID>` exige árbol limpio, tarea fuera del roadmap y sello vigente de la misma huella; el hook `pre-push` bloquea el push sin sello verde.
 - **Topes de `.md`:** `md-largo` mide caracteres, no líneas: roadmap ≤ 22.000 y planes/documentación ≤ 18.000. Un documento histórico que los supere necesita una excepción motivada en `sentinela.toml`. `check` no los evalúa como regla: `check --all` avisa al final (y el hook `pre-commit` bloquea) si el roadmap o un `.md` vivo superan su tope; `sentinela problemas` los lista.
 - **`Agente/` fuera de lo público:** `carpeta-agente` avisa si `Agente/` está rastreado en Git (la documentación local del protocolo no se publica). Ignorado localmente no marca; un repo privado que lo rastree registra una excepción motivada en `sentinela.toml`, y `sentinela close` bloquea si el diff toca `Agente/`.
-- **Modos de `check`:** `--all` (cero hallazgos en todo el árbol), `--todos` (barrido global en una sola sesión remota), `--solo-nuevo` (solo bloquean hallazgos en líneas añadidas o modificadas), `--alcance <manifiesto>`, `--json`, `--sarif` (SARIF 2.1.0 para CI), `--en-taller`. El `--json` añade `reemplazo` (la línea corregida exacta) cuando la regla puede calcular el arreglo (`comparacion-none` hoy).
+- **Modos de `check`:** `--all` (cero hallazgos en todo el árbol), `--todos` (barrido global en una sola sesión remota), `--solo-nuevo` (solo bloquean hallazgos en líneas añadidas o modificadas), `--alcance <manifiesto>`, `--json`, `--sarif` (SARIF 2.1.0 para CI), `--en-taller`, `--fix` (aplica solo arreglos seguros, reglas de receta única, y vuelve a analizar) y `--fix-inseguro` (añade las recetas que pueden cambiar comportamiento; avisa y pide revisar el diff). El `--json` añade `reemplazo` (la línea corregida exacta) cuando la regla puede calcular el arreglo y `seguridad` (`"seguro"`/`"inseguro"`) cuando la regla lo declara (`comparacion-none` hoy).
 
 ## Comparativa con otras herramientas
 
-Medición del 2026-12-30 (H147; 5 corridas en un portátil Windows de 8 CPU, máquina al 60–92 % de CPU; mediana y rango). Metodología, versiones y límites en [docs/comparativa.md](docs/comparativa.md). Donde `sentinela` gana:
+Medición del 2027-01-02 (H203; 5 corridas en un portátil Windows de 8 CPU, máquina al 87–100 % de CPU; mediana y rango). Metodología, versiones y todas las mediciones (`H118`..`H203`) en [docs/comparativa.md](docs/comparativa.md). Donde `sentinela` gana:
 
-- **Guardia (`C4`):** 29,9 ms (27,6–77,8) frente a 243,7 ms de `CC Safety Net` y 352,3 ms de `agent-damage-control`; la más rápida de las tres en las cinco corridas.
-- **Latencia (`C1`):** 119,8 ms (105,4–151,0) frente a 215,2 ms de `oxlint`, 625,4 ms de `biome`, 26,5 s de `opengrep` y 15,8 s de `semgrep`; queda ~2,3–2,6× por detrás de `ast-grep` (45,6 ms) y `ruff` (52,1 ms), y por delante del resto.
-- **Salida (`C3`):** 2 699 bytes de JSON frente a 8 029 de `ast-grep`, 4 928–4 997 de `semgrep` y 4 766 de `opengrep`; `ruff` (794), `oxlint` (695) y `biome` (1 084–1 085) pesan menos.
+- **Guardia (`C4`):** 55,0 ms (40,6–78,4) frente a 488,6 ms de `CC Safety Net` y 455,0 ms de `agent-damage-control`; la más rápida de las tres, sin solape de rangos.
+- **Latencia (`C1`):** 183,2 ms (80,3–238,0) frente a 673,2 ms de `biome`, 4,8 s de `opengrep` y 17,6 s de `semgrep`; en `H203` queda por detrás de `ast-grep` (100,7 ms), `oxlint` (133,3 ms) y `ruff` (141,4 ms), con la máquina más cargada que en `H198` (76,3 ms; CPU 72–95 %).
+- **Salida (`C3`):** 3 301 bytes de JSON frente a 8 029 de `ast-grep`, 4 990–5 001 de `semgrep` y 4 775 de `opengrep`; `ruff` (794), `oxlint` (694–695) y `biome` (1 083–1 086) pesan menos.
 - **A/B de agente (`C5`, `glory-harness`, 6 tareas, 1 repetición):** con `deepseek-v4-flash` pasa de 3/6 a 5/6, con −35 % de tokens de prompt (1 197 546 frente a 1 848 977), 139 llamadas frente a 229 y 206,6 s frente a 294,8 s. Con `hy4-flash` el mismo binario empeora (3/6 → 2/6): el efecto depende del modelo y se publica igual.
-- **Hallazgos (`C2`):** 9 en H147 (11 con las reglas añadidas en V148/V150) frente a 1–5 de las alternativas sobre el mismo corpus; cuenta hallazgos, no aciertos, así que no se presenta como precisión.
+- **Hallazgos (`C2`):** 11 en H203 (9 en H147; 11 desde las reglas añadidas en V148/V150) frente a 1–5 de las alternativas sobre el mismo corpus; cuenta hallazgos, no aciertos, así que no se presenta como precisión.
 
-Lo que no se gana: `C1` frente a `ast-grep` y `ruff` (~2,3–2,6× más lento en la mediana) y `C3` frente a `ruff`, `oxlint` y `biome`. El corpus es pequeño y congelado y las cifras son de un portátil, no de un servidor.
+Lo que no se gana: `C1` frente a `ast-grep`, `oxlint` y `ruff` y `C3` frente a `ruff`, `oxlint` y `biome`. El corpus es pequeño y congelado y las cifras son de un portátil, no de un servidor.
 
 ## Referencia de comandos
 
@@ -242,7 +245,7 @@ Lo que no se gana: `C1` frente a `ast-grep` y `ruff` (~2,3–2,6× más lento en
 
 | Comando | Para qué |
 |---|---|
-| `sentinela check [rutas] [--all] [--todos] [--solo-nuevo] [--json] [--sarif]` | Analiza el árbol y falla si hay hallazgos; `--all` exige cero en todo; `--sarif` sale en SARIF 2.1.0 para CI |
+| `sentinela check [rutas] [--all] [--todos] [--solo-nuevo] [--json] [--sarif] [--fix] [--fix-inseguro]` | Analiza el árbol y falla si hay hallazgos; `--all` exige cero en todo; `--sarif` sale en SARIF 2.1.0 para CI; `--fix` aplica solo arreglos seguros y `--fix-inseguro` también los que pueden cambiar comportamiento |
 | `sentinela test [filtro] [--completa --motivo <m>] [--en-head]` | Compila y prueba en el taller solo lo que el alcance exige, sin repetir lo ya verde; un filtro sin `--completa` corre las etapas acotadas, sin clippy ni suite completa |
 | `sentinela close <id> --tarea <ID>` | Cierra la tarea: árbol limpio, tarea fuera del roadmap y sello vigente |
 | `sentinela alcance` | Calcula el alcance del cambio y deja el manifiesto (solo portátil) |
@@ -292,6 +295,7 @@ Lo que no se gana: `C1` frente a `ast-grep` y `ruff` (~2,3–2,6× más lento en
 |---|---|
 | `sentinela guardia on\|off\|estado\|modo <aviso\|bloqueo>` | Enciende, apaga o consulta el guard global de comandos pesados |
 | `sentinela guardia comprobar -- <cmd>` | Evalúa un comando antes de ejecutarlo (`0` permitido, `75` bloqueado) |
+| `sentinela guardia explicar "<cmd>" [--json]` / `guardia logs [--n N] [--json]` | Traza la regla que decide (acción, intención, motivo, sugerencia) y resume bloqueos y escapes por motivo |
 | `sentinela guardia verificar` | Compara los hooks globales, el plugin de OpenCode y los hooks de Claude/Codex/Antigravity con lo que escribiría este binario (`1` si alguna está desactualizada) |
 | `sentinela guardia instalar-claude\|codex\|opencode\|antigravity` | Instala el hook `PreToolUse` en el harness (y el gate `Stop` en Claude Code y Codex) |
 | `sentinela privacidad [--staged\|--todo\|--historial]` | Busca datos personales en lo que se va a comitear, en el árbol o en el historial |
