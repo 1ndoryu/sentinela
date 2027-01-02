@@ -205,12 +205,28 @@ fn resolver_nivel_cierre(raiz: &Path, proyecto: &str, rutas: &[String], rango: &
     }
     let sello_ok = Huella::calcular(raiz, version).ok()
         .and_then(|h| cache::leer(proyecto, &h.valor))
-        .filter(|s| s.nivel != Nivel::Docs && s.basta_para(s.nivel, stack, version));
-    if let Some(s) = sello_ok {
-        return s.nivel;
+        .and_then(|s| nivel_cubierto(&s, stack, version));
+    if let Some(n) = sello_ok {
+        return n;
     }
     let reciente = clasificador::clasificar(&rutas_recientes(raiz, 10), stack, false);
     if reciente != Nivel::Docs { reciente } else { nivel }
+}
+
+/// Nivel más alto que las etapas del sello cubren de verdad para este stack.
+///
+/// [por que no basta `sello.nivel`] `sentinela check --all` firma con nivel `completo` añadiendo
+/// solo `analisis` sobre un sello `rust-rapido` ya guardado: `cache::anotar` une las etapas pero
+/// pisa `nivel`, y `basta_para(completo)` pide `clippy`+`suite-completa`. El cierre rechazaba ese
+/// sello como si no existiera y respondía «sin sello» (V210).
+fn nivel_cubierto(sello: &cache::Sello, stack: &Stack, version: &str) -> Option<Nivel> {
+    let candidatos: &[Nivel] = match (stack.rust, stack.front) {
+        (true, true) => &[Nivel::Completo, Nivel::RustRapido, Nivel::FrontRapido],
+        (true, false) => &[Nivel::Completo, Nivel::RustRapido],
+        (false, true) => &[Nivel::Completo, Nivel::FrontRapido],
+        (false, false) => &[Nivel::Completo],
+    };
+    candidatos.iter().copied().find(|&n| sello.basta_para(n, stack, version))
 }
 
 /// Asuntos de problemas que bloquean este cierre (SG-13/SG-210a/SG-210c): los documentos vivos del

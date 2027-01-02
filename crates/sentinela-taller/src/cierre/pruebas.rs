@@ -266,3 +266,77 @@ fn docs_despues_de_codigo_sin_subir_sigue_pidiendo_sello() {
     assert_ne!(nivel, Nivel::Docs, "el código sin subir debe seguir exigiendo sello");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn sello_v210(nivel: Nivel, etapas: &[sentinela_alcance::nivel::Etapa]) -> cache::Sello {
+    cache::Sello {
+        huella: "f".repeat(64), commit: "c".into(), rama: "main".into(), nivel,
+        etapas: etapas.to_vec(), version: "1.0.0".into(), registrado: "unix:0".into(),
+    }
+}
+
+/// V210: el nivel que un sello cubre sale de sus etapas, no de su campo `nivel`.
+#[test]
+fn v210_nivel_cubierto_sale_de_las_etapas() {
+    use sentinela_alcance::nivel::Etapa;
+    let rust = Stack { rust: true, front: false, ..Stack::default() };
+    // Caso V209: `check --all` deja `nivel: completo` sobre las etapas de `rust-rapido`.
+    let mixto = sello_v210(Nivel::Completo, &[Etapa::Analisis, Etapa::CargoCheck, Etapa::TestsCrate]);
+    assert_eq!(nivel_cubierto(&mixto, &rust, "1.0.0"), Some(Nivel::RustRapido));
+    // Completo de verdad: `clippy` y `suite-completa` cubren `cargo-check` y `tests-crate`.
+    let completo = sello_v210(Nivel::Completo, &[Etapa::Analisis, Etapa::Clippy, Etapa::SuiteCompleta]);
+    assert_eq!(nivel_cubierto(&completo, &rust, "1.0.0"), Some(Nivel::Completo));
+    // Solo análisis no cubre ningún nivel de código en Rust; otra versión no cubre nada.
+    let solo_analisis = sello_v210(Nivel::Completo, &[Etapa::Analisis]);
+    assert_eq!(nivel_cubierto(&solo_analisis, &rust, "1.0.0"), None);
+    assert_eq!(nivel_cubierto(&mixto, &rust, "0.2.0"), None);
+    // Con front en el stack, `tsc` cubre `front-rapido`, no `rust-rapido`.
+    let con_front = Stack { rust: true, front: true, ..Stack::default() };
+    let front = sello_v210(Nivel::FrontRapido, &[Etapa::Analisis, Etapa::Tsc]);
+    assert_eq!(nivel_cubierto(&front, &con_front, "1.0.0"), Some(Nivel::FrontRapido));
+}
+
+/// V210: con el último commit de solo docs y `main` ya pusheada, un sello `completo` que solo
+/// tiene etapas de `rust-rapido` (lo deja `check --all`) cubre el cierre como `rust-rapido` en
+/// vez de caer a `Docs` y responder «sin sello».
+#[test]
+fn v210_sello_completo_con_etapas_rapidas_cubre_el_cierre_de_docs() {
+    use sentinela_alcance::nivel::Etapa;
+    let dir = std::env::temp_dir().join(format!("sentinela-close-v210-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    if std::fs::create_dir_all(dir.join("src")).is_err() { return; }
+    let git = |args: &[&str]| Command::new("git").arg("-C").arg(&dir).args(args).output();
+    let commit = |args: &[&str]| {
+        let mut v = vec!["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m"];
+        v.extend_from_slice(args);
+        git(&v)
+    };
+    if git(&["init", "-q", "-b", "main"]).is_err()
+        || std::fs::write(dir.join("README.md"), "base\n").is_err()
+        || std::fs::write(dir.join("src/a.rs"), "pub fn a() {}\n").is_err()
+        || git(&["add", "README.md", "src/a.rs"]).is_err() || commit(&["base"]).is_err()
+        || git(&["update-ref", "refs/remotes/origin/main", "HEAD"]).is_err()
+        || std::fs::write(dir.join("roadmap.md"), "# roadmap\n").is_err()
+        || git(&["add", "roadmap.md"]).is_err() || commit(&["docs"]).is_err()
+    {
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    let version = "1.0.0";
+    let proyecto = format!("sentinela-cierre-v210-{}", std::process::id());
+    let huella = match Huella::calcular(&dir, version) {
+        Ok(h) => h,
+        Err(_) => { let _ = std::fs::remove_dir_all(&dir); return; }
+    };
+    // Secuencia V209: `sentinela test` firma `rust-rapido` y `check --all` sube `nivel` a
+    // `completo` añadiendo solo `analisis`.
+    let _ = cache::anotar(&proyecto, &huella.valor, &huella.commit, "main", Nivel::RustRapido,
+        &[Etapa::Analisis, Etapa::CargoCheck, Etapa::TestsCrate], version);
+    let _ = cache::anotar(&proyecto, &huella.valor, &huella.commit, "main", Nivel::Completo,
+        &[Etapa::Analisis], version);
+    let stack = Stack { rust: true, front: false, ..Stack::default() };
+    let rutas = vec!["roadmap.md".to_owned()];
+    let nivel = resolver_nivel_cierre(&dir, &proyecto, &rutas, "HEAD~1..HEAD", &stack, version);
+    let _ = std::fs::remove_dir_all(cache::carpeta(&proyecto));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(nivel, Nivel::RustRapido, "el sello cubre rust-rapido aunque su nivel diga completo");
+}
