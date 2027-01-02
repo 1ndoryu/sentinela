@@ -126,14 +126,33 @@ pub(super) fn rutas_cannot_stat(stderr: &str) -> Vec<String> {
 /// V202: tope de reintentos de `empaquetar` excluyendo rutas que tar no puede leer.
 const MAX_ROTAS_TAR: usize = 8;
 
+/// V202: `tar` para empaquetar. En Windows el del sistema es bsdtar, que ante una union o enlace
+/// colgante aborta el directorio entero («Cannot stat: No such file or directory») y deja el tar
+/// incompleto, y su `--exclude` no lo salta; si Git trae su GNU tar se usa ese (con `--force-local`
+/// porque el destino `C:\...` lleva dos puntos). En Linux/macOS, el `tar` del PATH.
+fn tar_del_sistema() -> (String, bool) {
+    if cfg!(windows) {
+        for var in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+            let Some(base) = std::env::var_os(var) else { continue };
+            let mut p = PathBuf::from(base);
+            if var == "LOCALAPPDATA" { p.push("Programs"); }
+            let p = p.join("Git").join("usr").join("bin").join("tar.exe");
+            if p.is_file() { return (p.to_string_lossy().into_owned(), true); }
+        }
+    }
+    ("tar".to_owned(), false)
+}
+
 /// V202: corre `tar` con `args_de(&excl)`; si falla por rutas inexistentes (`Cannot stat: No
-/// such file or directory`: bsdtar en Windows aborta el directorio entero ante una union o enlace
-/// colgante), las excluye y reintenta. `destino` se borra entre intentos (tar deja un parcial).
+/// such file or directory`), las excluye y reintenta. `destino` se borra entre intentos (tar deja
+/// un parcial). Con bsdtar (sin GNU tar) el reintento no salta el enlace colgante y se corta solo.
 fn tar_con_reintentos(destino: &Path, excl: &mut Vec<String>, mut args_de: impl FnMut(&[String]) -> Vec<String>) -> anyhow::Result<()> {
+    let (tar, gnu_win) = tar_del_sistema();
     let mut intento = 0usize;
     loop {
-        let args = args_de(excl);
-        let out = Command::new("tar").args(&args).output().map_err(|e| anyhow::anyhow!("no se pudo abrir tar: {e}"))?;
+        let mut args = args_de(excl);
+        if gnu_win { args.insert(0, "--force-local".to_owned()); }
+        let out = Command::new(&tar).args(&args).output().map_err(|e| anyhow::anyhow!("no se pudo abrir tar: {e}"))?;
         if out.status.success() { return Ok(()); }
         let err = String::from_utf8_lossy(&out.stderr).into_owned();
         let nuevas: Vec<String> = rutas_cannot_stat(&err).into_iter().filter(|r| !excl.contains(r)).collect();
@@ -146,7 +165,7 @@ fn tar_con_reintentos(destino: &Path, excl: &mut Vec<String>, mut args_de: impl 
 }
 
 /// SG-204: empaqueta el árbol de `raiz` (cargo y `run --colab` en caja comparten el tar).
-/// V202: una entrada que tar no puede leer (enlace colgante en bsdtar) se excluye y se reintenta.
+/// V202: usa GNU tar si está y, si tar no puede leer una entrada, la excluye y reintenta.
 pub(crate) fn empaquetar(ctx: &Contexto, id: &str, raiz: &Path, trabajador: &str) -> anyhow::Result<PathBuf> {
     let nombre = sanitiza_segmento(&format!("sentinela-overflow-{trabajador}-{id}.tar.gz"));
     let destino = ruta_tar_temporal(ctx, &nombre);
@@ -265,6 +284,24 @@ mod pruebas {
         assert!(r.is_ok(), "{r:?}");
         assert_eq!(excl, vec!["proj/falta.txt".to_owned()]);
         assert_eq!(vistos, vec![0, 1]);
+        assert!(destino.is_file());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn v202_tar_del_sistema_fuera_de_windows_y_enlace_colgante() {
+        assert_eq!(tar_del_sistema(), ("tar".to_owned(), false));
+        let base = std::env::temp_dir().join(format!("sentinela-tar-colgante-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let proj = base.join("proj");
+        std::fs::create_dir_all(&proj).ok();
+        std::fs::write(proj.join("a.txt"), "hola").ok();
+        std::os::unix::fs::symlink("no-existe", proj.join("roto")).ok();
+        let destino = base.join("x.tar.gz");
+        let mut excl: Vec<String> = vec!["target".to_owned()];
+        let r = tar_con_reintentos(&destino, &mut excl, |ex| argumentos_tar(&destino, "proj", &base, &[], ex));
+        assert!(r.is_ok(), "{r:?}");
         assert!(destino.is_file());
         let _ = std::fs::remove_dir_all(&base);
     }
