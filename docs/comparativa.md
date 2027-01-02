@@ -223,8 +223,4 @@ el inicio y el fin de sus repeticiones, y procesos vivos) para leer la varianza 
 - `SG-197` (hito de contraste): hecho — `C1..C4` re-medidos el 2026-12-28 (5 corridas, mediana y
   rango), `C5` releído, `baseline_competidores.json` actualizado y esta página enlazada desde
   `README.md` y `README.en.md`.
-- `H118` (2026-12-29): `C1..C4` re-medidos (5 corridas), `C5` sin cambios, investigación `ast-grep` 0.51.4 (MIT); baseline sin cambios.
-- `H126` (2026-12-29): `C1..C4` re-medidos, `C5` sin cambios, investigación `agent-damage-control` (`5de34ee`, sin licencia); regresión `C1` corregida en `V127` (`SG-218`); baseline sin cambios.
-- `H134` (2026-12-30): `bench-v1` ×2 y `C1..C4` re-medidos (bajo carga), investigación `opengrep` 1.30.0 (LGPL-2.1), tarea `SG-219` (SARIF 2.1.0); baseline sin cambios.
-- `H141` (2026-12-30): `bench-v1` ×2 y `C1..C4` re-medidos (máquina más limpia), investigación `ruff` 0.17.8 (MIT; 980 reglas); baseline sin cambios.
-- `H147` (2026-12-30): `bench-v1` ×2 y `C1..C4` re-medidos (máquina al 60–92 % de CPU; `C2` 9 y `C3` 2 699 B en `sentinela`), investigación `oxlint` 1.99.0 y `biome` 2.6.12; baseline sin cambios.
+- `H118`, `H126`, `H134`, `H141`, `H147` (2026-12-29..30): `C1..C4` re-medidos en 5 hitos (5 corridas cada uno) e investigaciones de `ast-grep` 0.51.4, `agent-damage-control` (`5de34ee`), `opengrep` 1.30.0 (tarea `SG-219`, SARIF), `ruff` 0.17.8 y `oxlint` 1.99.0/`biome` 2.6.12; baseline sin cambios.
