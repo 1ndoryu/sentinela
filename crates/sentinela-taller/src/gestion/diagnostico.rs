@@ -41,19 +41,26 @@ pub fn doctor(json: bool, vivo: bool) -> i32 {
     // `locales_en_paralelo` los corre en hilos y los devuelve en el mismo orden de siempre.
     let kaggle = ajustes.as_ref().and_then(|a| crate::taller::leer(a).ok()).map(|t| t.kaggle);
     let host = ajustes.as_ref().map(|a| a.host.clone()).unwrap_or_default();
+    // V195: el ssh remoto (~4,8 s) se lanzaba después de los locales (~3–4 s) y el doctor frío
+    // sumaba ~10 s; ahora corre en su hilo a la vez que ellos y manda el más lento.
+    let (locales, remotas) = std::thread::scope(|s| {
+        let remoto = s.spawn(|| match ajustes.as_ref() {
+            Some(a) => remotas_o_cache(a, vivo).map(Some),
+            None => Ok(None),
+        });
+        let locales = locales_en_paralelo(&host, kaggle.as_ref(), vivo);
+        let remotas = remoto.join().unwrap_or_else(|_| Err(anyhow::anyhow!("hilo de comprobación remota abortado")));
+        (locales, remotas)
+    });
     let mut lista = vec![comprobar_config()];
-    lista.extend(locales_en_paralelo(&host, kaggle.as_ref(), vivo));
-    if let Some(ajustes) = ajustes {
-        let remotas = match remotas_o_cache(&ajustes, vivo) {
-            Ok(remotas) => remotas,
-            Err(e) => {
-                eprintln!("sentinela doctor: no se pudo comprobar {host}: {e}", host = ajustes.host);
-                return 2;
-            }
-        };
-        lista.extend(remotas);
-    } else {
-        lista.push(Comprobacion { nombre: "remoto".into(), ok: false, detalle: "sin config.toml: no hay taller remoto que consultar".into() });
+    lista.extend(locales);
+    match remotas {
+        Ok(Some(remotas)) => lista.extend(remotas),
+        Ok(None) => lista.push(Comprobacion { nombre: "remoto".into(), ok: false, detalle: "sin config.toml: no hay taller remoto que consultar".into() }),
+        Err(e) => {
+            eprintln!("sentinela doctor: no se pudo comprobar {host}: {e}");
+            return 2;
+        }
     }
     imprimir(&lista, json);
     if lista.iter().all(|c| c.ok) { 0 } else { 1 }

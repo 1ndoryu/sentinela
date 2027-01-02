@@ -3,19 +3,25 @@
 //! V190: caché corta (60 s) para los checks locales lentos de `doctor` (`tuneles` lanza un
 //! PowerShell, `guardianes` un `git config --global`, `fichas` recorre 22 proyectos en OneDrive
 //! y `mutagen_sesiones` lanza mutagen): en carga sumaban ~0,9 s aunque el resto viniera de caché.
+//! V195: los TTL de 60 s casi no acertaban en uso interactivo; la caché remota y la de checks
+//! lentos pasan a 10 min (como huérfanos) y escribir el estado del túnel invalida `tuneles`.
 
 use std::path::{Path, PathBuf};
 
 use super::diagnostico::Comprobacion;
 
-const CACHE_DOCTOR_S: i64 = 60;
+/// V195: con 60 s la caché remota (~4,8 s de ssh) casi no acertaba en uso interactivo; se
+/// reutiliza 10 min, como los huérfanos, y `--vivo` la salta. Lo que cambia con `up`/`stop`
+/// (`tuneles`) invalida su propia caché al escribir el estado.
+const CACHE_DOCTOR_S: i64 = 600;
 /// V183: `resumen_todos` lanza ~80 `git` en 21 proyectos y domina el `doctor` en caché (~10 s).
 const CACHE_HUERFANOS_S: i64 = 600;
 /// V190: los checks locales lentos corren en cada `doctor` aunque el resto venga de caché:
 /// `tuneles` (PowerShell `ssh_vivos`, ~0,6–1 s), `guardianes` (`git config --global`, ~0,1–0,5 s),
 /// `fichas` (recorre 22 proyectos en OneDrive, ~0,3–0,4 s) y `mutagen_sesiones` (~80 ms). Se
-/// reutilizan 60 s (mismo TTL que la caché remota) y `--vivo` los recalcula.
-const CACHE_LENTOS_S: i64 = 60;
+/// reutilizan 10 min (V195: antes 60 s, que no acertaban en uso interactivo); `--vivo` los
+/// recalcula y `escribir_tunel` invalida la de `tuneles`.
+const CACHE_LENTOS_S: i64 = 600;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct CacheDoctor {
@@ -45,6 +51,20 @@ fn ruta_cache_huerfanos() -> PathBuf {
 
 fn ruta_cache_tuneles() -> PathBuf {
     crate::estado::dir_estado().join("doctor-tuneles.json")
+}
+
+/// V195: con 10 min de caché, un `up`/`stop`/rearme reciente quedaría tapado por el veredicto
+/// viejo; escribir o borrar el estado del túnel la invalida para que el `doctor` siguiente mida.
+pub(crate) fn invalidar_cache_tuneles() {
+    invalidar(&ruta_cache_tuneles());
+}
+
+fn invalidar(ruta: &Path) {
+    if let Err(e) = std::fs::remove_file(ruta) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            eprintln!("sentinela doctor: no se pudo invalidar {}: {e}", ruta.display());
+        }
+    }
 }
 
 fn ruta_cache_guardianes() -> PathBuf {
@@ -113,7 +133,7 @@ fn leer_comprobacion_en(ruta: &Path, ahora: i64, ttl_s: i64) -> Option<Comprobac
     cache_vigente_con(cache.ts, ahora, ttl_s).then_some(cache.comprobacion)
 }
 
-/// V190: envuelve un check local con la caché de 60 s; `--vivo` la salta y la renueva.
+/// V190: envuelve un check local con la caché de 10 min (V195); `--vivo` la salta y la renueva.
 fn con_cache(ruta: PathBuf, que: &str, vivo: bool, comprobar: impl FnOnce() -> Comprobacion) -> Comprobacion {
     if !vivo {
         if let Some(cache) = leer_comprobacion_en(&ruta, ahora_s(), CACHE_LENTOS_S) { return cache; }
@@ -123,22 +143,22 @@ fn con_cache(ruta: PathBuf, que: &str, vivo: bool, comprobar: impl FnOnce() -> C
     comprobacion
 }
 
-/// V190: `comprobar_tuneles` con la caché de 60 s delante.
+/// V190: `comprobar_tuneles` con la caché de 10 min delante (V195 la invalida al escribir el túnel).
 pub(super) fn comprobar_tuneles_con_cache(host: &str, vivo: bool) -> Comprobacion {
     con_cache(ruta_cache_tuneles(), "la caché de túneles", vivo, || super::diagnostico_config::comprobar_tuneles(host))
 }
 
-/// V190: `comprobar_guardianes` con la caché de 60 s delante.
+/// V190: `comprobar_guardianes` con la caché de 10 min delante.
 pub(super) fn comprobar_guardianes_con_cache(vivo: bool) -> Comprobacion {
     con_cache(ruta_cache_guardianes(), "la caché de guardianes", vivo, super::diagnostico_guardianes::comprobar_guardianes)
 }
 
-/// V190: `comprobar_fichas` (recorre 22 proyectos en OneDrive) con la caché de 60 s delante.
+/// V190: `comprobar_fichas` (recorre 22 proyectos en OneDrive) con la caché de 10 min delante.
 pub(super) fn comprobar_fichas_con_cache(vivo: bool) -> Comprobacion {
     con_cache(ruta_cache_fichas(), "la caché de fichas", vivo, super::diagnostico_config::comprobar_fichas)
 }
 
-/// V190: `comprobar_mutagen_sesiones` (lanza mutagen) con la caché de 60 s delante.
+/// V190: `comprobar_mutagen_sesiones` (lanza mutagen) con la caché de 10 min delante.
 pub(super) fn comprobar_mutagen_con_cache(vivo: bool) -> Comprobacion {
     con_cache(ruta_cache_mutagen(), "la caché de mutagen", vivo, super::diagnostico_config::comprobar_mutagen_sesiones)
 }
@@ -149,9 +169,10 @@ mod pruebas {
 
     #[test]
     fn v8_cache_doctor_vigencia() {
+        // V195: la caché remota pasa de 60 s a 600 s.
         assert!(cache_vigente(100, 100));
-        assert!(cache_vigente(100, 160));
-        assert!(!cache_vigente(100, 161));
+        assert!(cache_vigente(100, 700));
+        assert!(!cache_vigente(100, 701));
         assert!(!cache_vigente(100, 99));
     }
 
@@ -176,14 +197,24 @@ mod pruebas {
 
     #[test]
     fn v190_cache_tuneles_vigencia() {
-        assert!(cache_vigente_con(100, 160, CACHE_LENTOS_S));
-        assert!(!cache_vigente_con(100, 161, CACHE_LENTOS_S));
+        // V195: el TTL de los checks lentos pasa de 60 s a 600 s.
+        assert!(cache_vigente_con(100, 700, CACHE_LENTOS_S));
+        assert!(!cache_vigente_con(100, 701, CACHE_LENTOS_S));
         let ruta = std::env::temp_dir().join(format!("sentinela-v190-tuneles-{}.json", std::process::id()));
         let c = Comprobacion { nombre: "tuneles".into(), ok: true, detalle: "5 túneles vivos".into() };
         let texto = serde_json::to_string(&CacheComprobacion { ts: 100, comprobacion: c }).unwrap_or_default();
         assert!(std::fs::write(&ruta, texto).is_ok());
-        assert!(leer_comprobacion_en(&ruta, 160, CACHE_LENTOS_S).is_some(), "vigente a los 60 s");
-        assert!(leer_comprobacion_en(&ruta, 161, CACHE_LENTOS_S).is_none(), "pasados 60 s vence");
+        assert!(leer_comprobacion_en(&ruta, 700, CACHE_LENTOS_S).is_some(), "vigente a los 600 s");
+        assert!(leer_comprobacion_en(&ruta, 701, CACHE_LENTOS_S).is_none(), "pasados 600 s vence");
         let _ = std::fs::remove_file(&ruta);
+    }
+
+    #[test]
+    fn v195_invalidar_borra_la_cache() {
+        let ruta = std::env::temp_dir().join(format!("sentinela-v195-invalidar-{}.json", std::process::id()));
+        assert!(std::fs::write(&ruta, "{}").is_ok());
+        invalidar(&ruta);
+        assert!(!ruta.exists(), "invalidar borra la caché de túneles");
+        invalidar(&ruta); // sin archivo no falla ni se queja
     }
 }

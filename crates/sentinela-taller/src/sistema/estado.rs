@@ -57,11 +57,13 @@ pub fn ruta_tunel(proyecto: &str) -> PathBuf {
 
 /// Escribe el estado; un fallo se devuelve, no se traga.
 pub fn escribir(proyecto: &str, estado: &Estado) -> anyhow::Result<()> {
+    crate::gestion::diagnostico_cache::invalidar_cache_tuneles(); // V195: el estado cambió; la caché de `tuneles` del doctor ya no vale
     escribir_en(&ruta(proyecto), estado)
 }
 
 /// Escribe el estado del túnel permanente.
 pub fn escribir_tunel(proyecto: &str, estado: &EstadoTunel) -> anyhow::Result<()> {
+    crate::gestion::diagnostico_cache::invalidar_cache_tuneles(); // V195: igual que `escribir`: el doctor debe volver a medir el túnel
     escribir_en(&ruta_tunel(proyecto), estado)
 }
 
@@ -93,6 +95,7 @@ pub fn leer_de<T: for<'a> Deserialize<'a>>(ruta: &std::path::Path) -> Option<T> 
 /// Borra el estado de un proyecto tras un `stop` que lo dejó parado.
 pub fn borrar(proyecto: &str) {
     let _ = std::fs::remove_file(ruta(proyecto)); // borrar el estado es higiene: si el fichero no estaba, no pasa nada
+    crate::gestion::diagnostico_cache::invalidar_cache_tuneles(); // V195: sin estado tampoco vale la caché de `tuneles` del doctor
 }
 
 #[cfg(test)]

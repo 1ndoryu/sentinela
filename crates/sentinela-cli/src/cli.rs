@@ -195,7 +195,7 @@ pub enum Comando {
     Doctor {
         #[arg(long)]
         json: bool,
-        /// Ignora la caché (remota de 60 s y de huérfanos de 10 min) y consulta el taller ahora.
+        /// Ignora la caché (remota y de checks locales de 10 min) y consulta el taller ahora.
         #[arg(long)]
         vivo: bool,
     },

@@ -378,7 +378,7 @@ fn refrescar_pegamento() {
     }
 }
 
-/// V190: `doctor` cachea 60 s `guardianes`; si esa foto sobrevive al refresco de piezas, el
+/// V190: `doctor` cachea `guardianes` (V195: 10 min); si esa foto sobrevive al refresco de piezas, el
 /// primer `doctor` tras instalar diría «desactualizadas» aunque acaben de quedar al día.
 fn invalidar_cache_doctor() {
     let ruta = sentinela_taller::estado::dir_estado().join("doctor-guardianes.json");
