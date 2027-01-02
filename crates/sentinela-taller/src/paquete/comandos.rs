@@ -15,7 +15,7 @@ use crate::cita::{cita, cita_remota};
 use crate::ficha::Argv;
 
 pub mod situacion;
-pub use situacion::{orden_duenos, orden_sesiones_vivas, orden_situacion, MARCA_DUENOS};
+pub use situacion::{marca_lote, orden_duenos, orden_sesiones_vivas, orden_situacion, script_situacion_lote, ItemSituacion, MARCA_DUENOS, PREFIJO_MARCA};
 
 /// Prefijo que pone el node de fnm por delante del PATH no interactivo.
 pub const PATH_NODE: &str = "export PATH=\"$HOME/.local/share/fnm/aliases/default/bin:$PATH\"; ";

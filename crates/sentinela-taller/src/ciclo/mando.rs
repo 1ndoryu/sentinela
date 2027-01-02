@@ -172,12 +172,25 @@ fn intentar_status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool, repara
     }
     // SG-140: 8 sondas a la vez (eran 3: el status global tardaba 26-40 s); el orden se conserva.
     let mut situaciones: Vec<Situacion> = Vec::with_capacity(objetivos.len());
-    for grupo in objetivos.chunks(8) {
+    if let Some(previos) = previos_en_lote(ctx, &objetivos) {
+        // V196: la ssh por lotes ya trajo sesiones y dueños de todos; quedan túnel y sondas, en paralelo.
         let medidos: Vec<Situacion> = std::thread::scope(|s| {
-            let handles: Vec<_> = grupo.iter().map(|(ficha, modo, rutas)| s.spawn(|| estado_arranque::situacion_con(ctx, ficha, *modo, rutas, None, Some(&censo)))).collect();
+            let vivos: &[procesos::Proceso] = &censo;
+            let handles: Vec<_> = objetivos.iter().zip(previos).map(|(ob, previo)| {
+                let (ficha, modo, rutas) = ob;
+                s.spawn(move || estado_arranque::situacion_previa(ctx, *ficha, *modo, rutas, previo, Some(vivos)))
+            }).collect();
             handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Situacion::Deriva("hilo de status en pánico".to_owned()))).collect()
         });
         situaciones.extend(medidos);
+    } else {
+        for grupo in objetivos.chunks(8) {
+            let medidos: Vec<Situacion> = std::thread::scope(|s| {
+                let handles: Vec<_> = grupo.iter().map(|(ficha, modo, rutas)| s.spawn(|| estado_arranque::situacion_con(ctx, ficha, *modo, rutas, None, Some(&censo)))).collect();
+                handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Situacion::Deriva("hilo de status en pánico".to_owned()))).collect()
+            });
+            situaciones.extend(medidos);
+        }
     }
     let mut lineas = Vec::new();
     let mut deriva = false;
@@ -192,6 +205,25 @@ fn intentar_status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool, repara
         return Ok(Informe::ok("status: no hay proyectos con servicio en el registro"));
     }
     Ok(Informe { codigo: if deriva { 2 } else { 0 }, resumen: lineas.join("\n") })
+}
+
+/// V196: una ssh con la situación de todos los proyectos del `status` global; `None` si falla
+/// (entonces cada proyecto consulta por su cuenta, con los mismos mensajes que antes).
+fn previos_en_lote(ctx: &Contexto, objetivos: &[(&Ficha, Modo, Rutas)]) -> Option<Vec<estado_arranque::Previo>> {
+    if objetivos.is_empty() { return Some(Vec::new()); }
+    let items: Vec<crate::comandos::ItemSituacion> = objetivos.iter().map(|(ficha, modo, rutas)| {
+        let puertos = ficha.puertos_remotos(*modo);
+        crate::comandos::ItemSituacion {
+            proyecto: ficha.id.clone(),
+            sesiones: puertos.iter().map(|p| crate::comandos::sesion_tmux(&ficha.id, *p)).collect(),
+            puertos,
+            dir_remoto: rutas.dir_remoto.clone(),
+        }
+    }).collect();
+    let script = crate::comandos::script_situacion_lote(&items);
+    let salida = transporte::correr(&ctx.ajustes.host, "bash -s", script.as_bytes(), &ctx.ajustes).ok()?;
+    if salida.codigo != 0 { return None; }
+    estado_arranque::partir_lote(&salida.stdout, &items)
 }
 
 /// SG-138: hay servicio arriba pero el tunel no (o la deriva lo dice): candidato a reparo.

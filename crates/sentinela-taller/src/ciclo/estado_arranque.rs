@@ -37,18 +37,21 @@ pub fn situacion(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas) -> Si
     situacion_con(ctx, ficha, modo, rutas, None, None)
 }
 
+/// V196: lo que la ssh por lotes del `status` global ya trajo para un proyecto.
+pub enum Previo {
+    /// Proyecto sin puertos: solo si su réplica existe.
+    Existe(anyhow::Result<bool>),
+    /// Sesiones vivas y dueños de los puertos.
+    Puertos { vivas: usize, consulta: anyhow::Result<Vec<duenos::Dueno>> },
+}
+
 /// Como [`situacion`], pero reutiliza una consulta de dueños ya hecha (SG-74: `up` la necesita
 /// antes para vetar puertos ajenos y la repetía aquí; un ssh menos en el camino ya-arriba).
 pub fn situacion_con(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, consulta_previa: Option<anyhow::Result<Vec<duenos::Dueno>>>, tuneles_previos: Option<&[procesos::Proceso]>) -> Situacion {
     let remotos = ficha.puertos_remotos(modo);
-    let locales = ficha.puertos_locales(modo);
     // Sin puertos, «arriba» es que la réplica exista: `[].every` daría verde con la réplica ausente.
     if remotos.is_empty() {
-        return match transporte::existe(&ctx.ajustes, &rutas.dir_remoto) {
-            Ok(true) => Situacion::Arriba { sesiones: 0, tunel: None },
-            Ok(false) => Situacion::Parado,
-            Err(e) => Situacion::Deriva(format!("no se pudo comprobar {}: {e}", rutas.dir_remoto)),
-        };
+        return situacion_sin_puertos(rutas, transporte::existe(&ctx.ajustes, &rutas.dir_remoto));
     }
     let sesiones: Vec<String> = remotos.iter().map(|p| comandos::sesion_tmux(&ficha.id, *p)).collect();
     // V191: sin consulta previa, sesiones y dueños van en una sola ssh (antes dos por proyecto).
@@ -70,6 +73,30 @@ pub fn situacion_con(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, c
             partir_situacion(&salida.stdout, remotos.len())
         }
     };
+    situacion_medida(ctx, ficha, modo, vivas, consulta, tuneles_previos)
+}
+
+/// V196: como [`situacion_con`], pero con lo que la ssh por lotes del `status` global ya trajo.
+pub fn situacion_previa(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, previo: Previo, tuneles_previos: Option<&[procesos::Proceso]>) -> Situacion {
+    match previo {
+        Previo::Existe(r) => situacion_sin_puertos(rutas, r),
+        Previo::Puertos { vivas, consulta } => situacion_medida(ctx, ficha, modo, vivas, consulta, tuneles_previos),
+    }
+}
+
+/// V196: réplica presente o no cuando el proyecto no tiene puertos que sondear.
+fn situacion_sin_puertos(rutas: &Rutas, existe: anyhow::Result<bool>) -> Situacion {
+    match existe {
+        Ok(true) => Situacion::Arriba { sesiones: 0, tunel: None },
+        Ok(false) => Situacion::Parado,
+        Err(e) => Situacion::Deriva(format!("no se pudo comprobar {}: {e}", rutas.dir_remoto)),
+    }
+}
+
+/// V196: túnel, dueños ajenos y sondas a partir de las sesiones vivas ya contadas.
+fn situacion_medida(ctx: &Contexto, ficha: &Ficha, modo: Modo, vivas: usize, consulta: anyhow::Result<Vec<duenos::Dueno>>, tuneles_previos: Option<&[procesos::Proceso]>) -> Situacion {
+    let remotos = ficha.puertos_remotos(modo);
+    let locales = ficha.puertos_locales(modo);
     // SG-140: el censo de procesos ssh se comparte entre proyectos en un status global (una sola llamada, no una por ficha).
     let tunel = match tuneles_previos {
         Some(vivos) => tunel_vivo_con(ctx, ficha, modo, vivos),
@@ -105,6 +132,32 @@ pub fn situacion_con(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, c
         tunel.map_or_else(|| "caído".to_owned(), |p| format!("pid {p}")),
         if responden { "verde" } else { "sin respuesta" },
     ))
+}
+
+/// V196: parte la salida de `script_situacion_lote` en un [`Previo`] por proyecto, en el mismo
+/// orden; `None` si falta la marca de algún proyecto (el lote no se cree y se consulta uno a uno).
+pub fn partir_lote(salida: &str, items: &[comandos::ItemSituacion]) -> Option<Vec<Previo>> {
+    let mut bloques: Vec<Vec<&str>> = vec![Vec::new(); items.len()];
+    let mut vistos = vec![false; items.len()];
+    let mut actual: Option<usize> = None;
+    for linea in salida.lines() {
+        if let Some(resto) = linea.trim().strip_prefix(comandos::PREFIJO_MARCA).and_then(|r| r.strip_suffix("__")) {
+            actual = resto.parse::<usize>().ok().filter(|i| *i < items.len());
+            if let Some(i) = actual { vistos[i] = true; }
+            continue;
+        }
+        if let Some(i) = actual { bloques[i].push(linea); }
+    }
+    if vistos.iter().any(|v| !v) { return None; }
+    Some(items.iter().enumerate().map(|(i, it)| {
+        let texto = bloques[i].join("\n");
+        if it.puertos.is_empty() {
+            Previo::Existe(Ok(texto.lines().any(|l| l.trim() == "si")))
+        } else {
+            let (vivas, consulta) = partir_situacion(&texto, it.puertos.len());
+            Previo::Puertos { vivas, consulta }
+        }
+    }).collect())
 }
 
 /// V191: parte la salida de `orden_situacion` en (sesiones vivas, dueños de los puertos).
@@ -278,6 +331,23 @@ mod pruebas {
         let (vivas, consulta) = super::partir_situacion("s1\ns2\n", 1);
         assert_eq!(vivas, 0);
         assert!(consulta.is_err(), "sin marca es fallo");
+    }
+
+    #[test]
+    fn v196_partir_lote_arma_un_previo_por_proyecto() {
+        let items = vec![
+            comandos::ItemSituacion { proyecto: "lowAn".into(), sesiones: vec!["s-lowAn-3110".into()], puertos: vec![3110], dir_remoto: "$HOME/taller/lowAn".into() },
+            comandos::ItemSituacion { proyecto: "solo".into(), sesiones: vec![], puertos: vec![], dir_remoto: "$HOME/taller/solo".into() },
+        ];
+        let marca = comandos::MARCA_DUENOS;
+        let salida = format!("{}\ns-lowAn-3110\n{marca}\n3110 nuestro 42 node server.js\n{}\nsi\n", comandos::marca_lote(0), comandos::marca_lote(1));
+        let previos = super::partir_lote(&salida, &items).unwrap_or_default();
+        assert_eq!(previos.len(), 2);
+        let ok_puertos = matches!(&previos[0], super::Previo::Puertos { vivas, consulta } if *vivas == 1 && consulta.is_ok());
+        assert!(ok_puertos, "lowAn debe traer sus sesiones y dueños");
+        let ok_existe = matches!(&previos[1], super::Previo::Existe(Ok(true)));
+        assert!(ok_existe, "solo debe traer existe=si");
+        assert!(super::partir_lote("sin marcas", &items).is_none(), "sin marcas no se cree el lote");
     }
 
     #[test]

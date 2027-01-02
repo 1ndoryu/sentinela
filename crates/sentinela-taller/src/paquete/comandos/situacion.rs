@@ -35,6 +35,41 @@ pub fn orden_situacion(proyecto: &str, sesiones: &[String], puertos: &[u16], dir
     format!("bash -c {}", cita(&script))
 }
 
+/// V196: un proyecto de la orden por lotes de `status` (sesiones, puertos y réplica).
+pub struct ItemSituacion {
+    pub proyecto: String,
+    pub sesiones: Vec<String>,
+    pub puertos: Vec<u16>,
+    pub dir_remoto: String,
+}
+
+/// V196: prefijo de la marca que abre el bloque de cada proyecto en la salida del lote.
+pub const PREFIJO_MARCA: &str = "__sentinela_proyecto_";
+
+/// V196: marca del proyecto `indice` en la salida de [`script_situacion_lote`].
+pub fn marca_lote(indice: usize) -> String {
+    format!("{PREFIJO_MARCA}{indice}__")
+}
+
+/// V196: sesiones vivas, dueños o `existe` de todos los proyectos en UN script para `bash -s`.
+///
+/// [por que un lote] El `status` global hacía una ssh por proyecto (19): a ~2 s cada una y en
+/// tandas de 8 sumaban ~16 s; un solo script con todos los bloques cuesta una ssh (~2–4 s).
+pub fn script_situacion_lote(items: &[ItemSituacion]) -> String {
+    let mut lineas = Vec::new();
+    for (i, it) in items.iter().enumerate() {
+        lineas.push(format!("echo {}", marca_lote(i)));
+        if it.puertos.is_empty() {
+            lineas.push(format!("if test -e {}; then echo si; else echo no; fi", cita(&it.dir_remoto)));
+        } else {
+            lineas.push(orden_sesiones_vivas(&it.sesiones));
+            lineas.push(format!("echo {MARCA_DUENOS}"));
+            lineas.push(script_duenos(&it.proyecto, &it.puertos, &it.dir_remoto));
+        }
+    }
+    lineas.join("\n")
+}
+
 /// Cuerpo bash de los dueños (sin el `bash -c` que lo envuelve): lo comparten `orden_duenos` y `orden_situacion`.
 fn script_duenos(proyecto: &str, puertos: &[u16], dir_remoto: &str) -> String {
     let mut lineas = vec![
@@ -78,5 +113,18 @@ mod pruebas {
         // `orden_duenos` sigue siendo el mismo cuerpo sin sesiones.
         let solo = orden_duenos("lowAn", &[3110], "$HOME/taller/lowAn");
         assert!(solo.starts_with("bash -c ") && !solo.contains(MARCA_DUENOS), "{solo}");
+    }
+
+    #[test]
+    fn v196_script_lote_marca_cada_proyecto() {
+        let items = vec![
+            ItemSituacion { proyecto: "lowAn".into(), sesiones: vec!["sentinela-lowAn-3110".into()], puertos: vec![3110], dir_remoto: "$HOME/taller/lowAn".into() },
+            ItemSituacion { proyecto: "solo".into(), sesiones: vec![], puertos: vec![], dir_remoto: "$HOME/taller/solo".into() },
+        ];
+        let script = script_situacion_lote(&items);
+        assert!(script.contains(&format!("echo {}", marca_lote(0))), "{script}");
+        assert!(script.contains(&format!("echo {}", marca_lote(1))), "{script}");
+        assert!(script.contains(&format!("echo {MARCA_DUENOS}")) && script.contains("dueno 3110 "), "{script}");
+        assert!(script.contains("if test -e ") && script.contains("then echo si; else echo no; fi"), "{script}");
     }
 }
