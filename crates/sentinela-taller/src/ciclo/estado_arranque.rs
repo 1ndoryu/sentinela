@@ -41,8 +41,8 @@ pub fn situacion(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas) -> Si
 pub enum Previo {
     /// Proyecto sin puertos: solo si su réplica existe.
     Existe(anyhow::Result<bool>),
-    /// Sesiones vivas y dueños de los puertos.
-    Puertos { vivas: usize, consulta: anyhow::Result<Vec<duenos::Dueno>> },
+    /// Sesiones vivas, dueños de los puertos y sondas ya corridas en el taller (vacío si no hubo).
+    Puertos { vivas: usize, consulta: anyhow::Result<Vec<duenos::Dueno>>, sondas: Vec<(u16, bool)> },
 }
 
 /// Como [`situacion`], pero reutiliza una consulta de dueños ya hecha (SG-74: `up` la necesita
@@ -73,14 +73,14 @@ pub fn situacion_con(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, c
             partir_situacion(&salida.stdout, remotos.len())
         }
     };
-    situacion_medida(ctx, ficha, modo, vivas, consulta, tuneles_previos)
+    situacion_medida(ctx, ficha, modo, vivas, consulta, tuneles_previos, &[])
 }
 
 /// V196: como [`situacion_con`], pero con lo que la ssh por lotes del `status` global ya trajo.
 pub fn situacion_previa(ctx: &Contexto, ficha: &Ficha, modo: Modo, rutas: &Rutas, previo: Previo, tuneles_previos: Option<&[procesos::Proceso]>) -> Situacion {
     match previo {
         Previo::Existe(r) => situacion_sin_puertos(rutas, r),
-        Previo::Puertos { vivas, consulta } => situacion_medida(ctx, ficha, modo, vivas, consulta, tuneles_previos),
+        Previo::Puertos { vivas, consulta, sondas } => situacion_medida(ctx, ficha, modo, vivas, consulta, tuneles_previos, &sondas),
     }
 }
 
@@ -94,7 +94,7 @@ fn situacion_sin_puertos(rutas: &Rutas, existe: anyhow::Result<bool>) -> Situaci
 }
 
 /// V196: túnel, dueños ajenos y sondas a partir de las sesiones vivas ya contadas.
-fn situacion_medida(ctx: &Contexto, ficha: &Ficha, modo: Modo, vivas: usize, consulta: anyhow::Result<Vec<duenos::Dueno>>, tuneles_previos: Option<&[procesos::Proceso]>) -> Situacion {
+fn situacion_medida(ctx: &Contexto, ficha: &Ficha, modo: Modo, vivas: usize, consulta: anyhow::Result<Vec<duenos::Dueno>>, tuneles_previos: Option<&[procesos::Proceso]>, sondas_hechas: &[(u16, bool)]) -> Situacion {
     let remotos = ficha.puertos_remotos(modo);
     let locales = ficha.puertos_locales(modo);
     // SG-140: el censo de procesos ssh se comparte entre proyectos en un status global (una sola llamada, no una por ficha).
@@ -109,6 +109,8 @@ fn situacion_medida(ctx: &Contexto, ficha: &Ficha, modo: Modo, vivas: usize, con
     let responden = if vivas > 0 {
         // Con túnel se sondea el extremo del portátil (es lo que verá el navegador); sin él, el taller.
         remotos.iter().zip(locales.iter()).all(|(p, l)| {
+            // V196: si el lote ya corrió el curl en el taller, su resultado manda.
+            if let Some(ok) = sondas_hechas.iter().find(|(puerto, _)| puerto == p).map(|(_, ok)| *ok) { return ok; }
             let (ruta, marcador) = ficha.ruta_sonda(modo, *p);
             if ficha.usa_tunel() && tunel.is_some() {
                 sondas::acepta_local(*l, &ruta, marcador.as_deref())
@@ -154,10 +156,19 @@ pub fn partir_lote(salida: &str, items: &[comandos::ItemSituacion]) -> Option<Ve
         if it.puertos.is_empty() {
             Previo::Existe(Ok(texto.lines().any(|l| l.trim() == "si")))
         } else {
-            let (vivas, consulta) = partir_situacion(&texto, it.puertos.len());
-            Previo::Puertos { vivas, consulta }
+            let (cuerpo, sondas_txt) = texto.split_once(comandos::MARCA_SONDAS).unwrap_or((texto.as_str(), ""));
+            let (vivas, consulta) = partir_situacion(cuerpo, it.puertos.len());
+            Previo::Puertos { vivas, consulta, sondas: leer_sondas(sondas_txt) }
         }
     }).collect())
+}
+
+/// V196: líneas `<puerto>=<código>` que dejó el curl del lote; verde solo con `200`.
+fn leer_sondas(texto: &str) -> Vec<(u16, bool)> {
+    texto.lines().filter_map(|l| {
+        let (p, codigo) = l.trim().split_once('=')?;
+        Some((p.parse::<u16>().ok()?, codigo.trim() == "200"))
+    }).collect()
 }
 
 /// V191: parte la salida de `orden_situacion` en (sesiones vivas, dueños de los puertos).
@@ -336,15 +347,16 @@ mod pruebas {
     #[test]
     fn v196_partir_lote_arma_un_previo_por_proyecto() {
         let items = vec![
-            comandos::ItemSituacion { proyecto: "lowAn".into(), sesiones: vec!["s-lowAn-3110".into()], puertos: vec![3110], dir_remoto: "$HOME/taller/lowAn".into() },
-            comandos::ItemSituacion { proyecto: "solo".into(), sesiones: vec![], puertos: vec![], dir_remoto: "$HOME/taller/solo".into() },
+            comandos::ItemSituacion { proyecto: "lowAn".into(), sesiones: vec!["s-lowAn-3110".into()], puertos: vec![3110], dir_remoto: "$HOME/taller/lowAn".into(), sondas: vec![(3110, "/salud".into(), None)] },
+            comandos::ItemSituacion { proyecto: "solo".into(), sesiones: vec![], puertos: vec![], dir_remoto: "$HOME/taller/solo".into(), sondas: vec![] },
         ];
         let marca = comandos::MARCA_DUENOS;
-        let salida = format!("{}\ns-lowAn-3110\n{marca}\n3110 nuestro 42 node server.js\n{}\nsi\n", comandos::marca_lote(0), comandos::marca_lote(1));
+        let sondas = comandos::MARCA_SONDAS;
+        let salida = format!("{}\ns-lowAn-3110\n{marca}\n3110 nuestro 42 node server.js\n{sondas}\n3110=200\n{}\nsi\n", comandos::marca_lote(0), comandos::marca_lote(1));
         let previos = super::partir_lote(&salida, &items).unwrap_or_default();
         assert_eq!(previos.len(), 2);
-        let ok_puertos = matches!(&previos[0], super::Previo::Puertos { vivas, consulta } if *vivas == 1 && consulta.is_ok());
-        assert!(ok_puertos, "lowAn debe traer sus sesiones y dueños");
+        let ok_puertos = matches!(&previos[0], super::Previo::Puertos { vivas, consulta, sondas } if *vivas == 1 && consulta.is_ok() && sondas == &vec![(3110, true)]);
+        assert!(ok_puertos, "lowAn debe traer sus sesiones, dueños y la sonda verde");
         let ok_existe = matches!(&previos[1], super::Previo::Existe(Ok(true)));
         assert!(ok_existe, "solo debe traer existe=si");
         assert!(super::partir_lote("sin marcas", &items).is_none(), "sin marcas no se cree el lote");

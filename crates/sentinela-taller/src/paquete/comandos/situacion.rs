@@ -35,13 +35,19 @@ pub fn orden_situacion(proyecto: &str, sesiones: &[String], puertos: &[u16], dir
     format!("bash -c {}", cita(&script))
 }
 
-/// V196: un proyecto de la orden por lotes de `status` (sesiones, puertos y réplica).
+/// V196: un proyecto de la orden por lotes de `status` (sesiones, puertos, réplica y sondas).
 pub struct ItemSituacion {
     pub proyecto: String,
     pub sesiones: Vec<String>,
     pub puertos: Vec<u16>,
     pub dir_remoto: String,
+    /// V196: sondas que corren en el taller dentro del lote: (puerto, ruta, marcador). Vacío si
+    /// el proyecto no tiene puertos o su túnel está vivo (esas se sondean en el portátil).
+    pub sondas: Vec<(u16, String, Option<String>)>,
 }
+
+/// V196: marca que separa los dueños de las sondas de un proyecto en la salida del lote.
+pub const MARCA_SONDAS: &str = "__sentinela_sondas__";
 
 /// V196: prefijo de la marca que abre el bloque de cada proyecto en la salida del lote.
 pub const PREFIJO_MARCA: &str = "__sentinela_proyecto_";
@@ -65,6 +71,13 @@ pub fn script_situacion_lote(items: &[ItemSituacion]) -> String {
             lineas.push(orden_sesiones_vivas(&it.sesiones));
             lineas.push(format!("echo {MARCA_DUENOS}"));
             lineas.push(script_duenos(&it.proyecto, &it.puertos, &it.dir_remoto));
+        }
+        // V196: el curl de la sonda va en la misma ssh (un ssh por sonda costaba ~4 s).
+        if !it.sondas.is_empty() {
+            lineas.push(format!("echo {MARCA_SONDAS}"));
+            for (p, ruta, marcador) in &it.sondas {
+                lineas.push(format!("echo {p}=$({})", super::orden_sonda(*p, ruta, marcador.as_deref())));
+            }
         }
     }
     lineas.join("\n")
@@ -118,10 +131,11 @@ mod pruebas {
     #[test]
     fn v196_script_lote_marca_cada_proyecto() {
         let items = vec![
-            ItemSituacion { proyecto: "lowAn".into(), sesiones: vec!["sentinela-lowAn-3110".into()], puertos: vec![3110], dir_remoto: "$HOME/taller/lowAn".into() },
-            ItemSituacion { proyecto: "solo".into(), sesiones: vec![], puertos: vec![], dir_remoto: "$HOME/taller/solo".into() },
+            ItemSituacion { proyecto: "lowAn".into(), sesiones: vec!["sentinela-lowAn-3110".into()], puertos: vec![3110], dir_remoto: "$HOME/taller/lowAn".into(), sondas: vec![(3110, "/salud".into(), None)] },
+            ItemSituacion { proyecto: "solo".into(), sesiones: vec![], puertos: vec![], dir_remoto: "$HOME/taller/solo".into(), sondas: vec![] },
         ];
         let script = script_situacion_lote(&items);
+        assert!(script.contains(&format!("echo {MARCA_SONDAS}")) && script.contains("echo 3110=$(curl "), "{script}");
         assert!(script.contains(&format!("echo {}", marca_lote(0))), "{script}");
         assert!(script.contains(&format!("echo {}", marca_lote(1))), "{script}");
         assert!(script.contains(&format!("echo {MARCA_DUENOS}")) && script.contains("dueno 3110 "), "{script}");

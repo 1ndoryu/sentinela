@@ -161,18 +161,23 @@ fn intentar_status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool, repara
     // y `--con-ignorados` lo siguen enseñando.
     let ignorados = crate::gestion::proyectos::leer_ignorados(&crate::gestion::proyectos::ruta_ignorados());
     let censo = crate::procesos::ssh_vivos(); // SG-140: un solo censo de tuneles para todo el listado
-    let mut objetivos: Vec<(&Ficha, Modo, Rutas)> = Vec::new();
-    for ficha in fichas {
-        // Un proyecto sin servicio no tiene nada que sondear: se dice y se sigue.
-        if ficha.sin_servicio && id.is_none() && !con_ignorados { continue; }
-        if id.is_none() && !con_ignorados && ignorados.contains_key(&ficha.id) { continue; }
+    // Un proyecto sin servicio no tiene nada que sondear: se dice y se sigue.
+    let elegidas: Vec<&Ficha> = fichas.into_iter().filter(|ficha| {
+        !((ficha.sin_servicio && id.is_none() && !con_ignorados) || (id.is_none() && !con_ignorados && ignorados.contains_key(&ficha.id)))
+    }).collect();
+    // V196: `ctx.rama` lanza un `git` por proyecto (~0,14 s cada uno: 19 en serie son ~2,6 s);
+    // las ramas se leen en paralelo y el orden de salida no cambia.
+    let ramas: Vec<String> = std::thread::scope(|s| {
+        let handles: Vec<_> = elegidas.iter().map(|ficha| s.spawn(move || ctx.rama(ficha))).collect();
+        handles.into_iter().map(|h| h.join().unwrap_or_else(|_| "main".to_owned())).collect()
+    });
+    let objetivos: Vec<(&Ficha, Modo, Rutas)> = elegidas.iter().zip(ramas).map(|(ficha, rama)| {
         let modo = estado_arranque::modo_activo(ficha, &censo, &ctx.ajustes.host);
-        let rutas = ctx.rutas(ficha, &ctx.rama(ficha));
-        objetivos.push((ficha, modo, rutas));
-    }
+        (*ficha, modo, ctx.rutas(ficha, &rama))
+    }).collect();
     // SG-140: 8 sondas a la vez (eran 3: el status global tardaba 26-40 s); el orden se conserva.
     let mut situaciones: Vec<Situacion> = Vec::with_capacity(objetivos.len());
-    if let Some(previos) = previos_en_lote(ctx, &objetivos) {
+    if let Some(previos) = previos_en_lote(ctx, &objetivos, &censo) {
         // V196: la ssh por lotes ya trajo sesiones y dueños de todos; quedan túnel y sondas, en paralelo.
         let medidos: Vec<Situacion> = std::thread::scope(|s| {
             let vivos: &[procesos::Proceso] = &censo;
@@ -209,15 +214,21 @@ fn intentar_status(ctx: &Contexto, id: Option<&str>, con_ignorados: bool, repara
 
 /// V196: una ssh con la situación de todos los proyectos del `status` global; `None` si falla
 /// (entonces cada proyecto consulta por su cuenta, con los mismos mensajes que antes).
-fn previos_en_lote(ctx: &Contexto, objetivos: &[(&Ficha, Modo, Rutas)]) -> Option<Vec<estado_arranque::Previo>> {
+fn previos_en_lote(ctx: &Contexto, objetivos: &[(&Ficha, Modo, Rutas)], censo: &[procesos::Proceso]) -> Option<Vec<estado_arranque::Previo>> {
     if objetivos.is_empty() { return Some(Vec::new()); }
     let items: Vec<crate::comandos::ItemSituacion> = objetivos.iter().map(|(ficha, modo, rutas)| {
         let puertos = ficha.puertos_remotos(*modo);
+        // V196: con túnel vivo se sondea el portátil (local, sin ssh); sin él, el curl va en el lote.
+        let tunel = estado_arranque::tunel_vivo_con(ctx, ficha, *modo, censo);
+        let sondas = if puertos.is_empty() || (ficha.usa_tunel() && tunel.is_some()) { Vec::new() } else {
+            puertos.iter().map(|p| { let (ruta, marcador) = ficha.ruta_sonda(*modo, *p); (*p, ruta, marcador) }).collect()
+        };
         crate::comandos::ItemSituacion {
             proyecto: ficha.id.clone(),
             sesiones: puertos.iter().map(|p| crate::comandos::sesion_tmux(&ficha.id, *p)).collect(),
             puertos,
             dir_remoto: rutas.dir_remoto.clone(),
+            sondas,
         }
     }).collect();
     let script = crate::comandos::script_situacion_lote(&items);
