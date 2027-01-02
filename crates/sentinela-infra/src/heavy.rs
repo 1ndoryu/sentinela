@@ -256,7 +256,7 @@ fn dentro_del_techo(esperado: Duration, techo: Duration) -> bool {
     esperado < techo
 }
 
-pub use crate::heavy_cola::foto_cola;
+pub use crate::heavy_cola::{foto_cola, liberar_titular};
 
 /// `Some(motivo)` si no hay recursos para compilar; `None` si se puede.
 fn preflight(config: &Config) -> Option<String> {

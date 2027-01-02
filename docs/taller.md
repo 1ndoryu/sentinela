@@ -208,6 +208,12 @@ de este repo ya lo es y una prueba de regresión lo exige. Detalle y verificaci�
   túnel está reteniendo el pipe; el código lo corrige desheredando los handles std al lanzar el
   túnel.
 - **`cm-heavy` ocupado**: `sentinela cola` nombra al titular; un titular vivo se espera.
+- **Titular huérfano de `sentinela run`**: si el cliente o el ssh se corta, el `heavy` remoto sigue
+  reteniendo `cm-heavy` y su scope compilando; `sentinela cola` muestra el PID y
+  `sentinela cola --liberar <PID>` lo libera (solo con el PID del titular, con el candado tomado y
+  si el proceso es de la cola). Un servidor lanzado con `sentinela run` retiene la cola mientras
+  vive: acótalo con `timeout` (`sentinela run -- timeout 1800 npm run dev`) o sácalo del taller
+  con `sentinela up`.
 - **Colab sin cupo o sin sesión**: `sentinela colab status`; el pool cae a
   Freestyle/Instabox/taller.
 - **`R:` sin RAM**: la guarda de `[local_ram]` no monta por debajo del mínimo libre (def. 5 GB).

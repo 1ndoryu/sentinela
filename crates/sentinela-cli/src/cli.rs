@@ -30,20 +30,17 @@ pub enum Comando {
     /// Analiza el árbol y falla si hay hallazgos.
     Check {
         /// Exige cero hallazgos en todo el árbol (autovigilancia).
-        #[arg(long)]
-        all: bool,
+        #[arg(long)] all: bool,
         /// Barrido global de todos los proyectos activos en 1 sola sesión SSH.
         #[cfg_attr(not(feature = "taller"), arg(hide = true))]
-        #[arg(long)]
-        todos: bool,
+        #[arg(long)] todos: bool,
         /// Lee las rutas tocadas de la entrada estándar, una por línea.
         #[arg(long = "touched-stdin")] tocados_stdin: bool,
         /// Raíz del análisis; por defecto, el directorio actual.
         #[arg(long)]
         raiz: Option<String>,
         /// Salida JSON completa para el tablero.
-        #[arg(long)]
-        json: bool,
+        #[arg(long)] json: bool,
         /// Salida SARIF 2.1.0 para CI y GitHub code scanning (no se combina con --json).
         #[arg(long, conflicts_with = "json")]
         sarif: bool,
@@ -230,9 +227,12 @@ pub enum Comando {
         #[arg(long)]
         vivo: bool,
     },
-    /// Foto rapida de la cola pesada: titular, esperas y expiraciones (SG-15).
+    /// Foto rapida de la cola pesada: titular, esperas y expiraciones (SG-15); `--liberar` la suelta.
     #[cfg_attr(not(feature = "taller"), command(hide = true))]
-    Cola,
+    Cola {
+        /// Libera el candado matando al titular y su arbol: exige el PID que muestra `sentinela cola` (V199).
+        #[arg(long, value_name = "PID")] liberar: Option<u32>,
+    },
     /// Lector seguro de archivos grandes: ultimas N lineas truncadas (SG-114; nunca Get-Content -Tail).
     Leer {
         /// Archivo a leer (local; en la 66, viaja en la reprica o con sentinela run).
@@ -535,6 +535,7 @@ pub enum Comando {
         area: Option<String>,
     },
     /// Corre un comando pesado puntual en el taller, bajo `cm-heavy`, con la réplica al día (`--colab` va a Colab Pro 8 vCPU).
+    #[command(after_help = "Un servidor o comando que no termina retiene la cola mientras vive: acótalo con `timeout` (p. ej. `sentinela run -- timeout 1800 npm run dev`). Si el cliente o el ssh se cortan, `sentinela cola` muestra el titular y `sentinela cola --liberar <PID>` lo libera.")]
     #[cfg_attr(not(feature = "taller"), command(hide = true))]
     Run {
         /// Comando y argumentos; todo lo que va detrás de `--`.

@@ -119,7 +119,7 @@ flowchart LR
 
 ### Lo que hace que vuele
 
-- **Un solo build pesado a la vez en el taller:** la cola pesada serializa el trabajo; `sentinela cola` dice quién tiene el turno y cuánto lleva.
+- **Un solo build pesado a la vez en el taller:** la cola pesada serializa el trabajo; `sentinela cola` dice quién tiene el turno y cuánto lleva. Si el cliente de un `sentinela run` se corta, `sentinela cola --liberar <PID>` libera el turno huérfano; un servidor va acotado con `timeout`.
 - **Caché caliente de verdad:** `target` en el taller, caché de compilación compartida entre proyectos y la sesión de RAM local. `sentinela precalentar` deja los binarios, el `target` y el front al día sin arrancar servicios (flota caliente, con cron nocturno opcional).
 - **`sentinela test` por alcance:** compila y prueba solo lo que el `git diff` exige y no repite lo que ya está verde; `--completa --motivo` solo cuando toca la suite entera.
 - **`sentinela run --out <archivo> -- <cmd>`:** un comando pesado puntual en el taller con la réplica al día; la salida completa va al archivo y en stdout solo queda el resumen (menos tokens para el agente); `--stall-s` corta una ejecución muda.

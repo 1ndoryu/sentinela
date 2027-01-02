@@ -113,7 +113,7 @@ fn comando_taller(comando: Comando) -> i32 {
         Comando::Doctor { json, vivo } => sentinela_taller::diagnostico::doctor(json, vivo),
         Comando::Uso { horas, motores } => sentinela_taller::uso::ejecutar(horas, motores),
         Comando::Ruta { proyecto, vivo } => sentinela_taller::gestion::pool::ruta(proyecto.as_deref(), vivo),
-        Comando::Cola => cola(),
+        Comando::Cola { liberar } => cola(liberar),
         Comando::Ram(accion) => {
             let accion = match accion { RamComando::Up => "up", RamComando::Down => "down", RamComando::Status => "status", RamComando::Limpiar => "limpiar" };
             uno(sentinela_taller::ram::ejecutar(accion))
@@ -283,13 +283,22 @@ fn uno(r: anyhow::Result<()>) -> i32 {
 /// `sentinela bloqueo`: exclusión local del proyecto, con `75` si otro agente lo tiene.
 /// SG-15: foto de la cola; en el portatil se delega en el taller, en el taller se lee local.
 #[cfg(feature = "taller")]
-fn cola() -> i32 {
+fn cola(liberar: Option<u32>) -> i32 {
     if cfg!(target_os = "linux") {
-        println!("{}", sentinela_infra::heavy::foto_cola(&sentinela_infra::heavy::Config::default()));
-        return 0;
+        let config = sentinela_infra::heavy::Config::default();
+        return match liberar {
+            Some(pid) => sentinela_infra::heavy::liberar_titular(&config, pid),
+            None => { println!("{}", sentinela_infra::heavy::foto_cola(&config)); 0 }
+        };
     }
     match sentinela_base::config::ajustes() {
-        Ok(a) => remoto::delegar(&a.host, &format!("{} cola", remoto::SENTINELA_REMOTO), &[]),
+        Ok(a) => {
+            let sub = match liberar {
+                Some(pid) => format!("{} cola --liberar {pid}", remoto::SENTINELA_REMOTO),
+                None => format!("{} cola", remoto::SENTINELA_REMOTO),
+            };
+            remoto::delegar(&a.host, &sub, &[])
+        }
         Err(_) if !sentinela_base::config::ruta_config().is_file() => {
             println!("sin config.toml (perfil público): sin taller que consultar");
             0
