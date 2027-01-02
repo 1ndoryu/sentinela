@@ -260,6 +260,7 @@ pub fn clasificar_en(comando: &[String], cwd: Option<&std::path::Path>) -> Optio
     let primero = base(primero_o);
     // Producción se toca con `coolify-manager` directo: el guard nunca lo bloquea.
     if primero == "coolify-manager" || primero == "coolify-manager-rs" { return None; }
+    if let Some(b) = politica::protegida(&tokens) { return Some(b); }
     if let Some(b) = espera::bloqueo_espera_tokens(&tokens) { return Some(b); }
     let bloq = |regla: &'static str, motivo: &str, sug: String| Some(Bloqueo { regla, motivo: motivo.to_owned(), sugerencia: sug });
 
@@ -316,10 +317,9 @@ pub fn clasificar_en(comando: &[String], cwd: Option<&std::path::Path>) -> Optio
     if let Some(b) = sentinela_core::guardia::evaluar_tokens_portatil(&tokens, &sentinela_core::guardia::PoliticaGuardia::default()) {
         return Some(Bloqueo { regla: b.regla, motivo: b.motivo, sugerencia: b.sugerencia });
     }
-    if let Some(bloqueo) = hook::bloqueo_salida_grande(&tokens, cwd) {
-        return Some(bloqueo);
-    }
-    None
+    if let Some(b) = hook::bloqueo_salida_grande(&tokens, cwd) { return Some(b); }
+    // V201: `sentinela.policy.json` del proyecto; solo añade denegaciones, nunca relaja.
+    politica::evaluar(&tokens, cwd)
 }
 
 fn apunta_a_produccion(tokens: &[String]) -> bool {
@@ -554,6 +554,7 @@ mod disco;
 mod espera;
 mod hook;
 mod lectura_pura;
+mod politica;
 pub mod registro;
 mod payload;
 mod plugin;

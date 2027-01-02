@@ -225,6 +225,7 @@ fn hook_claude_nivel(comando: &str, estado: &Estado, prof: u8, cwd: Option<&std:
 pub(super) fn intencion(regla: &str) -> &'static str {
     match regla {
         "guardia-secretos" | "guardia-pipa-shell" | "guardia-payload-curl-sh" => "manual_only",
+        "guardia-politica" | "guardia-politica-protegida" => "manual_only",
         "guardia-git" | "guardia-payload-sleep" | "guardia-payload-tmux" => "hard_stop",
         "guardia-borrado" | "guardia-salida-grande" | "guardia-payload-find" => "scope_down",
         _ => "use_alternative",

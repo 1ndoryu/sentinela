@@ -176,6 +176,8 @@ La guardia limita los comandos pesados locales (`cargo`/`rustc`, `npm` pesado, `
 
 `sentinela guardia` intercepta en el portátil `ssh` directo, pesados locales, `git` destructivo, lectura de archivos de secretos (`.env` y variantes, salvo plantillas `.env.example`/`.env.sample`/`.env.template`; claves `~/.ssh/id_*`; credenciales como `~/.aws/credentials`, `.npmrc`, `.netrc` o `.docker/config.json`; el mensaje pide al agente pasar a la persona la ruta exacta del archivo para que lo abra, lea o cambie ella) y herramientas legacy. El escape humano es `SENTINELA_PASAR=1` y queda registrado en `guardia-bypass.log`; los bloqueos se anotan en `guardia-bloqueos.log`.
 
+**Política del proyecto (`sentinela.policy.json`):** un repo puede apretar la guardia con un `sentinela.policy.json` en su raíz (o en una carpeta padre, hasta la raíz del repo): `{"bloquear": [{"patron": "docker rm", "motivo": "no borrar contenedores del host", "sugerencia": "coolify-manager deploy-service"}]}`. El `patron` es una subcadena del comando sin distinguir mayúsculas; el archivo solo admite `bloquear` (cualquier otra clave, como `permitir`, es error y se avisa) y el agente no lo edita: cualquier comando que lo nombre y no sea lectura pura (`cat`, `git diff`…) se bloquea con `guardia-politica-protegida`.
+
 | Harness | Instalación | Hook que ejecuta |
 |---|---|---|
 | Claude Code | `sentinela guardia instalar-claude` | `sentinela guardia hook-claude` en `PreToolUse` (matcher `Bash`) |
