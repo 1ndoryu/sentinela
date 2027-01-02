@@ -50,7 +50,7 @@ pub(crate) fn comprobar_fichas() -> Comprobacion {
         let ignores = taller.as_ref().map(|t| t.ignores(&f.id)).unwrap_or_default();
         for (cat, _) in hallazgos_config(Some(f), &raiz, &ignores) { if cat.ends_with("FALLA") { fallos += 1 } else { avisos += 1 } }
     }
-    Comprobacion { nombre: "fichas".into(), ok: fallos == 0, detalle: format!("{} fichas: {fallos} fallos, {avisos} avisos (ver sentinela problemas)", registro.proyectos.len()) }
+    Comprobacion { nombre: "fichas".into(), ok: fallos == 0, detalle: format!("{} fichas: {fallos} fallos, {avisos} avisos (ver sentinela problemas --todos)", registro.proyectos.len()) }
 }
 
 /// SG-184: WIP de código `>= 2 h` y ramas/worktrees `>= 12 h` en los proyectos del área.

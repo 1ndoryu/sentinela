@@ -1,4 +1,4 @@
-use sentinela_base::salud::problemas::{raices_de_area, resumen_todos};
+use sentinela_base::salud::problemas::{raices_de_area, resumen_config, resumen_todos};
 use sentinela_base::salud::sync::{aviso_estado_repo, revisar_sync_remoto};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -199,6 +199,25 @@ fn v145_resumen_todos_en_hilos_conserva_orden() {
     assert!(proyectos[0].hallazgos.iter().any(|h| h.detalle.contains("WIP de código >= 2 h")), "{:?}", proyectos[0].hallazgos);
     let _ = std::fs::remove_dir_all(&a);
     let _ = std::fs::remove_dir_all(&b);
+}
+
+#[test]
+fn v197_resumen_config_lista_avisos_de_fichas() {
+    use sentinela_base::ficha::Ficha;
+    let Some(dir) = repo("config-avisos") else { return; };
+    if std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n").is_err() {
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    let Ok(ficha) = serde_json::from_str::<Ficha>(r#"{\"id\": \"demo\"}"#) else { let _ = std::fs::remove_dir_all(&dir); return; };
+    let sin_ignores = |_: &str| Vec::<String>::new();
+    let raices = vec![("demo".to_owned(), dir.clone())];
+    let proyectos = resumen_config(&raices, &[ficha], &sin_ignores);
+    assert_eq!(proyectos.len(), 1, "{proyectos:?}");
+    let avisos: Vec<&str> = proyectos[0].hallazgos.iter().filter(|h| h.categoria == "config-AVISO").map(|h| h.detalle.as_str()).collect();
+    assert!(avisos.iter().any(|d| d.contains("profile.dev")), "{avisos:?}");
+    assert!(resumen_config(&raices, &[], &sin_ignores).is_empty(), "sin ficha no inventa avisos");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

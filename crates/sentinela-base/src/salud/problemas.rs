@@ -120,7 +120,7 @@ pub fn problemas(proyecto: Option<&str>, json: bool, area: Option<&str>, todos: 
     if bloqueantes.is_empty() { 0 } else { 1 }
 }
 
-/// `sentinela problemas --todos [--area <carpeta>] [--json]`: barrido local de huérfanos.
+/// `sentinela problemas --todos [--area <carpeta>] [--json]`: barrido local de huérfanos y avisos de config.
 pub fn problemas_todos(area: Option<&str>, json: bool) -> i32 {
     let area = match area {
         Some(a) => PathBuf::from(a),
@@ -134,26 +134,58 @@ pub fn problemas_todos(area: Option<&str>, json: bool) -> i32 {
         return 2;
     }
     let raices = raices_de_proyectos(&area);
-    let proyectos = resumen_todos(&raices, SystemTime::now());
+    let mut proyectos = resumen_todos(&raices, SystemTime::now());
+    // V197: `doctor` remite aquí para los avisos de fichas; antes `--todos` solo listaba huérfanos.
+    let activas: Vec<Ficha> = Registro::leer().map(|r| r.proyectos).unwrap_or_default().into_iter()
+        .filter(|f| f.estado.as_deref().is_none_or(|e| e == "activo")).collect();
+    let taller = crate::config::ajustes().ok().and_then(|a| crate::taller::leer(&a).ok());
+    let ignores = |id: &str| taller.as_ref().map(|t| t.ignores(id)).unwrap_or_default();
+    for extra in resumen_config(&raices, &activas, &ignores) {
+        match proyectos.iter_mut().find(|p| p.proyecto == extra.proyecto) {
+            Some(p) => p.hallazgos.extend(extra.hallazgos),
+            None => proyectos.push(extra),
+        }
+    }
+    proyectos.sort_by(|a, b| a.proyecto.cmp(&b.proyecto));
     if json {
         let valor = serde_json::json!({
             "area": area.display().to_string(),
             "revisados": raices.len(),
-            "con_huerfanos": proyectos.len(),
+            "con_hallazgos": proyectos.len(),
             "proyectos": proyectos,
         });
         println!("{}", serde_json::to_string_pretty(&valor).unwrap_or_else(|_| "{}".to_owned()));
     } else if proyectos.is_empty() {
-        println!("OK ({} proyectos sin WIP >= 2 h ni ramas/worktrees >= 12 h)", raices.len());
+        println!("OK ({} proyectos sin WIP >= 2 h, ramas/worktrees >= 12 h ni avisos de config)", raices.len());
     } else {
         for p in &proyectos {
             for h in &p.hallazgos {
                 println!("[{}] {}: {}", h.categoria, p.proyecto, h.detalle);
             }
         }
-        println!("huerfanos: {} de {} proyectos (adopta/termina o archiva con git bundle)", proyectos.len(), raices.len());
+        println!("hallazgos: {} de {} proyectos (huérfanos de git y avisos de config)", proyectos.len(), raices.len());
     }
     if proyectos.is_empty() { 0 } else { 1 }
+}
+
+/// V197: avisos de configuración de las fichas activas del área para `--todos`.
+///
+/// [por que solo fichas] `doctor` cuenta los avisos de las fichas activas y remite a
+/// `sentinela problemas`; `--todos` solo listaba huérfanos de git y había que ir ficha a ficha
+/// con `--proyecto`. Sin fichas (perfil público sin config) no inventa avisos.
+pub fn resumen_config(raices: &[(String, PathBuf)], fichas: &[Ficha], ignores: &dyn Fn(&str) -> Vec<String>) -> Vec<ProyectoHuerfano> {
+    let mut salida = Vec::new();
+    for (id, raiz) in raices {
+        let Some(ficha) = fichas.iter().find(|f| f.id == *id) else { continue; };
+        let hallazgos = hallazgos_config(Some(ficha), raiz, &ignores(id));
+        if hallazgos.is_empty() { continue; }
+        salida.push(ProyectoHuerfano {
+            proyecto: id.clone(),
+            ruta: raiz.display().to_string(),
+            hallazgos: hallazgos.into_iter().map(|(categoria, detalle)| HallazgoHuerfano { categoria, detalle }).collect(),
+        });
+    }
+    salida
 }
 
 /// Raíces de proyectos del área: el propio árbol si es repo y sus subcarpetas con `.git`.
