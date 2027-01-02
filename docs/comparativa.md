@@ -2,7 +2,7 @@
 
 Qué mide `sentinela` frente a otras herramientas, cómo se mide y qué no se puede concluir.
 La metodología se fijó en `SG-201`; las cifras se publicaron en `SG-197` (hito de contraste,
-2026-12-28) y se re-midieron en cada hito de contraste hasta `H203` (2027-01-02; ver `## Estado`).
+2026-12-28) y se re-midieron en cada hito de contraste hasta `H212` (2027-01-02; ver `## Estado`).
 
 ## Qué se compara (y qué no)
 
@@ -112,7 +112,7 @@ herramientas; CPU ocupada 60,2–91,8 %, 367–380 procesos: la más cargada de 
 `biome` 2.6.12 (MIT OR Apache-2.0; 903 reglas, `--write` seguro frente a
 `--write --unsafe`); 3 hipótesis en §4 del bucle.
 
-### C1..C4 — mediciones H153..H203 (2026-12-31..2027-01-02)
+### C1..C4 — mediciones H153..H212 (2026-12-31..2027-01-02)
 
 Cinco corridas de `bench_competidores.py` por hito. Set: `opengrep` 2.3.0 y `oxlint` 1.100.0 desde `V193` (`H192`) y `cc-safety-net` 2.15.0 desde `H198`; resto sin cambios desde `H147` (`ast-grep` 0.51.4, `ruff` 0.17.8, `biome` 2.6.12, `semgrep` 1.190.0, `agent-damage-control` `5de34ee`).
 
@@ -127,15 +127,18 @@ Cinco corridas de `bench_competidores.py` por hito. Set: `opengrep` 2.3.0 y `oxl
 | `H192` | 2027-01-01 | ~74 | 80,1 | 18,1 |
 | `H198` | 2027-01-01 | 72–95 | 76,3 | 51,2 |
 | `H203` | 2027-01-02 | 86,8–99,8 | 183,2 | 55,0 |
+| `H212` | 2027-01-02 | 56,5–90,1 | 101,3 | 26,9 |
 
 `H153` (CPU 93–100 %): `C1` 259,5 ms frente a `ast-grep` 143,7, `ruff` 204,6, `oxlint` 1 836 y `biome` 1 401; `C4` 85,8 frente a 483,8 y 744,8. `H159` (bajo carga): `C1` 104,6 frente a `ast-grep` 37,3, `ruff` 49,1, `oxlint` 188,0, `biome` 390,8, `opengrep` 26 563,8 y `semgrep` 12 247,6; `C4` 17,1 frente a 148,9 y 225,4. `C2` y `C3` pasan de 9/2 699 B (`H147`) a 11/3 289 B (`H153`), 11/3 272 B (`H159`) y 11/3 301 B (`H180` en adelante): reglas Python y TS de `V148`–`V152`.
 
 `H203` (commit `83c4a47`; mediana y rango): `C1` ms `sentinela` 183,2 (80,3–238,0); `ast-grep` 100,7 (39,2–120,3); `ruff` 141,4 (42,5–161,3); `oxlint` 133,3 (44,5–167,6); `biome` 673,2 (178,6–681,3); `opengrep` 4 758,2 (4 483,0–5 034,0); `semgrep` 17 625,8 (10 492,7–19 036,3). `C4` ms: `sentinela guardia` 55,0 (40,6–78,4); `CC Safety Net` 2.15.0 488,6 (212,2–820,7); `agent-damage-control` 455,0 (345,5–722,7). `C2`: `sentinela` 11, `ast-grep` 5, `biome` 3, `opengrep` 2, `semgrep` 2 y 1 de `ruff`/`oxlint`. `C3`: 3 301/8 029/794/694–695/1 083–1 086/4 775/4 990–5 001. `H198` (`C1` 76,3; `C4` 51,2) es la más limpia del tramo; `H203` cayó con el portátil más cargado (CPU 86,8–99,8 %) y `V199`–`V202` no tocaron `check`.
 
+`H212` (commit `f37069d`; mediana y rango, set completo restaurado en `V211`): `C1` ms `sentinela` 101,3 (86,6–232,8); `ast-grep` 58,5 (40,7–104,4); `ruff` 52,1 (42,2–170,3); `oxlint` 39,7 (33,8–100,6); `biome` 129,2 (80,0–193,8); `opengrep` 4 400,2 (3 478,9–5 418,3); `semgrep` 17 535,0 (10 895,5–23 341,2). `C4` ms: `sentinela guardia` 26,9 (25,0–239,9); `CC Safety Net` 2.15.0 175,3 (149,6–1 237,0); `agent-damage-control` 250,1 (208,8–715,0). `C2`: `sentinela` 11, `ast-grep` 5, `biome` 3, `opengrep` 2, `semgrep` 2 y 1 de `ruff`/`oxlint`. `C3`: 3 301/8 029/794/695/1 083/4 775/5 002. `H212` recupera la comparación con los 8 competidores tras `H203` (en `H208` el set local faltaba): `C2`/`C3` intactos y `C1`/`C4` en el rango de `H198` (CPU 56,5–90,1 %).
+
 ### C5 — A/B por perfil de modelo
 
 Datos de `glory-harness/scripts/bench/datos/glory_harness.json` (2026-12-27, 6 tareas, 1
-repetición por tarea), releído sin cambios en cada hito hasta `H203`. Sin detalle por tarea en el JSON de
+repetición por tarea), releído sin cambios en cada hito hasta `H212`. Sin detalle por tarea en el JSON de
 origen: `ganancias_perdidas` es `null` y el neto es la diferencia de agregados.
 
 | Perfil | Modelo | Razonamiento | OFF | ON | Neto | Veredicto | Tokens prompt ON/OFF | Llamadas ON/OFF |
@@ -186,4 +189,4 @@ el inicio y el fin de sus repeticiones, y procesos vivos) para leer la varianza 
 ## Estado
 
 - `SG-201` (esta metodología) y `SG-197` (primera medición, 2026-12-28): hechos — `bench_competidores.py` publica ganancias/pérdidas, coste/tokens y perfiles por modelo; `baseline_competidores.json` actualizado; esta página enlazada desde `README.md` y `README.en.md`.
-- `H118`..`H203` (2026-12-29..2027-01-02): `C1..C4` re-medidos en cada hito (5 corridas; tabla de `H153`..`H203` arriba) e investigaciones de cada competidor (`H118`..`H203`: `ast-grep`, `agent-damage-control`, `opengrep`, `ruff`, `oxlint`, `biome`, `CC Safety Net` y autofix seguro); baseline sin cambios (`V110`). Última: `H203` (2027-01-02), `C1` 183,2 ms, `C4` 55,0 ms, `C2` 11, `C3` 3 301 B; `C5` sin cambios (`ab_sentinela` 3/6 → 5/6; `ab_sentinela_v42` 3/6 → 2/6).
+- `H118`..`H212` (2026-12-29..2027-01-02): `C1..C4` re-medidos en cada hito (5 corridas; tabla de `H153`..`H212` arriba) e investigaciones de cada competidor (`H118`..`H212`: `ast-grep`, `agent-damage-control`, `opengrep`, `ruff`, `oxlint`, `biome`, `CC Safety Net` y autofix seguro); baseline sin cambios (`V110`). `H208` (2027-01-02) midió sin competidores (set local ausente, repuesto en `V211`). Última: `H212` (2027-01-02), `C1` 101,3 ms, `C4` 26,9 ms, `C2` 11, `C3` 3 301 B; `C5` sin cambios (`ab_sentinela` 3/6 → 5/6; `ab_sentinela_v42` 3/6 → 2/6).

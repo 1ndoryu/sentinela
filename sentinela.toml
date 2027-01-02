@@ -18,6 +18,14 @@ motivo = "README completo del proyecto en ingles: espejo de README.md (portada, 
 duenio = "equipo sentinela"
 hasta = "2027-12-31"
 
+# H212: comparativa publicada con el historial de mediciones C1..C5 de cada hito de contraste.
+[[excepcion]]
+ruta = "docs/comparativa.md"
+regla = "md-largo"
+motivo = "comparativa publicada: historial de mediciones C1..C5 de cada hito de contraste, crece con cada hito"
+duenio = "equipo sentinela"
+hasta = "2027-12-31"
+
 # SG-210a: `roadmap.md` sigue rastreado en este repo público hasta que Wan autorice el retiro
 # con force-push (bloqueo en roadmap.md, SG-194/SG-195); se retira y se borra esta excepción.
 [[excepcion]]
