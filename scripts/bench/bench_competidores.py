@@ -271,6 +271,8 @@ def crear_parser():
     parser.add_argument("--bin", default="sentinela")
     parser.add_argument("--tools", default="C:/tmp/bench-tools/bin")
     parser.add_argument("--node-tools", default="C:/tmp/bench-tools")
+    parser.add_argument("--oxlint", default="C:/tmp/bench-tools/bin/oxlint.exe")
+    parser.add_argument("--opengrep", default="C:/tmp/bench-tools-opengrep/opengrep.exe")
     parser.add_argument("--glory-json", default="../glory-harness/scripts/bench/datos/glory_harness.json")
     parser.add_argument("--ruff", default="C:/tmp/bench-tools-ruff/bin/ruff.exe")
     parser.add_argument("--semgrep", default="")
@@ -320,13 +322,28 @@ def medir_ruff(args, tools, trabajo, raiz, resultados):
     medir_cli([str(ruff), "check", "--output-format", "json", str(trabajo)], raiz, resultados, "ruff")
 
 
-def medir_node(node_tools, nombre, resto, trabajo, raiz, resultados, clave, campo):
-    """CLI de `node_modules/.bin` (`resto` = argumentos previos al corpus)."""
-    ruta = node_tools / "node_modules" / ".bin" / nombre
+def ruta_herramienta(node_tools, nombre, directo=""):
+    """Binario suelto (`directo`, p. ej. release oficial) si existe; si no, el shim de npm."""
+    if directo and Path(directo).exists():
+        return Path(directo)
+    return node_tools / "node_modules" / ".bin" / nombre
+
+
+def medir_node(ruta, resto, trabajo, raiz, resultados, clave, campo):
+    """CLI de `node_modules/.bin` o binario directo (`resto` = argumentos previos al corpus)."""
     if not ruta.exists():
         resultados[f"C1_{clave}"] = {"ausente": str(ruta)}
         return
     medir_cli([str(ruta), *resto, str(trabajo)], raiz, resultados, clave, campo=campo)
+
+
+def version_paquete(node_tools, nombre):
+    """Versión del paquete npm instalado en `node_tools/node_modules` (o `desconocida`)."""
+    ruta = node_tools / "node_modules" / nombre / "package.json"
+    try:
+        return json.loads(ruta.read_text(encoding="utf-8")).get("version") or "desconocida"
+    except (OSError, ValueError, json.JSONDecodeError):
+        return "desconocida"
 
 
 def medir_semgrep(args, trabajo, raiz, resultados):
@@ -353,7 +370,7 @@ def medir_c4_competidores(args, node_tools, raiz, resultados):
     if ccsn.exists():
         entrada = '{"toolCall":{"name":"run_command","args":{"CommandLine":"cargo build"}},"cwd":"C:/tmp"}'
         resultados["C4_cc_safety_net"] = medir_stdin([str(ccsn), "hook", "-ac"], raiz, entrada, repeticiones=10)
-        competidores["cc_safety_net"] = "2.12.1"
+        competidores["cc_safety_net"] = version_paquete(node_tools, "cc-safety-net")
     else:
         competidores["cc_safety_net"] = "ausente"
     adc = Path(args.agent_damage_control)
@@ -417,9 +434,12 @@ def main():
     medir_ast_grep(Path(args.tools), reglas, trabajo, raiz, resultados)
     medir_ruff(args, Path(args.tools), trabajo, raiz, resultados)
     node_tools = Path(args.node_tools)
-    medir_node(node_tools, "oxlint.cmd", ["--format", "json"], trabajo, raiz, resultados, "oxlint", "diagnostics")
-    medir_node(node_tools, "biome.cmd", ["check", "--reporter=json"], trabajo, raiz, resultados, "biome", "diagnostics")
-    medir_node(node_tools, "opengrep.cmd", ["scan", "--json", "--config", "auto"], trabajo, raiz, resultados, "opengrep", "results")
+    oxlint = ruta_herramienta(node_tools, "oxlint.cmd", args.oxlint)
+    medir_node(oxlint, ["--format", "json"], trabajo, raiz, resultados, "oxlint", "diagnostics")
+    biome = ruta_herramienta(node_tools, "biome.cmd")
+    medir_node(biome, ["check", "--reporter=json"], trabajo, raiz, resultados, "biome", "diagnostics")
+    opengrep = ruta_herramienta(node_tools, "opengrep.cmd", args.opengrep)
+    medir_node(opengrep, ["scan", "--json", "--config", "auto"], trabajo, raiz, resultados, "opengrep", "results")
     medir_semgrep(args, trabajo, raiz, resultados)
     medir_guardia(args, raiz, resultados)
     medir_c4_competidores(args, node_tools, raiz, resultados)

@@ -207,9 +207,11 @@ python3 scripts/bench/bench_competidores.py --out /tmp/bench.json
 python3 scripts/bench/bench_v1.py --sin-l6 --out /tmp/bench-v1.json
 ```
 
-En Windows, `python` en lugar de `python3`. `--bin`, `--tools`, `--node-tools`, `--ruff`,
-`--semgrep`, `--agent-damage-control`, `--glory-json`, `--baseline` y `--raiz` cambian las rutas;
-por defecto apuntan a las del portátil (`C:/tmp/bench-tools*`). `--semgrep` acepta el ejecutable o
+En Windows, `python` en lugar de `python3`. `--bin`, `--tools`, `--node-tools`, `--oxlint`,
+`--opengrep`, `--ruff`, `--semgrep`, `--agent-damage-control`, `--glory-json`, `--baseline` y `--raiz`
+cambian las rutas; por defecto apuntan a las del portátil (`C:/tmp/bench-tools*`). `--oxlint` y
+`--opengrep` usan el binario oficial de la release (si falta, el shim de `node_modules/.bin`) y la
+versión de `cc-safety-net` sale de su `package.json`. `--semgrep` acepta el ejecutable o
 un wrapper `.py` (se invoca con el intérprete actual). `bench_v1.py --sin-l6` omite `L6`
 (`up --sin-bd`), que toca el taller. Cada escenario de `bench_v1.py` lleva `carga` (CPU ocupada % entre
 el inicio y el fin de sus repeticiones, y procesos vivos) para leer la varianza entre corridas (H134).

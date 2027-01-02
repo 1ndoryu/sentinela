@@ -5,6 +5,7 @@ Uso: python3 scripts/bench/pruebas_bench_competidores.py
 """
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -138,6 +139,48 @@ class CompararBaseline(unittest.TestCase):
         self.assertEqual(comp["C1_sentinela"]["ms_base"], base["C1_sentinela"]["ms"])
         self.assertEqual(comp["C5_glory_harness"]["on_pasan_actual"], 5)
         self.assertEqual(comp["C5_glory_harness"]["off_pasan_base"], 3)
+
+
+class HerramientasNode(unittest.TestCase):
+    def test_version_paquete_lee_package_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            pkg = raiz / "node_modules" / "cc-safety-net" / "package.json"
+            pkg.parent.mkdir(parents=True)
+            pkg.write_text(json.dumps({"name": "cc-safety-net", "version": "2.15.0"}), encoding="utf-8")
+            self.assertEqual(bench.version_paquete(raiz, "cc-safety-net"), "2.15.0")
+            self.assertEqual(bench.version_paquete(raiz, "no-existe"), "desconocida")
+
+    def test_ruta_herramienta_prefiere_el_binario_directo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            exe = raiz / "oxlint.exe"
+            exe.write_text("x", encoding="utf-8")
+            shim = raiz / "node_modules" / ".bin" / "oxlint.cmd"
+            self.assertEqual(bench.ruta_herramienta(raiz, "oxlint.cmd", str(exe)), exe)
+            self.assertEqual(bench.ruta_herramienta(raiz, "oxlint.cmd", str(raiz / "no-existe.exe")), shim)
+            self.assertEqual(bench.ruta_herramienta(raiz, "oxlint.cmd"), shim)
+
+    def test_medir_node_usa_la_ruta_dada(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            resultados = {}
+            guion = "import json;print(json.dumps({'diagnostics':[1,2]}))"
+            bench.medir_node(Path(sys.executable), ["-c", guion], raiz, raiz, resultados, "oxlint", "diagnostics")
+            self.assertEqual(resultados["C2_oxlint_hallazgos"], 2)
+            self.assertNotIn("ausente", resultados["C1_oxlint"])
+
+    def test_medir_node_ausente_si_no_existe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            resultados = {}
+            bench.medir_node(raiz / "no-existe.exe", [], raiz, raiz, resultados, "oxlint", "diagnostics")
+            self.assertIn("ausente", resultados["C1_oxlint"])
+
+    def test_parser_trae_binarios_directos_del_portatil(self):
+        args = bench.crear_parser().parse_args([])
+        self.assertTrue(args.oxlint.endswith("oxlint.exe"))
+        self.assertTrue(args.opengrep.endswith("opengrep.exe"))
 
 
 class PerfilCorrida(unittest.TestCase):
